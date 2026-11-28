@@ -1,6 +1,6 @@
 async page => {
-  const base = "http://127.0.0.1:18000"
-  const screens = "docs/verification/screens/ux001"
+  const base = new URL(page.url()).origin
+  const screens = ".playwright-cli"
   const check = (value, message) => { if (!value) throw new Error(message) }
   const catalog = () => page.getByRole("heading", { name: "Demo catalog" })
   const search = () => page.getByRole("searchbox", { name: "Search products" })
@@ -96,7 +96,7 @@ async page => {
   await page.getByRole("link", { name: "Browse the catalog" }).click()
   await catalog().waitFor()
   await page.getByRole("link", { name: "Merqloom Studio" }).click()
-  await page.getByRole("heading", { name: "From storefront to fulfillment." }).waitFor()
+  await page.getByRole("heading", { name: "Every order. In view." }).waitFor()
 
   for (const width of [360, 390, 768, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 })

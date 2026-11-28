@@ -1,0 +1,22 @@
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .625rem;
+  font: 800 1.45rem/1 var(--font-brand);
+  letter-spacing: -.07em;
+  white-space: nowrap;
+}
+.mark {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 29px;
+  height: 29px;
+  border-radius: 8px;
+  background: var(--brand-forest);
+  color: var(--brand-mint);
+}
+.reverse .mark { background: var(--brand-mint); color: var(--brand-forest); }
+.mark::before, .mark::after { content: ""; position: absolute; inset: 19%; background: currentColor; }
+.mark::before { clip-path: polygon(0 10%, 18% 10%, 61% 58%, 49% 72%, 19% 37%, 19% 90%, 0 90%); }
+.mark::after { clip-path: polygon(100% 10%, 82% 10%, 54% 42%, 67% 56%, 81% 37%, 81% 90%, 100% 90%); }

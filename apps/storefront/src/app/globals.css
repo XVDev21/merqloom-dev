@@ -2,11 +2,33 @@
 @tailwind components;
 @tailwind utilities;
 
+@font-face {
+  font-family: Manrope;
+  src: url('/brand/manrope.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+}
+
 :root {
   --ink: #172831;
   --ivory: #f6f5f0;
   --action: #087b70;
   --gold: #d9aa60;
+  --brand-forest: #0b2421;
+  --brand-mint: #a7e8cf;
+  --brand-emerald: #0b7565;
+  --brand-mist: #e8f1ed;
+  --font-brand: Manrope, system-ui, sans-serif;
+  --radius-control: 10px;
+  --radius-frame: 18px;
+  --space-unit: 4px;
+  --focus-width: 3px;
+  --focus-offset: 4px;
+  --focus-color: var(--brand-emerald);
+  --motion-quick: 130ms;
+  --motion-panel: 230ms;
+  --motion-ease: cubic-bezier(.2, .75, .25, 1);
 }
 body { background: var(--ivory); color: var(--ink); font: 1.125rem/1.6 system-ui, sans-serif; }
 main { max-width: 66rem; margin: auto; padding: clamp(1.25rem, 6vw, 5rem); }

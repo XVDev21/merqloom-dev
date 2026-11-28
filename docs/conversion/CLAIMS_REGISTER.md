@@ -83,3 +83,7 @@ November 28, 2026, Manila · Terra · IN_REVIEW by Sol. The audience is an indep
 | Checkout and confirmation · “Place demo order — no charge or delivery” and “Payment and shipping are simulated: no charge or delivery will take place.” | The accepted [checkout evidence](../verification/DAY_06_2026-11-28.md) and the [UX-001 checks](../verification/UX-001.md) cover disclosure and a synthetic order. Prices and totals come from the current demo cart. |
 
 The changes do not claim production readiness, live payments or deliveries, supplier fulfillment, pricing plans, customer proof, or an available contact channel. UX-002 visual work and MQ-203 remain separate.
+
+## UX-002 Studio slice review
+
+November 29, 2026, Manila · Terra · IN_REVIEW by Sol. The Studio's recorded PHP 460 Natural tray confirmation and manually shipped Admin example are crops of the same accepted [M1 test order](../verification/M1_ACCEPTANCE.md). Its finish comparison labels PHP 450 / PHP 520 as recorded prices and links to current Store data. The entry, FAQ and closing retain fictional-product and no-charge/no-delivery terms; authorized merchant access and the pouch's browse-only status remain explicit. The [Studio verification](../verification/UX-002-STUDIO.md) records asset boundaries and the disposable no-JavaScript journey. This adds no live payment, delivery or supplier-fulfillment claim.

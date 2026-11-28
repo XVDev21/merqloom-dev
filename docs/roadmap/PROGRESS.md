@@ -115,3 +115,7 @@ November 28, Manila. Terra revised Studio and Store copy around the working fict
 Sol accepted and merged [UX-001](https://github.com/XVDev21/merqloom-dev/pull/22) and verified the updated Store on port 18000. The [acceptance record](../verification/UX-001.md#sol-acceptance-and-rollout) links the passing post-merge checks and records the retained local data check.
 
 The owner approved [Direction B · Product-led Commerce](../design/UX-002_PRODUCT_LED_COMMERCE.md). Sol releases [UX-002 slice 1 to Terra](../handoffs/TERRA_UX-002_PRODUCT_LED_COMMERCE.md) on publication on `main`. Studio, brand and shared foundations go through visual and functional review before Store adoption. Both agents use the same checkout. MQ-203 remains on hold.
+
+## UX-002 Studio slice · November 29
+
+Terra implemented the Studio, approved brand assets and shared visual foundations for independent rendered review. The [verification record](../verification/UX-002-STUDIO.md) contains production screenshots, recorded-order provenance, browser checks, mobile lab measurements and design-inspector exceptions. Status: IN_REVIEW; Sol owns acceptance and the next slice. Store adoption and MQ-203 remain on hold.

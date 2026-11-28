@@ -1,0 +1,74 @@
+{
+  "method": {
+    "viewport": "390x844",
+    "deviceScaleFactor": 1,
+    "network": {
+      "latencyMs": 150,
+      "downloadBytesPerSecond": 200000,
+      "uploadBytesPerSecond": 93750
+    },
+    "cpuSlowdown": 4,
+    "samples": 3,
+    "settleAfterLoadMs": 3000,
+    "source": "scripts/ux001-mobile-lab.js adapted to Studio and disposable port 18060"
+  },
+  "beforeRevision": "b7f4e58f429dbe9176d4d2131eaca58060eb0b21",
+  "before": [
+    {
+      "route": "/",
+      "sample": 1,
+      "status": 200,
+      "lcp": 452,
+      "element": "p",
+      "cls": 0,
+      "bytes": 153435
+    },
+    {
+      "route": "/",
+      "sample": 2,
+      "status": 200,
+      "lcp": 460,
+      "element": "p",
+      "cls": 0,
+      "bytes": 153435
+    },
+    {
+      "route": "/",
+      "sample": 3,
+      "status": 200,
+      "lcp": 468,
+      "element": "p",
+      "cls": 0,
+      "bytes": 153435
+    }
+  ],
+  "after": [
+    {
+      "route": "/",
+      "sample": 1,
+      "status": 200,
+      "lcp": 532,
+      "element": "img",
+      "cls": 0.002210015888857405,
+      "bytes": 244549
+    },
+    {
+      "route": "/",
+      "sample": 2,
+      "status": 200,
+      "lcp": 532,
+      "element": "img",
+      "cls": 0.002210015888857405,
+      "bytes": 244549
+    },
+    {
+      "route": "/",
+      "sample": 3,
+      "status": 200,
+      "lcp": 544,
+      "element": "img",
+      "cls": 0.002210015888857405,
+      "bytes": 244549
+    }
+  ]
+}
