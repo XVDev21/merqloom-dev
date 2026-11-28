@@ -13,8 +13,8 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
     </header>
     <main id="store-content" tabIndex={-1}>{children}</main>
     <footer className={styles.footer}>
-      <p>Fictional products in development. Shipping is simulated.</p>
-      <Link href="/roadmap">Development roadmap</Link>
+      <p>Fictional products. No charges or deliveries.</p>
+      <Link href="/">About Merqloom</Link>
     </footer>
   </div>
 }

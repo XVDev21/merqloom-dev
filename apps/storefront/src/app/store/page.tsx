@@ -1,10 +1,9 @@
 import type { Metadata } from "next"
 import Form from "next/form"
 import Link from "next/link"
-import { Suspense } from "react"
 import { catalogHref, fulfillmentSource, getCatalog, readFilters, type CatalogFilters, type SearchParams } from "./catalog"
-import Loading from "./loading"
 import ProductImage from "./product-image"
+import NavigationPending from "./navigation-pending"
 import StoreState from "./store-state"
 import styles from "./store.module.css"
 
@@ -16,9 +15,7 @@ export const dynamic = "force-dynamic"
 
 export default async function Catalog({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const filters = readFilters(await searchParams)
-  return <Suspense key={catalogHref(filters)} fallback={<Loading />}>
-    <CatalogResults filters={filters} />
-  </Suspense>
+  return <CatalogResults filters={filters} />
 }
 
 async function CatalogResults({ filters }: { filters: CatalogFilters }) {
@@ -32,7 +29,7 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
   return <>
     <div className={styles.catalogIntro}>
       <h1>Demo catalog</h1>
-      <p>Fictional desk accessories. Compare fit, finishes, and stock in the Philippine demo.</p>
+      <p>Fictional desk accessories. Compare finishes and prices in PHP. No charges or deliveries.</p>
     </div>
     <Form action="/store" className={styles.filters} role="search" key={catalogHref(filters)}>
       <label>Search products
@@ -55,6 +52,7 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
             <Link className={styles.productLink} aria-labelledby={`product-${product.id}`} href={catalogHref(filters, "/" + encodeURIComponent(product.handle))}>
               <ProductImage handle={product.handle} />
               <h2 id={`product-${product.id}`}>{product.title}</h2>
+              <NavigationPending label="Loading product…" />
             </Link>
             <p>{fulfillmentSource(product)}</p>
           </article>

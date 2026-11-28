@@ -53,8 +53,8 @@ test("native Philippine prices and channel inventory follow each selected varian
   }
   const pouch = await catalogHtml("/store/organizer-pouch")
   assert.match(pouch, /PHP\s320\.00/)
-  assert.match(pouch, /Out of stock/)
-  assert.match(pouch, /Fictional supplier preview/)
+  assert.match(pouch, /Not available to order in this demo/)
+  assert.doesNotMatch(pouch, /Add Natural to cart/)
 })
 
 test("native collection and query narrow the public list and allow recovery", async () => {

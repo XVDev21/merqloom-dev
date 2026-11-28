@@ -1,8 +1,8 @@
 async page => {
   const url = "http://127.0.0.1:18002"
-  const delay = { waitUntil: "commit" }
-  await page.goto(url + "/store", delay)
-  await page.getByRole("heading", { name: "Loading the Store" }).waitFor()
+  await page.goto(url)
+  await page.getByRole("link", { name: "Try the demo store" }).first().click({noWaitAfter:true})
+  await page.getByRole("status").filter({hasText:"Loading the store…"}).waitFor()
   await page.getByRole("heading", { name: "The catalog is empty" }).waitFor()
   await page.getByRole("link", { name: "Reload catalog" }).click()
   await page.getByRole("heading", { name: "The catalog is empty" }).waitFor()

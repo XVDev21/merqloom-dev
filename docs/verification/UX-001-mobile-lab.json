@@ -1,0 +1,180 @@
+{
+  "base": "e95dfbecbdb097799a7856b5492a724b5bc730e3",
+  "environment": "Disposable loopback production build, same database and browser, cold context per sample",
+  "settings": {
+    "viewport": "390x844",
+    "device_scale_factor": 1,
+    "cpu_slowdown": 4,
+    "latency_ms": 150,
+    "download_bytes_per_second": 200000,
+    "upload_bytes_per_second": 93750,
+    "samples_per_route": 3,
+    "post_load_wait_ms": 3000
+  },
+  "before": [
+    {
+      "route": "/",
+      "sample": 1,
+      "status": 200,
+      "lcp": 428,
+      "element": "p",
+      "cls": 0,
+      "bytes": 168140
+    },
+    {
+      "route": "/",
+      "sample": 2,
+      "status": 200,
+      "lcp": 416,
+      "element": "p",
+      "cls": 0,
+      "bytes": 168141
+    },
+    {
+      "route": "/",
+      "sample": 3,
+      "status": 200,
+      "lcp": 432,
+      "element": "p",
+      "cls": 0,
+      "bytes": 168143
+    },
+    {
+      "route": "/store",
+      "sample": 1,
+      "status": 200,
+      "lcp": 936,
+      "element": "img",
+      "cls": 0,
+      "bytes": 177850
+    },
+    {
+      "route": "/store",
+      "sample": 2,
+      "status": 200,
+      "lcp": 900,
+      "element": "img",
+      "cls": 0,
+      "bytes": 177850
+    },
+    {
+      "route": "/store",
+      "sample": 3,
+      "status": 200,
+      "lcp": 904,
+      "element": "img",
+      "cls": 0,
+      "bytes": 177848
+    },
+    {
+      "route": "/store/desk-tray",
+      "sample": 1,
+      "status": 200,
+      "lcp": 716,
+      "element": "img",
+      "cls": 0,
+      "bytes": 174452
+    },
+    {
+      "route": "/store/desk-tray",
+      "sample": 2,
+      "status": 200,
+      "lcp": 556,
+      "element": "img",
+      "cls": 0,
+      "bytes": 174456
+    },
+    {
+      "route": "/store/desk-tray",
+      "sample": 3,
+      "status": 200,
+      "lcp": 716,
+      "element": "img",
+      "cls": 0,
+      "bytes": 174449
+    }
+  ],
+  "after": [
+    {
+      "route": "/",
+      "sample": 1,
+      "status": 200,
+      "lcp": 468,
+      "element": "p",
+      "cls": 0,
+      "bytes": 153435
+    },
+    {
+      "route": "/",
+      "sample": 2,
+      "status": 200,
+      "lcp": 460,
+      "element": "p",
+      "cls": 0,
+      "bytes": 153435
+    },
+    {
+      "route": "/",
+      "sample": 3,
+      "status": 200,
+      "lcp": 460,
+      "element": "p",
+      "cls": 0,
+      "bytes": 153435
+    },
+    {
+      "route": "/store",
+      "sample": 1,
+      "status": 200,
+      "lcp": 784,
+      "element": "img",
+      "cls": 0,
+      "bytes": 178858
+    },
+    {
+      "route": "/store",
+      "sample": 2,
+      "status": 200,
+      "lcp": 776,
+      "element": "img",
+      "cls": 0,
+      "bytes": 178862
+    },
+    {
+      "route": "/store",
+      "sample": 3,
+      "status": 200,
+      "lcp": 772,
+      "element": "img",
+      "cls": 0,
+      "bytes": 178861
+    },
+    {
+      "route": "/store/desk-tray",
+      "sample": 1,
+      "status": 200,
+      "lcp": 428,
+      "element": "img",
+      "cls": 0,
+      "bytes": 175305
+    },
+    {
+      "route": "/store/desk-tray",
+      "sample": 2,
+      "status": 200,
+      "lcp": 420,
+      "element": "img",
+      "cls": 0,
+      "bytes": 175305
+    },
+    {
+      "route": "/store/desk-tray",
+      "sample": 3,
+      "status": 200,
+      "lcp": 432,
+      "element": "img",
+      "cls": 0,
+      "bytes": 175302
+    }
+  ]
+}

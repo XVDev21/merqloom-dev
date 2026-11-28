@@ -105,3 +105,7 @@ Sol accepts supplier import and freshness on merge of [PR #20](https://github.co
 ## UX-001 release · November 28
 
 The owner prioritizes the public frontend. Sol releases [UX-001 to Terra](../handoffs/TERRA_UX-001_PUBLIC_COPY_AND_ROUTING.md) on publication of this handoff on `main`. UX-001 covers public copy and the roadmap redirect while preserving the accepted demo. MQ-203 is on hold until the owner resumes supplier work. UX-002 remains a separate release for the visual redesign and brand assets.
+
+## UX-001 · Public copy and routing review
+
+November 28, Manila. Terra revised Studio and Store copy around the working fictional demo, retired the public roadmap route with a permanent redirect, and preserved the simulated checkout and merchant fulfillment boundaries. The [verification record](../verification/UX-001.md) covers the no-JavaScript rendering correction, browser journeys and disposable checks. Status: IN_REVIEW. Sol owns review and merge; MQ-203 remains on hold and UX-002 is separate.

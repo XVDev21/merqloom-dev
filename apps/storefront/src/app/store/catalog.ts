@@ -101,6 +101,6 @@ export function demoPrice(variant: Variant) {
 
 export function fulfillmentSource(product: Product) {
   if (product.metadata?.source === "direct") return "Merchant stock"
-  if (product.metadata?.source === "supplier") return "Fictional supplier preview"
+  if (product.metadata?.source === "supplier") return "Not available to order in this demo"
   return "Fulfillment source unavailable"
 }

@@ -1,14 +1,12 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { Suspense } from "react"
 import { catalogHref, demoPrice, fulfillmentSource, getProduct, readFilters, type CatalogFilters, type SearchParams, type Variant } from "../catalog"
-import Loading from "../loading"
 import ProductImage from "../product-image"
 import PendingButton from "../pending-button"
 import StoreState from "../store-state"
 import styles from "../store.module.css"
-import VariantPending from "../variant-pending"
+import NavigationPending from "../navigation-pending"
 
 export const metadata: Metadata = { title: "Product details | Merqloom Store" }
 export const dynamic = "force-dynamic"
@@ -20,17 +18,15 @@ export default async function ProductPage({ params, searchParams }: {
   const filters = readFilters(search)
   const requested = typeof search.variant === "string" ? search.variant.slice(0, 128) : undefined
   const ambiguous = Array.isArray(search.variant)
-  return <Suspense key={handle} fallback={<Loading />}>
-    <ProductDetails handle={handle} filters={filters} requested={requested} ambiguous={ambiguous} />
-  </Suspense>
+  return <ProductDetails handle={handle} filters={filters} requested={requested} ambiguous={ambiguous} />
 }
 
 function availability(variant: Variant, supplier: boolean) {
+  if (supplier) return "Not available to order in this demo"
   if (!variant.manage_inventory || typeof variant.inventory_quantity !== "number") {
     return "Stock information unavailable"
   }
   if (variant.inventory_quantity <= 0) return "Out of stock"
-  if (supplier) return "Fulfillment unavailable"
   return `${variant.inventory_quantity} available in the demo`
 }
 
@@ -46,6 +42,7 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
   const variants = [...(product.variants ?? [])].sort((a, b) => (a.title ?? "").localeCompare(b.title ?? "") || a.id.localeCompare(b.id))
   const selected = ambiguous ? undefined : requested === undefined ? variants[0] : variants.find(variant => variant.id === requested)
   const supplier = product.metadata?.source === "supplier"
+  const description = supplier ? product.description?.replace(/\s*Supplier fulfillment is planned\.\s*$/i, "") : product.description
   const dimensions = [product.length, product.width, product.height].every(value => typeof value === "number" && value > 0)
     ? `${product.length} × ${product.width} × ${product.height} mm`
     : null
@@ -60,11 +57,11 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
       </figure>
       <div className={styles.specs}>
         <h1>{product.title}</h1>
-        <p>{product.description}</p>
+        <p>{description}</p>
         <dl className={styles.facts}>
           {dimensions && <div><dt>Dimensions</dt><dd>{dimensions}</dd></div>}
           {product.material && <div><dt>Material</dt><dd>{product.material}</dd></div>}
-          <div><dt>Fulfillment</dt><dd>{fulfillmentSource(product)}</dd></div>
+          {!supplier && <div><dt>Fulfillment</dt><dd>{fulfillmentSource(product)}</dd></div>}
         </dl>
         {variants.length > 0 && <div className={styles.selection}>
           <h2 id="finish-options">Choose a finish</h2>
@@ -73,7 +70,7 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
               href={catalogHref(filters, suffix, variant.id)} scroll={false} prefetch={false}
               aria-current={selected?.id === variant.id ? "true" : undefined}>
               {variant.options?.[0]?.value ?? variant.title ?? `Finish ${index + 1}`}
-              <VariantPending />
+              <NavigationPending label="Loading finish…" />
             </Link>)}
           </div>
         </div>}
@@ -93,7 +90,7 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
             <PendingButton pending="Adding…">Add {selected.title} to cart</PendingButton>
           </form>}
         <p className={styles.disclosure}>{supplier
-          ? "Product illustration. Supplier fulfillment is planned for this fictional preview."
+          ? "Product illustration for this sample."
           : "Product illustration. Prices and stock are for the Philippine demo. Shipping is simulated."}</p>
       </div>
     </article>

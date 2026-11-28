@@ -16,7 +16,7 @@ async page => {
   await page.getByLabel('Philippine postal code').fill('1200')
   await page.getByRole('button', {name:'Review simulated order'}).click()
   await page.getByRole('heading', {name:'Review your demo order'}).waitFor()
-  await page.getByRole('button', {name:'Place simulated order — payment and shipping simulated'}).click()
+  await page.getByRole('button', {name:'Place demo order — no charge or delivery'}).click()
   await page.waitForURL('**/store/confirmation')
   await page.getByRole('heading', {name:'Simulated order placed'}).waitFor()
   const text = await page.locator('main').innerText()
