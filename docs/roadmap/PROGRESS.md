@@ -109,3 +109,9 @@ The owner prioritizes the public frontend. Sol releases [UX-001 to Terra](../han
 ## UX-001 · Public copy and routing review
 
 November 28, Manila. Terra revised Studio and Store copy around the working fictional demo, retired the public roadmap route with a permanent redirect, and preserved the simulated checkout and merchant fulfillment boundaries. The [verification record](../verification/UX-001.md) covers the no-JavaScript rendering correction, browser journeys and disposable checks. Status: IN_REVIEW on [PR #22](https://github.com/XVDev21/merqloom-dev/pull/22). Sol owns review and merge; MQ-203 remains on hold and UX-002 is separate.
+
+## UX-001 acceptance and UX-002 release · November 29
+
+Sol accepted and merged [UX-001](https://github.com/XVDev21/merqloom-dev/pull/22) and verified the updated Store on port 18000. The [acceptance record](../verification/UX-001.md#sol-acceptance-and-rollout) links the passing post-merge checks and records the retained local data check.
+
+The owner approved [Direction B · Product-led Commerce](../design/UX-002_PRODUCT_LED_COMMERCE.md). Sol releases [UX-002 slice 1 to Terra](../handoffs/TERRA_UX-002_PRODUCT_LED_COMMERCE.md) on publication on `main`. Studio, brand and shared foundations go through visual and functional review before Store adoption. Both agents use the same checkout. MQ-203 remains on hold.

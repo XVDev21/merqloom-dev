@@ -1,6 +1,6 @@
 # Design system foundation
 
-The [public experience brief](PUBLIC_EXPERIENCE.md) defines the current public content policy and proposed visual direction. The foundation below records the accepted M0/M1 decisions and the starting tokens. Use the new brief when preparing future frontend handoffs.
+The [public experience brief](PUBLIC_EXPERIENCE.md) defines the current public content policy. [Product-led Commerce](UX-002_PRODUCT_LED_COMMERCE.md) is the owner-approved visual and interaction standard. The foundation below records the accepted M0/M1 decisions and the original tokens.
 
 M0 applies the foundation tokens and text hierarchy to the entry page and catalog. The full M1 design direction below remains provisional.
 
