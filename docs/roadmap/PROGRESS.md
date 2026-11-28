@@ -108,4 +108,4 @@ The owner prioritizes the public frontend. Sol releases [UX-001 to Terra](../han
 
 ## UX-001 · Public copy and routing review
 
-November 28, Manila. Terra revised Studio and Store copy around the working fictional demo, retired the public roadmap route with a permanent redirect, and preserved the simulated checkout and merchant fulfillment boundaries. The [verification record](../verification/UX-001.md) covers the no-JavaScript rendering correction, browser journeys and disposable checks. Status: IN_REVIEW. Sol owns review and merge; MQ-203 remains on hold and UX-002 is separate.
+November 28, Manila. Terra revised Studio and Store copy around the working fictional demo, retired the public roadmap route with a permanent redirect, and preserved the simulated checkout and merchant fulfillment boundaries. The [verification record](../verification/UX-001.md) covers the no-JavaScript rendering correction, browser journeys and disposable checks. Status: IN_REVIEW on [PR #22](https://github.com/XVDev21/merqloom-dev/pull/22). Sol owns review and merge; MQ-203 remains on hold and UX-002 is separate.
