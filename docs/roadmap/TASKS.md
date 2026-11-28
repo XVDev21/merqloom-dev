@@ -101,11 +101,11 @@ Owner and release reviewer: Sol. Gate: before public deployment. Dependencies: M
 
 ## UX-001: Public product copy and routing
 
-Owner Terra. Reviewer Sol. Status IN_REVIEW on [PR #22](https://github.com/XVDev21/merqloom-dev/pull/22). [Verification](../verification/UX-001.md). [Released handoff](../handoffs/TERRA_UX-001_PUBLIC_COPY_AND_ROUTING.md) on `main`. Dependencies MQ-202 accepted. Revise copy and metadata across Studio and Store, remove public roadmap navigation and redirect the old path to Studio. Preserve demo access, disclosures and commerce behavior. Verify the public copy and route changes with scoped browser and text checks. This is Terra's next assignment while MQ-203 is on hold.
+Owner Terra. Reviewer Sol. Status ACCEPTED on merge of [PR #22](https://github.com/XVDev21/merqloom-dev/pull/22) at `2c8ac559d743a5365567da43e71fc2172f9338ae`. [Acceptance and local rollout](../verification/UX-001.md#sol-acceptance-and-rollout). The release retired public development copy and `/roadmap` content, preserved demo disclosures and restored server-rendered catalog and checkout behavior without JavaScript.
 
 ## UX-002: Shared frontend design and brand
 
-Owner Terra. Reviewer Sol. Status PLANNED pending visual approval. Depends on UX-001 and the approved [design direction](../design/PUBLIC_EXPERIENCE.md#proposed-visual-direction). Review the mark, Studio and shared shell first, then catalog, product details, cart and checkout states. Verify relevant commerce journeys and coordinate mobile lab baselines with MQ-301. Include accepted visual work in MQ-302 as capacity permits. Preserve the December 7 MVP gate.
+Owner Terra. Reviewer Sol. Dependencies UX-001 accepted and [Direction B approved](../design/UX-002_PRODUCT_LED_COMMERCE.md). Status READY for Studio, brand and shared foundations on publication of the [slice 1 handoff](../handoffs/TERRA_UX-002_PRODUCT_LED_COMMERCE.md) on `main`. Sol reviews that slice before releasing catalog, product details or checkout adoption. Coordinate mobile lab evidence with MQ-301 and include accepted visual work in MQ-302 as capacity permits. MQ-203 remains on hold.
 
 ## ENG-001: Global engineering-excellence skill assessment
 
