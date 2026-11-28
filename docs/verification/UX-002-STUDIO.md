@@ -1,6 +1,6 @@
 # UX-002 · Studio and shared foundations
 
-**Status: IN_REVIEW.** Terra implemented the first slice of the [released handoff](../handoffs/TERRA_UX-002_PRODUCT_LED_COMMERCE.md) for Sol's rendered review. Starting checkout `/home/vonspc/merqloom-dev` was clean on `main`. After `git fetch origin main`, the fetched ref and live remote agreed on **`b7f4e58f429dbe9176d4d2131eaca58060eb0b21`**, containing the handoff and the approved design and descending from UX-001 `2c8ac559d743a5365567da43e71fc2172f9338ae`. Branch: `feat/UX-002-studio-foundation`. A commit cannot contain its own SHA: the PR head and its [branch CI runs](https://github.com/XVDev21/merqloom-dev/actions?query=branch%3Afeat%2FUX-002-studio-foundation) identify the exact pushed revision.
+**Status: IN_REVIEW.** Terra implemented the first slice of the [released handoff](../handoffs/TERRA_UX-002_PRODUCT_LED_COMMERCE.md) for Sol's rendered review. Starting checkout `/home/vonspc/merqloom-dev` was clean on `main`. After `git fetch origin main`, the fetched ref and live remote agreed on **`b7f4e58f429dbe9176d4d2131eaca58060eb0b21`**, containing the handoff and the approved design and descending from UX-001 `2c8ac559d743a5365567da43e71fc2172f9338ae`. Branch: `feat/UX-002-studio-foundation`; [PR #24](https://github.com/XVDev21/merqloom-dev/pull/24). Implementation and local-gate source: `1c5167db7b8080f3a6cbce814e02f62f9c10b985`. A commit cannot contain its own SHA: the [PR checks](https://github.com/XVDev21/merqloom-dev/pull/24/checks) identify the exact final pushed revision and its results.
 
 ## Design and claim decisions
 
@@ -48,7 +48,7 @@ The separate system Docker engine used project `merqloom-ux002`, PostgreSQL/Redi
 | `playwright-cli ... scripts/ux001-nojs-browser.js` adapted only for disposable port and screenshot path | 0; fictional order journey above. |
 | Color pair and asset provenance checks | 0; ratios and bytes above. |
 | Full `pnpm lint`, `pnpm typecheck`, `pnpm build`, `git diff --check` | 0 each through the adaptive comprehensive gate; local Markdown links passed. |
-| Foundation and Compose on exact pushed head | Pending hosted runs; see branch CI and PR checks. |
+| Foundation and Compose on exact pushed head | See [PR checks](https://github.com/XVDev21/merqloom-dev/pull/24/checks) for the final revision. The initial implementation head started [Foundation](https://github.com/XVDev21/merqloom-dev/actions/runs/46193987908) and [Compose](https://github.com/XVDev21/merqloom-dev/actions/runs/46193987905); those runs apply to `1c5167db7b8080f3a6cbce814e02f62f9c10b985`. |
 
 The first baseline build failed because the prior workspace installation lacked the direct `ioredis` link; frozen offline install repaired it. An initial new build failed because Turbopack could not decode the approved ICO in the metadata route; serving the same bytes statically fixed it. The first full-page phone capture did not load a lazy image before capture; the final script scrolls it into view and waits for decode. The first no-JavaScript finish test tried to click the visually hidden radio itself; clicking its visible label exercised the intended control and passed. No application behavior was changed to conceal those test setup errors.
 

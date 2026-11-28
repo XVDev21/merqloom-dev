@@ -118,4 +118,4 @@ The owner approved [Direction B · Product-led Commerce](../design/UX-002_PRODUC
 
 ## UX-002 Studio slice · November 29
 
-Terra implemented the Studio, approved brand assets and shared visual foundations for independent rendered review. The [verification record](../verification/UX-002-STUDIO.md) contains production screenshots, recorded-order provenance, browser checks, mobile lab measurements and design-inspector exceptions. Status: IN_REVIEW; Sol owns acceptance and the next slice. Store adoption and MQ-203 remain on hold.
+Terra implemented the Studio, approved brand assets and shared visual foundations for independent rendered review on [PR #24](https://github.com/XVDev21/merqloom-dev/pull/24). The [verification record](../verification/UX-002-STUDIO.md) contains production screenshots, recorded-order provenance, browser checks, mobile lab measurements and design-inspector exceptions. Status: IN_REVIEW; Sol owns acceptance and the next slice. Store adoption and MQ-203 remain on hold.
