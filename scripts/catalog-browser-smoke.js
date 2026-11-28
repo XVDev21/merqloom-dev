@@ -1,6 +1,6 @@
 async page => {
   const base = "http://127.0.0.1:18000"
-  const screens = "docs/verification/screens"
+  const screens = "docs/verification/screens/ux001"
   const check = (value, message) => { if (!value) throw new Error(message) }
   const catalog = () => page.getByRole("heading", { name: "Demo catalog" })
   const search = () => page.getByRole("searchbox", { name: "Search products" })
@@ -20,7 +20,7 @@ async page => {
 
   await page.emulateMedia({ reducedMotion: "reduce" })
   await page.goto(base)
-  await page.getByRole("link", { name: "Explore the demo catalog" }).first().click()
+  await page.getByRole("link", { name: "Try the demo store" }).first().click()
   await catalog().waitFor()
   await page.getByRole("link", { name: "Organizer pouch", exact: true }).waitFor()
   // Search plus collection, using keyboard on the text field and the submit control.
@@ -80,8 +80,8 @@ async page => {
   await page.getByRole("link", { name: "Browse all products" }).click()
   await page.getByText("2 products", { exact: true }).waitFor()
   await page.getByRole("link", { name: "Organizer pouch", exact: true }).click()
-  await page.getByText("Out of stock", { exact: true }).waitFor()
-  await page.getByText("Fictional supplier preview", { exact: true }).waitFor()
+  await page.getByText("Not available to order in this demo", { exact: true }).waitFor()
+  check(await page.getByRole("button", { name: /Add .* to cart/ }).count() === 0, "Browse-only pouch can be added")
   await page.getByText(/PHP\s320\.00/).waitFor()
   await waitImage(alt(/canvas organizer pouch/))
   await page.goto(base + "/store/desk-tray?variant=variant_missing")
@@ -96,7 +96,7 @@ async page => {
   await page.getByRole("link", { name: "Browse the catalog" }).click()
   await catalog().waitFor()
   await page.getByRole("link", { name: "Merqloom Studio" }).click()
-  await page.getByRole("heading", { name: "Commerce, connected" }).waitFor()
+  await page.getByRole("heading", { name: "From storefront to fulfillment." }).waitFor()
 
   for (const width of [360, 390, 768, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 })
@@ -107,19 +107,19 @@ async page => {
     check(await reflow(), "Catalog overflow at " + width)
     check(await alt(/pale birch desk tray/).evaluate(el => matchMedia("(prefers-reduced-motion: reduce)").matches &&
       getComputedStyle(el).transitionDuration === "0s"), "Catalog image animated with reduced motion")
-    await page.screenshot({ path: screens + "/mq102-catalog-" + width + ".png", fullPage: true })
+    await page.screenshot({ path: screens + "/catalog-" + width + ".jpg", type: "jpeg", quality: 72, fullPage: true })
     await page.goto(walnutUrl)
     await page.getByText(/PHP\s520\.00/).waitFor()
     await waitImage(alt(/Walnut-finish desk tray/))
     check(await reflow(), "Detail overflow at " + width)
-    await page.screenshot({ path: screens + "/mq102-variant-" + width + ".png", fullPage: true })
+    await page.screenshot({ path: screens + "/variant-" + width + ".jpg", type: "jpeg", quality: 72, fullPage: true })
   }
 
   await page.setViewportSize({ width: 390, height: 900 })
   await page.goto(base + "/store/organizer-pouch")
-  await page.getByText("Out of stock", { exact: true }).waitFor()
+  await page.getByText("Not available to order in this demo", { exact: true }).waitFor()
   await waitImage(alt(/canvas organizer pouch/))
-  await page.screenshot({ path: screens + "/mq102-pouch-390.png", fullPage: true })
+  await page.screenshot({ path: screens + "/pouch-390.jpg", type: "jpeg", quality: 72, fullPage: true })
 
   return "Store round trip, keyboard search and variant, URL restoration, invalid and unavailable states, alt text and reflow at five widths passed"
 }

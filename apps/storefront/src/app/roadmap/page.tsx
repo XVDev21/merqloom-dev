@@ -1,36 +1,5 @@
-import type { Metadata } from "next"
-import Link from "next/link"
-import styles from "../studio.module.css"
-
-export const metadata: Metadata = {
-  title: "Development roadmap | Merqloom Studio",
-  description: "See what you can explore today and what Merqloom plans to demonstrate next.",
-}
-
-const stages = [
-  ["Foundation", "Available in the demo", "Browse the seeded catalog. The local foundation also includes authenticated native Medusa Admin, sample inventory, and isolated services."],
-  ["Shopping experience", "Available in the demo", "Browse and compare finishes, manage a native cart, and place a simulated demo order. Payment and shipping are simulated."],
-  ["Connected operations", "Direct demo available", "Use manual fulfillment in Admin for a direct-stock order. A later milestone will exercise fictional supplier imports, stock freshness, mock fulfillment, and retry visibility."],
-  ["Demonstration release", "Targeted", "Replay both test-order paths, review accessibility, and document a repeatable walkthrough. Each milestone requires verification and review."],
-]
+import { permanentRedirect } from "next/navigation"
 
 export default function Roadmap() {
-  return <div className={styles.studio}>
-    <header className={`${styles.wrap} ${styles.header}`}>
-      <span className={styles.brand}>Merqloom <span>Studio</span></span>
-      <nav aria-label="Studio"><Link href="/">Back to Studio</Link></nav>
-    </header>
-    <main className={`${styles.wrap} ${styles.section} ${styles.roadmap}`}>
-      <h1>Development roadmap</h1>
-      <p className={styles.lead}>Merqloom is in development. The target for the MVP demonstration is <time dateTime="2026-12-07">December 7, 2026</time>.</p>
-      <p>Production availability and real integrations depend on separate validation and approval.</p>
-      <ol className={styles.milestones}>
-        {stages.map(([title, status, description]) => <li key={title}>
-          <h2>{title}</h2>
-          <div><strong>{status}</strong><p>{description}</p></div>
-        </li>)}
-      </ol>
-      <Link className={styles.button} href="/store">Explore the demo catalog</Link>
-    </main>
-  </div>
+  permanentRedirect("/")
 }

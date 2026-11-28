@@ -101,7 +101,7 @@ Owner and release reviewer: Sol. Gate: before public deployment. Dependencies: M
 
 ## UX-001: Public product copy and routing
 
-Owner Terra. Reviewer Sol. Status READY on publication of the [released handoff](../handoffs/TERRA_UX-001_PUBLIC_COPY_AND_ROUTING.md) on `main`. Dependencies MQ-202 accepted. Revise copy and metadata across Studio and Store, remove public roadmap navigation and redirect the old path to Studio. Preserve demo access, disclosures and commerce behavior. Verify the public copy and route changes with scoped browser and text checks. This is Terra's next assignment while MQ-203 is on hold.
+Owner Terra. Reviewer Sol. Status IN_REVIEW on [PR #22](https://github.com/XVDev21/merqloom-dev/pull/22). [Verification](../verification/UX-001.md). [Released handoff](../handoffs/TERRA_UX-001_PUBLIC_COPY_AND_ROUTING.md) on `main`. Dependencies MQ-202 accepted. Revise copy and metadata across Studio and Store, remove public roadmap navigation and redirect the old path to Studio. Preserve demo access, disclosures and commerce behavior. Verify the public copy and route changes with scoped browser and text checks. This is Terra's next assignment while MQ-203 is on hold.
 
 ## UX-002: Shared frontend design and brand
 

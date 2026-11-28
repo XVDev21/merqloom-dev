@@ -69,3 +69,17 @@ November 23, 2026, Manila · Terra · Sol review pending. The fictional shopper 
 ## MQ-105 M1 claim review
 
 November 27, 2026, Manila · Terra · IN_REVIEW. The assumed audience is an independent merchant or evaluator deciding what the fictional demo can show today. Their uncertainty is whether the Store order continues into merchant operations. The Studio now says, “The demo follows a direct-stock order from the Store through manual fulfillment in Admin”; the roadmap describes the direct demo as available and payment and shipping as simulated. The accepted [Day 7 lifecycle](../verification/DAY_07_2026-11-29.md) and current [M1 evidence](../verification/M1_ACCEPTANCE.md) support those bounded claims. The supplier path remains planned. This is not a claim of live payment, actual delivery, production readiness, or M1 acceptance; Sol owns the final M1 decision.
+
+## UX-001 public copy review
+
+November 28, 2026, Manila · Terra · IN_REVIEW by Sol. The audience is an independent merchant or evaluator deciding whether to try one connected sample journey. The alternative is inspecting separate storefront and operations examples; the uncertainty is which parts can be tried and what happens to an order. These are audience assumptions, not measured outcomes.
+
+| Surface and final wording | Evidence and limits |
+| --- | --- |
+| Studio · “From storefront to fulfillment.” “Browse a sample store, place a demo order, and see what happens on the merchant side.” | Positioning for the bounded demo. The accepted [M1 review](../verification/M1_ACCEPTANCE.md#sol-acceptance--november-28) demonstrates the direct order and authorized merchant workflow; public visitors are not granted merchant access. |
+| Studio and Store · “Fictional products. No charges or deliveries.” | The accepted simulated payment and shipping path and the UX-001 browser journey support the disclosure. No real payment or shipment is implied. |
+| Merchant section · “An authorized merchant can find a direct-stock demo order, fulfill it manually, and record a simulated shipment.” | The accepted [direct fulfillment evidence](../verification/DAY_07_2026-11-29.md) demonstrates this action in authenticated Admin. It is a manual demo action, not supplier automation. |
+| Pouch · “Not available to order in this demo” | The supplier product remains outside the current Store purchase path. The seeded Store channel reports zero availability; [MQ-202](../verification/MQ-202.md) does not authorize supplier checkout. |
+| Checkout and confirmation · “Place demo order — no charge or delivery” and “Payment and shipping are simulated: no charge or delivery will take place.” | The accepted [checkout evidence](../verification/DAY_06_2026-11-28.md) and the [UX-001 checks](../verification/UX-001.md) cover disclosure and a synthetic order. Prices and totals come from the current demo cart. |
+
+The changes do not claim production readiness, live payments or deliveries, supplier fulfillment, pricing plans, customer proof, or an available contact channel. UX-002 visual work and MQ-203 remain separate.

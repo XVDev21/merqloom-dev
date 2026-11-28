@@ -79,6 +79,7 @@
 .productLink + p { margin-top: .25rem; }
 .image, .imagePlaceholder { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; background: var(--paper); }
 .imagePlaceholder { display: grid; place-items: center; }
+.navigationPending:not(:empty) { display: inline-block; margin-inline-start: .5rem; font-size: .875rem; }
 .pagination,
 .breadcrumb { display: flex; align-items: baseline; gap: .5rem 1.25rem; flex-wrap: wrap; }
 .pagination { margin-top: 1.5rem; }

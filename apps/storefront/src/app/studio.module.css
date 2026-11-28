@@ -11,7 +11,7 @@
 .studio h1,
 .studio h2 { letter-spacing: -.035em; text-wrap: balance; }
 .studio h1 {
-  font-size: clamp(3.1rem, 7vw, 6rem);
+  font-size: clamp(2.45rem, 5vw, 4.75rem);
   line-height: .96;
   margin: 1.75rem 0;
 }
@@ -122,8 +122,6 @@
 .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem clamp(2rem, 6vw, 6rem); }
 .pair,
 .section { padding-block: clamp(2.5rem, 6.5vw, 6rem); }
-.studio .roadmap { padding-block: clamp(2rem, 6vw, 5rem); }
-.roadmap h1 { font-size: clamp(2.65rem, 6vw, 5rem); }
 
 .disclosures details + details { margin-top: .375rem; }
 .disclosures summary {
@@ -140,26 +138,12 @@
 .disclosures summary::-webkit-details-marker { display: none; }
 .disclosures summary::after { content: "+" / ""; grid-column: 2; grid-row: 1; font-size: 1.3rem; line-height: 1; }
 .disclosures details[open] summary::after { content: "−" / ""; }
-.disclosures summary span:nth-child(2) { grid-column: 1; font-weight: 400; }
 .disclosures details p { margin: .875rem 1rem; }
-.disclosures ol { list-style: decimal; padding: 0 1rem 1rem 2.375rem; }
-.disclosures li + li { margin-top: .5rem; }
 
 .steps { list-style: decimal; padding-inline-start: 1.5rem; }
 .steps li + li { margin-top: .875rem; }
-.editorial { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem 2.75rem; }
-.section:has(.editorial) { padding-bottom: 0; }
 .footer { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .75rem 2rem; padding-block: 2rem; }
 .footer p { margin: 0; }
-.milestones { margin-block: 2rem; }
-.studio .milestones li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-  gap: .25rem 2rem;
-
-  padding-block: 1.25rem;
-}
-.milestones p, .milestones h2 { margin-bottom: 0; }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .disclosures summary::after { transition: transform 150ms cubic-bezier(.2, .75, .25, 1); }
@@ -167,11 +151,10 @@
 }
 
 @media (max-width: 52rem) {
-  .hero, .pair, .split, .editorial { grid-template-columns: minmax(0, 1fr); }
+  .hero, .pair, .split { grid-template-columns: minmax(0, 1fr); }
   .hero { gap: 2rem; }
   .flow { position: static; grid-column: auto; grid-row: auto; }
   .objects { aspect-ratio: 2.2; }
   .platform { padding-top: 0; }
   .pair { gap: 2.5rem; }
-  .studio .milestones li { grid-template-columns: minmax(0, 1fr); }
 }

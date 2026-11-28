@@ -1,19 +1,25 @@
 async page => {
   const base = 'http://127.0.0.1:18000'
-  const screens = 'docs/verification/screens'
+  const screens = 'docs/verification/screens/ux001'
   const check = (value, message) => { if (!value) throw new Error(message) }
   const focus = async locator => check(await locator.evaluate(el => {
     const css = getComputedStyle(el)
     return document.activeElement === el && css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) >= 2
   }), 'Expected visible focus')
   const reflow = async width => check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Horizontal overflow at ' + width)
+  const publicCopy = async () => check(await page.evaluate(() => {
+    const content = document.body.innerText + ' ' + document.title + ' ' +
+      (document.querySelector('meta[name="description"]')?.getAttribute('content') ?? '')
+    return !/roadmap|in development|December 7|Next\.js|Medusa|supplier fulfillment is planned/i.test(content) &&
+      !document.querySelector('a[href="/roadmap"]')
+  }), 'Commerce copy or metadata contains retired language')
   const shotWidths = async (name, ready) => {
     for (const width of [360, 390, 768, 1280, 1440]) {
       await page.setViewportSize({width, height:900})
       await ready.waitFor()
       await reflow(width)
       check(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches), 'Reduced motion unavailable')
-      await page.screenshot({path:`${screens}/mq103-${name}-${width}.png`,fullPage:true})
+      await page.screenshot({path:`${screens}/${name}-${width}.jpg`,type:"jpeg",quality:72,fullPage:true})
     }
   }
   await page.context().clearCookies()
@@ -30,6 +36,7 @@ async page => {
   await page.keyboard.press('Enter')
   await page.waitForURL(url => url.pathname === '/store/cart')
   await page.getByText('Natural', {exact:true}).waitFor()
+  await publicCopy()
   await page.reload()
   await page.getByText('Natural', {exact:true}).waitFor()
   await page.goto(base + '/store/desk-tray')
@@ -48,6 +55,7 @@ async page => {
   await shotWidths('cart', page.getByRole('heading', {name:'Your cart'}))
   await page.getByRole('link', {name:'Continue to simulated checkout'}).click()
   await shotWidths('checkout', page.getByRole('heading', {name:'Simulated checkout'}))
+  await publicCopy()
   await page.getByRole('button', {name:'Review simulated order'}).click()
   await page.getByText('Enter a valid email address.').waitFor()
   check(await page.getByLabel('Email').evaluate(el => document.activeElement === el), 'First invalid field did not receive focus')
@@ -65,6 +73,7 @@ async page => {
   await page.getByLabel('Philippine postal code').fill('1200')
   await page.getByRole('button', {name:'Review simulated order'}).click()
   await page.getByRole('heading', {name:'Review your demo order'}).waitFor()
+  await publicCopy()
   await page.getByText(/PHP\s1,430\.00/).waitFor()
   check(await page.getByText(/Simulated payment and simulated shipping/).count() > 0, 'Missing pre-submit disclosure')
   await page.getByRole('link', {name:'Edit contact and address'}).click()
@@ -73,19 +82,20 @@ async page => {
   await page.evaluate(() => HTMLFormElement.prototype.submit.call(document.querySelector('form[action="/store/checkout/action"]')))
   await page.waitForURL(url => url.searchParams.get('invalid') === 'postal_code')
   await page.getByText('Enter a four-digit postal code.').waitFor()
-  check(await page.getByRole('button', {name:'Place simulated order — payment and shipping simulated'}).count() === 0, 'Rejected edit left the old review active')
+  check(await page.getByRole('button', {name:'Place demo order — no charge or delivery'}).count() === 0, 'Rejected edit left the old review active')
   await page.getByLabel('Philippine postal code').fill('1200')
   await page.getByRole('button', {name:'Review simulated order'}).click()
   await page.getByRole('heading', {name:'Review your demo order'}).waitFor()
-  const submit = page.getByRole('button', {name:'Place simulated order — payment and shipping simulated'})
+  await shotWidths('review', page.getByRole('heading', {name:'Review your demo order'}))
+  const submit = page.getByRole('button', {name:'Place demo order — no charge or delivery'})
   await page.getByRole('link', {name:'Edit contact and address'}).focus()
   await page.keyboard.press('Tab')
   await focus(submit)
   await page.evaluate(() => {
     sessionStorage.removeItem('mq103-pending-observed')
-    const button = [...document.querySelectorAll('button')].find(el => el.textContent.includes('Place simulated order'))
+    const button = [...document.querySelectorAll('button')].find(el => el.textContent.includes('Place demo order'))
     const observer = new MutationObserver(() => {
-      if (button.disabled && button.textContent.includes('Placing simulated order')) sessionStorage.setItem('mq103-pending-observed', 'yes')
+      if (button.disabled && button.textContent.includes('Placing demo order')) sessionStorage.setItem('mq103-pending-observed', 'yes')
     })
     observer.observe(button, { attributes: true, childList: true, characterData: true, subtree: true })
   })
@@ -98,6 +108,7 @@ async page => {
   check(await page.evaluate(() => sessionStorage.getItem('mq103-pending-observed')) === 'yes', 'Pending feedback was not shown during submit')
   await page.unroute('**/store/checkout/action')
   await page.getByRole('heading', {name:'Simulated order placed'}).waitFor()
+  await publicCopy()
   await page.getByText(/Payment and shipping are simulated/).waitFor()
   await page.reload()
   await page.getByRole('heading', {name:'Simulated order placed'}).waitFor()
