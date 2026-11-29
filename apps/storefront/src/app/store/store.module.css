@@ -37,7 +37,7 @@
 .store h2 { font-size: clamp(1.5rem, 2.5vw, 2rem); line-height: 1.15; }
 .store p { margin: 0; }
 .store li { border: 0; padding: 0; }
-.browse { font: 1rem/1.55 var(--font-brand); }
+.browse { --control-border: #567e70; font: 1rem/1.55 var(--font-brand); }
 .store .browse h1, .store .browse h2 { font-family: var(--font-brand); font-weight: 750; letter-spacing: -.045em; }
 .store .browse h1 { font-size: clamp(2.15rem, 4vw, 3.5rem); line-height: 1.05; margin: 0; }
 .store .browse h2 { line-height: 1.18; }
@@ -48,8 +48,9 @@
 .filters label { display: grid; gap: .35rem; min-width: 0; font-size: .875rem; font-weight: 700; }
 .filters input, .filters select {
   width: 100%; min-height: 2.9rem; padding: .6rem .75rem;
-  border: 1px solid #849d92; border-radius: var(--radius-control); background: #fff; color: var(--ink); font-weight: 400;
+  border: 1px solid var(--control-border); border-radius: var(--radius-control); background: #fff; color: var(--ink); font-weight: 400;
 }
+.filters input::placeholder { color: #465b55; opacity: 1; }
 .filters button {
   min-height: 2.9rem; padding: .6rem 1.1rem; border-radius: var(--radius-control);
   background: var(--brand-forest); color: #fff; font-weight: 750; cursor: pointer;
@@ -94,7 +95,7 @@
 .variants { display: flex; flex-wrap: wrap; gap: .65rem; margin-block: .55rem 1.125rem; }
 .store .variants a {
   display: inline-flex; align-items: center; min-height: 2.75rem; padding-inline: .85rem;
-  border: 1px solid #849d92; border-radius: 8px; background: #fff; color: var(--brand-forest); text-decoration: none; font-weight: 700;
+  border: 1px solid var(--control-border); border-radius: 8px; background: #fff; color: var(--brand-forest); text-decoration: none; font-weight: 700;
 }
 .store .variants a:hover { background: var(--brand-mist); }
 .store .variants a[aria-current] { border-color: var(--brand-forest); background: var(--brand-forest); color: #fff; }
@@ -182,6 +183,6 @@
 /* The product purchase controls adopt the shared tokens without changing cart forms. */
 .browse .addToCart { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: .75rem; align-items: end; }
 .browse .addToCart label { font-size: .875rem; }
-.browse .addToCart input { width: 100%; border: 1px solid #849d92; border-radius: var(--radius-control); background: #fff; }
+.browse .addToCart input { width: 100%; border: 1px solid var(--control-border); border-radius: var(--radius-control); background: #fff; }
 .browse .addToCart button { width: 100%; border-radius: var(--radius-control); background: var(--brand-forest); color: #fff; font-family: var(--font-brand); font-weight: 750; }
 .browse .addToCart button:hover { background: var(--brand-emerald); }
