@@ -8,7 +8,10 @@ import StoreState from "../store-state"
 import styles from "../store.module.css"
 import NavigationPending from "../navigation-pending"
 
-export const metadata: Metadata = { title: "Product details | Merqloom Store" }
+export const metadata: Metadata = {
+  title: "Product details | Merqloom Store",
+  description: "Compare finishes, prices and availability in the Merqloom demo store.",
+}
 export const dynamic = "force-dynamic"
 
 export default async function ProductPage({ params, searchParams }: {
@@ -18,7 +21,7 @@ export default async function ProductPage({ params, searchParams }: {
   const filters = readFilters(search)
   const requested = typeof search.variant === "string" ? search.variant.slice(0, 128) : undefined
   const ambiguous = Array.isArray(search.variant)
-  return <ProductDetails handle={handle} filters={filters} requested={requested} ambiguous={ambiguous} />
+  return <div className={styles.browse}><ProductDetails handle={handle} filters={filters} requested={requested} ambiguous={ambiguous} /></div>
 }
 
 function availability(variant: Variant, supplier: boolean) {
@@ -42,7 +45,9 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
   const variants = [...(product.variants ?? [])].sort((a, b) => (a.title ?? "").localeCompare(b.title ?? "") || a.id.localeCompare(b.id))
   const selected = ambiguous ? undefined : requested === undefined ? variants[0] : variants.find(variant => variant.id === requested)
   const supplier = product.metadata?.source === "supplier"
-  const description = supplier ? product.description?.replace(/\s*Supplier fulfillment is planned\.\s*$/i, "") : product.description
+  const description = product.description?.replace(/^Fictional\s+/i, "")
+    .replace(/\s*Supplier fulfillment is planned\.\s*$/i, "")
+  const price = selected ? demoPrice(selected) : null
   const dimensions = [product.length, product.width, product.height].every(value => typeof value === "number" && value > 0)
     ? `${product.length} × ${product.width} × ${product.height} mm`
     : null
@@ -57,12 +62,12 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
       </figure>
       <div className={styles.specs}>
         <h1>{product.title}</h1>
-        <p>{description}</p>
-        <dl className={styles.facts}>
-          {dimensions && <div><dt>Dimensions</dt><dd>{dimensions}</dd></div>}
-          {product.material && <div><dt>Material</dt><dd>{product.material}</dd></div>}
-          {!supplier && <div><dt>Fulfillment</dt><dd>{fulfillmentSource(product)}</dd></div>}
-        </dl>
+        {selected ? <div className={styles.stock} role="status">
+          <p className={styles.price}>{price ?? "Price unavailable"}</p>
+          <p>{availability(selected, supplier)}</p>
+        </div> : <p className={styles.stock} role="status">{variants.length
+          ? "This finish is unavailable. Choose a listed finish to see its price and stock."
+          : "No finishes are available for this product."}</p>}
         {variants.length > 0 && <div className={styles.selection}>
           <h2 id="finish-options">Choose a finish</h2>
           <div className={styles.variants} role="group" aria-labelledby="finish-options">
@@ -77,14 +82,8 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
             })}
           </div>
         </div>}
-        {selected ? <div className={styles.stock} role="status">
-          <p className={styles.price}>{demoPrice(selected) ?? "Demo price unavailable"}</p>
-          <p>{availability(selected, supplier)}</p>
-        </div> : <p className={styles.stock} role="status">{variants.length
-          ? "This finish is unavailable. Choose a listed finish to see its price and stock."
-          : "No finishes are available for this product."}</p>}
         {selected && !supplier && product.metadata?.source === "direct" && selected.manage_inventory &&
-          typeof selected.inventory_quantity === "number" && selected.inventory_quantity > 0 && demoPrice(selected) &&
+          typeof selected.inventory_quantity === "number" && selected.inventory_quantity > 0 && price &&
           <form className={styles.addToCart} action="/store/cart/action" method="post">
             <input type="hidden" name="action" value="add" />
             <input type="hidden" name="handle" value={product.handle} />
@@ -92,9 +91,16 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
             <label>Quantity <input type="number" name="quantity" min="1" max={selected.inventory_quantity} step="1" defaultValue="1" required /></label>
             <PendingButton pending="Adding…">Add {selected.title} to cart</PendingButton>
           </form>}
-        <p className={styles.disclosure}>{supplier
-          ? "Product illustration for this sample."
-          : "Product illustration. Prices and stock are for the Philippine demo. Shipping is simulated."}</p>
+        <p className={styles.disclosure}>Product illustration. Demo orders only; no charges or deliveries.</p>
+        <section className={styles.productDetails}>
+          <h2>Details</h2>
+          {description && <p>{description}</p>}
+          <dl className={styles.facts}>
+            {dimensions && <div><dt>Dimensions</dt><dd>{dimensions}</dd></div>}
+            {product.material && <div><dt>Material</dt><dd>{product.material}</dd></div>}
+            {!supplier && <div><dt>Fulfillment</dt><dd>{fulfillmentSource(product)}</dd></div>}
+          </dl>
+        </section>
       </div>
     </article>
   </>

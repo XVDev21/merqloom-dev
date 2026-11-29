@@ -32,3 +32,22 @@ test('Store copy keeps the pouch browse-only and the shared footer customer-faci
     if (path.endsWith('organizer-pouch')) assert.doesNotMatch(html, /Add Natural to cart/)
   }
 })
+
+test('Catalog cards show native PHP prices and applied search criteria', async () => {
+  const {response, html} = await page('/store')
+  assert.equal(response.status, 200)
+  assert.match(html, /PHP\s?450\.00/)
+  assert.match(html, /PHP\s?320\.00/)
+  const filtered = await page('/store?q=desk')
+  assert.match(filtered.html, /Applied filters/)
+  assert.match(filtered.html, /desk/i)
+})
+
+test('Product metadata describes the Store experience', async () => {
+  for (const path of ['/store/desk-tray', '/store/organizer-pouch']) {
+    const {response, html} = await page(path)
+    assert.equal(response.status, 200)
+    assert.ok(html.includes('<title>Product details | Merqloom Store</title>'))
+    assert.match(html, /Compare finishes, prices and availability/)
+  }
+})

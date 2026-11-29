@@ -3,21 +3,48 @@ import { createServer } from "node:http"
 import { setTimeout } from "node:timers/promises"
 
 let failNextProductRequest = true
+let priceScenario = false
+let regionDown = false
+let pricePartial = false
+let productScenario = false
+let productAmount = 450
+let counts = { regions:0, products:0 }
 createServer(async (request, response) => {
   const url = new URL(request.url, "http://127.0.0.1")
   await setTimeout(550)
 
-  if (url.pathname === "/store/collections") {
+  if (url.pathname === "/test/price-state") {
+    priceScenario = true
+    regionDown = url.searchParams.get("down") === "1"
+    pricePartial = url.searchParams.get("partial") === "1"
+    response.writeHead(204).end()
+  } else if (url.pathname === "/test/product-state") {
+    productScenario = true
+    regionDown = false
+    productAmount = url.searchParams.get("amount") === "520" ? 520 : 450
+    counts = { regions:0, products:0 }
+    response.writeHead(204).end()
+  } else if (url.pathname === "/test/counts") {
+    response.writeHead(200, { "content-type": "application/json" })
+    response.end(JSON.stringify(counts))
+  } else if (url.pathname === "/store/collections") {
     response.writeHead(200, { "content-type": "application/json" })
     response.end(JSON.stringify({ collections: [] }))
   } else if (url.pathname === "/store/regions") {
-    response.writeHead(200, { "content-type": "application/json" })
-    response.end(JSON.stringify({ regions: [{ id: "reg_test", currency_code: "php", countries: [{ iso_2: "ph" }] }] }))
+    counts.regions++
+    response.writeHead(regionDown ? 503 : 200, { "content-type": "application/json" })
+    response.end(JSON.stringify(regionDown ? { message: "Synthetic outage" } : { regions: [{ id: "reg_test", currency_code: "php", countries: [{ iso_2: "ph" }] }] }))
   } else if (url.pathname === "/store/products") {
-    const fail = url.searchParams.has("handle") || (url.searchParams.has("q") && failNextProductRequest)
+    counts.products++
+    const fail = (url.searchParams.has("handle") && !productScenario) || (url.searchParams.has("q") && failNextProductRequest)
     if (url.searchParams.has("q")) failNextProductRequest = false
     response.writeHead(fail ? 503 : 200, { "content-type": "application/json" })
-    response.end(JSON.stringify(fail ? { message: "Synthetic outage" } : { products: [], count: 0 }))
+    const variant = {id:"variant_test", sku:"MQ-DIRECT-TRAY", title:"Natural", manage_inventory:true,
+      inventory_quantity:12, calculated_price:{currency_code:"php", calculated_amount:productAmount}}
+    const product = { id:"prod_test", title:"Desk tray", handle:"desk-tray", metadata:{source:"direct"},
+      variants:regionDown ? [] : pricePartial ? [variant, {id:"variant_unpriced", title:"Walnut"}] : [variant] }
+    const hasProduct = priceScenario || productScenario
+    response.end(JSON.stringify(fail ? { message: "Synthetic outage" } : { products:hasProduct ? [product] : [], count:hasProduct ? 1 : 0 }))
   } else {
     response.writeHead(404).end()
   }

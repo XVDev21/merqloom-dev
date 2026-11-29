@@ -1,21 +1,21 @@
 import type { Metadata } from "next"
 import Form from "next/form"
 import Link from "next/link"
-import { catalogHref, fulfillmentSource, getCatalog, readFilters, type CatalogFilters, type SearchParams } from "./catalog"
+import { catalogHref, catalogPrice, fulfillmentSource, getCatalog, readFilters, type CatalogFilters, type SearchParams } from "./catalog"
 import ProductImage from "./product-image"
 import NavigationPending from "./navigation-pending"
 import StoreState from "./store-state"
 import styles from "./store.module.css"
 
 export const metadata: Metadata = {
-  title: "Demo catalog | Merqloom Store",
-  description: "Browse fictional desk accessories and compare sample finishes and dimensions.",
+  title: "Desk accessories | Merqloom Store",
+  description: "Browse desk accessories and compare finishes and prices in the Merqloom demo store.",
 }
 export const dynamic = "force-dynamic"
 
 export default async function Catalog({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const filters = readFilters(await searchParams)
-  return <CatalogResults filters={filters} />
+  return <div className={styles.browse}><CatalogResults filters={filters} /></div>
 }
 
 async function CatalogResults({ filters }: { filters: CatalogFilters }) {
@@ -24,12 +24,18 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
     message="The demo catalog could not be loaded." href={catalogHref(filters)} label="Retry catalog" />
 
   const { collections, products, count, pageSize, invalidCollection } = results
+  const cards = products.map(product => ({ product, price: catalogPrice(product) }))
+  const applied = [
+    filters.q && `Search: ${filters.q}`,
+    filters.collection && `Collection: ${collections.find(item => item.handle === filters.collection)?.title ?? filters.collection}`,
+    filters.page > 1 && `Page ${filters.page}`,
+  ].filter(Boolean)
   const emptyTitle = invalidCollection ? "Collection unavailable" : count ? "Page unavailable"
     : filters.q || filters.collection ? "No products match" : "The catalog is empty"
   return <>
     <div className={styles.catalogIntro}>
-      <h1>Demo catalog</h1>
-      <p>Fictional desk accessories. Compare finishes and prices in PHP. No charges or deliveries.</p>
+      <h1>Desk accessories</h1>
+      <p>Demo catalog. No charges or deliveries.</p>
     </div>
     <Form action="/store" className={styles.filters} role="search" key={catalogHref(filters)}>
       <label>Search products
@@ -44,17 +50,24 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
       <button type="submit">Apply filters</button>
       {(filters.q || filters.collection || filters.page > 1) && <Link href="/store">Clear filters</Link>}
     </Form>
+    {applied.length > 0 && <p className={styles.applied}><strong>Applied filters:</strong> {applied.join(" · ")}</p>}
+    {cards.some(card => !card.price) && <p className={styles.priceNotice} role="status">
+      Some prices are unavailable. <a href={catalogHref(filters)}>Retry prices</a>
+    </p>}
     {products.length ? <>
       <p className={styles.resultCount} role="status">{count} {count === 1 ? "product" : "products"}</p>
       <ul className={styles.grid}>
-        {products.map(product => <li key={product.id}>
-          <article>
-            <Link className={styles.productLink} aria-labelledby={`product-${product.id}`} href={catalogHref(filters, "/" + encodeURIComponent(product.handle))}>
+        {cards.map(({ product, price }) => <li key={product.id}>
+          <article className={styles.productCard}>
+            <Link className={styles.productLink} aria-labelledby={`product-${product.id}`} aria-describedby={`price-${product.id} source-${product.id}`} href={catalogHref(filters, "/" + encodeURIComponent(product.handle))}>
               <ProductImage handle={product.handle} />
-              <h2 id={`product-${product.id}`}>{product.title}</h2>
+              <div className={styles.cardInfo}>
+                <h2 id={`product-${product.id}`}>{product.title}</h2>
+                <p id={`price-${product.id}`} className={styles.cardPrice}>{price ?? "Price unavailable"}</p>
+              </div>
               <NavigationPending label="Loading product…" />
             </Link>
-            <p>{fulfillmentSource(product)}</p>
+            <p id={`source-${product.id}`} className={styles.cardSource}>{fulfillmentSource(product)}</p>
           </article>
         </li>)}
       </ul>
@@ -68,7 +81,7 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
       <h2>{emptyTitle}</h2>
       <p>{filters.q || filters.collection || filters.page > 1
         ? "Clear the filters or try a different search."
-        : "Check back when sample products are available."}</p>
+        : "Check back when products are available."}</p>
       {filters.q || filters.collection || filters.page > 1
         ? <Link href="/store">Browse all products</Link>
         : <a href={catalogHref(filters)}>Reload catalog</a>}

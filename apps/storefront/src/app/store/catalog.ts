@@ -19,6 +19,7 @@ type Collection = Pick<StoreCollection, "id" | "title" | "handle">
 const pageSize = 12
 const maxCollections = 100
 const listFields = "id,title,handle,description,metadata,collection.id,collection.handle,collection.title"
+const priceFields = ",variants.id,variants.title,*variants.calculated_price"
 const detailFields = listFields + ",material,length,width,height,variants.id,variants.title,variants.sku,variants.manage_inventory,variants.inventory_quantity,variants.options.value,*variants.calculated_price"
 
 async function storeRequest<T>(resource: string, params: Record<string, string>): Promise<T> {
@@ -52,17 +53,21 @@ export function catalogHref(filters: CatalogFilters, suffix = "", variant?: stri
 }
 
 export async function getCatalog(filters: CatalogFilters) {
-  const { collections } = await storeRequest<{ collections: Collection[] }>("collections", {
-    fields: "id,title,handle",
-    limit: String(maxCollections),
-    order: "title",
-  })
+  const [{ collections }, region] = await Promise.all([
+    storeRequest<{ collections: Collection[] }>("collections", {
+      fields: "id,title,handle",
+      limit: String(maxCollections),
+      order: "title",
+    }),
+    getDemoRegion().catch(() => null),
+  ])
   const collection = collections.find(item => item.handle === filters.collection)
   if (filters.collection && !collection) {
     return { collections, invalidCollection: true, products: [], count: 0, pageSize }
   }
   const { products, count } = await storeRequest<{ products: Product[]; count: number }>("products", {
-    fields: listFields,
+    fields: listFields + (region ? priceFields : ""),
+    ...(region && { region_id: region.id }),
     limit: String(pageSize),
     offset: String((filters.page - 1) * pageSize),
     order: "handle",
@@ -72,7 +77,7 @@ export async function getCatalog(filters: CatalogFilters) {
   return { collections, invalidCollection: false, products, count, pageSize }
 }
 
-export async function getProduct(handle: string) {
+async function getDemoRegion() {
   const { regions } = await storeRequest<{ regions: StoreRegion[] }>("regions", {
     fields: "id,currency_code,*countries",
     currency_code: "php",
@@ -80,7 +85,11 @@ export async function getProduct(handle: string) {
   const region = regions.find(item => item.currency_code === "php" &&
     item.countries?.some(country => country.iso_2 === "ph"))
   if (!region) throw new Error("The Philippine demo region is unavailable.")
+  return region
+}
 
+export async function getProduct(handle: string) {
+  const region = await getDemoRegion()
   const { products: [product] } = await storeRequest<{ products: Product[] }>("products", {
     handle,
     fields: detailFields,
@@ -97,6 +106,17 @@ export function demoPrice(variant: Variant) {
   return price?.currency_code === "php" && Number.isFinite(price.calculated_amount)
     ? peso.format(price.calculated_amount)
     : null
+}
+
+export function catalogPrice(product: Product) {
+  const variants = product.variants ?? []
+  const amounts = variants.flatMap(variant => {
+    const price = variant.calculated_price
+    return price?.currency_code === "php" && Number.isFinite(price.calculated_amount) ? [price.calculated_amount] : []
+  })
+  if (!amounts.length || amounts.length !== variants.length) return null
+  const lowest = amounts.reduce((minimum, amount) => Math.min(minimum, amount))
+  return `${amounts.length > 1 ? "From " : ""}${peso.format(lowest)}`
 }
 
 export function fulfillmentSource(product: Product) {
