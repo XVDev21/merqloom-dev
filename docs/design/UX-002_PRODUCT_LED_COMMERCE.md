@@ -45,7 +45,7 @@ Keep progressive enhancement. The previous route-wide streaming fallback hid com
 ## Review and rollout
 
 1. **Studio and shared visual foundations.** Deliver the new landing page, brand assets, shared shell conventions and a small set of state tokens. Verify this slice before carrying the system into commerce pages.
-2. **Browse and select.** Apply the approved system to catalog, product detail, search and filters. Keep data and route contracts and verify keyboard, no-JS, unavailability and selection behavior.
+2. **Browse and select.** Refine the Studio proof and apply the approved system to catalog, product detail, search and filters. Review the three pages together on phone and desktop. Keep data and route contracts and verify keyboard, no-JS, unavailability and selection behavior. The [slice 2 handoff](../handoffs/TERRA_UX-002_BROWSE_AND_SELECT.md) sets the owner’s visual review gate before checkout adoption.
 3. **Review and complete.** Apply the system to cart, checkout and confirmation and verify totals, form validation, retries and creation of the final order. Use the standards on future custom merchant surfaces while preserving native Admin.
 
 The concepts passed the four-width Playwright check, no-JS finish and menu checks and the controlled interaction lab. Design Taste still reported five findings on B, including the localized gradient, structural lines, outline treatments and low motion count. Re-check the actual implementation. Record any justified exceptions without claiming a clean inspector result. Visually compare production renders at 360, 390, 768, 1280 and 1440 px. Use the existing mobile lab conditions and compare changes with current evidence rather than judging performance from screenshots.
