@@ -1,0 +1,28 @@
+"use client"
+
+import Link from "next/link"
+import { useRef } from "react"
+import NavigationPending from "../store/navigation-pending"
+import styles from "../studio.module.css"
+
+export default function StudioMenu() {
+  const menu = useRef<HTMLDetailsElement>(null)
+  const close = () => { if (menu.current) menu.current.open = false }
+
+  return <details className={styles.mobileMenu} ref={menu} onKeyDown={event => {
+    if (event.key === "Escape" && menu.current?.open) {
+      close()
+      menu.current.querySelector("summary")?.focus()
+    }
+  }}>
+    <summary>Menu</summary>
+    <nav aria-label="Mobile">
+      <a href="#showcase" onClick={close}>Storefront</a>
+      <a href="#operations" onClick={close}>Operations</a>
+      <a href="#questions" onClick={close}>Questions</a>
+      <Link className={styles.menuStore} href="/store" prefetch={false}>
+        Try the demo store<NavigationPending label="Loading the store…" />
+      </Link>
+    </nav>
+  </details>
+}

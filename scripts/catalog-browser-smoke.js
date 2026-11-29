@@ -1,6 +1,6 @@
 async page => {
-  const base = "http://127.0.0.1:18000"
-  const screens = "docs/verification/screens/ux001"
+  const base = new URL(page.url()).origin
+  const screens = ".playwright-cli"
   const check = (value, message) => { if (!value) throw new Error(message) }
   const catalog = () => page.getByRole("heading", { name: "Demo catalog" })
   const search = () => page.getByRole("searchbox", { name: "Search products" })
@@ -56,13 +56,46 @@ async page => {
   await page.getByRole("link", { name: "Natural" }).focus()
   await page.keyboard.press("Tab")
   check(await focused(walnut), "Walnut must receive visible keyboard focus")
-  await page.keyboard.press("Enter")
+  const finishRoute = "**/store/desk-tray**"
+  const finish = new URL(await walnut.getAttribute("href"), base).searchParams.get("variant")
+  let releaseFinish
+  const held = new Promise(resolve => { releaseFinish = resolve })
+  const holdFinish = async route => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get("variant") === finish && route.request().headers().rsc === "1") await held
+    await route.continue()
+  }
+  const buttonBefore = await walnut.boundingBox()
+  await page.route(finishRoute, holdFinish)
+  try {
+    await page.keyboard.press("Enter")
+    const status = page.getByText("Loading finish…", { exact: true })
+    await status.waitFor({ state: "attached" })
+    await page.screenshot({ path: screens + "/variant-pending.jpg", type: "jpeg", quality: 72, fullPage: true })
+    check(await status.evaluate(el => getComputedStyle(el).clipPath !== "none"), "Pending text is visible next to the finish")
+    const ring = await page.locator("article figure").evaluate(el => {
+      const style = getComputedStyle(el, "::after")
+      return { visible: style.content !== "none", motion: style.animationName }
+    })
+    check(ring.visible && ring.motion === "none", "The product image needs a static pending ring with reduced motion")
+    const buttonPending = await walnut.boundingBox()
+    check(buttonPending.width === buttonBefore.width && buttonPending.height === buttonBefore.height,
+      "The finish button changed size while pending")
+    check(await focused(walnut), "The finish lost keyboard focus while pending")
+    check(await page.getByRole("link", { name: "Natural", exact: true }).getAttribute("aria-current") === "true",
+      "The selected finish changed before the response")
+  } finally {
+    releaseFinish()
+    await page.unrouteAll({ behavior: "wait" })
+  }
   await page.waitForURL(url => url.searchParams.has("variant"))
   const walnutUrl = page.url()
   await walnut.and(page.locator("[aria-current=true]")).waitFor()
   await page.getByText(/PHP\s520\.00/).waitFor()
   await page.getByText(/available in the demo/).waitFor()
   await waitImage(alt(/Walnut-finish desk tray/))
+  check(await page.locator("article figure").evaluate(el => getComputedStyle(el, "::after").content === "none"),
+    "The finish ring remained after navigation completed")
   await page.reload()
   await page.getByText(/PHP\s520\.00/).waitFor()
   await page.goBack()
@@ -96,7 +129,7 @@ async page => {
   await page.getByRole("link", { name: "Browse the catalog" }).click()
   await catalog().waitFor()
   await page.getByRole("link", { name: "Merqloom Studio" }).click()
-  await page.getByRole("heading", { name: "From storefront to fulfillment." }).waitFor()
+  await page.getByRole("heading", { name: "Every order. In view." }).waitFor()
 
   for (const width of [360, 390, 768, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 })
@@ -121,5 +154,5 @@ async page => {
   await waitImage(alt(/canvas organizer pouch/))
   await page.screenshot({ path: screens + "/pouch-390.jpg", type: "jpeg", quality: 72, fullPage: true })
 
-  return "Store round trip, keyboard search and variant, URL restoration, invalid and unavailable states, alt text and reflow at five widths passed"
+  return "Store round trip, keyboard search, stable variant loading, URL restoration, invalid and unavailable states, alt text and reflow at five widths passed"
 }

@@ -52,7 +52,7 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
       {product.collection && <Link href={catalogHref({ q: "", collection: product.collection.handle, page: 1 })}>{product.collection.title}</Link>}
     </div>
     <article className={styles.detail}>
-      <figure>
+      <figure className={styles.detailMedia}>
         <ProductImage handle={product.handle} sku={selected?.sku} detail />
       </figure>
       <div className={styles.specs}>
@@ -66,12 +66,15 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
         {variants.length > 0 && <div className={styles.selection}>
           <h2 id="finish-options">Choose a finish</h2>
           <div className={styles.variants} role="group" aria-labelledby="finish-options">
-            {variants.map((variant, index) => <Link key={variant.id}
-              href={catalogHref(filters, suffix, variant.id)} scroll={false} prefetch={false}
-              aria-current={selected?.id === variant.id ? "true" : undefined}>
-              {variant.options?.[0]?.value ?? variant.title ?? `Finish ${index + 1}`}
-              <NavigationPending label="Loading finish…" />
-            </Link>)}
+            {variants.map((variant, index) => {
+              const label = variant.options?.[0]?.value ?? variant.title ?? `Finish ${index + 1}`
+              return <Link key={variant.id}
+                href={catalogHref(filters, suffix, variant.id)} scroll={false} prefetch={false}
+                aria-label={label} aria-current={selected?.id === variant.id ? "true" : undefined}>
+                {label}
+                <NavigationPending label="Loading finish…" />
+              </Link>
+            })}
           </div>
         </div>}
         {selected ? <div className={styles.stock} role="status">
