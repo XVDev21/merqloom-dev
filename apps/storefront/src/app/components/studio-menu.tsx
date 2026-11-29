@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { useRef } from "react"
+import NavigationPending from "../store/navigation-pending"
 import styles from "../studio.module.css"
 
 export default function StudioMenu() {
@@ -19,7 +20,9 @@ export default function StudioMenu() {
       <a href="#showcase" onClick={close}>Storefront</a>
       <a href="#operations" onClick={close}>Operations</a>
       <a href="#questions" onClick={close}>Questions</a>
-      <Link href="/store" onClick={close}>Try the demo store</Link>
+      <Link className={styles.menuStore} href="/store" prefetch={false}>
+        Try the demo store<NavigationPending label="Loading the store…" />
+      </Link>
     </nav>
   </details>
 }

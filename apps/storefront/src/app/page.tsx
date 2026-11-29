@@ -44,7 +44,7 @@ export default function Studio() {
             <h1>Every order.<br />In view.</h1>
             <p className={styles.lead}>Give shoppers a clear path to checkout and merchants a clear view of what happens next.</p>
             <div className={styles.actions}><StoreAction /><a className={styles.quiet} href="#operations">See an order</a></div>
-            <p className={styles.entryNotice}>Fictional products. No charges or deliveries.</p>
+            <p className={styles.entryNotice}>Demo orders only. No charges or deliveries.</p>
           </div>
           <div>
             <div className={styles.proofFrame}>

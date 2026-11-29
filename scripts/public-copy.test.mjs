@@ -12,7 +12,7 @@ test('Studio directs visitors to the demo and retires the public roadmap', async
   assert.equal(response.status, 200)
   assert.match(html, /Every order/)
   assert.match(html, /Try the demo store/)
-  assert.match(html, /Fictional products\. No charges or deliveries\./)
+  assert.match(html, /Demo orders only\. No charges or deliveries\./)
   assert.match(html, /Merchant fulfillment/)
   assert.match(html, /Recorded preview/)
   assert.match(html, /PHP 460/)

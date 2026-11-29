@@ -1,5 +1,6 @@
 .studio {
   --gutter: clamp(20px, 5vw, 80px);
+  --header-height: 70px;
   --muted: #465b55;
   --dark-muted: #c1d9ce;
   --edge: #cbdad3;
@@ -7,7 +8,7 @@
   color: var(--ink);
   font: 1rem/1.55 var(--font-brand);
 }
-.studio main { max-width: none; margin: 0; padding: 0; }
+.studio main { max-width: none; margin: 0; padding: 0; scroll-margin-top: var(--header-height); }
 .studio h1, .studio h2, .studio h3 { margin: 0; font-family: var(--font-brand); font-weight: 750; letter-spacing: -.058em; line-height: 1.03; }
 .studio h1 { font-size: clamp(3rem, 5.85vw, 6.4rem); }
 .studio h2 { font-size: clamp(2.25rem, 4.7vw, 4.75rem); }
@@ -36,6 +37,8 @@
 .mobileMenu[open] summary::after { content: "−"; }
 .mobileMenu nav { position: absolute; right: 0; top: 58px; width: min(288px, 90vw); display: grid; gap: 4px; padding: 14px; border: 1px solid var(--edge); border-radius: 12px; background: #fff; color: var(--brand-forest); box-shadow: 0 14px 36px #0b242126; }
 .mobileMenu nav a { display: flex; align-items: center; min-height: 44px; padding: 10px; }
+.mobileMenu .menuStore { flex-direction: column; align-items: flex-start; }
+.mobileMenu .menuStore [role="status"] { display: block; min-height: 1rem; margin: 0; font-size: .75rem; line-height: 1rem; }
 .mobileMenu nav a:hover { background: var(--brand-mist); }
 .mobileMenu nav a:focus-visible { outline-color: var(--brand-emerald); }
 .hero, .closing { background: var(--brand-forest); color: #fff; }
@@ -119,6 +122,10 @@
   .studio .hero h1 { font-size: clamp(2.84rem, 7vw, 5.1rem); }
 }
 @media (max-width: 650px) {
+  .studio { --header-height: 58px; }
+  /* Native fragment links leave the disclosure open when JavaScript is unavailable. */
+  .studio:has(.mobileMenu[open]) .block,
+  .studio:has(.mobileMenu[open]) .operations { scroll-margin-top: calc(var(--header-height) + 15rem); }
   .desktopNav, .headAction { display: none; }
   .mobileMenu { display: block; }
   .headInner { min-height: 58px; }

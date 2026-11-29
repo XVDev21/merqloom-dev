@@ -4,7 +4,7 @@
 
 ## Design and claim decisions
 
-The assumed visitor is an independent merchant or evaluator deciding whether one demo connects shopping and order handling; the alternative is inspecting disconnected examples. This is an audience assumption, not a measured conversion result. Direction B's headline, forest and mint palette, compact masthead, live Store action, recorded fulfillment, asymmetric product and receipt panels, FAQ and closing follow the [approved captures](../design/UX-002_PRODUCT_LED_COMMERCE.md). The entry says products are fictional and no charge or delivery occurs. The public proof shows the same accepted PHP 460 Natural-tray test order in Store and authorized manual Admin fulfillment. It does not suggest public Admin access, live payment, actual delivery or supplier ordering.
+The assumed visitor is an independent merchant or evaluator deciding whether one demo connects shopping and order handling; the alternative is inspecting disconnected examples. This is an audience assumption, not a measured conversion result. Direction B's headline, forest and mint palette, compact masthead, live Store action, recorded fulfillment, asymmetric product and receipt panels, FAQ and closing follow the [approved captures](../design/UX-002_PRODUCT_LED_COMMERCE.md). The entry says demo orders only, with no charges or deliveries; the Store still identifies products as fictional. The public proof shows the same accepted PHP 460 Natural-tray test order in Store and authorized manual Admin fulfillment. It does not suggest public Admin access, live payment, actual delivery or supplier ordering.
 
 The fulfillment crop is from [MQ-105 Admin evidence](screens/mq105-admin-shipped.png), first 740 × 218 pixels; the receipt crop is from the same order's [390 px confirmation](screens/mq105-confirmation-390.png), rectangle x=18, y=238, 354 × 304. Browser screenshots exported those unaltered visible regions; the published files contain no tracking row, contact or address, staff identity, old navigation or implementation labels. Both are identified as recorded examples. The finish selector uses the accepted catalog illustrations and historic PHP 450 / PHP 520 fixture prices, identified as recorded; its product link leads to current Store data. The pouch remains browse-only. The tray-and-pouch concept image is explicitly labeled a concept visualization.
 
@@ -12,7 +12,7 @@ The approved woven M is implemented as two clipped strokes in a shared wordmark;
 
 ## Production screenshots and interaction review
 
-Full-page captures are from production builds, at 360/390 × 640 and 768/1280/1440 × 900. Each after capture was taken after the below-fold concept image loaded. All five pairs were reviewed against the approved desktop and phone direction for heading, CTA, proof, rhythm and narrow layout.
+Full-page captures below are from the initial implementation's production builds, at 360/390 × 640 and 768/1280/1440 × 900. Each after capture was taken after the below-fold concept image loaded. All five pairs were reviewed against the approved desktop and phone direction for heading, CTA, proof, rhythm and narrow layout. The subsequent mobile review captures are linked in the follow-up below.
 
 | Width | Before | After |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ On the isolated runtime, a fictional Walnut tray order was placed with JavaScrip
 
 ## Mobile lab
 
-Three cold samples used the [UX-001 method](UX-001.md#mobile-lab-comparison): 390 × 844, 4× CPU slowdown, 150 ms latency, 200,000 bytes/s down and 93,750 bytes/s up, measured 3 seconds after load. The before and after Studio builds ran on the same host and port. [Raw samples](UX-002-STUDIO-mobile-lab.json) are preserved. Studio median LCP was **460 → 532 ms**, CLS **0 → 0.00221**, and transfer **153,435 → 244,549 bytes**; the LCP element changed from paragraph to recorded proof image. This is a small loopback lab comparison, not field performance or an MQ-301 budget. The extra font and actual proof contribute to the added transfer; no performance claim is made.
+Three cold samples used the [UX-001 method](UX-001.md#mobile-lab-comparison): 390 × 844, 4× CPU slowdown, 150 ms latency, 200,000 bytes/s down and 93,750 bytes/s up, measured 3 seconds after load. The before and initial implementation builds ran on the same host and port. [Raw samples](UX-002-STUDIO-mobile-lab.json) are preserved. Studio median LCP was **460 → 532 ms**, CLS **0 → 0.00221**, and transfer **153,435 → 244,549 bytes**; the LCP element changed from paragraph to recorded proof image. The follow-up below changes the mobile menu, scroll offsets and a short sentence; it did not repeat this lab. This is a small loopback lab comparison, not field performance or an MQ-301 budget. The extra font and actual proof contribute to the added transfer; no performance claim is made.
 
 ## Skills, conflicts and checks
 
@@ -55,3 +55,22 @@ The first baseline build failed because the prior workspace installation lacked 
 ## Remaining limits
 
 The recorded proof is historical and the preview prices are labeled accordingly; current commerce values are supplied only by the Store. The 360 px screenshot's native Admin text is small, with its key information repeated in text. The visual-inspector exceptions and the measured lab increase above need Sol's review. Store catalog, product, cart and checkout adoption is a later slice. MQ-203 remains on hold; real payments, actual shipping and supplier workflows were not changed.
+
+## Sol review follow-up · November 29
+
+Sol reviewed `627e73d755ceb7002af65a70f81348c4bc27cae7` on [PR #24](https://github.com/XVDev21/merqloom-dev/pull/24). The shared checkout and live PR head matched that SHA before editing. A focused production-build browser regression reproduced the findings at 320 and 390 px: after either the header brand or skip link, the heading began at y=51 while the sticky header ended at y=58; keyboard activation of the mobile Store link closed the menu, moved focus to `BODY` and showed no pending status. A no-JavaScript menu fragment also left the destination heading behind the open menu. The new copy assertion failed at that reviewed head.
+
+The main fragment now reserves the responsive header height. When a mobile disclosure remains open, its fragment destinations reserve room for the menu, so the three native links remain readable without JavaScript. The Store link stays in the open menu while the real request is pending and uses the existing link-status component in a reserved line. This preserves the focused link and visible focus ring without changing link or menu geometry; successful navigation replaces the page normally. The hero now reads **“Demo orders only. No charges or deliveries.”** No Store transaction or supplier behavior changed.
+
+The same `playwright-cli` regression, `scripts/ux002-mobile-review.js`, passed on the corrected production build. At both widths the heading started at y=109 below the header's y=58 bottom for brand and skip; all three no-JavaScript menu destinations were readable. During a held Store request the menu remained open, the link retained visible keyboard focus, “Loading the store…” appeared, and the menu and link dimensions and position did not change. Keyboard fragment navigation focused its destination, and the delayed request then reached the disposable Store. Captures use no customer data:
+
+| Case | Before | After |
+| --- | --- | --- |
+| Brand at 320 | [before](screens/ux002-studio/review-before-brand-320.jpg) | [after](screens/ux002-studio/review-after-brand-320.jpg) |
+| Brand at 390 | [before](screens/ux002-studio/review-before-brand-390.jpg) | [after](screens/ux002-studio/review-after-brand-390.jpg) |
+| Keyboard pending at 320 | [before](screens/ux002-studio/review-before-pending-320.jpg) | [after](screens/ux002-studio/review-after-pending-320.jpg) |
+| Keyboard pending at 390 | [before](screens/ux002-studio/review-before-pending-390.jpg) | [after](screens/ux002-studio/review-after-pending-390.jpg) |
+| No-JavaScript destination at 320 | [before](screens/ux002-studio/review-before-nojs-320.jpg) | [after](screens/ux002-studio/review-after-nojs-320.jpg) |
+| No-JavaScript destination at 390 | [before](screens/ux002-studio/review-before-nojs-390.jpg) | [after](screens/ux002-studio/review-after-nojs-390.jpg) |
+
+The public-copy test passed 2/2 and the existing Studio and catalog Playwright smokes passed using the disposable endpoints; the Studio capture path was changed only in the ignored test copy to preserve the initial evidence. The adaptive comprehensive gate passed `pnpm lint`, `pnpm typecheck`, `pnpm build`, the regression script syntax check, Markdown links and `git diff --check` (each exit 0). The mobile production visual inspector exited 1 for the same approved caption, gradient, FAQ lines and outlined-box exceptions; it reported no overflow, broken images, low-contrast text or console errors at 320 and 390 px. The source taste lint retained the earlier three exceptions and nine outlined-box warnings. The same isolated PostgreSQL/Redis volumes and host production apps described above were restarted for read-only navigation. The earlier no-JavaScript order and integration evidence remain applicable to unchanged commerce code; the final [PR checks](https://github.com/XVDev21/merqloom-dev/pull/24/checks) separately rerun Foundation and Compose. The checks cover Chromium at the stated sizes; they are not a full accessibility certification.
