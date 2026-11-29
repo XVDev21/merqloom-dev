@@ -129,3 +129,7 @@ The owner approved moving to the next design task. Sol releases [Browse and sele
 ## UX-002 Browse and select · November 29
 
 Terra prepared the connected Studio, catalog and product walkthrough for independent rendered review on [PR #26](https://github.com/XVDev21/merqloom-dev/pull/26). The [verification record](../verification/UX-002-BROWSE.md) contains the desktop and phone comparison, interaction checks, mobile lab and limits. Status: IN_REVIEW; Sol owns review and merge. Cart, checkout, confirmation and MQ-203 remain separate.
+
+## UX-002 Browse acceptance and design refresh proposal · November 29
+
+The owner asked Sol to merge the browsing baseline and lead a more expressive design pass. Sol merged [PR #26](https://github.com/XVDev21/merqloom-dev/pull/26) after the final checks recorded in the [acceptance evidence](../verification/UX-002-BROWSE.md#sol-acceptance-and-merge). The [rendered proposal](../design/UX-002_DESIGN_REFRESH.md) and [draft handoff](../handoffs/TERRA_UX-002_DESIGN_REFRESH.md) await owner review before live redesign work starts.

@@ -105,7 +105,7 @@ Owner Terra. Reviewer Sol. Status ACCEPTED on merge of [PR #22](https://github.c
 
 ## UX-002: Shared frontend design and brand
 
-Owner Terra. Reviewer Sol. Dependencies UX-001 accepted and [Direction B approved](../design/UX-002_PRODUCT_LED_COMMERCE.md). Studio, brand and shared foundations are ACCEPTED on merge of [PR #24](https://github.com/XVDev21/merqloom-dev/pull/24). See the [slice 1 acceptance](../verification/UX-002-STUDIO.md#sol-acceptance-and-merge). Studio refinement, catalog and product details are IN_REVIEW for the [Browse and select handoff](../handoffs/TERRA_UX-002_BROWSE_AND_SELECT.md); see the [verification record](../verification/UX-002-BROWSE.md). Cart, checkout and confirmation await the owner’s review of the connected walkthrough. Coordinate mobile lab evidence with MQ-301 and include accepted visual work in MQ-302 as capacity permits. MQ-203 remains on hold.
+Sol leads design and acceptance. Terra implements released slices. Studio foundations are ACCEPTED on merge of [PR #24](https://github.com/XVDev21/merqloom-dev/pull/24). Browse and Select is ACCEPTED as the baseline on merge of [PR #26](https://github.com/XVDev21/merqloom-dev/pull/26), with [verification](../verification/UX-002-BROWSE.md#sol-acceptance-and-merge). The [design refresh proposal](../design/UX-002_DESIGN_REFRESH.md) and [draft handoff](../handoffs/TERRA_UX-002_DESIGN_REFRESH.md) await owner approval. Cart, checkout and confirmation follow the next rendered review. Coordinate mobile lab evidence with MQ-301 and include accepted visual work in MQ-302 as capacity permits. MQ-203 remains on hold.
 
 ## ENG-001: Global engineering-excellence skill assessment
 
