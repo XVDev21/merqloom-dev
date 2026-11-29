@@ -111,6 +111,10 @@ Owner Terra. Reviewer Sol. Dependencies UX-001 accepted and [Direction B approve
 
 Owner: Sol. Status: PLANNED. Separate assessment and approval after the MVP or a second project pilot. Compare a narrow decision workflow with current adaptive verification and specialized skills using behavioral evaluations. Report decision quality and context cost before proposing a global skill, global instructions, or runner changes.
 
+## UX-003: Demo catalog and motion
+
+Owner Terra. Design and acceptance Sol. Depends on the accepted Browse and Select baseline from [PR #26](https://github.com/XVDev21/merqloom-dev/pull/26). READY on publication of the [catalog and motion handoff](../handoffs/TERRA_UX-003_DEMO_CATALOG_AND_MOTION.md) on `main`. The slice adds four opt-in demo products, one Desk Tray 3D proof and a bounded motion pass. Sol reviews the rendered result and coordinates the demo data rollout. The complete redesign and MQ-203 await separate release.
+
 ## Daily schedule
 
 Day 1, November 23: MQ-001/002 discovery and architecture.

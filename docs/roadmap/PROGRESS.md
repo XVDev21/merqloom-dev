@@ -8,6 +8,8 @@ December 4–7 · Accessibility, security, reproducibility, release candidate de
 
 The calendar is a target. Only verified, reviewed and pushed changes advance a gate.
 
+**Current release · UX-003 demo catalog and motion.** The owner requested a larger demo assortment and a focused motion pass before the full redesign. Sol releases [UX-003 to Terra](../handoffs/TERRA_UX-003_DEMO_CATALOG_AND_MOTION.md) on publication on `main`. The scope includes four opt-in demo products, original images, a Desk Tray 3D proof and selected Studio and Store motion. The [broader design proposal](https://github.com/XVDev21/merqloom-dev/pull/27) awaits separate review.
+
 Astra accepted M0 on main at `9ed5bd57a4901bd2ebd8cdf3c3c83770e700362d`. [CI](https://github.com/XVDev21/merqloom-dev/actions/runs/45011973691) passed. The handoff documentation commit releases MQ-101. Sol begins on feat/MQ-101-studio and opens the first implementation PR for Astra. M1 target November 29.
 
 ## MQ-101 · Studio review
