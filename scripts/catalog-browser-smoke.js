@@ -2,7 +2,7 @@ async page => {
   const base = new URL(page.url()).origin
   const screens = ".playwright-cli"
   const check = (value, message) => { if (!value) throw new Error(message) }
-  const catalog = () => page.getByRole("heading", { name: "Demo catalog" })
+  const catalog = () => page.getByRole("heading", { name: "Desk accessories" })
   const search = () => page.getByRole("searchbox", { name: "Search products" })
   const collection = () => page.getByLabel("Collection")
   const focused = locator => locator.evaluate(el => {

@@ -53,22 +53,14 @@ export default function Studio() {
                 <Image src="/studio/recorded-fulfillment.png" alt="Recorded merchant fulfillment showing one Natural tray marked shipped from Demo warehouse." width={740} height={218} unoptimized priority />
               </figure>
               <div className={styles.orderEvidence}>
+                <div><small>Recorded fulfillment</small><strong>Shipped · 1 Natural tray</strong><span>Demo warehouse</span></div>
                 <div><small>Test order total</small><strong>PHP 460</strong></div>
-                <div><small>Marked shipped in Admin</small><strong>1 Natural tray</strong></div>
               </div>
             </div>
             <p className={styles.caption}>Same test order in the Store and in merchant fulfillment.</p>
           </div>
         </div>
       </section>
-
-      <div className={styles.proofStrip}>
-        <ul className={styles.wrap}>
-          <li><strong>Storefront</strong><span>Catalog, finishes and stock</span></li>
-          <li><strong>Checkout</strong><span>Review item and shipping totals</span></li>
-          <li><strong>Fulfillment</strong><span>Work the order in merchant Admin</span></li>
-        </ul>
-      </div>
 
       <section className={styles.block} id="showcase" tabIndex={-1}>
         <div className={styles.wrap}>

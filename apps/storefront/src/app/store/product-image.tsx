@@ -27,7 +27,7 @@ export default function ProductImage({ handle, sku, detail = false }: {
     alt={media.alt}
     width={960}
     height={720}
-    sizes="(max-width: 650px) 95vw, (max-width: 1200px) 47vw, 620px"
+    sizes={detail ? "(max-width: 650px) 95vw, (max-width: 1200px) 47vw, 620px" : "(max-width: 650px) 46vw, (max-width: 1200px) 47vw, 620px"}
     loading={detail ? "eager" : "lazy"}
   />
 }

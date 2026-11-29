@@ -125,3 +125,7 @@ Terra implemented the Studio, approved brand assets and shared visual foundation
 The owner accepted the Studio foundation and finish loader. Sol merged [PR #24](https://github.com/XVDev21/merqloom-dev/pull/24) after the exact-head local and hosted checks in the [acceptance record](../verification/UX-002-STUDIO.md#sol-acceptance-and-merge). The shared checkout was fast-forwarded to the verified merge.
 
 The owner approved moving to the next design task. Sol releases [Browse and select to Terra](../handoffs/TERRA_UX-002_BROWSE_AND_SELECT.md) upon publication on `main`. The deliverable connects the refined Studio, catalog and product pages in one desktop and phone review. The checkout design and MQ-203 remain on hold.
+
+## UX-002 Browse and select · November 29
+
+Terra prepared the connected Studio, catalog and product walkthrough for independent rendered review. The [verification record](../verification/UX-002-BROWSE.md) contains the desktop and phone comparison, interaction checks, mobile lab and limits. Status: IN_REVIEW; Sol owns review and merge. Cart, checkout, confirmation and MQ-203 remain separate.
