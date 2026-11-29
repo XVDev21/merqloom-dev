@@ -128,4 +128,4 @@ The owner approved moving to the next design task. Sol releases [Browse and sele
 
 ## UX-002 Browse and select · November 29
 
-Terra prepared the connected Studio, catalog and product walkthrough for independent rendered review. The [verification record](../verification/UX-002-BROWSE.md) contains the desktop and phone comparison, interaction checks, mobile lab and limits. Status: IN_REVIEW; Sol owns review and merge. Cart, checkout, confirmation and MQ-203 remain separate.
+Terra prepared the connected Studio, catalog and product walkthrough for independent rendered review on [PR #26](https://github.com/XVDev21/merqloom-dev/pull/26). The [verification record](../verification/UX-002-BROWSE.md) contains the desktop and phone comparison, interaction checks, mobile lab and limits. Status: IN_REVIEW; Sol owns review and merge. Cart, checkout, confirmation and MQ-203 remain separate.
