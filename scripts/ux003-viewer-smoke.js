@@ -1,5 +1,5 @@
 async page => {
-  const base = 'http://127.0.0.1:18063/'
+  const base = new URL('/review/desk-tray-3d/index.html', page.url()).href
   const check = (value, message) => { if (!value) throw new Error(message) }
   const requests = []
   page.on('request', request => { if (/entry\.js|viewer\.bundle\.js|desk-tray\.glb/.test(request.url())) requests.push(request.url()) })

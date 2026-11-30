@@ -29,6 +29,8 @@ Open Studio at http://127.0.0.1:18000, Store at http://127.0.0.1:18000/store, an
 docker compose exec backend pnpm --dir apps/backend exec medusa user --invite --email merchant@example.test
 ```
 
+Open the [Desk Tray 3D study](http://localhost:18000/review/desk-tray-3d/index.html) on the storefront's existing port. Development Compose mounts the study read-only. If an existing storefront container predates that mount, apply the current Compose configuration with `docker compose -p merqloom-dev up -d --no-deps --no-build --wait storefront`.
+
 ## Optional host app workflow and backout
 
 To keep the same database and Redis volumes while using host app processes, stop only the app containers first, then start the data services. Use Node 22.23.4 and pnpm 10.11.1 on the host. The optional tool installation below remains inside the ignored checkout directory.
@@ -56,6 +58,8 @@ Build the independent images with `docker build --target backend-runtime -t merq
 Provide backend `DATABASE_URL`, `REDIS_URL`, `STORE_CORS`, `ADMIN_CORS`, `AUTH_CORS`, `JWT_SECRET`, `COOKIE_SECRET`, and `AUTH_MFA_ENCRYPTION_KEY` at runtime. Provide storefront `MEDUSA_BACKEND_URL`, `MERQLOOM_REDIS_URL`, and `MEDUSA_PUBLISHABLE_KEY` at runtime. `PORT` selects the listener port in either image (defaults: backend 9000, storefront 8000). The runtime must supply reachable backing services and browser-facing allowed origins; it must keep secrets out of image layers and logs. Registry publication, deployment and cloud secret handling are separate work.
 
 ## Disposable integration verification
+
+Use hosted Foundation and Compose for the fixed-loopback integration suite. The loopback setup below applies to a disposable runner. Local container-internal checks keep their test ports unpublished and use verified synthetic data.
 
 `pnpm test` and checkout browser journeys create demo orders and reserve inventory. Run them only in an explicitly disposable checkout and Compose project with separate volumes, never against a demo database you want to keep. Select a distinct `COMPOSE_PROJECT_NAME` and any necessary `COMPOSE_FILE` overrides before starting it; choose free loopback ports. Configure that checkout's ignored backend `.env` with the selected PostgreSQL and Redis host ports, run `scripts/store-env.sh` against that same project, and ensure the app test endpoints on ports 19000 and 18000 are the disposable apps. Foundation uses a fresh disposable runner and retains `pnpm test` as its test entry point.
 
