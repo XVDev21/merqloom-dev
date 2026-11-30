@@ -17,6 +17,7 @@ test('Studio directs visitors to the demo and retires the public roadmap', async
   assert.match(html, /Recorded preview/)
   assert.match(html, /PHP 460/)
   assert.match(html, /Desk tray finish/)
+  assert.match(html, /place a test order for available items/)
   assert.doesNotMatch(html, /href="\/roadmap"|in development|December 7|Next\.js|Medusa/i)
   const redirect = await fetch(origin + '/roadmap', {redirect:'manual'})
   assert.equal(redirect.status, 308)

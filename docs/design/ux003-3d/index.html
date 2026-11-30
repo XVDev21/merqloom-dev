@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Desk Tray · 3D review | Merqloom</title>
+  <link rel="stylesheet" href="review.css">
+  <script>document.documentElement.classList.add("js")</script>
+</head>
+<body>
+  <main>
+    <a href="http://localhost:18000/store/desk-tray">← Live Desk Tray</a>
+    <header><p>Merqloom · review prototype</p><h1>See the tray from another angle.</h1><p>This isolated study compares static product renders with an optional interactive model. The live Store remains unchanged.</p></header>
+    <div class="layout">
+      <section aria-label="Desk Tray visual">
+        <div class="stage" id="stage">
+          <img id="poster-natural" src="tray-natural-angle.webp" width="960" height="720" alt="Product render of the Natural birch tray, showing its shallow open rim">
+          <img id="poster-walnut" src="tray-walnut-angle.webp" width="960" height="720" alt="Product render of the Walnut-finish tray, showing its shallow open rim">
+        </div>
+        <p class="caption">Product render · 240 × 160 × 25 mm</p>
+        <div class="viewerControls" id="viewer-controls">
+          <div class="finish" role="group" aria-label="Finish">
+            <input type="radio" id="finish-natural" name="finish" value="natural" checked><label for="finish-natural">Natural</label>
+            <input type="radio" id="finish-walnut" name="finish" value="walnut"><label for="finish-walnut">Walnut</label>
+          </div>
+          <button type="button" class="primary" id="activate" onclick="if(this.getAttribute('aria-disabled')!=='true'){this.setAttribute('aria-disabled','true');document.querySelector('#status').textContent='Loading 3D view…';import('./entry.js').then(m=>m.activate()).catch(()=>{this.removeAttribute('aria-disabled');document.querySelector('#status').textContent='3D view unavailable. Use the static angles below.'})}">View in 3D</button>
+          <div class="cameraControls" id="camera-controls" hidden aria-label="3D view controls">
+            <button type="button" data-move="left" aria-label="Rotate left">←</button>
+            <button type="button" data-move="right" aria-label="Rotate right">→</button>
+            <button type="button" data-move="up" aria-label="Tilt up">↑</button>
+            <button type="button" data-move="down" aria-label="Tilt down">↓</button>
+            <button type="button" id="reset">Reset view</button>
+            <button type="button" id="close">Close 3D</button>
+          </div>
+          <p id="status" role="status" aria-live="polite"></p>
+          <p id="instructions" hidden>Drag or use arrow keys to inspect. Use Reset view to return to the starting angle.</p>
+        </div>
+      </section>
+      <aside>
+        <h2>Desk tray</h2>
+        <p>Inspect the rim, depth and two finishes on one model.</p>
+        <dl><div><dt>Natural</dt><dd>PHP 450</dd></div><div><dt>Walnut</dt><dd>PHP 520</dd></div><div><dt>Dimensions</dt><dd>240 × 160 × 25 mm</dd></div><div><dt>Material</dt><dd>Birch</dd></div></dl>
+        <p class="caption">Recorded demo prices; see the live Store for current values. Demo orders only. No charges or deliveries.</p>
+      </aside>
+    </div>
+    <details>
+      <summary>Compare static angles</summary>
+      <p>These views work without 3D or JavaScript.</p>
+      <div class="staticViews">
+        <figure><img src="tray-natural-side.webp" width="960" height="720" loading="lazy" alt="Side view of the Natural birch tray"><figcaption>Natural · side</figcaption></figure>
+        <figure><img src="tray-walnut-angle.webp" width="960" height="720" loading="lazy" alt="Angled view of the Walnut-finish tray"><figcaption>Walnut · angled</figcaption></figure>
+        <figure><img src="tray-walnut-side.webp" width="960" height="720" loading="lazy" alt="Side view of the Walnut-finish tray"><figcaption>Walnut · side</figcaption></figure>
+      </div>
+    </details>
+  </main>
+</body>
+</html>

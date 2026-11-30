@@ -68,3 +68,20 @@ MERQLOOM_TEST_DISPOSABLE=yes node scripts/mq106-compose-smoke.mjs
 ```
 
 The first command above writes only an ignored file. The smoke has its own project and endpoint guard. Run browser checks against the same disposable stack. For a clean replay, create another disposable project and volumes; removing a project's volumes permanently deletes its orders, products and accounts, so verify ownership before any removal.
+
+## Optional UX-003 workspace fixtures
+
+After Sol accepts the UX-003 change and authorizes the retained-demo rollout, an operator may add the four workspace products incrementally. They are never created by startup or migrations. First inspect the Compose project, database/Redis volumes and app endpoints as above, and identify the native Store ID of the intended **demo** database. For the standard local project, this read-only query lists the seeded Store:
+
+```bash
+docker compose -p merqloom-dev exec -T postgres psql -U merqloom -d merqloom -c "select id, name from store where deleted_at is null;"
+```
+
+Confirm that ID belongs to the intended synthetic demo, then supply it explicitly; replace the placeholder rather than copying it literally:
+
+```bash
+ux003_target_store=store_REPLACE_WITH_VERIFIED_DEMO_STORE_ID
+docker compose -p merqloom-dev exec -e UX003_DEMO_STORE_ID="$ux003_target_store" -e UX003_CONFIRM=workspace-essentials backend pnpm --dir apps/backend exec medusa exec ./src/scripts/ux003-demo-catalog.ts
+```
+
+The command checks the declared Store against the accepted synthetic tray and pouch, Philippine PHP region, linked channel, Demo warehouse and tray shipping profile. It preflights collection handles, product handles, variant SKUs and inventory ownership before writes and rejects collisions. An advisory lock prevents overlapping runs of this command. A completed replay leaves existing products, prices and stock untouched. If interrupted, rerun **only this command** against the same verified target: owned products with an unfinished stock marker are completed only when no current or deleted inventory level exists. Deleted levels and completed stock are never replenished automatically. Conflicting, deleted, renamed or unowned fixture records require operator review; do not overwrite them or rerun the initial seed. The confirmation and Store ID are operator checks, not authorization to use production data.

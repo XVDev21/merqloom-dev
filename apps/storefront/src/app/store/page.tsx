@@ -57,10 +57,10 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
     {products.length ? <>
       <p className={styles.resultCount} role="status">{count} {count === 1 ? "product" : "products"}</p>
       <ul className={styles.grid}>
-        {cards.map(({ product, price }) => <li key={product.id}>
+        {cards.map(({ product, price }, index) => <li key={product.id}>
           <article className={styles.productCard}>
             <Link className={styles.productLink} aria-labelledby={`product-${product.id}`} aria-describedby={`price-${product.id} source-${product.id}`} href={catalogHref(filters, "/" + encodeURIComponent(product.handle))}>
-              <ProductImage handle={product.handle} />
+              <ProductImage handle={product.handle} eager={index === 0} />
               <div className={styles.cardInfo}>
                 <h2 id={`product-${product.id}`}>{product.title}</h2>
                 <p id={`price-${product.id}`} className={styles.cardPrice}>{price ?? "Price unavailable"}</p>
