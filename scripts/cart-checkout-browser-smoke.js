@@ -1,6 +1,6 @@
 async page => {
   const base = 'http://127.0.0.1:18000'
-  const screens = 'docs/verification/screens/ux001'
+  const screens = 'docs/verification/screens/ux005'
   const check = (value, message) => { if (!value) throw new Error(message) }
   const focus = async locator => check(await locator.evaluate(el => {
     const css = getComputedStyle(el)
@@ -14,7 +14,7 @@ async page => {
       !document.querySelector('a[href="/roadmap"]')
   }), 'Commerce copy or metadata contains retired language')
   const shotWidths = async (name, ready) => {
-    for (const width of [360, 390, 768, 1280, 1440]) {
+    for (const width of [320, 360, 390, 768, 1280, 1440]) {
       await page.setViewportSize({width, height:900})
       await ready.waitFor()
       await reflow(width)
@@ -74,7 +74,12 @@ async page => {
   await page.getByRole('button', {name:'Review order'}).click()
   await page.getByRole('heading', {name:'Review your order'}).waitFor()
   await publicCopy()
-  await page.getByText(/PHP\s1,430\.00/).waitFor()
+  const reviewTotal = page.getByText(/PHP\s1,430\.00/)
+  await reviewTotal.waitFor()
+  check(await reviewTotal.evaluate(total => {
+    const submit = document.querySelector('input[name="action"][value="complete"]')?.form
+    return submit && Boolean(total.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING)
+  }), 'Review must present the amount before the final action')
   check(await page.getByText(/Payment and shipping are simulated/).count() > 0, 'Missing pre-submit disclosure')
   await page.getByRole('link', {name:'Edit contact and address'}).click()
   await page.getByLabel('Philippine postal code').fill('12')
@@ -121,5 +126,5 @@ async page => {
     await other.goto(base + '/store/confirmation')
     await other.getByRole('heading', {name:'No confirmed order in this session'}).waitFor()
   } finally { await isolated.close() }
-  return 'Both finishes, persistence, native totals, keyboard focus, client validation, rejected server-side edit and re-review, simulated disclosures, confirmation refresh, session separation, reduced motion and reflow passed at five widths'
+  return 'Both finishes, persistence, native totals, keyboard focus, client validation, rejected server-side edit and re-review, simulated disclosures, confirmation refresh, session separation, reduced motion and reflow passed at six widths'
 }

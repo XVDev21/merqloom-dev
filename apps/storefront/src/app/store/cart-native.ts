@@ -4,7 +4,7 @@ import type { StoreRegion } from '@medusajs/types'
 import type { OrderSummary } from './session'
 
 export type CartLine = {
-  id: string; product_handle: string; variant_id: string; title: string; variant_title: string
+  id: string; product_handle: string; variant_id: string; variant_sku?: string | null; title: string; variant_title: string
   quantity: number; unit_price: number; total: number
 }
 export type Cart = {

@@ -1,5 +1,9 @@
 /* eslint-disable @next/next/no-html-link-for-pages -- Retry must issue a fresh document request. */
 import Link from 'next/link'
+import Image from 'next/image'
+import OrderTotals from '../order-totals'
+import { CartThumbnail } from '../product-image'
+import view from '../transaction.module.css'
 import { getCart, money, StoreFailure } from '../cart-native'
 import PendingButton from '../pending-button'
 import { readSession } from '../session'
@@ -31,21 +35,31 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
     return <div className={styles.message}><h1>Cart temporarily unavailable</h1><p>Please try again.</p><a href="/store/cart">Retry cart</a></div>
   }
   if (current.expired || cart?.completed_at) return <div className={styles.message}><h1>Cart unavailable</h1><p>This cart has expired or is no longer available.</p><Reset /></div>
-  return <section className={styles.commerce}>
-    <div className={styles.breadcrumb}><Link href="/store">Continue browsing</Link></div>
-    <h1>Your cart</h1>
+  return <section className={view.journey}>
     {search.error && messages[search.error] && <p className={styles.error} role="alert">{messages[search.error]}</p>}
     {search.notice === 'updated' && <p role="status" className={styles.notice}>Cart updated.</p>}
-    {!cart?.items?.length ? <div className={styles.empty}><h2>Your cart is empty</h2><Link href="/store">Browse products</Link></div> :
-      <div className={styles.commerceGrid}>
-        <div><ul className={styles.cartList}>{cart.items.map(item => <li key={item.id}>
-          <div className={styles.lineHeading}><div><h2>{item.title}</h2><p>{item.variant_title}</p></div><strong>{money(item.total)}</strong></div>
+    {!cart?.items?.length ? <div className={view.emptyCart}>
+      <div><h1>Your cart is empty</h1><Link className={view.action} href="/store">Browse products</Link></div>
+      <Image src="/studio/concept-visualization.webp" alt="Birch desk tray and canvas pouch" width={1400} height={934} priority />
+    </div> : <>
+      <h1>Your cart</h1>
+      <div className={view.columns}>
+        <ul className={view.cartLines}>{cart.items.map(item => <li key={item.id}>
+          <CartThumbnail sku={item.variant_sku} />
+          <div className={view.lineBody}><div className={view.lineHeading}><div><h2>{item.title}</h2><p>{item.variant_title}</p></div><strong>{money(item.total)}</strong></div>
           <div className={styles.lineActions}>
             <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="update" /><input type="hidden" name="line_id" value={item.id} /><label>Quantity <input type="number" name="quantity" min="1" step="1" defaultValue={item.quantity} required /></label><PendingButton pending="Updating…">Update</PendingButton></form>
-            <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="remove" /><input type="hidden" name="line_id" value={item.id} /><PendingButton pending="Removing…">Remove {item.title} {item.variant_title}</PendingButton></form>
+            <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="remove" /><input type="hidden" name="line_id" value={item.id} /><PendingButton pending="Removing…">Remove<span className={view.srOnly}> {item.title} {item.variant_title}</span></PendingButton></form>
           </div>
-        </li>)}</ul></div>
-        <aside className={styles.summary}><h2>Order summary</h2><dl><div><dt>Items</dt><dd>{money(cart.item_subtotal)}</dd></div><div><dt>Shipping</dt><dd>{cart.shipping_methods?.length ? money(cart.shipping_total) : 'Calculated at checkout'}</dd></div><div><dt>Tax</dt><dd>{money(cart.tax_total)}</dd></div><div><dt>Total</dt><dd>{money(cart.total)}</dd></div></dl><Link className={styles.primary} href="/store/checkout">Continue to checkout</Link></aside>
-      </div>}
+          </div>
+        </li>)}</ul>
+        <aside className={view.paper}>
+          <h2>Order summary</h2>
+          <OrderTotals items={cart.item_subtotal} shipping={cart.shipping_methods?.length ? cart.shipping_total : 'Calculated at checkout'} tax={cart.tax_total} total={cart.total} />
+          <Link className={view.action} href="/store/checkout">Continue to checkout</Link>
+        </aside>
+      </div>
+      <Link className={view.back} href="/store">Continue browsing</Link>
+    </>}
   </section>
 }
