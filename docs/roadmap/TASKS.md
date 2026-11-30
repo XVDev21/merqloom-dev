@@ -113,7 +113,7 @@ Owner: Sol. Status: PLANNED. Separate assessment and approval after the MVP or a
 
 ## UX-003: Demo catalog and motion
 
-Owner Terra. Design and acceptance Sol. Depends on the accepted Browse and Select baseline from [PR #26](https://github.com/XVDev21/merqloom-dev/pull/26). IN_REVIEW for the [catalog and motion handoff](../handoffs/TERRA_UX-003_DEMO_CATALOG_AND_MOTION.md); see [verification and rendered evidence](../verification/UX-003.md). The slice adds four opt-in demo products, one Desk Tray 3D proof and a bounded motion pass. Sol reviews the rendered result and coordinates the demo data rollout. The complete redesign and MQ-203 await separate release.
+Owner Terra. Design and acceptance Sol. Depends on the accepted Browse and Select baseline from [PR #26](https://github.com/XVDev21/merqloom-dev/pull/26). IN_REVIEW on [PR #29](https://github.com/XVDev21/merqloom-dev/pull/29) for the [catalog and motion handoff](../handoffs/TERRA_UX-003_DEMO_CATALOG_AND_MOTION.md); see [verification and rendered evidence](../verification/UX-003.md). The slice adds four opt-in demo products, one Desk Tray 3D proof and a bounded motion pass. Sol reviews the rendered result and coordinates the demo data rollout. The complete redesign and MQ-203 await separate release.
 
 ## Daily schedule
 

@@ -134,4 +134,4 @@ Terra prepared the connected Studio, catalog and product walkthrough for indepen
 
 ## UX-003 demo catalog and motion · November 30
 
-Terra prepared four opt-in workspace products, a bounded Studio and Store motion pass and an isolated Desk Tray 3D study for independent rendered review. The [verification record](../verification/UX-003.md) includes disposable fixture, browser, media and mobile lab evidence. Status: IN_REVIEW; Sol owns review, merge, retained-demo rollout and any live 3D dependency decision. The broader redesign and MQ-203 remain on hold.
+Terra prepared four opt-in workspace products, a bounded Studio and Store motion pass and an isolated Desk Tray 3D study for independent rendered review. The [verification record](../verification/UX-003.md) includes disposable fixture, browser, media and mobile lab evidence. Status: IN_REVIEW on [PR #29](https://github.com/XVDev21/merqloom-dev/pull/29); Sol owns review, merge, retained-demo rollout and any live 3D dependency decision. The broader redesign and MQ-203 remain on hold.
