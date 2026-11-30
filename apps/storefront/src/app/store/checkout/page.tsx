@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-html-link-for-pages -- Retry must issue a fresh document request. */
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { getCart, StoreFailure } from '../cart-native'
+import { getCart, money, StoreFailure } from '../cart-native'
 import OrderTotals from '../order-totals'
 import ReceiptLines from '../receipt-lines'
 import view from '../transaction.module.css'
@@ -36,11 +36,12 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   const invalid = (search.invalid ?? '').split(',').filter((name): name is CheckoutField => checkoutFields.includes(name as CheckoutField))
   const locked = current.session.phase === 'completing'
   const review = current.session.phase === 'ready' && search.edit !== '1'
-  if (!cart.items?.length && !locked) redirect('/store/cart')
+  const items = cart.items ?? []
+  if (!items.length && !locked) redirect('/store/cart')
   const address = cart.shipping_address
   const summary = <aside className={view.paper} aria-label="Order summary">
     <h2>Order summary</h2>
-    <ReceiptLines items={cart.items.map(item => ({
+    <ReceiptLines items={items.map(item => ({
       title: item.title, variant: item.variant_title, quantity: item.quantity, total: item.total, sku: item.variant_sku,
     }))} />
     <OrderTotals items={cart.item_subtotal} shippingLabel="Simulated shipping"
@@ -66,7 +67,10 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
             <Link href="/store/checkout?edit=1">Edit contact and address</Link>
           </div>
           <p>Payment and shipping are simulated. You won’t be charged and nothing will be delivered.</p>
-          <form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Placing order…">Place test order</PendingButton></form>
+          <form action="/store/checkout/action" method="post" className={view.finalAction}>
+            <p><span>Order total</span><strong>{money(cart.total)}</strong></p>
+            <input type="hidden" name="action" value="complete" /><PendingButton pending="Placing order…">Place test order</PendingButton>
+          </form>
         </> : <CheckoutForm initialInvalid={invalid} initialValues={{ email: cart.email ?? '', first_name: address?.first_name ?? '', last_name: address?.last_name ?? '', address_1: address?.address_1 ?? '', city: address?.city ?? '', postal_code: address?.postal_code ?? '' }} />}
       </div>
       {!locked && !review && summary}

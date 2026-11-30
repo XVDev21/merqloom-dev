@@ -77,3 +77,6 @@
   .journey .lineBody form:first-child button { min-width:5.5rem; padding-inline:10px; }
   .journey .lineBody form:last-child button { min-width:44px; }
 }
+
+.journey .finalAction > p { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:8px; color:var(--ink); font-weight:700; }
+.finalAction strong { font-variant-numeric:tabular-nums; font-size:1.18rem; }

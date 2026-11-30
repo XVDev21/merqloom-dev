@@ -74,7 +74,8 @@ async page => {
   await page.getByRole('button', {name:'Review order'}).click()
   await page.getByRole('heading', {name:'Review your order'}).waitFor()
   await publicCopy()
-  const reviewTotal = page.getByText(/PHP\s1,430\.00/)
+  const reviewTotal = page.getByRole('complementary', {name:'Order summary'}).getByText(/PHP\s1,430\.00/)
+  await page.locator('form').filter({has:page.getByRole('button', {name:'Place test order'})}).getByText(/PHP\s1,430\.00/).waitFor()
   await reviewTotal.waitFor()
   check(await reviewTotal.evaluate(total => {
     const submit = document.querySelector('input[name="action"][value="complete"]')?.form
