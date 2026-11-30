@@ -115,6 +115,14 @@ Owner: Sol. Status: PLANNED. Separate assessment and approval after the MVP or a
 
 Owner Terra. Design and acceptance Sol. Depends on the accepted Browse and Select baseline from [PR #26](https://github.com/XVDev21/merqloom-dev/pull/26). IN_REVIEW on [PR #29](https://github.com/XVDev21/merqloom-dev/pull/29) for the [catalog and motion handoff](../handoffs/TERRA_UX-003_DEMO_CATALOG_AND_MOTION.md); see [verification and rendered evidence](../verification/UX-003.md). The slice adds four opt-in demo products, one Desk Tray 3D proof and a bounded motion pass. Sol reviews the rendered result and coordinates the demo data rollout. The complete redesign and MQ-203 await separate release.
 
+## UX-004: Storefront and fulfillment presentation
+
+Owner Astra. Reviewer Sol. ACCEPTED on merge of [PR #30](https://github.com/XVDev21/merqloom-dev/pull/30) at `a608fe870a4cc6108c071ba3c02092ad317c8065`. See the [UX-004 verification](../verification/UX-004.md). The user accepted the Studio, catalog and public copy pass. The local Desk Tray study informed the production gallery, which has its own engineering release along with the cart and missing-product recovery fixes.
+
+## UX-005: Buying journey visual design
+
+Owner Astra. Reviewer Sol. Depends on UX-004. IN_PROGRESS for the [buying journey design handoff](../handoffs/ASTRA_UX-005_BUYING_JOURNEY.md). First checkpoint is an on-route cart comparison at phone and desktop widths, followed by checkout, order review and confirmation. MQ-203 retains its separate release gate.
+
 ## Daily schedule
 
 Day 1, November 23: MQ-001/002 discovery and architecture.

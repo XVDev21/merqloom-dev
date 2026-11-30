@@ -2,6 +2,9 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { getCart, money, StoreFailure } from '../cart-native'
+import OrderTotals from '../order-totals'
+import ReceiptLines from '../receipt-lines'
+import view from '../transaction.module.css'
 import PendingButton from '../pending-button'
 import { readSession } from '../session'
 import styles from '../store.module.css'
@@ -33,19 +36,44 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   const invalid = (search.invalid ?? '').split(',').filter((name): name is CheckoutField => checkoutFields.includes(name as CheckoutField))
   const locked = current.session.phase === 'completing'
   const review = current.session.phase === 'ready' && search.edit !== '1'
-  if (!cart.items?.length && !locked) redirect('/store/cart')
-  return <section className={styles.commerce}>
-    <div className={styles.breadcrumb}><Link href="/store/cart">Back to cart</Link></div>
+  const items = cart.items ?? []
+  if (!items.length && !locked) redirect('/store/cart')
+  const address = cart.shipping_address
+  const summary = <aside className={view.paper} aria-label="Order summary">
+    <h2>Order summary</h2>
+    <ReceiptLines items={items.map(item => ({
+      title: item.title, variant: item.variant_title, quantity: item.quantity, total: item.total, sku: item.variant_sku,
+    }))} />
+    <OrderTotals items={cart.item_subtotal} shippingLabel="Simulated shipping"
+      shipping={cart.shipping_methods?.length ? cart.shipping_total : 'Calculated after address'} tax={cart.tax_total} total={cart.total} />
+  </aside>
+  return <section className={view.journey}>
+    <Link className={view.returnLink} href="/store/cart">Back to cart</Link>
     <h1>Checkout</h1>
-    <p>Use fictional contact and Philippine address details. No payment is collected and nothing will be shipped.</p>
     {search.error && errors[search.error] && <p className={styles.error} role="alert">{errors[search.error]}</p>}
-    <div className={styles.commerceGrid}>
-      <div>
-        {locked ? <div className={styles.checkoutForm}><h2>Check your order</h2><p>The result is not yet confirmed. Retrying checks the same cart and will not create a replacement.</p><form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Checking…">Check simulated order status</PendingButton></form></div> :
-        review ? <div className={styles.checkoutForm}><h2>Review your order</h2><p>Payment and shipping are simulated. You won’t be charged and nothing will be delivered.</p><p><Link href="/store/checkout?edit=1">Edit contact and address</Link></p><form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Placing order…">Place test order</PendingButton></form></div> :
-        <CheckoutForm initialInvalid={invalid} initialValues={{ email: cart.email ?? '', first_name: cart.shipping_address?.first_name ?? '', last_name: cart.shipping_address?.last_name ?? '', address_1: cart.shipping_address?.address_1 ?? '', city: cart.shipping_address?.city ?? '', postal_code: cart.shipping_address?.postal_code ?? '' }} />}
+    <div className={view.columns}>
+      {(locked || review) && summary}
+      <div className={view.decision}>
+        {locked ? <><h2>Check your order</h2>
+          <p>The result is not yet confirmed. Check the same cart to see whether the order was placed.</p>
+          <form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Checking…">Check simulated order status</PendingButton></form>
+        </> : review ? <>
+          <h2>Review your order</h2>
+          <div className={view.address}>
+            <h3>Contact and delivery details</h3>
+            <p>{cart.email}</p><p>{address?.first_name} {address?.last_name}</p>
+            <p>{address?.address_1}</p><p>{[address?.city, address?.postal_code].filter(Boolean).join(', ')}</p>
+            <p>Philippines</p>
+            <Link href="/store/checkout?edit=1">Edit contact and address</Link>
+          </div>
+          <p>Payment and shipping are simulated. You won’t be charged and nothing will be delivered.</p>
+          <form action="/store/checkout/action" method="post" className={view.finalAction}>
+            <p><span>Order total</span><strong>{money(cart.total)}</strong></p>
+            <input type="hidden" name="action" value="complete" /><PendingButton pending="Placing order…">Place test order</PendingButton>
+          </form>
+        </> : <CheckoutForm initialInvalid={invalid} initialValues={{ email: cart.email ?? '', first_name: address?.first_name ?? '', last_name: address?.last_name ?? '', address_1: address?.address_1 ?? '', city: address?.city ?? '', postal_code: address?.postal_code ?? '' }} />}
       </div>
-      <aside className={styles.summary}><h2>Order summary</h2><ul>{cart.items?.map(item => <li key={item.id}>{item.title} · {item.variant_title} × {item.quantity} <strong>{money(item.total)}</strong></li>)}</ul><dl><div><dt>Items</dt><dd>{money(cart.item_subtotal)}</dd></div><div><dt>Simulated shipping</dt><dd>{cart.shipping_methods?.length ? money(cart.shipping_total) : 'Calculated after address'}</dd></div><div><dt>Tax</dt><dd>{money(cart.tax_total)}</dd></div><div><dt>Total</dt><dd>{money(cart.total)}</dd></div></dl></aside>
+      {!locked && !review && summary}
     </div>
   </section>
 }

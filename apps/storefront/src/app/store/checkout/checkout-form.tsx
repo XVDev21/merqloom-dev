@@ -16,9 +16,11 @@ export default function CheckoutForm({ initialInvalid, initialValues }: { initia
     }
   }
   return <>
-    {invalid.length > 0 && <p className={styles.error} role="alert">Please correct the marked fields.</p>}
+    {invalid.length > 0 && <div className={styles.error} role="alert"><p>Please correct the marked fields.</p>
+      <ul>{invalid.map(name => <li key={name}><a href={`#${name}`}>{fieldLabels[name][0]}</a></li>)}</ul>
+    </div>}
     <form className={styles.checkoutForm} action="/store/checkout/action" method="post" noValidate onSubmit={validate}>
-      <h2>Contact and delivery details</h2><input type="hidden" name="action" value="prepare" />
+      <h2>Contact and delivery details</h2><p>Use fictional contact details and an address in the Philippines.</p><input type="hidden" name="action" value="prepare" />
       {checkoutFields.map(name => {
         const [label, message] = fieldLabels[name]
         return <div className={styles.field} key={name}>

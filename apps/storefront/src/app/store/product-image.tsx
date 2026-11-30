@@ -27,6 +27,12 @@ const variantMedia = new Map([
   ["MQ-UX003-MONITOR-RISER", riser],
 ])
 
+export function CartThumbnail({ sku }: { sku?: string | null }) {
+  const media = variantMedia.get(sku ?? "")
+  if (!media) return null
+  return <Image src={`/catalog/${media.file}.webp`} width={144} height={108} alt="" />
+}
+
 export default function ProductImage({ handle, sku, detail = false, eager = false }: {
   handle: string; sku?: string | null; detail?: boolean; eager?: boolean
 }) {
