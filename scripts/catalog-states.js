@@ -42,11 +42,11 @@ async page => {
   await page.getByRole("link", {name:"Retry prices"}).click()
   await page.getByText(/PHP\s450\.00/).waitFor()
 
-  for (const amount of [450, 520]) {
-    await page.request.get(`http://127.0.0.1:19002/test/product-state?amount=${amount}`)
+  for (const [amount, stock] of [[450, 12], [520, 1]]) {
+    await page.request.get(`http://127.0.0.1:19002/test/product-state?amount=${amount}&stock=${stock}`)
     const product = await page.request.get(url + "/store/desk-tray")
     const html = await product.text()
-    if (!html.includes("<title>Product details | Merqloom Store</title>") || !html.includes(`${amount}.00`)) {
+    if (!html.includes("<title>Desk tray | Merqloom Store</title>") || !html.includes(`${amount}.00`) || !html.includes(`${stock} in stock`)) {
       throw new Error("Product metadata or fresh price missing")
     }
     const counts = await (await page.request.get("http://127.0.0.1:19002/test/counts")).json()
