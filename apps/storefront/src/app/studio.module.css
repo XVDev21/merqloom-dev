@@ -55,6 +55,10 @@
 .quiet { color: inherit; text-decoration-thickness: 1px; text-underline-offset: .22em; }
 .quiet:hover { text-decoration-thickness: 2px; }
 .hero .entryNotice { margin-top: 20px; color: var(--dark-muted); font-size: .86rem; font-weight: 650; }
+.heroMedia { position: relative; isolation: isolate; padding: 14px 0 0; }
+.heroMedia::before, .heroMedia::after { content: ""; position: absolute; z-index: -1; pointer-events: none; aspect-ratio: 1; border: 1px solid #669e88; border-radius: 50%; opacity: .65; }
+.heroMedia::before { width: 62%; top: 0; right: 0; }
+.heroMedia::after { width: 46%; bottom: 4rem; left: 0; border-color: #a7e8cf; opacity: .35; }
 .proofFrame { display: flex; flex-direction: column; padding: clamp(12px, 2vw, 22px); border: 1px solid #4a6b60; border-radius: 22px; background: radial-gradient(ellipse at 85% 12%, #357264, #21413a 73%); }
 .proof { padding: 10px; border: 1px solid #9eada8; border-radius: 18px; background: #f0f5f2; color: var(--brand-forest); }
 .frameBar { display: flex; justify-content: space-between; gap: 12px; padding: 8px 6px 12px; font-size: .82rem; font-weight: 800; }

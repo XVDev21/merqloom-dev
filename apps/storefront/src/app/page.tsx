@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 }
 
 const questions = [
-  ["What can I try in the Store?", "Browse the catalog, compare finishes, and place a test order for an available desk tray. The organizer pouch is browse-only."],
+  ["What can I try in the Store?", "Browse the catalog, compare finishes, and place a test order for available items. The organizer pouch is browse-only."],
   ["Will I be charged?", "No. Payment and shipping are simulated. No payment is collected and nothing ships."],
   ["Who can fulfill an order?", "An authorized merchant can review and manually fulfill a direct-stock order in Admin, then record a simulated shipment."],
 ]
@@ -46,7 +46,7 @@ export default function Studio() {
             <div className={styles.actions}><StoreAction /><a className={styles.quiet} href="#operations">See an order</a></div>
             <p className={styles.entryNotice}>Demo orders only. No charges or deliveries.</p>
           </div>
-          <div>
+          <div className={styles.heroMedia}>
             <div className={styles.proofFrame}>
               <figure className={styles.proof}>
                 <div className={styles.frameBar}><span>Merchant fulfillment</span><span>Recorded preview</span></div>

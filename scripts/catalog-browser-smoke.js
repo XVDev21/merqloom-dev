@@ -1,5 +1,6 @@
 async page => {
   const base = new URL(page.url()).origin
+  const expectedCount = new URL(page.url()).searchParams.get("fixture") === "ux003" ? 6 : 2
   const screens = ".playwright-cli"
   const check = (value, message) => { if (!value) throw new Error(message) }
   const catalog = () => page.getByRole("heading", { name: "Desk accessories" })
@@ -111,7 +112,7 @@ async page => {
   await page.getByRole("button", { name: "Apply filters" }).click()
   await page.getByRole("heading", { name: "No products match" }).waitFor()
   await page.getByRole("link", { name: "Browse all products" }).click()
-  await page.getByText("2 products", { exact: true }).waitFor()
+  await page.getByText(`${expectedCount} products`, { exact: true }).waitFor()
   await page.getByRole("link", { name: "Organizer pouch", exact: true }).click()
   await page.getByText("Not available to order in this demo", { exact: true }).waitFor()
   check(await page.getByRole("button", { name: /Add .* to cart/ }).count() === 0, "Browse-only pouch can be added")

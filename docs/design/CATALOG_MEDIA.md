@@ -11,3 +11,16 @@ Sol created three original raster illustrations for Merqloom on November 22, 202
 The variant SKU selects the matching authored tray finish. Native product and variant records supply the displayed specifications, price and stock.
 
 Astra approved the MQ-102 image-count and motion exceptions for the two-product catalog. Catalog cards use the representative product illustration. A product detail page uses only a known variant’s illustration and reserves the same space for a neutral placeholder when no matching asset exists.
+
+## UX-003 workspace renders
+
+Terra authored four original product renders with Blender 5.3 using project-created geometry, procedural materials and a common 960 × 720 studio scene. No external imagery was used. The renders are illustrative, not photographs of physical inventory; product details and prices remain native Medusa values. Recreate them with `blender -b --factory-startup --python scripts/ux003-render.py` followed by `python3 scripts/ux003-encode-media.py` (Pillow with WebP support). Source and outputs are covered by the repository's MIT license.
+
+| File | Fixture SKU | Description | Bytes |
+| --- | --- | --- | ---: |
+| [cable-keeper.webp](../../apps/storefront/public/catalog/cable-keeper.webp) | MQ-UX003-CABLE-KEEPER | Natural ash keeper with three grooves | 5,220 |
+| [felt-desk-mat.webp](../../apps/storefront/public/catalog/felt-desk-mat.webp) | MQ-UX003-DESK-MAT | Charcoal felt mat | 5,486 |
+| [pen-rest.webp](../../apps/storefront/public/catalog/pen-rest.webp) | MQ-UX003-PEN-REST | Walnut-finish birch pen rest with a long groove | 4,762 |
+| [monitor-riser.webp](../../apps/storefront/public/catalog/monitor-riser.webp) | MQ-UX003-MONITOR-RISER | Natural birch riser with two supports | 5,376 |
+
+The [isolated Desk Tray 3D study](ux003-3d/README.md) includes an original editable Blender scene, a single-mesh GLB and static Natural/Walnut renders. It is a review artifact and is not loaded by the Store.

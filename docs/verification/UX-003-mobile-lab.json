@@ -1,0 +1,334 @@
+{
+  "before": [
+    {
+      "route": "/",
+      "sample": 1,
+      "status": 200,
+      "lcp": 592,
+      "element": "img",
+      "cls": 0.0020969196814496645,
+      "bytes": 245387
+    },
+    {
+      "route": "/",
+      "sample": 2,
+      "status": 200,
+      "lcp": 560,
+      "element": "img",
+      "cls": 0.0020969196814496645,
+      "bytes": 245387
+    },
+    {
+      "route": "/",
+      "sample": 3,
+      "status": 200,
+      "lcp": 584,
+      "element": "img",
+      "cls": 0.0020969196814496645,
+      "bytes": 245387
+    },
+    {
+      "route": "/store",
+      "sample": 1,
+      "status": 200,
+      "lcp": 840,
+      "element": "img",
+      "cls": 0,
+      "bytes": 213000
+    },
+    {
+      "route": "/store",
+      "sample": 2,
+      "status": 200,
+      "lcp": 848,
+      "element": "img",
+      "cls": 0,
+      "bytes": 213000
+    },
+    {
+      "route": "/store",
+      "sample": 3,
+      "status": 200,
+      "lcp": 852,
+      "element": "img",
+      "cls": 0,
+      "bytes": 213002
+    },
+    {
+      "route": "/store/desk-tray",
+      "sample": 1,
+      "status": 200,
+      "lcp": 496,
+      "element": "img",
+      "cls": 0.00018711853117860257,
+      "bytes": 209230
+    },
+    {
+      "route": "/store/desk-tray",
+      "sample": 2,
+      "status": 200,
+      "lcp": 480,
+      "element": "img",
+      "cls": 0.00018711853117860257,
+      "bytes": 209233
+    },
+    {
+      "route": "/store/desk-tray",
+      "sample": 3,
+      "status": 200,
+      "lcp": 500,
+      "element": "img",
+      "cls": 0.00018711853117860257,
+      "bytes": 209230
+    }
+  ],
+  "previous": [
+    {
+      "route": "/",
+      "sample": 1,
+      "status": 200,
+      "lcp": 564,
+      "element": "h1",
+      "cls": 0.008666690034618495,
+      "bytes": 245567
+    },
+    {
+      "route": "/",
+      "sample": 2,
+      "status": 200,
+      "lcp": 560,
+      "element": "h1",
+      "cls": 0.008666690034618495,
+      "bytes": 245567
+    },
+    {
+      "route": "/",
+      "sample": 3,
+      "status": 200,
+      "lcp": 568,
+      "element": "h1",
+      "cls": 0.008666690034618495,
+      "bytes": 245567
+    },
+    {
+      "route": "/store",
+      "sample": 1,
+      "status": 200,
+      "lcp": 1064,
+      "element": "img",
+      "cls": 0,
+      "bytes": 225483
+    },
+    {
+      "route": "/store",
+      "sample": 2,
+      "status": 200,
+      "lcp": 1056,
+      "element": "img",
+      "cls": 0,
+      "bytes": 225475
+    },
+    {
+      "route": "/store",
+      "sample": 3,
+      "status": 200,
+      "lcp": 1064,
+      "element": "img",
+      "cls": 0,
+      "bytes": 225477
+    },
+    {
+      "route": "/store/desk-tray",
+      "sample": 1,
+      "status": 200,
+      "lcp": 504,
+      "element": "img",
+      "cls": 0.00018711853117860257,
+      "bytes": 209388
+    },
+    {
+      "route": "/store/desk-tray",
+      "sample": 2,
+      "status": 200,
+      "lcp": 500,
+      "element": "img",
+      "cls": 0.00018711853117860257,
+      "bytes": 209390
+    },
+    {
+      "route": "/store/desk-tray",
+      "sample": 3,
+      "status": 200,
+      "lcp": 500,
+      "element": "img",
+      "cls": 0.00018711853117860257,
+      "bytes": 209391
+    }
+  ],
+  "priority": [
+    {
+      "route": "/",
+      "sample": 1,
+      "status": 200,
+      "lcp": 572,
+      "element": "h1",
+      "cls": 0.008666690034618495,
+      "bytes": 245569
+    },
+    {
+      "route": "/",
+      "sample": 2,
+      "status": 200,
+      "lcp": 544,
+      "element": "h1",
+      "cls": 0.008666690034618495,
+      "bytes": 245569
+    },
+    {
+      "route": "/",
+      "sample": 3,
+      "status": 200,
+      "lcp": 564,
+      "element": "h1",
+      "cls": 0.008666690034618495,
+      "bytes": 245569
+    },
+    {
+      "route": "/store",
+      "sample": 1,
+      "status": 200,
+      "lcp": 928,
+      "element": "img",
+      "cls": 0,
+      "bytes": 225601
+    },
+    {
+      "route": "/store",
+      "sample": 2,
+      "status": 200,
+      "lcp": 924,
+      "element": "img",
+      "cls": 0,
+      "bytes": 225596
+    },
+    {
+      "route": "/store",
+      "sample": 3,
+      "status": 200,
+      "lcp": 940,
+      "element": "img",
+      "cls": 0,
+      "bytes": 225592
+    },
+    {
+      "route": "/store/desk-tray",
+      "sample": 1,
+      "status": 200,
+      "lcp": 500,
+      "element": "img",
+      "cls": 0.00018711853117860257,
+      "bytes": 209422
+    },
+    {
+      "route": "/store/desk-tray",
+      "sample": 2,
+      "status": 200,
+      "lcp": 496,
+      "element": "img",
+      "cls": 0.00018711853117860257,
+      "bytes": 209421
+    },
+    {
+      "route": "/store/desk-tray",
+      "sample": 3,
+      "status": 200,
+      "lcp": 480,
+      "element": "img",
+      "cls": 0.00018711853117860257,
+      "bytes": 209423
+    }
+  ],
+  "after": [
+    {
+      "route": "/",
+      "sample": 1,
+      "status": 200,
+      "lcp": 560,
+      "element": "img",
+      "cls": 0.0038137346094129308,
+      "bytes": 245570
+    },
+    {
+      "route": "/",
+      "sample": 2,
+      "status": 200,
+      "lcp": 560,
+      "element": "img",
+      "cls": 0.0038137346094129308,
+      "bytes": 245570
+    },
+    {
+      "route": "/",
+      "sample": 3,
+      "status": 200,
+      "lcp": 572,
+      "element": "img",
+      "cls": 0.0038137346094129308,
+      "bytes": 245570
+    },
+    {
+      "route": "/store",
+      "sample": 1,
+      "status": 200,
+      "lcp": 916,
+      "element": "img",
+      "cls": 0,
+      "bytes": 225581
+    },
+    {
+      "route": "/store",
+      "sample": 2,
+      "status": 200,
+      "lcp": 920,
+      "element": "img",
+      "cls": 0,
+      "bytes": 225574
+    },
+    {
+      "route": "/store",
+      "sample": 3,
+      "status": 200,
+      "lcp": 924,
+      "element": "img",
+      "cls": 0,
+      "bytes": 225577
+    },
+    {
+      "route": "/store/desk-tray",
+      "sample": 1,
+      "status": 200,
+      "lcp": 504,
+      "element": "img",
+      "cls": 0.00018711853117860257,
+      "bytes": 209420
+    },
+    {
+      "route": "/store/desk-tray",
+      "sample": 2,
+      "status": 200,
+      "lcp": 476,
+      "element": "img",
+      "cls": 0.00018711853117860257,
+      "bytes": 209420
+    },
+    {
+      "route": "/store/desk-tray",
+      "sample": 3,
+      "status": 200,
+      "lcp": 492,
+      "element": "img",
+      "cls": 0.00018711853117860257,
+      "bytes": 209418
+    }
+  ]
+}

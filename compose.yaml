@@ -81,6 +81,7 @@ services:
     volumes:
       - ./apps/storefront/src:/workspace/apps/storefront/src
       - ./apps/storefront/public:/workspace/apps/storefront/public
+      - ./docs/design/ux003-3d:/workspace/apps/storefront/public/review/desk-tray-3d:ro
       - ./scripts/container:/workspace/scripts/container:ro
       - store_bootstrap:/run/merqloom:ro
     depends_on:

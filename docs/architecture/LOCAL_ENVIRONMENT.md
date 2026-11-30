@@ -29,6 +29,8 @@ Open Studio at http://127.0.0.1:18000, Store at http://127.0.0.1:18000/store, an
 docker compose exec backend pnpm --dir apps/backend exec medusa user --invite --email merchant@example.test
 ```
 
+Open the [Desk Tray 3D study](http://localhost:18000/review/desk-tray-3d/index.html) on the storefront's existing port. Development Compose mounts the study read-only. If an existing storefront container predates that mount, apply the current Compose configuration with `docker compose -p merqloom-dev up -d --no-deps --no-build --wait storefront`.
+
 ## Optional host app workflow and backout
 
 To keep the same database and Redis volumes while using host app processes, stop only the app containers first, then start the data services. Use Node 22.23.4 and pnpm 10.11.1 on the host. The optional tool installation below remains inside the ignored checkout directory.
@@ -57,6 +59,8 @@ Provide backend `DATABASE_URL`, `REDIS_URL`, `STORE_CORS`, `ADMIN_CORS`, `AUTH_C
 
 ## Disposable integration verification
 
+Use hosted Foundation and Compose for the fixed-loopback integration suite. The loopback setup below applies to a disposable runner. Local container-internal checks keep their test ports unpublished and use verified synthetic data.
+
 `pnpm test` and checkout browser journeys create demo orders and reserve inventory. Run them only in an explicitly disposable checkout and Compose project with separate volumes, never against a demo database you want to keep. Select a distinct `COMPOSE_PROJECT_NAME` and any necessary `COMPOSE_FILE` overrides before starting it; choose free loopback ports. Configure that checkout's ignored backend `.env` with the selected PostgreSQL and Redis host ports, run `scripts/store-env.sh` against that same project, and ensure the app test endpoints on ports 19000 and 18000 are the disposable apps. Foundation uses a fresh disposable runner and retains `pnpm test` as its test entry point.
 
 Before a suite, inspect `docker compose ls --all`, `docker compose ps`, and `ss -ltnp` (or the operating system's equivalent). Confirm all four services, their ports and backing volumes belong to the disposable project and no other project will be stopped or reset. `make test` requires `MERQLOOM_TEST_DISPOSABLE=yes`; its guard checks the selected project's service labels and published endpoints and compares the test checkout's configured database, Redis and publishable key to that project. It prints no credentials. The flag is an operator designation, not proof that data is disposable; do not set it until you have verified ownership.
@@ -68,3 +72,20 @@ MERQLOOM_TEST_DISPOSABLE=yes node scripts/mq106-compose-smoke.mjs
 ```
 
 The first command above writes only an ignored file. The smoke has its own project and endpoint guard. Run browser checks against the same disposable stack. For a clean replay, create another disposable project and volumes; removing a project's volumes permanently deletes its orders, products and accounts, so verify ownership before any removal.
+
+## Optional UX-003 workspace fixtures
+
+After Sol accepts the UX-003 change and authorizes the retained-demo rollout, an operator may add the four workspace products incrementally. They are never created by startup or migrations. First inspect the Compose project, database/Redis volumes and app endpoints as above, and identify the native Store ID of the intended **demo** database. For the standard local project, this read-only query lists the seeded Store:
+
+```bash
+docker compose -p merqloom-dev exec -T postgres psql -U merqloom -d merqloom -c "select id, name from store where deleted_at is null;"
+```
+
+Confirm that ID belongs to the intended synthetic demo, then supply it explicitly; replace the placeholder rather than copying it literally:
+
+```bash
+ux003_target_store=store_REPLACE_WITH_VERIFIED_DEMO_STORE_ID
+docker compose -p merqloom-dev exec -e UX003_DEMO_STORE_ID="$ux003_target_store" -e UX003_CONFIRM=workspace-essentials backend pnpm --dir apps/backend exec medusa exec ./src/scripts/ux003-demo-catalog.ts
+```
+
+The command checks the declared Store against the accepted synthetic tray and pouch, Philippine PHP region, linked channel, Demo warehouse and tray shipping profile. It preflights collection handles, product handles, variant SKUs and inventory ownership before writes and rejects collisions. An advisory lock prevents overlapping runs of this command. A completed replay leaves existing products, prices and stock untouched. If interrupted, rerun **only this command** against the same verified target: owned products with an unfinished stock marker are completed only when no current or deleted inventory level exists. Deleted levels and completed stock are never replenished automatically. Conflicting, deleted, renamed or unowned fixture records require operator review; do not overwrite them or rerun the initial seed. The confirmation and Store ID are operator checks, not authorization to use production data.
