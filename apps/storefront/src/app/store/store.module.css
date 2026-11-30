@@ -202,4 +202,3 @@
 .galleryFrame { position:absolute; inset:0; width:100%; height:100%; border:0; border-radius:12px; }
 .galleryToggle { margin-top:8px; min-height:44px; padding:8px 16px; background:var(--brand-forest); color:white; border-radius:6px; font-weight:700; }
 .inspection { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin-top:8px; font-size:.92rem; }
-.inspection button { min-height:44px; border:1px solid #abb9b4; border-radius:6px; padding:8px 12px; color:#526158; }

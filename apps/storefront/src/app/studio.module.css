@@ -136,3 +136,9 @@
   .heroObject img { aspect-ratio: 2; }
   .studio:has(.mobileMenu[open]) .orderSection { scroll-margin-top: calc(var(--header-height) + 15rem); }
 }
+.heroObject { position:relative; overflow:visible; isolation:isolate; }
+.heroObject::before { content:""; position:absolute; z-index:-1; pointer-events:none; width:68%; height:55%; right:-9px; top:-9px; background:#bd9564; }
+.heroObject figcaption { background:var(--ivory); }
+@media(max-width:650px) {
+  .heroObject::before { right:-5px; top:-5px; }
+}

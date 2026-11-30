@@ -44,7 +44,7 @@ export default function Studio() {
             <h1>From storefront<br />to fulfillment.</h1>
             <p className={styles.lead}>Shoppers choose a finish and check out. Merchants see the same order through to fulfillment.</p>
             <div className={styles.actions}><StoreAction /><a className={styles.quiet} href="#example-order">View an example order</a></div>
-            <p className={styles.entryNotice}>Sample products. No charges or deliveries.</p>
+            <p className={styles.entryNotice}>Orders are simulated. No charges or deliveries.</p>
           </div>
           <figure className={styles.heroObject}>
             <Image src="/studio/concept-visualization.webp" alt="Desk tray and canvas pouch in warm window light, concept illustration" width={1400} height={934} priority />
@@ -66,7 +66,7 @@ export default function Studio() {
             <article className={styles.record}>
               <h3>Merchant fulfillment</h3>
               <p>The merchant manually marked the tray as shipped.</p>
-              <a href="/studio/recorded-fulfillment.png" aria-label="Open full-size merchant record"><Image src="/studio/recorded-fulfillment.png" alt="Fulfillment record marked shipped from Demo warehouse" width={740} height={218} unoptimized /></a>
+              <Image src="/studio/recorded-fulfillment.png" alt="Fulfillment record marked shipped from Demo warehouse" width={740} height={218} unoptimized />
               <a href="/studio/recorded-fulfillment.png">Open full-size record</a>
             </article>
           </div>

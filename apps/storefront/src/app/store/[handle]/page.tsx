@@ -9,15 +9,6 @@ import StoreState from "../store-state"
 import styles from "../store.module.css"
 import NavigationPending from "../navigation-pending"
 
-const inspectionPurpose: Record<string, string> = {
-  "desk-tray": "Inspect the depth of the tray and its raised rim.",
-  "organizer-pouch": "Inspect the zipper and pouch closure.",
-  "cable-keeper": "Inspect the shape and spacing of the cable grooves.",
-  "felt-desk-mat": "Inspect the mat’s edge profile.",
-  "pen-rest": "Inspect the pen groove.",
-  "monitor-riser": "Inspect the clearance between the supports.",
-}
-
 export async function generateMetadata({ params }: { params: Promise<{ handle: string }> }): Promise<Metadata> {
   const { handle } = await params
   const product = await getProduct(handle).catch(() => null)
@@ -66,7 +57,7 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
     ? `${product.length} × ${product.width} × ${product.height} mm`
     : null
 
-  const trayStudy = process.env.MERQLOOM_TRAY_STUDY === "true" && handle === "desk-tray" && selected
+  const trayStudy = process.env.NODE_ENV === "development" && process.env.MERQLOOM_TRAY_STUDY === "true" && handle === "desk-tray" && selected
   const finish = selected?.sku === "MQ-DIRECT-TRAY-WALNUT" ? "walnut" : "natural"
 
   return <>
@@ -78,10 +69,9 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
         {trayStudy ? <TrayGallery key={finish} finish={finish}>
           <ProductImage handle={product.handle} sku={selected?.sku} detail />
         </TrayGallery> : <ProductImage handle={product.handle} sku={selected?.sku} detail />}
-        {inspectionPurpose[handle] && <figcaption className={styles.inspection}>
-          {!trayStudy && <button type="button" disabled title="3D model unavailable">View in 3D</button>}
-          <span>{inspectionPurpose[handle]}</span>
-          {trayStudy && <a href={`/review/desk-tray-3d/tray-${finish}-side.webp`}>View side angle</a>}
+        {trayStudy && <figcaption className={styles.inspection}>
+          <span>Inspect the depth of the tray and its raised rim.</span>
+          <a href={`/review/desk-tray-3d/tray-${finish}-side.webp`}>View side angle</a>
         </figcaption>}
       </figure>
       <div className={styles.specs}>

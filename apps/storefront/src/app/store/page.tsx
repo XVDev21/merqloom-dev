@@ -35,7 +35,7 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
   return <>
     <div className={styles.catalogIntro}>
       <h1>Desk accessories</h1>
-      <p>Sample products. No charges or deliveries.</p>
+      <p>Orders are simulated. No charges or deliveries.</p>
     </div>
     <div className={styles.filterBar}>
       <p role="status">{count} {count === 1 ? "product" : "products"}</p>
