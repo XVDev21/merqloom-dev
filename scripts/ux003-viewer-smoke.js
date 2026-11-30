@@ -68,6 +68,44 @@ async page => {
     await p.getByRole('status').getByText('3D view unavailable. Use the static angles below.').waitFor({timeout:20000})
     check(await p.locator('#poster-natural').isVisible() && await p.locator('canvas').count() === 0, 'WebGL failure lost the poster')
   } finally { await noGpu.close() }
+  for (const target of ['canvas', 'camera control', 'finish control', 'outside viewer']) {
+    const loss = await page.context().browser().newContext({viewport:{width:390,height:844}})
+    try {
+      const p = await loss.newPage()
+      await p.goto(base)
+      const retry = p.getByRole('button',{name:'View in 3D'})
+      await retry.focus()
+      await p.keyboard.press('Enter')
+      await p.getByRole('status').getByText('3D view ready.').waitFor({timeout:20000})
+      const canvas = p.locator('canvas')
+      const targets = {
+        canvas,
+        'camera control':p.getByRole('button',{name:'Rotate right'}),
+        'finish control':p.locator('#finish-natural'),
+        'outside viewer':p.locator('summary'),
+      }
+      const focused = targets[target]
+      await focused.focus()
+      check(await focused.evaluate(el=>document.activeElement===el), `Could not focus ${target}`)
+      const triggered = await canvas.evaluate(el => {
+        const extension = el.getContext('webgl2')?.getExtension('WEBGL_lose_context')
+        if (!extension) return false
+        extension.loseContext()
+        return true
+      })
+      check(triggered, 'WebGL context-loss extension unavailable')
+      await p.getByRole('status').getByText('3D view unavailable. Use the static angles below.').waitFor({timeout:20000})
+      check(await p.locator('#poster-natural').isVisible() && await canvas.count() === 0, 'Context loss did not restore the poster')
+      const expected = target === 'canvas' || target === 'camera control' ? retry : focused
+      check(await expected.evaluate(el=>document.activeElement===el), `Context loss lost focus from ${target}`)
+      if (target === 'canvas') {
+        check(await retry.evaluate(el=>el.matches(':focus-visible')), 'Context-loss retry has no visible keyboard focus')
+        await p.screenshot({path:'docs/verification/screens/ux003/viewer-context-loss-390.jpg',type:'jpeg',quality:80,fullPage:true})
+      }
+      await retry.press('Enter')
+      await p.getByRole('status').getByText('3D view ready.').waitFor({timeout:20000})
+    } finally { await loss.close() }
+  }
   const touch = await page.context().browser().newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'})
   try {
     const p = await touch.newPage()
@@ -95,5 +133,5 @@ async page => {
     await p.getByText('Compare static angles',{exact:true}).click()
     await p.getByRole('img',{name:'Side view of the Natural birch tray'}).waitFor()
   } finally { await noJs.close() }
-  return {result:'Lazy 3D, finishes, pointer and keyboard views, reset, cleanup, failure and no-JS static fallback passed',requests}
+  return {result:'Lazy 3D, controls, context-loss focus and retry, cleanup, failure and no-JS fallback passed',requests}
 }

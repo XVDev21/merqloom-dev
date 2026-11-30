@@ -23,11 +23,13 @@ export async function activate() {
   try {
     const { mountViewer } = await import('./viewer.bundle.js')
     const next = await mountViewer(stage, () => {
+      const restoreFocus = stage.contains(document.activeElement) || cameraControls.contains(document.activeElement)
       generation++
       viewer?.dispose()
       viewer = undefined
       showPoster()
       status.textContent = '3D view unavailable. Use the static angles below.'
+      if (restoreFocus) button.focus()
     })
     if (request !== generation) { next.dispose(); return }
     viewer = next
