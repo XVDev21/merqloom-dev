@@ -2,15 +2,29 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { catalogHref, demoPrice, fulfillmentSource, getProduct, readFilters, type CatalogFilters, type SearchParams, type Variant } from "../catalog"
+import TrayGallery from "../tray-gallery"
 import ProductImage from "../product-image"
 import PendingButton from "../pending-button"
 import StoreState from "../store-state"
 import styles from "../store.module.css"
 import NavigationPending from "../navigation-pending"
 
-export const metadata: Metadata = {
-  title: "Product details | Merqloom Store",
-  description: "Compare finishes, prices and availability in the Merqloom demo store.",
+const inspectionPurpose: Record<string, string> = {
+  "desk-tray": "Inspect the depth of the tray and its raised rim.",
+  "organizer-pouch": "Inspect the zipper and pouch closure.",
+  "cable-keeper": "Inspect the shape and spacing of the cable grooves.",
+  "felt-desk-mat": "Inspect the mat’s edge profile.",
+  "pen-rest": "Inspect the pen groove.",
+  "monitor-riser": "Inspect the clearance between the supports.",
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ handle: string }> }): Promise<Metadata> {
+  const { handle } = await params
+  const product = await getProduct(handle).catch(() => null)
+  return {
+    title: `${product?.title ?? "Product details"} | Merqloom Store`,
+    description: "Compare finishes, prices and availability in the Merqloom Store.",
+  }
 }
 export const dynamic = "force-dynamic"
 
@@ -25,12 +39,12 @@ export default async function ProductPage({ params, searchParams }: {
 }
 
 function availability(variant: Variant, supplier: boolean) {
-  if (supplier) return "Not available to order in this demo"
+  if (supplier) return "Unavailable to order"
   if (!variant.manage_inventory || typeof variant.inventory_quantity !== "number") {
     return "Stock information unavailable"
   }
   if (variant.inventory_quantity <= 0) return "Out of stock"
-  return `${variant.inventory_quantity} available in the demo`
+  return `${variant.inventory_quantity} in stock`
 }
 
 async function ProductDetails({ handle, filters, requested, ambiguous }: {
@@ -39,7 +53,7 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
   const suffix = "/" + encodeURIComponent(handle)
   const product = await getProduct(handle).catch(() => null)
   if (product === null) return <StoreState title="Product details are temporarily unavailable"
-    message="The demo product could not be loaded." href={catalogHref(filters, suffix, requested)} label="Retry product" />
+    message="The product could not be loaded." href={catalogHref(filters, suffix, requested)} label="Retry product" />
   if (!product || product.handle !== handle) notFound()
 
   const variants = [...(product.variants ?? [])].sort((a, b) => (a.title ?? "").localeCompare(b.title ?? "") || a.id.localeCompare(b.id))
@@ -52,13 +66,23 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
     ? `${product.length} × ${product.width} × ${product.height} mm`
     : null
 
+  const trayStudy = process.env.MERQLOOM_TRAY_STUDY === "true" && handle === "desk-tray" && selected
+  const finish = selected?.sku === "MQ-DIRECT-TRAY-WALNUT" ? "walnut" : "natural"
+
   return <>
     <div className={styles.breadcrumb}><Link href={catalogHref(filters)}>Back to catalog</Link>
       {product.collection && <Link href={catalogHref({ q: "", collection: product.collection.handle, page: 1 })}>{product.collection.title}</Link>}
     </div>
     <article className={styles.detail}>
       <figure className={styles.detailMedia}>
-        <ProductImage handle={product.handle} sku={selected?.sku} detail />
+        {trayStudy ? <TrayGallery key={finish} finish={finish}>
+          <ProductImage handle={product.handle} sku={selected?.sku} detail />
+        </TrayGallery> : <ProductImage handle={product.handle} sku={selected?.sku} detail />}
+        {inspectionPurpose[handle] && <figcaption className={styles.inspection}>
+          {!trayStudy && <button type="button" disabled title="3D model unavailable">View in 3D</button>}
+          <span>{inspectionPurpose[handle]}</span>
+          {trayStudy && <a href={`/review/desk-tray-3d/tray-${finish}-side.webp`}>View side angle</a>}
+        </figcaption>}
       </figure>
       <div className={styles.specs}>
         <h1>{product.title}</h1>
@@ -91,7 +115,7 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
             <label>Quantity <input type="number" name="quantity" min="1" max={selected.inventory_quantity} step="1" defaultValue="1" required /></label>
             <PendingButton pending="Adding…">Add {selected.title} to cart</PendingButton>
           </form>}
-        <p className={styles.disclosure}>Product illustration. Demo orders only; no charges or deliveries.</p>
+
         <section className={styles.productDetails}>
           <h2>Details</h2>
           {description && <p>{description}</p>}

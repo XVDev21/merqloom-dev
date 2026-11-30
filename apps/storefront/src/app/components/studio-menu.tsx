@@ -18,10 +18,10 @@ export default function StudioMenu() {
     <summary>Menu</summary>
     <nav aria-label="Mobile">
       <a href="#showcase" onClick={close}>Storefront</a>
-      <a href="#operations" onClick={close}>Operations</a>
+      <a href="#example-order" onClick={close}>Example order</a>
       <a href="#questions" onClick={close}>Questions</a>
       <Link className={styles.menuStore} href="/store" prefetch={false}>
-        Try the demo store<NavigationPending label="Loading the store…" />
+        Explore the store<NavigationPending label="Loading the store…" />
       </Link>
     </nav>
   </details>

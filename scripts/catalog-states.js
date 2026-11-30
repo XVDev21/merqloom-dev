@@ -2,7 +2,7 @@ async page => {
   const url = "http://127.0.0.1:18002"
   await page.setViewportSize({width:390, height:844})
   await page.goto(url)
-  await page.getByRole("link", { name: "Try the demo store" }).first().click({noWaitAfter:true})
+  await page.getByRole("link", { name: "Explore the store" }).first().click({noWaitAfter:true})
   await page.getByRole("status").filter({hasText:"Loading the store…"}).waitFor()
   await page.getByRole("heading", { name: "The catalog is empty" }).waitFor()
   await page.getByRole("link", { name: "Reload catalog" }).click()

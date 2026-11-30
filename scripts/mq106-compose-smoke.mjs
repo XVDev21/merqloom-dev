@@ -74,11 +74,11 @@ const prepared = await form('/store/checkout/action', {action:'prepare',email:'c
 const reviewUrl = redirectTo(prepared, '/store/checkout')
 assert.ok(reviewUrl.searchParams.get('review') === '1', 'Order is ready for review')
 const review = await (await fetch(reviewUrl, {headers:{cookie},redirect:'manual'})).text()
-assert.ok(review.includes('Simulated payment and simulated shipping'), 'Review discloses simulation')
+assert.ok(review.includes('Payment and shipping are simulated'), 'Review discloses simulation')
 const completed = await form('/store/checkout/action', {action:'complete'}, cookie)
 const confirmationUrl = redirectTo(completed, '/store/confirmation')
 const confirmation = await (await fetch(confirmationUrl, {headers:{cookie},redirect:'manual'})).text()
-assert.ok(confirmation.includes('Simulated order placed') && /PHP\s460\.00/.test(confirmation), 'Native simulated order was confirmed')
+assert.ok(confirmation.includes('Test order confirmed') && /PHP\s460\.00/.test(confirmation), 'Native simulated order was confirmed')
 // Read identifiers into memory only, to check the actual process logs without
 // printing any potentially sensitive checkout data in CI output.
 const links = compose('exec','-T','postgres','psql','-U','merqloom','-d','merqloom','-Atc','select oc.cart_id, oc.order_id from order_cart oc join "order" o on o.id=oc.order_id where oc.deleted_at is null order by o.created_at desc limit 1').split('|')

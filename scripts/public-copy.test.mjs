@@ -7,17 +7,19 @@ const page = async path => {
   return {response, html:await response.text()}
 }
 
-test('Studio directs visitors to the demo and retires the public roadmap', async () => {
+test('Studio links to the store and the paired order record', async () => {
   const {response, html} = await page('/')
   assert.equal(response.status, 200)
-  assert.match(html, /Every order/)
-  assert.match(html, /Try the demo store/)
-  assert.match(html, /Demo orders only\. No charges or deliveries\./)
+  assert.match(html, /From storefront/)
+  assert.match(html, /Explore the store/)
+  assert.match(html, /Sample products\. No charges or deliveries\./)
   assert.match(html, /Merchant fulfillment/)
-  assert.match(html, /Recorded preview/)
+  assert.match(html, /href="#example-order"/)
   assert.match(html, /PHP 460/)
   assert.match(html, /Desk tray finish/)
-  assert.match(html, /place a test order for available items/)
+  assert.match(html, /id="example-order"/)
+  assert.match(html, /Shopper receipt/)
+  assert.match(html, /href="\/store"/)
   assert.doesNotMatch(html, /href="\/roadmap"|in development|December 7|Next\.js|Medusa/i)
   const redirect = await fetch(origin + '/roadmap', {redirect:'manual'})
   assert.equal(redirect.status, 308)
@@ -28,7 +30,7 @@ test('Store copy keeps the pouch browse-only and the shared footer customer-faci
   for (const path of ['/store','/store/organizer-pouch']) {
     const {response, html} = await page(path)
     assert.equal(response.status, 200)
-    assert.match(html, /Not available to order in this demo/)
+    assert.match(html, /Unavailable to order/)
     assert.doesNotMatch(html, /href="\/roadmap"|in development|Supplier fulfillment is planned|Next\.js|Medusa/i)
     if (path.endsWith('organizer-pouch')) assert.doesNotMatch(html, /Add Natural to cart/)
   }
@@ -48,7 +50,8 @@ test('Product metadata describes the Store experience', async () => {
   for (const path of ['/store/desk-tray', '/store/organizer-pouch']) {
     const {response, html} = await page(path)
     assert.equal(response.status, 200)
-    assert.ok(html.includes('<title>Product details | Merqloom Store</title>'))
+    const name = path.endsWith('desk-tray') ? 'Desk tray' : 'Organizer pouch'
+    assert.ok(html.includes(`<title>${name} | Merqloom Store</title>`))
     assert.match(html, /Compare finishes, prices and availability/)
   }
 })

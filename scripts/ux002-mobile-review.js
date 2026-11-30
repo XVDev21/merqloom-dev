@@ -28,14 +28,14 @@ async page => {
     const skip = await headingPosition(page)
     observations.push({width, action:'skip', ...skip})
     check(skip.headingTop >= skip.headerBottom, `Skip obscured headline at ${width}: ${skip.headingTop} < ${skip.headerBottom}`)
-    check(await page.getByText('Demo orders only. No charges or deliveries.', {exact:true}).isVisible(), 'Requested demo-order disclosure missing')
+    check(await page.getByText('Sample products. No charges or deliveries.', {exact:true}).isVisible(), 'Requested demo-order disclosure missing')
 
     const noScript = await page.context().browser().newContext({javaScriptEnabled:false, viewport:{width,height:640}})
     try {
       const fallback = await noScript.newPage()
       for (const [name, hash, selector] of [
         ['Storefront', '#showcase', '#showcase h2'],
-        ['Operations', '#operations', '#operations h3'],
+        ['Example order', '#example-order', '#example-order h3'],
         ['Questions', '#questions', '#questions h2'],
       ]) {
         await fallback.goto(base)
@@ -64,9 +64,9 @@ async page => {
     const menu = page.locator('header details')
     await menu.locator('summary').focus()
     await page.keyboard.press('Enter')
-    await menu.getByRole('link', {name:'Operations'}).focus()
+    await menu.getByRole('link', {name:'Example order'}).focus()
     await page.keyboard.press('Enter')
-    check(await page.evaluate(() => location.hash === '#operations' && document.activeElement.id === 'operations' && !document.querySelector('header details').open),
+    check(await page.evaluate(() => location.hash === '#example-order' && document.activeElement.id === 'example-order' && !document.querySelector('header details').open),
       `Keyboard fragment navigation did not focus its destination at ${width}`)
 
     await page.goto(base)
@@ -83,7 +83,7 @@ async page => {
     })
     await menu.locator('summary').focus()
     await page.keyboard.press('Enter')
-    const storeLink = menu.getByRole('link', {name:'Try the demo store'})
+    const storeLink = menu.getByRole('link', {name:'Explore the store'})
     await storeLink.focus()
     const before = await menu.locator('nav').boundingBox()
     const beforeLink = await storeLink.boundingBox()

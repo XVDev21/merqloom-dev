@@ -28,7 +28,7 @@ export async function activate() {
       viewer?.dispose()
       viewer = undefined
       showPoster()
-      status.textContent = '3D view unavailable. Use the static angles below.'
+      status.textContent = button.dataset.fallback ?? '3D view unavailable. Use the static angles below.'
       if (restoreFocus) button.focus()
     })
     if (request !== generation) { next.dispose(); return }
@@ -42,7 +42,7 @@ export async function activate() {
     document.querySelector('[data-move="left"]').focus({preventScroll:true})
   } catch {
     showPoster()
-    status.textContent = '3D view unavailable. Use the static angles below.'
+    status.textContent = button.dataset.fallback ?? '3D view unavailable. Use the static angles below.'
   } finally { loading = false; button.removeAttribute('aria-disabled') }
 }
 for (const control of document.querySelectorAll('[data-move]')) control.addEventListener('click', () => viewer?.move(control.dataset.move))

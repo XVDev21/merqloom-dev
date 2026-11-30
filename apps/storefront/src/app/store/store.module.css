@@ -188,3 +188,18 @@
 .browse .addToCart input { width: 100%; border: 1px solid var(--control-border); border-radius: var(--radius-control); background: #fff; }
 .browse .addToCart button { width: 100%; border-radius: var(--radius-control); background: var(--brand-forest); color: #fff; font-family: var(--font-brand); font-weight: 750; }
 .browse .addToCart button:hover { background: var(--brand-emerald); }
+
+.filterBar { margin-block: 18px 12px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.filterBar p { margin: 0; }
+.mobileFilters { display: none; }
+@media(max-width:650px) {
+  .filterBar:has(details:not([open])) + .filterFields { display:none; }
+  .mobileFilters { display: block; }
+  .mobileFilters summary { cursor: pointer; font-weight: 750; padding: 10px 0; }
+
+}
+.galleryStage { position:relative; }
+.galleryFrame { position:absolute; inset:0; width:100%; height:100%; border:0; border-radius:12px; }
+.galleryToggle { margin-top:8px; min-height:44px; padding:8px 16px; background:var(--brand-forest); color:white; border-radius:6px; font-weight:700; }
+.inspection { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin-top:8px; font-size:.92rem; }
+.inspection button { min-height:44px; border:1px solid #abb9b4; border-radius:6px; padding:8px 12px; color:#526158; }

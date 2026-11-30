@@ -100,7 +100,7 @@ test('direct inventory is reserved, fulfilled and shipped once through authentic
     assert.match(completed.headers.get('location'), /confirmation/)
     const confirmation = await (await fetch(origin+'/store/confirmation',{headers:{cookie}})).text()
     const confirmationText = confirmation.replace(/<[^>]+>/g, '')
-    assert.ok(confirmationText.includes('Simulated order placed') && confirmationText.includes('Fixture tray') && /Natural\s*×\s*1/.test(confirmationText) && /PHP\s460\.00/.test(confirmationText))
+    assert.ok(confirmationText.includes('Test order confirmed') && confirmationText.includes('Fixture tray') && /Natural\s*×\s*1/.test(confirmationText) && /PHP\s460\.00/.test(confirmationText))
     const links = await db.query('select order_id from order_cart where cart_id=$1 and deleted_at is null', [session.cartId])
     assert.equal(links.rows.length, 1)
     const orderId = links.rows[0].order_id

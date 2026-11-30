@@ -121,6 +121,6 @@ export function catalogPrice(product: Product) {
 
 export function fulfillmentSource(product: Product) {
   if (product.metadata?.source === "direct") return "Merchant stock"
-  if (product.metadata?.source === "supplier") return "Not available to order in this demo"
+  if (product.metadata?.source === "supplier") return "Unavailable to order"
   return "Fulfillment source unavailable"
 }
