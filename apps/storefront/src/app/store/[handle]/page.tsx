@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { cache } from "react"
 import { notFound } from "next/navigation"
 import { catalogHref, demoPrice, fulfillmentSource, getProduct, readFilters, type CatalogFilters, type SearchParams, type Variant } from "../catalog"
 import TrayGallery from "../tray-gallery"
@@ -9,9 +10,11 @@ import StoreState from "../store-state"
 import styles from "../store.module.css"
 import NavigationPending from "../navigation-pending"
 
+const readProduct = cache(getProduct)
+
 export async function generateMetadata({ params }: { params: Promise<{ handle: string }> }): Promise<Metadata> {
   const { handle } = await params
-  const product = await getProduct(handle).catch(() => null)
+  const product = await readProduct(handle).catch(() => null)
   return {
     title: `${product?.title ?? "Product details"} | Merqloom Store`,
     description: "Compare finishes, prices and availability in the Merqloom Store.",
@@ -42,7 +45,7 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
   handle: string; filters: CatalogFilters; requested?: string; ambiguous: boolean
 }) {
   const suffix = "/" + encodeURIComponent(handle)
-  const product = await getProduct(handle).catch(() => null)
+  const product = await readProduct(handle).catch(() => null)
   if (product === null) return <StoreState title="Product details are temporarily unavailable"
     message="The product could not be loaded." href={catalogHref(filters, suffix, requested)} label="Retry product" />
   if (!product || product.handle !== handle) notFound()
