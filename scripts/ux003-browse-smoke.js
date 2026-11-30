@@ -27,17 +27,19 @@ async page => {
     await page.getByRole('button',{name:`Add ${item.finish} to cart`}).waitFor()
     await page.goto(base + '/store')
   }
+  await page.getByText('Filter products',{exact:true}).click()
   await page.getByLabel('Collection').selectOption('workspace-essentials')
   await page.getByRole('button',{name:'Apply filters'}).click()
   await page.waitForURL(url => url.searchParams.get('collection') === 'workspace-essentials')
   await page.getByText('4 products',{exact:true}).waitFor()
   check(await page.getByRole('link',{name:'Organizer pouch',exact:true}).count() === 0, 'Pouch appeared in the new collection')
+  if (!(await page.getByRole('searchbox',{name:'Search products'}).isVisible())) await page.getByText('Filter products',{exact:true}).click()
   await page.getByRole('searchbox',{name:'Search products'}).fill('felt')
   await page.getByRole('button',{name:'Apply filters'}).click()
   await page.getByText('1 product',{exact:true}).waitFor()
   await page.getByRole('link',{name:'Felt desk mat',exact:true}).waitFor()
   await page.goto(base + '/store/organizer-pouch')
-  await page.getByText('Not available to order in this demo',{exact:true}).waitFor()
+  await page.getByText('Unavailable to order',{exact:true}).waitFor()
   check(await page.getByRole('button',{name:/Add .* to cart/}).count() === 0, 'Pouch became purchasable')
   for (const width of [320,390,768,1440]) {
     await page.setViewportSize({width,height:width < 500 ? 844 : 900})
@@ -50,6 +52,7 @@ async page => {
   try {
     const p = await fallback.newPage()
     await p.goto(base + '/store')
+    await p.getByText('Filter products',{exact:true}).click()
     await p.getByLabel('Collection').selectOption('workspace-essentials')
     await p.getByRole('button',{name:'Apply filters'}).click()
     await p.getByText('4 products',{exact:true}).waitFor()

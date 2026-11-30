@@ -2,7 +2,7 @@ async page => {
   const url = "http://127.0.0.1:18002"
   await page.setViewportSize({width:390, height:844})
   await page.goto(url)
-  await page.getByRole("link", { name: "Try the demo store" }).first().click({noWaitAfter:true})
+  await page.getByRole("link", { name: "Explore the store" }).first().click({noWaitAfter:true})
   await page.getByRole("status").filter({hasText:"Loading the store…"}).waitFor()
   await page.getByRole("heading", { name: "The catalog is empty" }).waitFor()
   await page.getByRole("link", { name: "Reload catalog" }).click()
@@ -42,11 +42,11 @@ async page => {
   await page.getByRole("link", {name:"Retry prices"}).click()
   await page.getByText(/PHP\s450\.00/).waitFor()
 
-  for (const amount of [450, 520]) {
-    await page.request.get(`http://127.0.0.1:19002/test/product-state?amount=${amount}`)
+  for (const [amount, stock] of [[450, 12], [520, 1]]) {
+    await page.request.get(`http://127.0.0.1:19002/test/product-state?amount=${amount}&stock=${stock}`)
     const product = await page.request.get(url + "/store/desk-tray")
     const html = await product.text()
-    if (!html.includes("<title>Product details | Merqloom Store</title>") || !html.includes(`${amount}.00`)) {
+    if (!html.includes("<title>Desk tray | Merqloom Store</title>") || !html.includes(`${amount}.00`) || !html.includes(`${stock} in stock`)) {
       throw new Error("Product metadata or fresh price missing")
     }
     const counts = await (await page.request.get("http://127.0.0.1:19002/test/counts")).json()

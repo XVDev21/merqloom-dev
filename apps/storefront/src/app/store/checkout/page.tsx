@@ -9,13 +9,13 @@ import CheckoutForm from './checkout-form'
 import { checkoutFields, type CheckoutField } from './validation'
 
 export const dynamic = 'force-dynamic'
-export const metadata = { title: 'Simulated checkout | Merqloom Store' }
+export const metadata = { title: 'Checkout | Merqloom Store' }
 const errors: Record<string, string> = {
   uncertain: 'Your order may still be processing. Check its status using the same cart.',
   busy: 'An order request is already processing. Please wait, then check its status.',
   service: 'Checkout is temporarily unavailable. Please try again.',
   payment: 'The simulated payment could not be prepared for this total. Please try again.',
-  declined: 'The demo order could not be completed. Review your cart and details before trying again.',
+  declined: 'Your order could not be completed. Review your cart and details before trying again.',
   invalid: 'Review your details before placing the simulated order.',
 }
 export default async function CheckoutPage({ searchParams }: { searchParams: Promise<{ invalid?: string; error?: string; edit?: string }> }) {
@@ -36,13 +36,13 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   if (!cart.items?.length && !locked) redirect('/store/cart')
   return <section className={styles.commerce}>
     <div className={styles.breadcrumb}><Link href="/store/cart">Back to cart</Link></div>
-    <h1>Simulated checkout</h1>
+    <h1>Checkout</h1>
     <p>Use fictional contact and Philippine address details. No payment is collected and nothing will be shipped.</p>
     {search.error && errors[search.error] && <p className={styles.error} role="alert">{errors[search.error]}</p>}
     <div className={styles.commerceGrid}>
       <div>
         {locked ? <div className={styles.checkoutForm}><h2>Check your order</h2><p>The result is not yet confirmed. Retrying checks the same cart and will not create a replacement.</p><form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Checking…">Check simulated order status</PendingButton></form></div> :
-        review ? <div className={styles.checkoutForm}><h2>Review your demo order</h2><p>Simulated payment and simulated shipping: no charge or delivery will take place.</p><p><Link href="/store/checkout?edit=1">Edit contact and address</Link></p><form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Placing demo order…">Place demo order — no charge or delivery</PendingButton></form></div> :
+        review ? <div className={styles.checkoutForm}><h2>Review your order</h2><p>Payment and shipping are simulated. You won’t be charged and nothing will be delivered.</p><p><Link href="/store/checkout?edit=1">Edit contact and address</Link></p><form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Placing order…">Place test order</PendingButton></form></div> :
         <CheckoutForm initialInvalid={invalid} initialValues={{ email: cart.email ?? '', first_name: cart.shipping_address?.first_name ?? '', last_name: cart.shipping_address?.last_name ?? '', address_1: cart.shipping_address?.address_1 ?? '', city: cart.shipping_address?.city ?? '', postal_code: cart.shipping_address?.postal_code ?? '' }} />}
       </div>
       <aside className={styles.summary}><h2>Order summary</h2><ul>{cart.items?.map(item => <li key={item.id}>{item.title} · {item.variant_title} × {item.quantity} <strong>{money(item.total)}</strong></li>)}</ul><dl><div><dt>Items</dt><dd>{money(cart.item_subtotal)}</dd></div><div><dt>Simulated shipping</dt><dd>{cart.shipping_methods?.length ? money(cart.shipping_total) : 'Calculated after address'}</dd></div><div><dt>Tax</dt><dd>{money(cart.tax_total)}</dd></div><div><dt>Total</dt><dd>{money(cart.total)}</dd></div></dl></aside>

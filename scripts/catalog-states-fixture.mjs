@@ -7,6 +7,7 @@ let priceScenario = false
 let regionDown = false
 let pricePartial = false
 let productScenario = false
+let productStock = 12
 let productAmount = 450
 let counts = { regions:0, products:0 }
 createServer(async (request, response) => {
@@ -22,6 +23,7 @@ createServer(async (request, response) => {
     productScenario = true
     regionDown = false
     productAmount = url.searchParams.get("amount") === "520" ? 520 : 450
+    productStock = url.searchParams.get("stock") === "1" ? 1 : 12
     counts = { regions:0, products:0 }
     response.writeHead(204).end()
   } else if (url.pathname === "/test/counts") {
@@ -40,7 +42,7 @@ createServer(async (request, response) => {
     if (url.searchParams.has("q")) failNextProductRequest = false
     response.writeHead(fail ? 503 : 200, { "content-type": "application/json" })
     const variant = {id:"variant_test", sku:"MQ-DIRECT-TRAY", title:"Natural", manage_inventory:true,
-      inventory_quantity:12, calculated_price:{currency_code:"php", calculated_amount:productAmount}}
+      inventory_quantity:productStock, calculated_price:{currency_code:"php", calculated_amount:productAmount}}
     const product = { id:"prod_test", title:"Desk tray", handle:"desk-tray", metadata:{source:"direct"},
       variants:regionDown ? [] : pricePartial ? [variant, {id:"variant_unpriced", title:"Walnut"}] : [variant] }
     const hasProduct = priceScenario || productScenario

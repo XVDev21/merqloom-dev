@@ -73,6 +73,7 @@ services:
       MEDUSA_BACKEND_URL: http://backend:9000
       MERQLOOM_REDIS_URL: redis://redis:6379
       MERQLOOM_LOOPBACK_HTTP: "true"
+      MERQLOOM_TRAY_STUDY: "true"
       WATCHPACK_POLLING: "true"
       CHOKIDAR_USEPOLLING: "true"
     command: ["sh", "/workspace/scripts/container/storefront-dev.sh"]

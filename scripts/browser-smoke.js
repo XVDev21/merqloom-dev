@@ -11,7 +11,7 @@ async page => {
     await page.setViewportSize({width, height:width <= 390 ? 640 : 900})
     await page.emulateMedia({reducedMotion:'reduce'})
     await page.goto(base, {waitUntil:'load'})
-    await page.getByRole('heading', {name:'Every order. In view.'}).waitFor()
+    await page.getByRole('heading', {name:'From storefront to fulfillment.'}).waitFor()
     check(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth), 'Horizontal overflow at ' + width)
     check(await page.evaluate(() => {
       const content = document.body.innerText + ' ' + document.title + ' ' +
@@ -34,7 +34,7 @@ async page => {
           return (Math.max(...values) + .05) / (Math.min(...values) + .05) >= 4.5
         })
     }), 'Visible action text contrast below 4.5:1 at ' + width)
-    const primary = page.getByRole('link', {name:'Try the demo store'}).first()
+    const primary = page.getByRole('link', {name:'Explore the store'}).first()
     check(await primary.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight), 'Demo action below first viewport at ' + width)
     check(await page.evaluate(() => {
       const h = document.querySelector('h1'), style = getComputedStyle(h)
@@ -44,7 +44,7 @@ async page => {
       const style = getComputedStyle(el)
       return style.transitionDuration === '0s' && style.animationName === 'none' && style.scrollBehavior === 'auto'
     })), 'Motion remains with reduced motion at ' + width)
-    const concept = page.locator('img[src="/studio/concept-visualization.webp"]')
+    const concept = page.locator('img[alt*="window light"]')
     await concept.scrollIntoViewIfNeeded()
     await concept.evaluate(img => img.decode())
     await page.evaluate(() => window.scrollTo(0, 0))
@@ -57,7 +57,7 @@ async page => {
   await focusRing(page.getByRole('link', {name:'Skip to content'}))
   await page.keyboard.press('Enter')
   await page.keyboard.press('Tab')
-  await focusRing(page.getByRole('link', {name:'Try the demo store'}).first())
+  await focusRing(page.getByRole('link', {name:'Explore the store'}).first())
   await page.goto(base)
   const menu = page.locator('header details')
   const trigger = menu.locator('summary')
@@ -71,8 +71,8 @@ async page => {
   await page.keyboard.press('Escape')
   check(!await menu.evaluate(el => el.open) && await trigger.evaluate(el => el === document.activeElement), 'Escape did not close menu and restore focus')
   await trigger.click()
-  await menu.getByRole('link', {name:'Operations'}).click()
-  check(!await menu.evaluate(el => el.open) && new URL(page.url()).hash === '#operations', 'Menu anchor did not close and navigate')
+  await menu.getByRole('link', {name:'Example order'}).click()
+  check(!await menu.evaluate(el => el.open) && new URL(page.url()).hash === '#example-order', 'Menu anchor did not close and navigate')
 
   const natural = page.getByRole('radio', {name:/Natural/})
   const walnut = page.getByRole('radio', {name:/Walnut/})
@@ -108,14 +108,14 @@ async page => {
     check(await fallback.getByText('Walnut · PHP 520', {exact:true}).isVisible(), 'Finish preview requires JavaScript')
     await fallback.getByText('Will I be charged?').click()
     check(await fallback.getByText('No. Payment and shipping are simulated. No payment is collected and nothing ships.').isVisible(), 'FAQ requires JavaScript')
-    await fallback.getByRole('link', {name:/View product in Store/}).click()
+    await fallback.getByRole('link', {name:/View desk tray/}).click()
     await fallback.waitForURL(base + '/store/desk-tray')
     await fallback.getByRole('heading', {name:'Desk tray'}).waitFor()
     await fallback.goto(base)
-    await fallback.getByRole('link', {name:'Try the demo store'}).first().click()
+    await fallback.getByRole('link', {name:'Explore the store'}).first().click()
     await fallback.waitForURL(base + '/store')
     await fallback.getByRole('heading', {name:'Desk tray'}).waitFor()
-    await fallback.getByText('Not available to order in this demo').waitFor()
+    await fallback.getByText('Unavailable to order').waitFor()
   } finally { await noScript.close() }
 
   await page.goto(base)
@@ -127,7 +127,7 @@ async page => {
     }
     await route.continue()
   })
-  const action = page.getByRole('link', {name:'Try the demo store'}).first()
+  const action = page.getByRole('link', {name:'Explore the store'}).first()
   const widthBefore = await action.evaluate(el => el.getBoundingClientRect().width)
   await action.click({noWaitAfter:true})
   await page.getByText('Loading the store…').first().waitFor({state:'visible', timeout:2000})
@@ -146,15 +146,15 @@ async page => {
       await route.abort('failed')
     } else await route.continue()
   })
-  await page.getByRole('link', {name:'Try the demo store'}).first().click({noWaitAfter:true})
+  await page.getByRole('link', {name:'Explore the store'}).first().click({noWaitAfter:true})
   await page.waitForTimeout(2000)
   const landed = new URL(page.url()).pathname === '/store'
-  const studioVisible = await page.getByRole('heading', {name:'Every order. In view.'}).isVisible()
+  const studioVisible = await page.getByRole('heading', {name:'From storefront to fulfillment.'}).isVisible()
   await page.unrouteAll({behavior:'wait'})
   check(failed, 'No Store navigation request was failed')
   if (!landed) {
     check(studioVisible, 'Failed navigation left neither Store nor retryable Studio visible')
-    await page.getByRole('link', {name:'Try the demo store'}).first().click()
+    await page.getByRole('link', {name:'Explore the store'}).first().click()
     await page.waitForURL(base + '/store')
   }
   await page.getByRole('heading', {name:'Desk tray'}).waitFor()

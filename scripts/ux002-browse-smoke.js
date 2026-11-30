@@ -13,6 +13,7 @@ async page => {
     await page.getByRole('heading', {name:'Desk accessories'}).waitFor()
     check(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth), 'Catalog overflow at ' + width)
     const search = page.getByRole('searchbox', {name:'Search products'})
+    if (width <= 650) await page.getByText('Filter products',{exact:true}).click()
     await search.focus()
     check(await focusRing(search), 'Search has no visible focus at ' + width)
     const tray = page.getByRole('link', {name:'Desk tray', exact:true})
@@ -44,7 +45,7 @@ async page => {
   await page.getByRole('link', {name:'Browse all products'}).click()
   await page.waitForURL(base + '/store')
   await page.goto(base + '/store/organizer-pouch')
-  await page.getByText('Not available to order in this demo', {exact:true}).waitFor()
+  await page.getByText('Unavailable to order', {exact:true}).waitFor()
   check(await page.getByRole('button', {name:/Add .* to cart/}).count() === 0, 'Pouch has a purchase action')
   await page.screenshot({path:`${screens}/state-pouch-390.jpg`,type:'jpeg',quality:72,fullPage:true})
 
@@ -105,6 +106,7 @@ async page => {
   try {
     const fallback = await noScript.newPage()
     await fallback.goto(base + '/store')
+    await fallback.getByText('Filter products',{exact:true}).click()
     await fallback.getByRole('searchbox', {name:'Search products'}).fill('desk')
     await fallback.getByLabel('Collection').selectOption('desk-organization')
     await fallback.getByRole('button', {name:'Apply filters'}).click()

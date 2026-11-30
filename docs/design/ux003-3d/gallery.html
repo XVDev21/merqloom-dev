@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Desk tray inspection</title>
+  <link rel="stylesheet" href="review.css">
+  <style>
+    main { width:100%; padding:0; }
+    .stage { height:100dvh; aspect-ratio:auto; border-radius:12px; }
+    .viewerControls { position:absolute; bottom:0; inset-inline:0; padding:6px; background:#f6f5f0; }
+    #instructions, #close { display:none; }
+    #activate[hidden] { display:none; }
+    .viewerControls { margin:6px 0; }
+    #camera-controls { gap:4px; }
+    #camera-controls button { padding:5px 8px; }
+    #status { font-size:14px; }
+    .stage canvas:focus-visible { outline-offset:-4px; }
+  </style>
+  <script>document.documentElement.classList.add("js")</script>
+</head>
+<body>
+  <main>
+    <input hidden type="radio" name="finish" id="finish-natural" value="natural" checked>
+    <input hidden type="radio" name="finish" id="finish-walnut" value="walnut">
+    <div class="stage" id="stage">
+      <img id="poster-natural" src="tray-natural-angle.webp" alt="Natural desk tray viewed from above its raised rim">
+      <img id="poster-walnut" src="tray-walnut-angle.webp" alt="Walnut desk tray viewed from above its raised rim">
+    </div>
+    <div class="viewerControls">
+      <button id="activate" data-fallback="3D view unavailable. The product image is still available." type="button">View in 3D</button>
+      <div id="camera-controls" class="cameraControls" hidden>
+        <button data-move="left" aria-label="Rotate left">←</button>
+        <button data-move="right" aria-label="Rotate right">→</button>
+        <button id="reset">Reset view</button><button id="close">Close 3D</button>
+      </div>
+      <p id="status" role="status"></p>
+      <p id="instructions" hidden>Use arrow keys or drag to rotate.</p>
+    </div>
+    <script type="module">
+      if (location.search === '?finish=walnut') document.querySelector('#finish-walnut').checked = true
+      const button = document.querySelector('#activate')
+      button.onclick = async () => {
+        if (button.getAttribute('aria-disabled') === 'true') return
+        button.setAttribute('aria-disabled','true')
+        document.querySelector('#status').textContent = 'Loading 3D view…'
+        try { await (await import('./entry.js')).activate() }
+        catch { button.removeAttribute('aria-disabled'); document.querySelector('#status').textContent = '3D view unavailable. The product image is still available.' }
+      }
+      button.click()
+    </script>
+  </main>
+</body>
+</html>

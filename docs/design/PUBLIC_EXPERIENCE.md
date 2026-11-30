@@ -6,9 +6,9 @@ The public content policy applies to subsequent frontend work. UX-001 is accepte
 
 Assume an independent merchant or client evaluator wants to see whether one shop can connect the customer experience to order handling before investing time in a walkthrough. Their alternative is inspecting separate storefront and operations examples. Build the story around a real sequence they can try.
 
-Use the [approved design standard](UX-002_PRODUCT_LED_COMMERCE.md) for the hero, scoped preview terms and the working demo action. Confirm that the headline and action remain clear in a narrow phone viewport.
+Use the UX-004 presentation below for the hero, Store entry and order example. Confirm that the headline and action remain clear in a narrow phone viewport.
 
-The story follows the same desk tray from Natural or Walnut finish selection to a simulated receipt and authenticated manual fulfillment. Use real, sanitized fixture captures from the working Store and merchant view for proof. The live interaction is the existing demo Store. If Studio offers a finish preview, reuse the real fixture media and provide links to the working product page without JavaScript. Merchant-side examples on Studio are static, labeled demo captures. Purchasing starts in the Store.
+The story follows the same desk tray from Natural or Walnut finish selection to a simulated receipt and authenticated manual fulfillment. Use real, sanitized fixture captures from the working Store and merchant view for proof. The live interaction is the existing demo Store. If Studio offers a finish preview, reuse the real fixture media and provide links to the working product page without JavaScript. Merchant-side examples on Studio are static, labeled as one example order. Purchasing starts in the Store.
 
 ## Claim boundaries
 
@@ -52,3 +52,7 @@ Run lint, typecheck, production builds, affected Playwright journeys and exact-h
 ## Release sequence
 
 UX-001 is accepted. The owner approved [Direction B](UX-002_PRODUCT_LED_COMMERCE.md) and [UX-002 slice 1](../handoffs/TERRA_UX-002_PRODUCT_LED_COMMERCE.md) is the current release. Sol reviews Studio and the shared foundations before releasing adoption in the catalog, product details and checkout. MQ-203 remains on hold. Aim to include accepted work in MQ-302's demo capture as capacity permits. Keep the December 7 MVP target and MQ-301 performance obligations visible.
+
+## UX-004 public presentation
+
+Lead Studio with the shopper’s choice and the merchant’s fulfillment of that same order. “Explore the store” opens the current catalog. “View an example order” opens the paired receipt and fulfillment record on the page. Use the current product name, authoritative price and availability in Store. Keep the sample-product notice at entry and explain the simulated transaction directly before final submission and in confirmation. Compact filters keep the merchandise visible on phones. Gallery states and the engineering boundary are recorded in [UX-004 verification](../verification/UX-004.md).

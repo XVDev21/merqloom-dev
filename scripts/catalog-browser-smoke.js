@@ -21,7 +21,7 @@ async page => {
 
   await page.emulateMedia({ reducedMotion: "reduce" })
   await page.goto(base)
-  await page.getByRole("link", { name: "Try the demo store" }).first().click()
+  await page.getByRole("link", { name: "Explore the store" }).first().click()
   await catalog().waitFor()
   await page.getByRole("link", { name: "Organizer pouch", exact: true }).waitFor()
   // Search plus collection, using keyboard on the text field and the submit control.
@@ -93,7 +93,7 @@ async page => {
   const walnutUrl = page.url()
   await walnut.and(page.locator("[aria-current=true]")).waitFor()
   await page.getByText(/PHP\s520\.00/).waitFor()
-  await page.getByText(/available in the demo/).waitFor()
+  await page.getByText(/in stock/).waitFor()
   await waitImage(alt(/Walnut-finish desk tray/))
   check(await page.locator("article figure").evaluate(el => getComputedStyle(el, "::after").content === "none"),
     "The finish ring remained after navigation completed")
@@ -114,7 +114,7 @@ async page => {
   await page.getByRole("link", { name: "Browse all products" }).click()
   await page.getByText(`${expectedCount} products`, { exact: true }).waitFor()
   await page.getByRole("link", { name: "Organizer pouch", exact: true }).click()
-  await page.getByText("Not available to order in this demo", { exact: true }).waitFor()
+  await page.getByText("Unavailable to order", { exact: true }).waitFor()
   check(await page.getByRole("button", { name: /Add .* to cart/ }).count() === 0, "Browse-only pouch can be added")
   await page.getByText(/PHP\s320\.00/).waitFor()
   await waitImage(alt(/canvas organizer pouch/))
@@ -130,7 +130,7 @@ async page => {
   await page.getByRole("link", { name: "Browse the catalog" }).click()
   await catalog().waitFor()
   await page.getByRole("link", { name: "Merqloom Studio" }).click()
-  await page.getByRole("heading", { name: "Every order. In view." }).waitFor()
+  await page.getByRole("heading", { name: "From storefront to fulfillment." }).waitFor()
 
   for (const width of [360, 390, 768, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 })
@@ -151,7 +151,7 @@ async page => {
 
   await page.setViewportSize({ width: 390, height: 900 })
   await page.goto(base + "/store/organizer-pouch")
-  await page.getByText("Not available to order in this demo", { exact: true }).waitFor()
+  await page.getByText("Unavailable to order", { exact: true }).waitFor()
   await waitImage(alt(/canvas organizer pouch/))
   await page.screenshot({ path: screens + "/pouch-390.jpg", type: "jpeg", quality: 72, fullPage: true })
 

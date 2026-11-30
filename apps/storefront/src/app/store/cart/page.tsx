@@ -14,7 +14,7 @@ const messages: Record<string, string> = {
   quantity: 'Enter a whole quantity of at least one.',
   invalid: 'That cart change could not be applied. Please try again.',
   busy: 'A cart change is already in progress. Please wait and try again.',
-  service: 'The demo cart is temporarily unavailable. Please try again.',
+  service: 'Your cart is temporarily unavailable. Please try again.',
 }
 function Reset() {
   return <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="reset" /><PendingButton>Start a new cart</PendingButton></form>
@@ -34,10 +34,9 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
   return <section className={styles.commerce}>
     <div className={styles.breadcrumb}><Link href="/store">Continue browsing</Link></div>
     <h1>Your cart</h1>
-    <p>Fictional products for the Philippine demo. Payment and shipping are simulated.</p>
     {search.error && messages[search.error] && <p className={styles.error} role="alert">{messages[search.error]}</p>}
     {search.notice === 'updated' && <p role="status" className={styles.notice}>Cart updated.</p>}
-    {!cart?.items?.length ? <div className={styles.empty}><h2>Your cart is empty</h2><p>Choose an available tray finish to begin.</p><Link href="/store/desk-tray">View desk tray</Link></div> :
+    {!cart?.items?.length ? <div className={styles.empty}><h2>Your cart is empty</h2><Link href="/store">Browse products</Link></div> :
       <div className={styles.commerceGrid}>
         <div><ul className={styles.cartList}>{cart.items.map(item => <li key={item.id}>
           <div className={styles.lineHeading}><div><h2>{item.title}</h2><p>{item.variant_title}</p></div><strong>{money(item.total)}</strong></div>
@@ -46,7 +45,7 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
             <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="remove" /><input type="hidden" name="line_id" value={item.id} /><PendingButton pending="Removing…">Remove {item.title} {item.variant_title}</PendingButton></form>
           </div>
         </li>)}</ul></div>
-        <aside className={styles.summary}><h2>Order summary</h2><dl><div><dt>Items</dt><dd>{money(cart.item_subtotal)}</dd></div><div><dt>Shipping</dt><dd>{cart.shipping_methods?.length ? money(cart.shipping_total) : 'Calculated at checkout'}</dd></div><div><dt>Tax</dt><dd>{money(cart.tax_total)}</dd></div><div><dt>Total</dt><dd>{money(cart.total)}</dd></div></dl><Link className={styles.primary} href="/store/checkout">Continue to simulated checkout</Link></aside>
+        <aside className={styles.summary}><h2>Order summary</h2><dl><div><dt>Items</dt><dd>{money(cart.item_subtotal)}</dd></div><div><dt>Shipping</dt><dd>{cart.shipping_methods?.length ? money(cart.shipping_total) : 'Calculated at checkout'}</dd></div><div><dt>Tax</dt><dd>{money(cart.tax_total)}</dd></div><div><dt>Total</dt><dd>{money(cart.total)}</dd></div></dl><Link className={styles.primary} href="/store/checkout">Continue to checkout</Link></aside>
       </div>}
   </section>
 }

@@ -41,7 +41,7 @@ test("native Philippine prices and channel inventory follow each selected varian
   const selected = await catalogHtml(`/store/desk-tray?variant=${walnut.id}`)
   assert.match(selected, /PHP\s520\.00/)
   const walnutStock = walnut.inventory_quantity > 0
-    ? new RegExp(`${walnut.inventory_quantity} available in the demo`)
+    ? new RegExp(`${walnut.inventory_quantity} in stock`)
     : /Out of stock/
   assert.match(selected, walnutStock)
   assert.match(selected, /240 × 160 × 25 mm/)
@@ -53,7 +53,7 @@ test("native Philippine prices and channel inventory follow each selected varian
   }
   const pouch = await catalogHtml("/store/organizer-pouch")
   assert.match(pouch, /PHP\s320\.00/)
-  assert.match(pouch, /Not available to order in this demo/)
+  assert.match(pouch, /Unavailable to order/)
   assert.doesNotMatch(pouch, /Add Natural to cart/)
 })
 
