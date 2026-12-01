@@ -3,8 +3,9 @@ import {
   addToCartWorkflow, completeCartWorkflow, createCartWorkflow, updateCartWorkflow, updateLineItemInCartWorkflow,
 } from '@medusajs/medusa/core-flows'
 import { database } from '../../modules/supplier/import-audit'
+import { supplierRoutingProofEnabled } from '../../modules/supplier/routing-proof-target'
 import {
-  proofChannelName, supplierRoutingProofEnabled, validateSupplierProofCart, type RoutingLine,
+  proofChannelName, validateSupplierProofCart, type RoutingLine,
 } from '../../modules/supplier/routing-proof'
 
 type CartLine = RoutingLine & { id: string }

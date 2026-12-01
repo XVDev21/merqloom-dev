@@ -10,9 +10,13 @@ import {
 import { database } from '../modules/supplier/import-audit'
 import { proofChannelName } from '../modules/supplier/routing-proof'
 import { startSupplierImport } from '../workflows/import-supplier-csv'
+import { proofDatabase, requireProofDatabase } from '../modules/supplier/routing-proof-target'
 
 export default async function routingFixture({ container }: { container: MedusaContainer }) {
-  assert.equal(process.env.MERQLOOM_MQ203A_DISPOSABLE, 'yes')
+  requireProofDatabase(process.env)
+  const db = database(container)
+  const { rows } = await db.raw('select current_database() as database')
+  assert.equal(rows[0]?.database, proofDatabase, 'verify the connected database before any fixture writes')
   const action = process.env.MQ203A_FIXTURE_ACTION
   if (action === 'infrastructure') {
     const { modules } = container.resolve<{ modules: Record<string, { resolve?: string; options?: { providers?: { resolve?: string }[] } }> }>(ContainerRegistrationKeys.CONFIG_MODULE)
@@ -23,7 +27,6 @@ export default async function routingFixture({ container }: { container: MedusaC
     }
     return
   }
-  const db = database(container)
   const supplier = await db('supplier').where({ code: 'fictional-north' }).whereNull('deleted_at').first()
   assert.ok(supplier)
   if (action === 'import') {

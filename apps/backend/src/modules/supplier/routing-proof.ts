@@ -4,9 +4,9 @@ import { MathBN, MedusaError } from '@medusajs/framework/utils'
 import { getSupplierEligibility } from './eligibility'
 import { database, type Database } from './import-audit'
 import { singleManagedItem } from './native-inventory'
+import { supplierRoutingProofEnabled } from './routing-proof-target'
 
 export const proofChannelName = 'MQ-203a supplier routing proof'
-export const supplierRoutingProofEnabled = () => process.env.MERQLOOM_SUPPLIER_ROUTING_PROOF === 'true'
 
 export async function proofChannelForLocation(db: Database, locationId: string) {
   if (!supplierRoutingProofEnabled()) return undefined

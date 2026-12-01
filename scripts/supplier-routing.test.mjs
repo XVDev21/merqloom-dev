@@ -1,17 +1,32 @@
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
-import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
-import { parseEnv, promisify } from 'node:util'
+import { promisify } from 'node:util'
 
+process.env.TS_NODE_PROJECT = new URL('../apps/backend/tsconfig.json', import.meta.url).pathname
+const backendRequire = createRequire(new URL('../apps/backend/package.json', import.meta.url))
+backendRequire('ts-node/register/transpile-only')
+const { proofDatabase, requireProofDatabase, requireProofOrigin } = backendRequire('./src/modules/supplier/routing-proof-target.ts')
 const { Client } = createRequire(new URL('../apps/storefront/package.json', import.meta.url))('pg')
-const endpoint = 'http://127.0.0.1:19000'
 const fixtureArgs = ['--dir', 'apps/backend', 'exec', 'medusa', 'exec', './src/scripts/mq203a-routing-fixture.ts']
 const asyncExec = promisify(execFile)
 const importEnv = (key, quantity) => ({ MQ203A_FIXTURE_ACTION: 'import', MQ203A_IMPORT_KEY: key, MQ203A_IMPORT_QUANTITY: quantity })
+
+test('routing preflight rejects unsafe settings without connecting', () => {
+  const url = 'postgres://fixture:invalid@127.0.0.1:5432/mq203a_proof'
+  const retained = url.replace('/mq203a_proof', '/merqloom')
+  const verified = { MERQLOOM_MQ203A_DISPOSABLE: 'yes', MERQLOOM_SUPPLIER_ROUTING_PROOF: 'true', MQ203A_PROOF_DATABASE_URL: url, DATABASE_URL: url }
+  assert.equal(requireProofDatabase(verified).pathname, '/mq203a_proof')
+  assert.throws(() => requireProofDatabase({ ...verified, MERQLOOM_SUPPLIER_ROUTING_PROOF: undefined }), /proof mode/)
+  assert.throws(() => requireProofDatabase({ ...verified, MQ203A_PROOF_DATABASE_URL: undefined }), /URLs explicitly/)
+  assert.throws(() => requireProofDatabase({ ...verified, DATABASE_URL: retained }), /URLs must match/)
+  assert.throws(() => requireProofDatabase({ ...verified, DATABASE_URL: retained, MQ203A_PROOF_DATABASE_URL: retained }), /dedicated/)
+  assert.throws(() => requireProofOrigin(undefined), /API origin explicitly/)
+  assert.throws(() => requireProofOrigin('http://127.0.0.1:19000/other'), /loopback endpoint/)
+})
 
 function fixture(action, env = {}) {
   execFileSync('pnpm', fixtureArgs, {
@@ -20,7 +35,7 @@ function fixture(action, env = {}) {
 }
 
 async function request(key, path, body) {
-  const response = await fetch(`${endpoint}/store/${path}`, {
+  const response = await fetch(new URL(`/store/${path}`, process.env.MQ203A_PROOF_ORIGIN), {
     headers: { 'x-publishable-api-key': key, 'content-type': 'application/json' },
     ...(body && { method: 'POST', body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(25000),
@@ -115,9 +130,9 @@ async function probeImportAfterValidation(db, complete) {
 }
 
 test('native supplier routing preserves the direct channel and rejects unsafe cart mutations', { timeout: 180000 }, async () => {
-  assert.equal(process.env.MERQLOOM_MQ203A_DISPOSABLE, 'yes', 'select and verify disposable data first')
-  const dbUrl = process.env.DATABASE_URL ?? parseEnv(readFileSync('apps/backend/.env', 'utf8')).DATABASE_URL
-  const db = new Client({ connectionString: dbUrl })
+  const target = requireProofDatabase(process.env)
+  requireProofOrigin(process.env.MQ203A_PROOF_ORIGIN)
+  const db = new Client({ connectionString: target.href })
   await db.connect()
   const one = async (sql, params = []) => {
     const { rows } = await db.query(sql, params)
@@ -133,13 +148,17 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
     where i.deleted_at is null and l.deleted_at is null and v.sku in ('MQ-DIRECT-TRAY','MQ-SUPPLIER-POUCH') order by v.sku,s.name`).then(result => result.rows)
   const linked = id => db.query('select order_id from order_cart where cart_id=$1 and deleted_at is null', [id]).then(result => result.rows)
   try {
+    assert.equal((await one('select current_database() as database')).database, proofDatabase)
     const proof = await db.query("select id from sales_channel where name='MQ-203a supplier routing proof' and deleted_at is null")
     assert.equal(proof.rowCount, 0, 'start with a database without the routing proof topology')
-    fixture('import', importEnv('routing-initial', '2'))
     const { token: directKey } = await key('Default Publishable API Key')
     const { id: pouch } = await variant('MQ-SUPPLIER-POUCH')
     const { id: tray } = await variant('MQ-DIRECT-TRAY')
     const { id: region } = await one("select id from region where currency_code='php' and deleted_at is null")
+    const apiRegions = await request(directKey, 'regions')
+    assert.equal(apiRegions.status, 200, 'the disposable database key is recognized by the selected API')
+    assert.ok(apiRegions.data.regions.some(entry => entry.id === region), 'the selected API serves the disposable region')
+    fixture('import', importEnv('routing-initial', '2'))
     const create = (publishableKey, items = []) => request(publishableKey, 'carts', { region_id: region, items })
     const add = (publishableKey, cart, variant_id, quantity = 1) => request(publishableKey, `carts/${cart}/line-items`, { variant_id, quantity })
     const direct = await create(directKey)

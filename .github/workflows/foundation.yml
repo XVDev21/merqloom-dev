@@ -31,9 +31,33 @@ jobs:
           pnpm build
       - name: Exercise production services
         run: |
-          MERQLOOM_SUPPLIER_ROUTING_PROOF=true pnpm --dir apps/backend start > "$RUNNER_TEMP/backend.log" 2>&1 &
+          pnpm --dir apps/backend start > "$RUNNER_TEMP/backend.log" 2>&1 &
           pnpm --dir apps/storefront start > "$RUNNER_TEMP/store.log" 2>&1 &
           curl --retry 30 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:19000/health
           curl -fsS http://127.0.0.1:19000/app > /dev/null
           pnpm test
-          MERQLOOM_MQ203A_DISPOSABLE=yes MERQLOOM_SUPPLIER_ROUTING_PROOF=true pnpm test:supplier-routing
+      - name: Verify supplier routing in a dedicated disposable database
+        run: |
+          docker compose exec -T postgres sh -euc '
+            set -o pipefail
+            createdb -U merqloom mq203a_proof
+            pg_dump -U merqloom -d merqloom --no-owner --no-privileges | psql -U merqloom -d mq203a_proof -X -q -v ON_ERROR_STOP=1
+          '
+          MQ203A_PROOF_DATABASE_URL="$(node --input-type=module -e '
+            import { readFileSync } from "node:fs"
+            import { parseEnv } from "node:util"
+            const url = new URL(parseEnv(readFileSync("apps/backend/.env", "utf8")).DATABASE_URL)
+            url.pathname = "/mq203a_proof"
+            process.stdout.write(url.href)
+          ')"
+          export MQ203A_PROOF_DATABASE_URL DATABASE_URL="$MQ203A_PROOF_DATABASE_URL"
+          export MERQLOOM_MQ203A_DISPOSABLE=yes MERQLOOM_SUPPLIER_ROUTING_PROOF=true MQ203A_PROOF_ORIGIN=http://127.0.0.1:19001
+          (
+            cd apps/backend/.medusa/server
+            export MERQLOOM_LOOPBACK_HTTP=true NODE_ENV=production
+            exec node --env-file=../../.env ../../node_modules/@medusajs/cli/cli.js start --host 127.0.0.1 --port 19001
+          ) > "$RUNNER_TEMP/mq203a-proof.log" 2>&1 &
+          proof_pid=$!
+          trap 'kill "$proof_pid" 2>/dev/null || true' EXIT
+          curl --retry 30 --retry-connrefused --retry-delay 1 -fsS "$MQ203A_PROOF_ORIGIN/health"
+          pnpm test:supplier-routing
