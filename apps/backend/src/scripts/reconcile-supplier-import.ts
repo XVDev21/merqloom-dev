@@ -14,7 +14,14 @@ export async function reconcileSupplierImportRun(container:MedusaContainer, runI
   await withProofOwnership(container, {
     supplier_id:run.supplier_id, kind, target:kind === 'import' ? run.idempotency_key : run.id,
   }, async settle => {
-    await compensateImport(container, runId)
+    // Re-read inside ownership: the previous worker may have finished before
+    // losing its connection. A terminal journal already resolves the import.
+    const current = await getImportRun(db, runId)
+    if (!current || (!recover && !['running','reconciliation'].includes(current.status))) {
+      if (!recover) settle()
+      throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'Import unavailable.')
+    }
+    if (['running','reconciliation'].includes(current.status)) await compensateImport(container, runId)
     // The existing import journal remains the eligibility gate for unresolved
     // state even after a compensation worker returns normally.
     settle()

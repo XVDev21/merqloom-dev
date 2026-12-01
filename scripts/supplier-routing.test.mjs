@@ -227,6 +227,7 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
     const apiRegions = await request(directKey, 'regions')
     assert.equal(apiRegions.status, 200, 'the disposable database key is recognized by the selected API')
     assert.ok(apiRegions.data.regions.some(entry => entry.id === region), 'the selected API serves the disposable region')
+    fixture('init-operation')
     fixture('import', importEnv('routing-initial', '2'))
     const create = (publishableKey, items = [], token) => request(publishableKey, 'carts', { region_id: region, items }, token)
     const add = (publishableKey, cart, variant_id, quantity = 1) => request(publishableKey, `carts/${cart}/line-items`, { variant_id, quantity })
@@ -318,6 +319,7 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
     const before = await levels()
     const placed = await withOrderPending(db, () => completeWithoutResponse(() => submit(supplierId)), async () => {
       fixture('import', { ...importEnv('routing-late-overlap', '2'), MQ203A_EXPECT_BUSY: 'yes' })
+      fixture('reconcile', { MQ202_RUN_ID: observed.run_id, MQ203A_EXPECT_BUSY: 'yes' })
       assert.equal((await db.query("select 1 from supplier_import_run where idempotency_key='routing-late-overlap'")).rowCount, 0)
     })
     assert.equal(placed.status, 200)

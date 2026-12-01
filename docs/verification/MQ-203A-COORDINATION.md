@@ -1,0 +1,23 @@
+# MQ-203a · Disposable completion coordination
+
+Baseline `05db768a6a6fd455b2bc8a13dc4eeffb0b6f9bc1` includes PR #34 and Astra’s [approval for this proof](../decisions/ADR-007-supplier-routing-proof.md#completion-boundary-decision). Medusa is pinned to 2.23.0. This proof targets one mapped SKU, one supplier location, one customer-owned cart line, one native payment collection, and simulated system authorization in a disposable database.
+
+## Ownership and outcome
+
+- The proof route requires a Medusa customer bearer token, the cart’s stored customer ID, and a publishable key scoped to the supplier channel. Native transfer cannot change the proof cart’s owner. The supported native direct checkout path remains available for direct products. Supplier completion through the raw endpoint or direct native workflow must present the coordinator’s server-owned execution context and matching PostgreSQL ownership record.
+- Checkout, CSV import, and operator reconciliation take the same per-supplier, transaction-level PostgreSQL advisory lock before Medusa cart or inventory locks. A separately committed owner record survives process or gate connection loss. A timed-out or interrupted worker does not transfer ownership automatically.
+- Before placing an order, the coordinator checks the native cart and system payment amounts, currency, eligibility, and stock. Medusa owns the order, reservation and authorization. The coordinator returns a receipt only after verifying the persisted order link, native totals, currency, uncanceled system authorization, and exact reservation inventory item, location, line and quantity. It also rechecks the same committed observation after native completion. Expiry during the call returns HTTP 409 and preserves the operation for recovery.
+- Recovery is an operator-only CLI for a verified proof database. Stop and verify the quiescence of the proof executors before acknowledging it. The recovery gate also refuses an operation with a live lock. For an interrupted checkout with a known order link, recovery delegates to native cancellation and verifies canceled state, released reservations and the absence of uncanceled payments. It retains the linked order so the cart cannot create a replacement. If the link is missing or native state is ambiguous, keep the ownership record and investigate in the disposable database.
+- Successful receipts replay the same linked ID after expiry. The proof uses synchronous Medusa execution and in-process context. Redis worker resumption, genuinely asynchronous payments, captured payment recovery and deployment-wide operator isolation require separate proof before pilot enablement.
+
+## Reproduction
+
+Use the [disposable setup and environment flags](MQ-203A.md#reproduction). The suite verifies the connected database and API identity before it provisions the ownership table in `mq203a_proof`. No application migration provisions this table. Use a fresh dedicated database for each run. The test suite runs the coordination and reverse-overlap checks on each invocation. Set `MQ203A_INTERRUPTION_PROBE=yes` to also exercise expiry during native writes and abrupt worker interruption. Foundation uses this setting and checks that its ordinary test database has no proof ownership table.
+
+The guarded recovery script is `pnpm --dir apps/backend exec medusa exec ./src/scripts/recover-supplier-proof.ts`. Use the same explicit proof configuration, `MQ203A_PROOF_WORKERS_QUIESCED=yes`, `MQ203A_RECOVERY_KIND=checkout|import|reconcile`, and `MQ203A_RECOVERY_TARGET` set to the relevant cart or import run ID in the disposable database. The flag records the operator’s verification. A free database gate alone cannot establish that a disconnected process stopped. Keep the proof database isolated until it can be discarded.
+
+## Evidence
+
+- Red on the merged baseline with the new assertion: raw supplier completion returned HTTP 200 where HTTP 409 was required.
+- The host ran out of memory during local verification. Docker Desktop was restarted and the same four retained containers were restored. The retained Store returned HTTP 200. Startup applied an early proof migration and left an empty `supplier_proof_operation` table and one `mikro_orm_migrations` entry for `20261201121600`. Both counts were verified read-only. The branch removes that migration and provisions the table only in the disposable fixture. The retained table and migration history were left in place. See the [retained startup procedure](../architecture/LOCAL_ENVIRONMENT.md#retained-startup-after-an-interruption).
+- The write-producing acceptance gate runs in hosted Foundation and Compose. The PR records their exact-head outcomes.

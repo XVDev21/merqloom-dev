@@ -9,6 +9,7 @@ type Operation = { supplier_id: string; kind: 'checkout' | 'import' | 'reconcile
 type Owner = Operation & { id: string }
 const ownership = new AsyncLocalStorage<Owner>()
 const operations = 'supplier_proof_operation'
+const ownerColumns = ['id', 'supplier_id', 'kind', 'target'] as const
 
 export const operationConflict = () => new MedusaError(MedusaError.Types.CONFLICT, 'Supplier operation is busy or requires reconciliation.')
 
@@ -37,9 +38,9 @@ export async function withProofOwnership<T>(
     // Commit independently from the gate transaction so a lost connection or
     // worker leaves a durable record that prevents normal takeover.
     const owner = recovery
-      ? await db<Owner>(operations).where(operation).first()
+      ? await db<Owner>(operations).where(operation).first(...ownerColumns)
       : (await db<Owner>(operations).insert({ ...operation, id: randomUUID() })
-        .onConflict('supplier_id').ignore().returning('*'))[0]
+        .onConflict('supplier_id').ignore().returning([...ownerColumns]))[0]
     if (!owner) throw operationConflict()
     let settled = false
     try {

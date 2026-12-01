@@ -21,6 +21,16 @@ export default async function routingFixture({ container }: { container: MedusaC
   const { rows } = await db.raw('select current_database() as database')
   assert.equal(rows[0]?.database, proofDatabase, 'verify the connected database before any fixture writes')
   const action = process.env.MQ203A_FIXTURE_ACTION
+  if (action === 'init-operation') {
+    await db.raw(`create table supplier_proof_operation (
+      supplier_id text primary key references supplier (id) on update cascade,
+      id uuid not null unique,
+      kind text not null check (kind in ('checkout', 'import', 'reconcile')),
+      target text not null,
+      started_at timestamptz not null default now()
+    )`)
+    return
+  }
   if (action === 'infrastructure') {
     const { modules } = container.resolve<{ modules: Record<string, { resolve?: string; options?: { providers?: { resolve?: string }[] } }> }>(ContainerRegistrationKeys.CONFIG_MODULE)
     for (const name of [Modules.WORKFLOW_ENGINE, Modules.EVENT_BUS, Modules.LOCKING]) {
@@ -65,6 +75,10 @@ export default async function routingFixture({ container }: { container: MedusaC
       assert.equal(result.httpStatus, 409)
       assert.equal(result.error?.code, 'SUPPLIER_OPERATION_BUSY')
       return
+    }
+    if (result.run?.status !== 'succeeded') {
+      console.log(JSON.stringify({ event: 'proof_import_rejected', status: result.httpStatus,
+        code: result.run?.error?.code ?? result.error?.code ?? 'UNKNOWN' }))
     }
     assert.equal(result.run?.status, 'succeeded', result.run?.error?.code ?? result.error?.code)
     return
