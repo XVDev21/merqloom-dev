@@ -1,6 +1,6 @@
 # Task ledger
 
-Updated 2026-11-27, Asia/Manila. M0 foundation tasks are accepted. Each M0 entry references the common publication record in docs/verification/M0_ACCEPTANCE.md. Each task requires tests, a verified remote SHA and review. Git states are independent of implementation states.
+Updated 2026-12-01, Asia/Manila. M0 foundation tasks are accepted. Each M0 entry references the common publication record in docs/verification/M0_ACCEPTANCE.md. Each task requires tests, a verified remote SHA and review. Git states are independent of implementation states.
 
 ## MQ-001: Environment/upstream/repository preflight
 
@@ -60,43 +60,43 @@ Owner: Terra. Reviewer: Sol. Dependencies: MQ-201 accepted. Gate: M2. Status: AC
 
 ## MQ-203: Durable mock fulfillment/retries
 
-Owner: Terra. Dependencies: MQ-202 accepted. Gate: M2. Status: ON_HOLD by owner direction while public frontend work takes priority. Wait for a separate release to resume. The later release covers gated supplier checkout as the prerequisite for the durable mock fulfillment journey.
+Owner Sol. Reviewer Astra. Gate M2. MQ-203a READY on main publication of the [supplier routing proof](../handoffs/SOL_MQ-203A_SUPPLIER_ROUTING.md). MQ-203b PLANNED pending Astra’s acceptance of the native reservation topology and recovery design.
 
 ## MQ-204: Authorized supplier Admin extension
 
-Owner: Terra. Dependencies: MQ-203. Gate: M2. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none.
+Owner: Sol. Reviewer: Astra. Dependencies: MQ-203b and pilot owner authorization. Gate: M2. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none.
 
 ## MQ-205: Supplier E2E and direct regression gate
 
-Owner: Sol. Dependencies: MQ-201 through MQ-204. Gate: M2. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none.
+Acceptance: Astra. Verification: Sol. Dependencies: MQ-201 through MQ-204. Gate: M2. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none.
 
 ## MQ-301: Accessibility/security/regression/CI
 
-Owner: Terra. Reviewer: Sol. Dependencies: M2 accepted. Gate: M3. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none.
+Owner: Sol. Reviewer: Astra. Dependencies: M2 accepted. Gate: M3. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none.
 
 Capture the database request and storefront lab baselines listed in [Engineering improvements](#engineering-improvements). Record revision, fixture size, run conditions and results. Timebox optional profiling, tuning and hosted k6 to the M3 schedule. Transfer any open predeployment acceptance evidence to MQ-401 when MQ-301 closes.
 
 ## MQ-302: Repeatable demo and portfolio evidence
 
-Owner: Terra. Reviewer: Sol. Dependencies: MQ-301. Gate: M3. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none.
+Owner: Sol. Reviewer: Astra. Dependencies: MQ-301. Gate: M3. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none.
 
 ## MQ-303: Final MVP acceptance
 
-Owner: Sol. Dependencies: MQ-302. Gate: M3. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none.
+Owner: Astra. Dependencies: MQ-302. Gate: M3. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none.
 
 ## MQ-401: Predeployment engineering acceptance
 
-Owner and release reviewer: Sol. Gate: before public deployment. Dependencies: M3 accepted, a staging environment and an approved deployment plan. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none. Schedule this separately from the December 7 demo. Sol closes each predeployment criterion below on evidence and records any optimization ruled out by that evidence. Completion of this task is an engineering gate for a separate deployment decision.
+Implementation: Sol. Release reviewer: Astra. Gate: before public deployment. Dependencies: M3 accepted, a staging environment and an approved deployment plan. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none. Schedule this separately from the December 7 demo. Astra closes each predeployment criterion below on evidence and records any optimization ruled out by that evidence. Completion of this task is an engineering gate for a separate deployment decision.
 
 ## Engineering improvements
 
 | Area | MVP work and owner | MQ-401 acceptance before public deployment |
 | --- | --- | --- |
-| Database optimization | Terra, MQ-301. Count catalog and checkout calls with one and multiple cart lines. Investigate checkout batching or SQL plans when measured cost warrants it. MQ-201 owns the mapping uniqueness constraint. | Verify the request and query budget on representative staging data. Resolve measured repetition and index candidates with before/after evidence and M1/M2 integrity checks. |
-| Application caching | Sol reviews candidates from MQ-301 read timings. MQ-203 owns worker persistence and replay. Preserve fresh cart, checkout, inventory and supplier eligibility reads. | Record the cache decision using measured benefit. For any adopted metadata cache, verify scope, hit rate, invalidation, failure fallback and separation from session and durable work state. |
-| Frontend performance | Terra, MQ-301. Capture mobile lab LCP, CLS, resource bytes and the LCP element on Studio, catalog and product detail. | Close any outstanding lab baseline or regression work. Verify agreed production build budgets in staging and record the plan for field LCP, INP and CLS measurements. |
+| Database optimization | Sol, MQ-301. Count catalog and checkout calls with one and multiple cart lines. Investigate checkout batching or SQL plans when measured cost warrants it. MQ-201 owns the mapping uniqueness constraint. | Verify the request and query budget on representative staging data. Resolve measured repetition and index candidates with before/after evidence and M1/M2 integrity checks. |
+| Application caching | Astra reviews candidates from MQ-301 read timings. MQ-203 owns worker persistence and replay. Preserve fresh cart, checkout, inventory and supplier eligibility reads. | Record the cache decision using measured benefit. For any adopted metadata cache, verify scope, hit rate, invalidation, failure fallback and separation from session and durable work state. |
+| Frontend performance | Sol, MQ-301. Capture mobile lab LCP, CLS, resource bytes and the LCP element on Studio, catalog and product detail. | Close any outstanding lab baseline or regression work. Verify agreed production build budgets in staging and record the plan for field LCP, INP and CLS measurements. |
 | API rate limiting and resource protection | Terra, MQ-202. Verify supplier file, row, field and batch limits. MQ-301 reviews request cost and checkout lease/recovery behavior where applicable. | Verify ingress body, rate and timeout budgets, expected 413 and 429 responses, normal checkout and restricted origin exposure on the selected hosting topology. Close any outstanding lease or crash-recovery evidence required for that topology. |
-| Dedicated k6 load testing | Terra, MQ-301 if the schedule allows. Keep a short, opt-in hosted HTTP smoke on synthetic disposable data outside routine tests. | Deliver any outstanding k6 smoke and run a bounded staging workload on synthetic data. Attach the workload, endpoint p95, error and dropped-iteration results against approved budgets and confirm expected commerce state. |
+| Dedicated k6 load testing | Sol, MQ-301 if the schedule allows. Keep a short, opt-in hosted HTTP smoke on synthetic disposable data outside routine tests. | Deliver any outstanding k6 smoke and run a bounded staging workload on synthetic data. Attach the workload, endpoint p95, error and dropped-iteration results against approved budgets and confirm expected commerce state. |
 | Code health and dependencies | Apply [engineering standards](../../AGENTS.md#engineering-standards) on each M2/M3 change. Verify duplication and unused dependency candidates in focused changes when justified. | Review remaining dependency advisories and confirmed cleanup risks. Prove any manifest removal with a frozen install, builds and affected regressions. Record any retained findings and their disposition. |
 
 ## UX-001: Public product copy and routing
@@ -105,7 +105,7 @@ Owner Terra. Reviewer Sol. Status ACCEPTED on merge of [PR #22](https://github.c
 
 ## UX-002: Shared frontend design and brand
 
-Owner Terra. Reviewer Sol. Dependencies UX-001 accepted and [Direction B approved](../design/UX-002_PRODUCT_LED_COMMERCE.md). Studio, brand and shared foundations are ACCEPTED on merge of [PR #24](https://github.com/XVDev21/merqloom-dev/pull/24). See the [slice 1 acceptance](../verification/UX-002-STUDIO.md#sol-acceptance-and-merge). Studio refinement, catalog and product details are IN_REVIEW for the [Browse and select handoff](../handoffs/TERRA_UX-002_BROWSE_AND_SELECT.md); see the [verification record](../verification/UX-002-BROWSE.md). Cart, checkout and confirmation await the owner’s review of the connected walkthrough. Coordinate mobile lab evidence with MQ-301 and include accepted visual work in MQ-302 as capacity permits. MQ-203 remains on hold.
+Owner Terra. Reviewer Sol. Studio and Browse slices ACCEPTED on merge of [PR #24](https://github.com/XVDev21/merqloom-dev/pull/24) and [PR #26](https://github.com/XVDev21/merqloom-dev/pull/26). [Studio evidence](../verification/UX-002-STUDIO.md) and [browse evidence](../verification/UX-002-BROWSE.md). Subsequent buying journey tracked under UX-005.
 
 ## ENG-001: Global engineering-excellence skill assessment
 
@@ -113,7 +113,7 @@ Owner: Sol. Status: PLANNED. Separate assessment and approval after the MVP or a
 
 ## UX-003: Demo catalog and motion
 
-Owner Terra. Design and acceptance Sol. Depends on the accepted Browse and Select baseline from [PR #26](https://github.com/XVDev21/merqloom-dev/pull/26). IN_REVIEW on [PR #29](https://github.com/XVDev21/merqloom-dev/pull/29) for the [catalog and motion handoff](../handoffs/TERRA_UX-003_DEMO_CATALOG_AND_MOTION.md); see [verification and rendered evidence](../verification/UX-003.md). The slice adds four opt-in demo products, one Desk Tray 3D proof and a bounded motion pass. Sol reviews the rendered result and coordinates the demo data rollout. The complete redesign and MQ-203 await separate release.
+Owner Terra. Reviewer Sol. ACCEPTED on merge of [PR #29](https://github.com/XVDev21/merqloom-dev/pull/29). [Catalog, motion and bounded 3D study evidence](../verification/UX-003.md). Further viewer expansion is deferred.
 
 ## UX-004: Storefront and fulfillment presentation
 
@@ -121,9 +121,11 @@ Owner Astra. Reviewer Sol. ACCEPTED on merge of [PR #30](https://github.com/XVDe
 
 ## UX-005: Buying journey visual design
 
-Owner Astra. Reviewer Sol. Depends on UX-004. IN_PROGRESS for the [buying journey design handoff](../handoffs/ASTRA_UX-005_BUYING_JOURNEY.md). First checkpoint is an on-route cart comparison at phone and desktop widths, followed by checkout, order review and confirmation. MQ-203 retains its separate release gate.
+Owner Astra. Reviewer Sol. ACCEPTED on merge of [PR #31](https://github.com/XVDev21/merqloom-dev/pull/31) at b7efc53cd13173aae3bcf6993c81311e6ca8fff9. [Buying journey evidence](../verification/UX-005.md).
 
-## Daily schedule
+## Original daily schedule
+
+The [approved delivery sequence](../design/merchant-pilot/PRODUCT_DIRECTION.md#delivery-and-acceptance) supersedes these dates for future work. December 7 is a conditional demonstration checkpoint.
 
 Day 1, November 23: MQ-001/002 discovery and architecture.
 Day 2, November 24: MQ-003/004/006 official scaffold, infrastructure and design.
@@ -148,7 +150,7 @@ MQ-002 requires approved requirements and decisions plus publication/review; loc
 MQ-003/004 require actual generated dependency tree, isolated service boot and deterministic catalog.
 MQ-005 requires local/remote SHA equality, real CI and runnable handoff.
 MQ-006 requires applied tokens, contrast, responsive and motion evidence; policy alone is partial.
-M1/M2/M3 criteria are in the PRD. Start each task from the published Sol-approved handoff and verified default-branch tip. Each handoff specifies the accepted baseline and verification commands.
+M1/M2/M3 criteria are in the PRD. Start each task from the published Astra-approved handoff and verified default-branch tip. Each handoff specifies the accepted baseline and verification commands.
 
 Statuses: PLANNED, READY, IN_PROGRESS, BLOCKED, IN_REVIEW, ACCEPTED, DEFERRED.
 Git states: NOT_COMMITTED, LOCAL_ONLY, PUSH_PENDING, PUSHED. A rejected Git init is NOT_COMMITTED, not PUSH_PENDING.
