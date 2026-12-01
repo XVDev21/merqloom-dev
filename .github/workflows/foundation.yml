@@ -31,8 +31,9 @@ jobs:
           pnpm build
       - name: Exercise production services
         run: |
-          pnpm --dir apps/backend start > "$RUNNER_TEMP/backend.log" 2>&1 &
+          MERQLOOM_SUPPLIER_ROUTING_PROOF=true pnpm --dir apps/backend start > "$RUNNER_TEMP/backend.log" 2>&1 &
           pnpm --dir apps/storefront start > "$RUNNER_TEMP/store.log" 2>&1 &
           curl --retry 30 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:19000/health
           curl -fsS http://127.0.0.1:19000/app > /dev/null
           pnpm test
+          MERQLOOM_MQ203A_DISPOSABLE=yes MERQLOOM_SUPPLIER_ROUTING_PROOF=true pnpm test:supplier-routing

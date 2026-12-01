@@ -60,7 +60,7 @@ Owner: Terra. Reviewer: Sol. Dependencies: MQ-201 accepted. Gate: M2. Status: AC
 
 ## MQ-203: Durable mock fulfillment/retries
 
-Owner Sol. Reviewer Astra. Gate M2. MQ-203a READY on main publication of the [supplier routing proof](../handoffs/SOL_MQ-203A_SUPPLIER_ROUTING.md). MQ-203b PLANNED pending Astra’s acceptance of the native reservation topology and recovery design.
+Owner Sol. Reviewer Astra. Gate M2. MQ-203a IN_REVIEW with the [native routing evidence and remaining blocker](../verification/MQ-203A.md). MQ-203b PLANNED pending Astra’s decision on the [reservation and recovery design](../decisions/ADR-007-supplier-routing-proof.md).
 
 ## MQ-204: Authorized supplier Admin extension
 

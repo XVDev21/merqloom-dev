@@ -4,6 +4,7 @@ import type { SupplierCsvRow } from './csv-import'
 import { database, type Database, type ImportPlanItem } from './import-audit'
 import { compareUtc } from './time'
 import { singleManagedItem } from './native-inventory'
+import { proofChannelForLocation } from './routing-proof'
 
 export class ImportRejected extends MedusaError {
   constructor(public readonly importCode:string, public readonly row?:number) {
@@ -19,7 +20,7 @@ export async function supplierLocation(container:MedusaContainer, supplierId:str
     .whereRaw("metadata->>'supplier_code' = ? and metadata->>'synthetic' = ?",['fictional-north','true'])
   if (locations.length !== 1) throw new ImportRejected('LOCATION_UNAVAILABLE')
   const linkedChannel = await db('sales_channel_stock_location').where({stock_location_id:locations[0].id}).whereNull('deleted_at').first()
-  if (linkedChannel) throw new ImportRejected('LOCATION_UNAVAILABLE')
+  if (linkedChannel && !await proofChannelForLocation(db, locations[0].id)) throw new ImportRejected('LOCATION_UNAVAILABLE')
   return locations[0].id
 }
 
