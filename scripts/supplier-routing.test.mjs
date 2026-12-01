@@ -324,6 +324,8 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
     })
     assert.equal(placed.status, 200)
     assert.equal(placed.data.type, 'order')
+    const proofDispatchJournal = await one("select to_regclass('public.supplier_proof_dispatch') is not null as present")
+    assert.equal(proofDispatchJournal.present, true, 'verified supplier orders require a durable dispatch journal in the proof database')
     assert.equal(placed.data.order.currency_code, 'php')
     assert.ok(Number(placed.data.order.total) > 0)
     const order = placed.data.order.id
