@@ -139,3 +139,9 @@ Terra prepared four opt-in workspace products, a bounded Studio and Store motion
 ## December 1 · Merchant pilot approval and MQ-203a release
 
 The owner approved one configured merchant per deployment, assisted activation, separate Platform, Console, Storefront and Account experiences, and the revised M2 sequence. Astra owns decisions and acceptance. Sol owns implementation. Terra is available for bounded assignments. The [decision and rendered concepts](../design/merchant-pilot/PRODUCT_DIRECTION.md) and [MQ-203a handoff](../handoffs/SOL_MQ-203A_SUPPLIER_ROUTING.md) are the release record. The pre-release main was b7efc53. UX-002 Browse, UX-003 and UX-005 were reconciled against merges #26, #29 and #31. The owner approved retiring superseded draft #27 while retaining its history. MQ-203b, MQ-204 and MQ-205 await their gates.
+
+Sol submitted MQ-203a for Astra’s review from merged handoff `0973510`. The [isolated native proof](../verification/MQ-203A.md) verified separate supplier reservations, replay, and last-unit contention. It also reproduced a late import race after checkout validation. Supplier checkout and dispatch remain gated while Astra reviews the [topology and recovery decision](../decisions/ADR-007-supplier-routing-proof.md).
+
+## December 1 · MQ-203a acceptance
+
+Astra accepted the disposable reservation proof and the fixture isolation correction on [PR #33](https://github.com/XVDev21/merqloom-dev/pull/33). The supplier remains browse-only. Sol owns the follow-up concurrency proof under the [acceptance record](../verification/MQ-203A.md#astra-acceptance--december-1). Durable dispatch, merchant operations and full M2 acceptance remain pending.

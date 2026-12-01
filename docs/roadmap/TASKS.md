@@ -60,7 +60,7 @@ Owner: Terra. Reviewer: Sol. Dependencies: MQ-201 accepted. Gate: M2. Status: AC
 
 ## MQ-203: Durable mock fulfillment/retries
 
-Owner Sol. Reviewer Astra. Gate M2. MQ-203a READY on main publication of the [supplier routing proof](../handoffs/SOL_MQ-203A_SUPPLIER_ROUTING.md). MQ-203b PLANNED pending Astra’s acceptance of the native reservation topology and recovery design.
+Owner Sol. Reviewer Astra. Gate M2. MQ-203a ACCEPTED as a disposable routing proof on merge of [PR #33](https://github.com/XVDev21/merqloom-dev/pull/33). See the [evidence and open blocker](../verification/MQ-203A.md). Sol owns the follow-up import/checkout concurrency proof under [ADR-007](../decisions/ADR-007-supplier-routing-proof.md). MQ-203b storefront enablement and dispatch remain gated.
 
 ## MQ-204: Authorized supplier Admin extension
 
