@@ -393,6 +393,23 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
       await prepare(supplierKey, id)
       const stalled = await probeInterruptedCompletion(db, id, () => submit(id))
       fixture('import', { ...importEnv('routing-during-recovery', '3'), MQ203A_EXPECT_BUSY: 'yes' })
+      const stalledSession = await one(`select ps.id from cart_payment_collection cp
+        join payment_session ps on ps.payment_collection_id=cp.payment_collection_id
+        where cp.cart_id=$1 and cp.deleted_at is null and ps.deleted_at is null`, [id])
+      const recoveryState = () => one(`select o.status,
+        (select id from supplier_proof_operation where kind='checkout' and target=$2) as owner,
+        (select count(*)::int from reservation_item r join order_item oi on oi.item_id=r.line_item_id
+         where oi.order_id=o.id and r.deleted_at is null and oi.deleted_at is null) as reservations
+        from "order" o where o.id=$1`, [stalled, id])
+      await db.query('update payment_session set amount=amount+1 where id=$1', [stalledSession.id])
+      try {
+        const beforeRecovery = await recoveryState()
+        assert.ok(beforeRecovery.owner && beforeRecovery.reservations === 1)
+        assert.throws(() => recover('checkout', id), 'operator must leave a mismatched order and its reservation untouched')
+        assert.deepEqual(await recoveryState(), beforeRecovery)
+      } finally {
+        await db.query('update payment_session set amount=amount-1 where id=$1', [stalledSession.id])
+      }
       recover('checkout', id)
       assert.deepEqual(await linked(id), [{ order_id: stalled }], 'native recovery preserves one linked order')
       assert.equal((await one('select status from "order" where id=$1', [stalled])).status, 'canceled')
