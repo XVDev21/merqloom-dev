@@ -57,13 +57,13 @@ Build the independent images with `docker build --target backend-runtime -t merq
 
 Provide backend `DATABASE_URL`, `REDIS_URL`, `STORE_CORS`, `ADMIN_CORS`, `AUTH_CORS`, `JWT_SECRET`, `COOKIE_SECRET`, and `AUTH_MFA_ENCRYPTION_KEY` at runtime. Provide storefront `MEDUSA_BACKEND_URL`, `MERQLOOM_REDIS_URL`, and `MEDUSA_PUBLISHABLE_KEY` at runtime. `PORT` selects the listener port in either image (defaults: backend 9000, storefront 8000). The runtime must supply reachable backing services and browser-facing allowed origins; it must keep secrets out of image layers and logs. Registry publication, deployment and cloud secret handling are separate work.
 
+## Retained startup after an interruption
+
+The development backend bind-mounts source from the shared checkout and runs `medusa db:migrate` at startup. Before starting the retained project, verify that the shared writer has a clean checkout of the accepted main revision. If a branch contains work in progress, coordinate the writer slot, preserve the branch and changes, and switch the shared checkout to accepted main before starting the existing containers. Start the existing `merqloom-dev` PostgreSQL and Redis containers first, then the existing backend and storefront. Verify all four health checks and `http://localhost:18000/store`. Keep proof migrations and fixtures in a verified disposable environment.
+
 ## Disposable integration verification
 
 Use hosted Foundation and Compose for the fixed-loopback integration suite. The loopback setup below applies to a disposable runner. Local container-internal checks keep their test ports unpublished and use verified synthetic data.
-
-### Retained startup after an interruption
-
-The development backend bind-mounts source from the shared checkout and runs `medusa db:migrate` at startup. Before starting the retained project, verify that the shared writer has a clean checkout of the accepted main revision. If a branch contains work in progress, coordinate the writer slot, preserve the branch and changes, and switch the shared checkout to accepted main before starting the existing containers. Start the existing `merqloom-dev` PostgreSQL and Redis containers first, then the existing backend and storefront. Verify all four health checks and `http://localhost:18000/store`. Keep proof migrations and fixtures in a verified disposable environment.
 
 `pnpm test` and checkout browser journeys create demo orders and reserve inventory. Run them only in an explicitly disposable checkout and Compose project with separate volumes, never against a demo database you want to keep. Select a distinct `COMPOSE_PROJECT_NAME` and any necessary `COMPOSE_FILE` overrides before starting it; choose free loopback ports. Configure that checkout's ignored backend `.env` with the selected PostgreSQL and Redis host ports, run `scripts/store-env.sh` against that same project, and ensure the app test endpoints on ports 19000 and 18000 are the disposable apps. Foundation uses a fresh disposable runner and retains `pnpm test` as its test entry point.
 

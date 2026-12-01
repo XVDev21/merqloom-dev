@@ -149,3 +149,7 @@ Astra accepted the disposable reservation proof and the fixture isolation correc
 ### MQ-203a · Completion recovery follow-up
 
 Sol reproduced the late-import race and false success when a second worker replays a linked order with payment pending. The [proof-only replay guard and regression](../verification/MQ-203A.md#follow-up--interrupted-checkout-and-late-import) are in review. The [shared completion and recovery boundary](../decisions/ADR-007-supplier-routing-proof.md#completion-boundary-decision) remains a release decision before supplier purchases and dispatch.
+
+### MQ-203a · Durable coordination proof
+
+Astra accepted the interruption guard on [PR #34](https://github.com/XVDev21/merqloom-dev/pull/34). Sol submitted the [disposable coordination proof](../verification/MQ-203A-COORDINATION.md) for review. It covers customer ownership, simultaneous checkout and imports, reconciliation, and native cancellation of uncertain linked orders. MQ-203b storefront purchasing and dispatch stay gated.
