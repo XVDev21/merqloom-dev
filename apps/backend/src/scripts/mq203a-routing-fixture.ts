@@ -3,6 +3,7 @@ import type { MedusaContainer } from '@medusajs/framework'
 import type { IFulfillmentModuleService } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
 import {
+  completeCartWorkflow,
   createApiKeysWorkflow, createSalesChannelsWorkflow, createShippingOptionsWorkflow,
   linkProductsToSalesChannelWorkflow, linkSalesChannelsToApiKeyWorkflow,
   linkSalesChannelsToStockLocationWorkflow,
@@ -29,6 +30,15 @@ export default async function routingFixture({ container }: { container: MedusaC
   }
   const supplier = await db('supplier').where({ code: 'fictional-north' }).whereNull('deleted_at').first()
   assert.ok(supplier)
+  if (action === 'complete') {
+    const cartId = process.env.MQ203A_CART_ID ?? ''
+    const cart = await db('cart as c').join('sales_channel as s', 's.id', 'c.sales_channel_id')
+      .where({ 'c.id': cartId, 's.name': proofChannelName })
+      .whereNull('c.deleted_at').whereNull('s.deleted_at').first('c.id')
+    assert.ok(cart, 'only a dedicated supplier proof cart can be completed by the fixture')
+    await completeCartWorkflow(container).run({ input: { id: cart.id } })
+    return
+  }
   if (action === 'import') {
     const key = process.env.MQ203A_IMPORT_KEY
     const quantity = process.env.MQ203A_IMPORT_QUANTITY

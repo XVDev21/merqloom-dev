@@ -5,7 +5,7 @@ import {
 import { database } from '../../modules/supplier/import-audit'
 import { supplierRoutingProofEnabled } from '../../modules/supplier/routing-proof-target'
 import {
-  proofChannelName, validateSupplierProofCart, type RoutingLine,
+  proofChannelName, validateSupplierProofCart, validateSupplierProofReplay, type RoutingLine,
 } from '../../modules/supplier/routing-proof'
 
 type CartLine = RoutingLine & { id: string }
@@ -37,13 +37,10 @@ if (supplierRoutingProofEnabled()) {
   })
 
   completeCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
-    // The native workflow runs this hook before checking for an existing order.
-    // A lost HTTP response must still recover that order after the stock expires.
-    if (cart.completed_at) {
-      const linkedOrder = await database(container)('order_cart as link').join('order as o', 'o.id', 'link.order_id')
-        .where({ 'link.cart_id': cart.id }).whereNull('link.deleted_at').whereNull('o.deleted_at').first()
-      if (linkedOrder) return
-    }
+    // The native workflow can observe its order link before authorization commits.
+    if (cart.sales_channel_id && await validateSupplierProofReplay(
+      database(container), cart.id, cart.sales_channel_id, Boolean(cart.completed_at),
+    )) return
     await validateSupplierProofCart(container, cart.sales_channel_id, cart.items ?? [])
   })
 }
