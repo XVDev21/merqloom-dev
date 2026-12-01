@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 
 process.env.TS_NODE_PROJECT = new URL('../apps/backend/tsconfig.json', import.meta.url).pathname
@@ -34,13 +35,28 @@ function fixture(action, env = {}) {
   })
 }
 
-async function request(key, path, body) {
-  const response = await fetch(new URL(`/store/${path}`, process.env.MQ203A_PROOF_ORIGIN), {
-    headers: { 'x-publishable-api-key': key, 'content-type': 'application/json' },
+async function send(key, path, body, token) {
+  const response = await fetch(new URL(path, process.env.MQ203A_PROOF_ORIGIN), {
+    headers: { 'x-publishable-api-key': key, 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) },
     ...(body && { method: 'POST', body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(25000),
   })
   return { status: response.status, data: await response.json() }
+}
+
+const request = (key, path, body, token) => send(key, `/store/${path}`, body, token)
+const complete = (key, id, token) => request(key, `supplier-proof/carts/${id}/complete`, {}, token)
+
+async function shopper(key, name) {
+  const email = `routing-${name}@example.test`
+  const credentials = { email, password: 'synthetic-proof-local-only' }
+  const signUp = await send(key, '/auth/customer/emailpass/register', credentials)
+  assert.equal(signUp.status, 200)
+  assert.equal((await request(key, 'customers', { email, first_name: 'Proof', last_name: 'Shopper' }, signUp.data.token)).status, 200)
+  const signIn = await send(key, '/auth/customer/emailpass', credentials)
+  assert.equal(signIn.status, 200)
+  assert.ok(signIn.data.token)
+  return signIn.data.token
 }
 
 async function prepare(key, id) {
@@ -57,10 +73,10 @@ async function prepare(key, id) {
   assert.equal(payment.status, 200)
 }
 
-async function completeWithoutResponse(key, id) {
+async function completeWithoutResponse(complete) {
   let dispatched
   const proxy = createServer((_incoming, response) => {
-    dispatched = request(key, `carts/${id}/complete`, {})
+    dispatched = complete()
     void dispatched.then(() => response.destroy(), error => response.destroy(error))
   })
   proxy.listen(0, '127.0.0.1')
@@ -95,7 +111,8 @@ async function withImportPending(db, check, key = 'routing-overlap') {
   }).then(() => ({ ok: true }), () => ({ ok: false }))
   try {
     await awaitPendingLock(db, 2030301)
-    await check()
+    const { rows: [run] } = await db.query('select id from supplier_import_run where idempotency_key=$1', [key])
+    await check(run.id)
   } finally {
     await db.query('select pg_advisory_unlock(2030301)')
     const result = await importing
@@ -105,22 +122,18 @@ async function withImportPending(db, check, key = 'routing-overlap') {
   }
 }
 
-// Opt-in negative probe for the decision gate. The normal proof checks the
-// earlier overlap where the import is already running at cart validation.
-async function probeImportAfterValidation(db, complete) {
+async function withOrderPending(db, start, check) {
   await db.query(`create function mq203a_hold_order() returns trigger language plpgsql as $$
     begin perform pg_advisory_xact_lock(2030302); return new; end $$`)
   await db.query('create trigger mq203a_hold_order before insert on "order" for each row execute function mq203a_hold_order()')
   await db.query('select pg_advisory_lock(2030302)')
-  const completing = complete()
+  const completing = start()
   void completing.catch(() => {})
   try {
     await awaitPendingLock(db, 2030302)
-    await withImportPending(db, async () => {
-      await db.query('select pg_advisory_unlock(2030302)')
-      const result = await completing
-      assert.equal(result.status, 400, 'an import starting after checkout validation must still prevent placement')
-    }, 'routing-late-overlap')
+    await check()
+    await db.query('select pg_advisory_unlock(2030302)')
+    return await completing
   } finally {
     await db.query('select pg_advisory_unlock(2030302)')
     await completing.catch(() => {})
@@ -138,7 +151,7 @@ async function probeInterruptedCompletion(db, cartId, retry) {
   await db.query('select pg_advisory_lock(2030303)')
   const worker = spawn(process.execPath, ['node_modules/@medusajs/cli/cli.js', ...fixtureArgs.slice(-2)], {
     cwd: new URL('../apps/backend/', import.meta.url),
-    env: { ...process.env, MQ203A_FIXTURE_ACTION: 'complete', MQ203A_CART_ID: cartId },
+    env: { ...process.env, MQ203A_FIXTURE_ACTION: 'coordinate-complete', MQ203A_CART_ID: cartId },
     stdio: 'inherit',
   })
   const exited = once(worker, 'exit')
@@ -168,6 +181,7 @@ async function probeInterruptedCompletion(db, cartId, retry) {
     assert.equal(response.status, 409, 'a second worker must treat the linked but unauthorized order as uncertain')
     assert.deepEqual(await orderState(), partial, 'retry neither clears the reservation nor creates another order or payment')
     console.log('Interrupted authorization: independent worker returned conflict and retained the single linked order and reservation.')
+    return partial[0].order_id
   } finally {
     if (worker.exitCode === null && worker.signalCode === null) worker.kill('SIGKILL')
     await exited
@@ -175,6 +189,13 @@ async function probeInterruptedCompletion(db, cartId, retry) {
     await db.query('drop trigger mq203a_hold_authorization on payment_session')
     await db.query('drop function mq203a_hold_authorization()')
   }
+}
+
+function recover(kind, target) {
+  execFileSync('pnpm', [...fixtureArgs.slice(0, -1), './src/scripts/recover-supplier-proof.ts'], {
+    env: { ...process.env, MQ203A_PROOF_WORKERS_QUIESCED: 'yes', MQ203A_RECOVERY_KIND: kind, MQ203A_RECOVERY_TARGET: target },
+    timeout: 60000, stdio: 'inherit',
+  })
 }
 
 test('native supplier routing preserves the direct channel and rejects unsafe cart mutations', { timeout: 180000 }, async () => {
@@ -207,7 +228,7 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
     assert.equal(apiRegions.status, 200, 'the disposable database key is recognized by the selected API')
     assert.ok(apiRegions.data.regions.some(entry => entry.id === region), 'the selected API serves the disposable region')
     fixture('import', importEnv('routing-initial', '2'))
-    const create = (publishableKey, items = []) => request(publishableKey, 'carts', { region_id: region, items })
+    const create = (publishableKey, items = [], token) => request(publishableKey, 'carts', { region_id: region, items }, token)
     const add = (publishableKey, cart, variant_id, quantity = 1) => request(publishableKey, `carts/${cart}/line-items`, { variant_id, quantity })
     const direct = await create(directKey)
     assert.equal(direct.status, 200)
@@ -218,7 +239,9 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
 
     fixture('link')
     const { token: supplierKey } = await key('MQ-203a supplier proof key')
-    const supplier = await create(supplierKey, [{ variant_id: pouch, quantity: 1 }])
+    const owner = await shopper(supplierKey, 'owner')
+    const other = await shopper(supplierKey, 'other')
+    const supplier = await create(supplierKey, [{ variant_id: pouch, quantity: 1 }], owner)
     assert.equal(supplier.status, 200, 'isolated supplier stock provides one native cart line')
     const supplierId = supplier.data.cart.id
     const supplierChannel = supplier.data.cart.sales_channel_id
@@ -234,13 +257,21 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
     assert.equal((await add(supplierKey, supplierId, pouch, 2)).status, 400, 'the new quantity includes existing lines')
 
     await prepare(supplierKey, supplierId)
-    await withImportPending(db, async () => {
-      assert.equal((await request(supplierKey, `carts/${supplierId}/complete`, {})).status, 400, 'an uncommitted import blocks placement')
-      assert.deepEqual(await linked(supplierId), [])
+    assert.equal((await request(supplierKey, `carts/${supplierId}/complete`, {}, owner)).status, 409,
+      'native supplier completion requires a durable coordinator')
+    fixture('complete', { MQ203A_CART_ID: supplierId })
+    assert.equal((await complete(supplierKey, supplierId)).status, 401)
+    assert.equal((await complete(supplierKey, supplierId, other)).status, 404)
+    assert.equal((await complete(directKey, supplierId, owner)).status, 404)
+    const transfer = await request(supplierKey, `carts/${supplierId}/customer`, {}, other)
+    assert.ok(transfer.status >= 400 && transfer.status < 500, 'another customer cannot take the proof cart')
+    assert.deepEqual(await linked(supplierId), [], 'uncoordinated and unauthorized paths created no order')
+    const submit = id => complete(supplierKey, id, owner)
+    await withImportPending(db, async runId => {
+      assert.equal((await submit(supplierId)).status, 409, 'an uncommitted import holds supplier ownership')
+      fixture('reconcile', { MQ202_RUN_ID: runId, MQ203A_EXPECT_BUSY: 'yes' })
+      assert.deepEqual(await linked(supplierId), [], 'competing checkout and reconciliation created no order')
     })
-    if (process.env.MQ203A_LATE_IMPORT_PROBE === 'yes') {
-      await probeImportAfterValidation(db, () => request(supplierKey, `carts/${supplierId}/complete`, {}))
-    }
     const observed = await one('select id, run_id, mapping_id, observed_at from supplier_observation where deleted_at is null order by created_at desc limit 1')
     await db.query("update supplier_import_run set status='reconciliation' where id=$1", [observed.run_id])
     try {
@@ -248,6 +279,12 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
     } finally {
       await db.query("update supplier_import_run set status='succeeded' where id=$1", [observed.run_id])
     }
+    const orphanedRun = 'sirun_koordinationproof'
+    await db.query(`insert into supplier_import_run (id, supplier_id, idempotency_key, payload_hash, status)
+      select $1,supplier_id,'routing-reconcile','synthetic','reconciliation' from supplier_import_run where id=$2`, [orphanedRun, observed.run_id])
+    assert.equal((await submit(supplierId)).status, 400, 'an unresolved journal blocks placement without a live owner')
+    fixture('reconcile', { MQ202_RUN_ID: orphanedRun })
+    assert.equal((await one('select status from supplier_import_run where id=$1', [orphanedRun])).status, 'rejected')
     await db.query("update supplier_mapping set external_sku='UNAPPROVED-PROOF-SKU' where id=$1", [observed.mapping_id])
     try {
       assert.equal((await create(supplierKey, supplierLine)).status, 400, 'an unsupported supplier mapping is ineligible')
@@ -263,16 +300,30 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
       assert.equal((await add(supplierKey, supplierId, pouch)).status, 400, 'native add rejects stale supplier stock')
       const line = supplier.data.cart.items[0]
       assert.equal((await request(supplierKey, `carts/${supplierId}/line-items/${line.id}`, { quantity: 2 })).status, 400, 'native update rejects stale supplier stock')
-      assert.equal((await request(supplierKey, `carts/${supplierId}/complete`, {})).status, 400, 'freshness can expire after review')
+      assert.equal((await submit(supplierId)).status, 400, 'freshness can expire after review')
       assert.deepEqual(await linked(supplierId), [], 'blocked stale checkout created no order')
     } finally {
       await restore()
     }
 
+    const session = await one(`select ps.id from cart_payment_collection c
+      join payment_session ps on ps.payment_collection_id=c.payment_collection_id
+      where c.cart_id=$1 and c.deleted_at is null and ps.deleted_at is null`, [supplierId])
+    await db.query('update payment_session set amount=amount+1 where id=$1', [session.id])
+    try {
+      assert.equal((await submit(supplierId)).status, 400, 'mismatched payment is rejected before placement')
+      assert.deepEqual(await linked(supplierId), [])
+    } finally { await db.query('update payment_session set amount=amount-1 where id=$1', [session.id]) }
+
     const before = await levels()
-    const placed = await completeWithoutResponse(supplierKey, supplierId)
+    const placed = await withOrderPending(db, () => completeWithoutResponse(() => submit(supplierId)), async () => {
+      fixture('import', { ...importEnv('routing-late-overlap', '2'), MQ203A_EXPECT_BUSY: 'yes' })
+      assert.equal((await db.query("select 1 from supplier_import_run where idempotency_key='routing-late-overlap'")).rowCount, 0)
+    })
     assert.equal(placed.status, 200)
     assert.equal(placed.data.type, 'order')
+    assert.equal(placed.data.order.currency_code, 'php')
+    assert.ok(Number(placed.data.order.total) > 0)
     const order = placed.data.order.id
     assert.deepEqual(await linked(supplierId), [{ order_id: order }])
     const reserved = await one(`select r.quantity::int as quantity, s.name from reservation_item r
@@ -283,9 +334,16 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
       join payment_session ps on ps.payment_collection_id=ol.payment_collection_id
       where ol.order_id=$1 and ol.deleted_at is null and ps.deleted_at is null`, [order])
     assert.deepEqual(authorized, { status: 'authorized', provider_id: 'pp_system_default' })
+    const paid = await one('select id, amount::numeric::text, currency_code from payment where payment_session_id=$1 and deleted_at is null', [session.id])
+    assert.equal(Number(paid.amount), Number(placed.data.order.total))
+    assert.equal(paid.currency_code, 'php')
+    await db.query("update payment set currency_code='usd' where id=$1", [paid.id])
+    try {
+      assert.equal((await submit(supplierId)).status, 409, 'payment currency mismatch blocks replay')
+    } finally { await db.query("update payment set currency_code='php' where id=$1", [paid.id]) }
     await expire()
     try {
-      const replay = await request(supplierKey, `carts/${supplierId}/complete`, {})
+      const replay = await submit(supplierId)
       assert.equal(replay.status, 200)
       assert.equal(replay.data.order.id, order, 'lost response recovers the existing order after expiry')
       assert.deepEqual(await linked(supplierId), [{ order_id: order }])
@@ -293,12 +351,12 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
 
     const pending = []
     for (let attempt = 0; attempt < 2; attempt++) {
-      const cart = await create(supplierKey, [{ variant_id: pouch, quantity: 1 }])
+      const cart = await create(supplierKey, supplierLine, owner)
       assert.equal(cart.status, 200)
       pending.push(cart.data.cart.id)
       await prepare(supplierKey, cart.data.cart.id)
     }
-    const contenders = await Promise.all(pending.map(id => request(supplierKey, `carts/${id}/complete`, {})))
+    const contenders = await Promise.all(pending.map(submit))
     assert.equal(contenders.filter(entry => entry.status === 200 && entry.data.type === 'order').length, 1)
     assert.ok(contenders.every(entry => entry.status < 500))
     const after = await levels()
@@ -308,12 +366,36 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
     })
     console.log('Supplier reservation location, simulated payment, replay after expiry and concurrent last-unit result verified.')
     if (process.env.MQ203A_INTERRUPTION_PROBE === 'yes') {
-      fixture('import', importEnv('routing-worker-interruption', '3'))
-      const cart = await create(supplierKey, supplierLine)
+      fixture('import', importEnv('routing-expiry', '4'))
+      const expiring = await create(supplierKey, supplierLine, owner)
+      assert.equal(expiring.status, 200)
+      const expiringId = expiring.data.cart.id
+      await prepare(supplierKey, expiringId)
+      const recent = await one('select id, observed_at from supplier_observation where deleted_at is null order by created_at desc limit 1')
+      const expiry = Date.now() + 6500
+      const threshold = Number(process.env.SUPPLIER_FRESHNESS_MS ?? 15 * 60 * 1000)
+      await db.query('update supplier_observation set observed_at=$1 where id=$2', [new Date(expiry - threshold).toISOString(), recent.id])
+      try {
+        const expired = await withOrderPending(db, () => submit(expiringId), async () => delay(Math.max(0, expiry - Date.now()) + 100))
+        assert.equal(expired.status, 409, 'expiry during native completion cannot return a successful order')
+        const [{ order_id: expiredOrder }] = await linked(expiringId)
+        recover('checkout', expiringId)
+        assert.equal((await one('select status from "order" where id=$1', [expiredOrder])).status, 'canceled')
+      } finally {
+        await db.query('update supplier_observation set observed_at=$1 where id=$2', [recent.observed_at, recent.id])
+      }
+      fixture('import', importEnv('routing-worker-interruption', '4'))
+      const cart = await create(supplierKey, supplierLine, owner)
       assert.equal(cart.status, 200)
       const id = cart.data.cart.id
       await prepare(supplierKey, id)
-      await probeInterruptedCompletion(db, id, () => request(supplierKey, `carts/${id}/complete`, {}))
+      const stalled = await probeInterruptedCompletion(db, id, () => submit(id))
+      fixture('import', { ...importEnv('routing-during-recovery', '3'), MQ203A_EXPECT_BUSY: 'yes' })
+      recover('checkout', id)
+      assert.deepEqual(await linked(id), [{ order_id: stalled }], 'native recovery preserves one linked order')
+      assert.equal((await one('select status from "order" where id=$1', [stalled])).status, 'canceled')
+      assert.equal((await submit(id)).status, 409, 'canceled cart cannot reorder by replay')
+      assert.equal((await db.query('select 1 from supplier_proof_operation')).rowCount, 0)
     }
   } finally {
     await db.end()

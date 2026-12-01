@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import type { MedusaContainer } from '@medusajs/framework'
 import type { IFulfillmentModuleService } from '@medusajs/framework/types'
-import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
+import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils'
 import {
   completeCartWorkflow,
   createApiKeysWorkflow, createSalesChannelsWorkflow, createShippingOptionsWorkflow,
@@ -12,6 +12,8 @@ import { database } from '../modules/supplier/import-audit'
 import { proofChannelName } from '../modules/supplier/routing-proof'
 import { startSupplierImport } from '../workflows/import-supplier-csv'
 import { proofDatabase, requireProofDatabase } from '../modules/supplier/routing-proof-target'
+import { completeSupplierProofCart } from '../modules/supplier/proof-checkout'
+import reconcileSupplierImport from './reconcile-supplier-import'
 
 export default async function routingFixture({ container }: { container: MedusaContainer }) {
   requireProofDatabase(process.env)
@@ -30,13 +32,26 @@ export default async function routingFixture({ container }: { container: MedusaC
   }
   const supplier = await db('supplier').where({ code: 'fictional-north' }).whereNull('deleted_at').first()
   assert.ok(supplier)
-  if (action === 'complete') {
+  if (action === 'complete' || action === 'coordinate-complete') {
     const cartId = process.env.MQ203A_CART_ID ?? ''
     const cart = await db('cart as c').join('sales_channel as s', 's.id', 'c.sales_channel_id')
       .where({ 'c.id': cartId, 's.name': proofChannelName })
-      .whereNull('c.deleted_at').whereNull('s.deleted_at').first('c.id')
+      .whereNull('c.deleted_at').whereNull('s.deleted_at').first('c.id', 'c.customer_id', 'c.sales_channel_id')
     assert.ok(cart, 'only a dedicated supplier proof cart can be completed by the fixture')
-    await completeCartWorkflow(container).run({ input: { id: cart.id } })
+    if (action === 'complete') {
+      await assert.rejects(completeCartWorkflow(container).run({ input: { id: cart.id } }),
+        { type: MedusaError.Types.CONFLICT }, 'uncoordinated direct workflow is rejected')
+    } else {
+      await completeSupplierProofCart(container, { cartId: cart.id, customerId: cart.customer_id, channels: [cart.sales_channel_id] })
+    }
+    return
+  }
+  if (action === 'reconcile') {
+    if (process.env.MQ203A_EXPECT_BUSY === 'yes') {
+      await assert.rejects(reconcileSupplierImport({ container }), { type: MedusaError.Types.CONFLICT })
+    } else {
+      await reconcileSupplierImport({ container })
+    }
     return
   }
   if (action === 'import') {
@@ -46,6 +61,11 @@ export default async function routingFixture({ container }: { container: MedusaC
     assert.match(quantity ?? '', /^\d+$/)
     const csv = `external_sku,variant_sku,quantity,observed_at\nPOUCH-NATURAL,MQ-SUPPLIER-POUCH,${quantity},${new Date().toISOString()}\n`
     const result = await startSupplierImport(container, { supplierId: supplier.id, idempotencyKey: key, csv })
+    if (process.env.MQ203A_EXPECT_BUSY === 'yes') {
+      assert.equal(result.httpStatus, 409)
+      assert.equal(result.error?.code, 'SUPPLIER_OPERATION_BUSY')
+      return
+    }
     assert.equal(result.run?.status, 'succeeded', result.run?.error?.code ?? result.error?.code)
     return
   }

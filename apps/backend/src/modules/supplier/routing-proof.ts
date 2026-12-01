@@ -26,24 +26,20 @@ export type RoutingLine = { variant_id?: string | null; quantity: BigNumberInput
 const unavailable = () => new MedusaError(MedusaError.Types.INVALID_DATA, 'Supplier stock is unavailable.')
 const wrongSource = () => new MedusaError(MedusaError.Types.INVALID_DATA, 'Use a separate cart for supplier products.')
 
-export async function validateSupplierProofReplay(db: Database, cartId: string, channelId: string, completed: boolean) {
-  const links = await db('order_cart as link').where({ 'link.cart_id': cartId }).whereNull('link.deleted_at')
-    .whereExists(db('sales_channel').where({ id: channelId, name: proofChannelName }).whereNull('deleted_at'))
-    .select('link.order_id')
-  if (!links.length) return false
+export const proofSupplier = (db: Database) =>
+  db<{ id: string }>('supplier').where({ code: 'fictional-north' }).whereNull('deleted_at').first('id')
 
-  const authorization = completed && links.length === 1 && await db('order as o')
-    .join('order_payment_collection as op', 'op.order_id', 'o.id')
-    .join('payment as p', 'p.payment_collection_id', 'op.payment_collection_id')
-    .join('payment_session as ps', 'ps.id', 'p.payment_session_id')
-    .where({ 'o.id': links[0].order_id, 'ps.status': 'authorized',
-      'p.provider_id': 'pp_system_default', 'ps.provider_id': 'pp_system_default' })
-    .whereNull('o.deleted_at').whereNull('op.deleted_at').whereNull('p.deleted_at').whereNull('ps.deleted_at')
-    .whereNull('p.canceled_at').first('p.id')
-  if (!authorization) {
-    throw new MedusaError(MedusaError.Types.CONFLICT, 'Supplier order completion is uncertain.')
-  }
-  return true
+export const isProofChannel = async (db: Database, channelId: string | null | undefined) => Boolean(channelId &&
+  await db('sales_channel').where({ id: channelId, name: proofChannelName, is_disabled: false }).whereNull('deleted_at').first('id'))
+
+export async function proofTopology(db: Database, channelId: string) {
+  const mapping = await db('supplier_mapping as m').join('supplier as s', 's.id', 'm.supplier_id')
+    .where({ 's.code': 'fictional-north', 'm.external_sku': 'POUCH-NATURAL' })
+    .whereNull('m.deleted_at').whereNull('s.deleted_at').select('m.id', 'm.supplier_id').first()
+  const locations = await db('stock_location').where({ name: 'Fictional North supplier stock' }).whereNull('deleted_at')
+    .whereRaw("metadata->>'supplier_code' = ? and metadata->>'synthetic' = ?", ['fictional-north', 'true']).select('id')
+  if (!mapping || locations.length !== 1 || await proofChannelForLocation(db, locations[0].id) !== channelId) throw unavailable()
+  return { supplierId: mapping.supplier_id as string, mappingId: mapping.id as string, locationId: locations[0].id as string }
 }
 
 export async function validateSupplierProofCart(container: MedusaContainer, channelId: string | null | undefined, lines: RoutingLine[]) {
@@ -68,24 +64,20 @@ export async function validateSupplierProofCart(container: MedusaContainer, chan
   if (!Number.isSafeInteger(amount) || quantities.some(quantity => !quantity.isInteger() || !quantity.isPositive())) {
     throw unavailable()
   }
-  const mapping = await db('supplier_mapping as m').join('supplier as s', 's.id', 'm.supplier_id')
-    .where({ 's.code': 'fictional-north', 'm.external_sku': 'POUCH-NATURAL' })
-    .whereNull('m.deleted_at').whereNull('s.deleted_at').select('m.id', 'm.supplier_id').first()
-  const location = await db('stock_location').where({ name: 'Fictional North supplier stock' }).whereNull('deleted_at')
-    .whereRaw("metadata->>'supplier_code' = ? and metadata->>'synthetic' = ?", ['fictional-north', 'true']).select('id')
-  if (!mapping || location.length !== 1 || await proofChannelForLocation(db, location[0].id) !== channelId) throw unavailable()
+  const topology = await proofTopology(db, channelId!)
 
   const nativeLink = await db('product_product_variant_supplier_supplier_mapping').where({
-    supplier_mapping_id: mapping.id, product_variant_id: variant.id,
+    supplier_mapping_id: topology.mappingId, product_variant_id: variant.id,
   }).whereNull('deleted_at').first()
   if (!nativeLink) throw unavailable()
-  const decision = await getSupplierEligibility(container, { supplierId: mapping.supplier_id, mappingId: mapping.id })
+  const decision = await getSupplierEligibility(container, topology)
   if (!decision.eligible) throw unavailable()
   const itemId = await singleManagedItem(db, variant.id)
   if (!itemId) throw unavailable()
-  const levels = await db('inventory_level').where({ inventory_item_id: itemId, location_id: location[0].id })
+  const levels = await db('inventory_level').where({ inventory_item_id: itemId, location_id: topology.locationId })
     .whereNull('deleted_at').select('stocked_quantity', 'reserved_quantity')
   if (levels.length !== 1) throw unavailable()
   const available = Number(levels[0].stocked_quantity) - Number(levels[0].reserved_quantity)
   if (!Number.isSafeInteger(available) || available < amount) throw unavailable()
+  return { ...topology, observedAt: decision.observedAt }
 }

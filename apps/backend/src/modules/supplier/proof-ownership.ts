@@ -1,0 +1,56 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { randomUUID } from 'node:crypto'
+import type { MedusaContainer } from '@medusajs/framework'
+import { MedusaError } from '@medusajs/framework/utils'
+import { database, type Database } from './import-audit'
+import { proofDatabase, requireProofDatabase } from './routing-proof-target'
+
+type Operation = { supplier_id: string; kind: 'checkout' | 'import' | 'reconcile'; target: string }
+type Owner = Operation & { id: string }
+const ownership = new AsyncLocalStorage<Owner>()
+const operations = 'supplier_proof_operation'
+
+export const operationConflict = () => new MedusaError(MedusaError.Types.CONFLICT, 'Supplier operation is busy or requires reconciliation.')
+
+export async function assertProofOwnership(db: Database, ...allowed: Operation[]) {
+  const owner = ownership.getStore()
+  if (!owner || !allowed.some(operation => operation.kind === owner.kind &&
+      operation.supplier_id === owner.supplier_id && operation.target === owner.target) ||
+      !await db<Owner>(operations).where(owner).first('id')) {
+    throw operationConflict()
+  }
+}
+
+export async function withProofOwnership<T>(
+  container: MedusaContainer, operation: Operation, run: (settle: () => void) => Promise<T>, recovery = false,
+): Promise<T> {
+  requireProofDatabase(process.env)
+  const db = database(container)
+  const outcome = await db.transaction(async trx => {
+    const { rows: [gate] } = await trx.raw(
+      'select current_database() as database, pg_try_advisory_xact_lock(hashtext(?), hashtext(?)) as acquired',
+      [operations, operation.supplier_id],
+    )
+    if (gate.database !== proofDatabase) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'Dedicated proof database required.')
+    if (!gate.acquired) throw operationConflict()
+
+    // Commit independently from the gate transaction so a lost connection or
+    // worker leaves a durable record that prevents normal takeover.
+    const owner = recovery
+      ? await db<Owner>(operations).where(operation).first()
+      : (await db<Owner>(operations).insert({ ...operation, id: randomUUID() })
+        .onConflict('supplier_id').ignore().returning('*'))[0]
+    if (!owner) throw operationConflict()
+    let settled = false
+    try {
+      const value = await ownership.run(owner, () => run(() => { settled = true }))
+      return { ok: true as const, value }
+    } catch (error) {
+      return { ok: false as const, error }
+    } finally {
+      if (settled) await trx(operations).where({ id: owner.id, supplier_id: owner.supplier_id }).delete()
+    }
+  })
+  if (!outcome.ok) throw outcome.error
+  return outcome.value
+}

@@ -8,6 +8,8 @@ import SupplierModuleService from './service'
 import { database, getImportRun, updateImport, type ImportPlanItem, type ImportRun } from './import-audit'
 import { ImportRejected, supplierLocation } from './import-plan'
 import { singleManagedItem } from './native-inventory'
+import { assertProofOwnership } from './proof-ownership'
+import { supplierRoutingProofEnabled } from './routing-proof-target'
 
 const mappingLink = (item:ImportPlanItem) => ({
   [Modules.PRODUCT]:{product_variant_id:item.variantId},
@@ -49,6 +51,9 @@ export async function applyImport(container:MedusaContainer, runId:string) {
   const db = database(container)
   const run = await getImportRun(db, runId)
   if (!run || run.status !== 'running') throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'Import unavailable')
+  if (supplierRoutingProofEnabled()) {
+    await assertProofOwnership(db, { supplier_id:run.supplier_id, kind:'import', target:run.idempotency_key })
+  }
   await withInventoryLocks(container, run.plan, async signal => {
     ensureLock(signal)
     if (run.plan.length && await supplierLocation(container, run.supplier_id) !== run.plan[0].locationId) {
@@ -117,6 +122,11 @@ export async function compensateImport(container:MedusaContainer, runId:string) 
   const db = database(container)
   const run = await getImportRun(db, runId)
   if (!run || !['running','reconciliation'].includes(run.status)) throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, 'Import unavailable')
+  if (supplierRoutingProofEnabled()) {
+    await assertProofOwnership(db,
+      { supplier_id:run.supplier_id, kind:'import', target:run.idempotency_key },
+      { supplier_id:run.supplier_id, kind:'reconcile', target:run.id })
+  }
   await updateImport(db, run.id, {status:'reconciliation'})
   try {
     await withInventoryLocks(container, run.plan, async signal => {
