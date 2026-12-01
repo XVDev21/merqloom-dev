@@ -40,6 +40,7 @@ jobs:
         run: |
           docker compose exec -T postgres sh -euc '
             set -o pipefail
+            test "$(psql -U merqloom -d merqloom -X -Atc "select to_regclass('\''public.supplier_proof_operation'\'') is null and not exists (select 1 from mikro_orm_migrations where name like '\''%20261201121600%'\'')")" = t
             createdb -U merqloom mq203a_proof
             pg_dump -U merqloom -d merqloom --no-owner --no-privileges | psql -U merqloom -d mq203a_proof -X -q -v ON_ERROR_STOP=1
           '

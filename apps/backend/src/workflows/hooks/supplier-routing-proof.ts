@@ -1,12 +1,13 @@
 import { MathBN, MedusaError } from '@medusajs/framework/utils'
 import {
-  addToCartWorkflow, completeCartWorkflow, createCartWorkflow, updateCartWorkflow, updateLineItemInCartWorkflow,
+  addToCartWorkflow, completeCartWorkflow, createCartWorkflow, transferCartCustomerWorkflow, updateCartWorkflow, updateLineItemInCartWorkflow,
 } from '@medusajs/medusa/core-flows'
 import { database } from '../../modules/supplier/import-audit'
 import { supplierRoutingProofEnabled } from '../../modules/supplier/routing-proof-target'
 import {
-  proofChannelName, validateSupplierProofCart, validateSupplierProofReplay, type RoutingLine,
+  isProofChannel, proofChannelName, proofSupplier, validateSupplierProofCart, type RoutingLine,
 } from '../../modules/supplier/routing-proof'
+import { assertProofOwnership, operationConflict } from '../../modules/supplier/proof-ownership'
 
 type CartLine = RoutingLine & { id: string }
 
@@ -29,6 +30,9 @@ if (supplierRoutingProofEnabled()) {
   })
 
   updateCartWorkflow.hooks.validate(async ({ cart, input }, { container }) => {
+    if (input.customer_id && input.customer_id !== cart.customer_id && await isProofChannel(database(container), cart.sales_channel_id)) {
+      throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'Supplier proof cart ownership cannot change.')
+    }
     if (!input.sales_channel_id || input.sales_channel_id === cart.sales_channel_id) return
     const channels = [cart.sales_channel_id, input.sales_channel_id].filter(Boolean)
     const changesProofChannel = await database(container)('sales_channel').whereIn('id', channels)
@@ -36,11 +40,22 @@ if (supplierRoutingProofEnabled()) {
     if (changesProofChannel) throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Use a separate cart for supplier products.')
   })
 
+  transferCartCustomerWorkflow.hooks.validate(async ({ cart, input }, { container }) => {
+    if (cart.customer_id === input.customer_id) return
+    const db = database(container)
+    const row = await db('cart').where({ id: cart.id }).whereNull('deleted_at').first('sales_channel_id')
+    if (await isProofChannel(db, row?.sales_channel_id)) {
+      throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'Supplier proof cart ownership cannot change.')
+    }
+  })
+
   completeCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
-    // The native workflow can observe its order link before authorization commits.
-    if (cart.sales_channel_id && await validateSupplierProofReplay(
-      database(container), cart.id, cart.sales_channel_id, Boolean(cart.completed_at),
-    )) return
+    const db = database(container)
+    if (await isProofChannel(db, cart.sales_channel_id)) {
+      const supplier = await proofSupplier(db)
+      if (!supplier) throw operationConflict()
+      await assertProofOwnership(db, { supplier_id: supplier.id, kind: 'checkout', target: cart.id })
+    }
     await validateSupplierProofCart(container, cart.sales_channel_id, cart.items ?? [])
   })
 }

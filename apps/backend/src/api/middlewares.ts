@@ -1,5 +1,6 @@
 import { authenticate, defineMiddlewares, errorHandler, getHttpResponseFromError } from '@medusajs/framework/http'
 import type { MedusaNextFunction, MedusaRequest, MedusaResponse } from '@medusajs/framework/http'
+import { supplierRoutingProofEnabled } from '../modules/supplier/routing-proof-target'
 
 // Only fixed strings may leave this mapping: paths and query strings can contain
 // cart IDs, payment IDs, or arbitrary customer-supplied data.
@@ -13,6 +14,7 @@ const routes: [RegExp, string][] = [
   [/^\/store\/carts\/[^/]+\/line-items\/[^/]+$/, '/store/carts/:id/line-items/:line_id'],
   [/^\/store\/carts\/[^/]+\/shipping-methods$/, '/store/carts/:id/shipping-methods'],
   [/^\/store\/carts\/[^/]+\/complete$/, '/store/carts/:id/complete'],
+  [/^\/store\/supplier-proof\/carts\/[^/]+\/complete$/, '/store/supplier-proof/carts/:id/complete'],
   [/^\/store\/shipping-options$/, '/store/shipping-options'],
   [/^\/store\/payment-collections$/, '/store/payment-collections'],
   [/^\/store\/payment-collections\/[^/]+\/payment-sessions$/, '/store/payment-collections/:id/payment-sessions'],
@@ -36,6 +38,10 @@ const nativeErrorHandler = errorHandler()
 export default defineMiddlewares({
   routes: [
     { matcher: '/store/{*splat}', middlewares: [(req, res, next) => { attachDiagnostic(req, res); next() }] },
+    ...(supplierRoutingProofEnabled() ? [{
+      matcher: '/store/supplier-proof/carts/:id/complete', method: ['POST' as const],
+      middlewares: [authenticate('customer', ['bearer'])],
+    }] : []),
     { matcher: '/admin/supplier/imports', method:['POST'], bodyParser:{sizeLimit:'512kb'},
       middlewares:[authenticate('user', ['session','bearer'])] },
     { matcher: '/admin/supplier/imports/:id', method:['GET'],

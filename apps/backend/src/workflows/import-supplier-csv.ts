@@ -6,6 +6,9 @@ import { parseSupplierCsv } from '../modules/supplier/csv-import'
 import { claimImport, database, getImportRun, publicImportRun, updateImport, type PublicImportRun } from '../modules/supplier/import-audit'
 import { applyImport, compensateImport, ImportLockLost } from '../modules/supplier/import-execution'
 import { existingTargets, ImportRejected, preflightImport, supplierLocation } from '../modules/supplier/import-plan'
+import { supplierRoutingProofEnabled } from '../modules/supplier/routing-proof-target'
+import { withProofOwnership } from '../modules/supplier/proof-ownership'
+import { MedusaError } from '@medusajs/framework/utils'
 
 const envelope = z.object({
   supplierId:z.string().trim().min(1).max(128),
@@ -43,10 +46,27 @@ const applySupplierImportWorkflow = createWorkflow('apply-supplier-import', (inp
 export async function startSupplierImport(container:MedusaContainer, input:unknown):Promise<ImportResponse> {
   const parsed = envelope.safeParse(input)
   if (!parsed.success) return {httpStatus:400, error:{code:'INVALID_ENVELOPE'}}
-  const {supplierId, idempotencyKey, csv} = parsed.data
+  const {supplierId, idempotencyKey} = parsed.data
   const db = database(container)
   const supplier = await db('supplier').where({id:supplierId, code:'fictional-north'}).whereNull('deleted_at').first('id')
   if (!supplier) return {httpStatus:400, error:{code:'SUPPLIER_UNAVAILABLE'}}
+  if (!supplierRoutingProofEnabled()) return executeImport(container, parsed.data)
+  try {
+    return await withProofOwnership(container, { supplier_id:supplierId, kind:'import', target:idempotencyKey }, async settle => {
+      const result = await executeImport(container, parsed.data)
+      settle()
+      return result
+    })
+  } catch (error) {
+    if (error instanceof MedusaError && error.type === MedusaError.Types.CONFLICT) {
+      return {httpStatus:409, error:{code:'SUPPLIER_OPERATION_BUSY'}}
+    }
+    throw error
+  }
+}
+
+async function executeImport(container:MedusaContainer, {supplierId, idempotencyKey, csv}:z.infer<typeof envelope>):Promise<ImportResponse> {
+  const db = database(container)
   const digest = createHash('sha256').update(csv, 'utf8').digest('hex')
   const claim = await claimImport(db, supplierId, idempotencyKey, digest)
   if (claim.kind === 'busy') return {httpStatus:409, error:{code:'IMPORT_IN_PROGRESS'}}
