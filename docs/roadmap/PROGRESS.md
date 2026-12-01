@@ -145,3 +145,7 @@ Sol submitted MQ-203a for Astra’s review from merged handoff `0973510`. The [i
 ## December 1 · MQ-203a acceptance
 
 Astra accepted the disposable reservation proof and the fixture isolation correction on [PR #33](https://github.com/XVDev21/merqloom-dev/pull/33). The supplier remains browse-only. Sol owns the follow-up concurrency proof under the [acceptance record](../verification/MQ-203A.md#astra-acceptance--december-1). Durable dispatch, merchant operations and full M2 acceptance remain pending.
+
+### MQ-203a · Completion recovery follow-up
+
+Sol reproduced the late-import race and false success when a second worker replays a linked order with payment pending. The [proof-only replay guard and regression](../verification/MQ-203A.md#follow-up--interrupted-checkout-and-late-import) are in review. The [shared completion and recovery boundary](../decisions/ADR-007-supplier-routing-proof.md#completion-boundary-decision) remains a release decision before supplier purchases and dispatch.

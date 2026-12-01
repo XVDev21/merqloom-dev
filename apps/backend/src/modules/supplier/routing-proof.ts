@@ -26,6 +26,26 @@ export type RoutingLine = { variant_id?: string | null; quantity: BigNumberInput
 const unavailable = () => new MedusaError(MedusaError.Types.INVALID_DATA, 'Supplier stock is unavailable.')
 const wrongSource = () => new MedusaError(MedusaError.Types.INVALID_DATA, 'Use a separate cart for supplier products.')
 
+export async function validateSupplierProofReplay(db: Database, cartId: string, channelId: string, completed: boolean) {
+  const links = await db('order_cart as link').where({ 'link.cart_id': cartId }).whereNull('link.deleted_at')
+    .whereExists(db('sales_channel').where({ id: channelId, name: proofChannelName }).whereNull('deleted_at'))
+    .select('link.order_id')
+  if (!links.length) return false
+
+  const authorization = completed && links.length === 1 && await db('order as o')
+    .join('order_payment_collection as op', 'op.order_id', 'o.id')
+    .join('payment as p', 'p.payment_collection_id', 'op.payment_collection_id')
+    .join('payment_session as ps', 'ps.id', 'p.payment_session_id')
+    .where({ 'o.id': links[0].order_id, 'ps.status': 'authorized',
+      'p.provider_id': 'pp_system_default', 'ps.provider_id': 'pp_system_default' })
+    .whereNull('o.deleted_at').whereNull('op.deleted_at').whereNull('p.deleted_at').whereNull('ps.deleted_at')
+    .whereNull('p.canceled_at').first('p.id')
+  if (!authorization) {
+    throw new MedusaError(MedusaError.Types.CONFLICT, 'Supplier order completion is uncertain.')
+  }
+  return true
+}
+
 export async function validateSupplierProofCart(container: MedusaContainer, channelId: string | null | undefined, lines: RoutingLine[]) {
   if (!supplierRoutingProofEnabled() || !lines.length) return
   const db = database(container)

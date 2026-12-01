@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFile, execFileSync } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
@@ -126,6 +126,54 @@ async function probeImportAfterValidation(db, complete) {
     await completing.catch(() => {})
     await db.query('drop trigger mq203a_hold_order on "order"')
     await db.query('drop function mq203a_hold_order()')
+  }
+}
+
+async function probeInterruptedCompletion(db, cartId, retry) {
+  // Authorization runs after the order, link, cart completion and reservation commit.
+  await db.query(`create function mq203a_hold_authorization() returns trigger language plpgsql as $$
+    begin perform pg_advisory_xact_lock(2030303); return new; end $$`)
+  await db.query(`create trigger mq203a_hold_authorization before update of status on payment_session
+    for each row when (new.status = 'authorized') execute function mq203a_hold_authorization()`)
+  await db.query('select pg_advisory_lock(2030303)')
+  const worker = spawn(process.execPath, ['node_modules/@medusajs/cli/cli.js', ...fixtureArgs.slice(-2)], {
+    cwd: new URL('../apps/backend/', import.meta.url),
+    env: { ...process.env, MQ203A_FIXTURE_ACTION: 'complete', MQ203A_CART_ID: cartId },
+    stdio: 'inherit',
+  })
+  const exited = once(worker, 'exit')
+  try {
+    const checkpoint = await Promise.race([awaitPendingLock(db, 2030303).then(() => 'held'), exited.then(() => 'exited')])
+    assert.equal(checkpoint, 'held', 'the checkout worker reached native payment authorization')
+    const orderState = () => db.query(`select c.completed_at is not null as completed,
+      l.order_id, ps.status, ps.provider_id,
+      (select count(*)::int from payment p where p.payment_session_id=ps.id and p.deleted_at is null) as payments,
+      (select coalesce(sum(r.quantity), 0)::int from reservation_item r
+       join order_item oi on oi.item_id=r.line_item_id
+       where oi.order_id=l.order_id and oi.deleted_at is null and r.deleted_at is null) as reserved
+      from cart c join order_cart l on l.cart_id=c.id
+      join order_payment_collection pc on pc.order_id=l.order_id
+      join payment_session ps on ps.payment_collection_id=pc.payment_collection_id
+      where c.id=$1 and l.deleted_at is null and pc.deleted_at is null and ps.deleted_at is null`, [cartId]).then(result => result.rows)
+    const partial = await orderState()
+    assert.equal(partial.length, 1)
+    assert.equal(partial[0].completed, true, 'Medusa committed the cart flag and order link before authorization')
+    assert.equal(partial[0].status, 'pending')
+    assert.equal(partial[0].provider_id, 'pp_system_default')
+    assert.equal(partial[0].payments, 0)
+    assert.equal(partial[0].reserved, 1)
+    worker.kill('SIGKILL')
+    assert.deepEqual(await exited, [null, 'SIGKILL'])
+    const response = await retry()
+    assert.equal(response.status, 409, 'a second worker must treat the linked but unauthorized order as uncertain')
+    assert.deepEqual(await orderState(), partial, 'retry neither clears the reservation nor creates another order or payment')
+    console.log('Interrupted authorization: independent worker returned conflict and retained the single linked order and reservation.')
+  } finally {
+    if (worker.exitCode === null && worker.signalCode === null) worker.kill('SIGKILL')
+    await exited
+    await db.query('select pg_advisory_unlock(2030303)')
+    await db.query('drop trigger mq203a_hold_authorization on payment_session')
+    await db.query('drop function mq203a_hold_authorization()')
   }
 }
 
@@ -259,6 +307,14 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
       sku: 'MQ-SUPPLIER-POUCH', name: 'Fictional North supplier stock', stocked: 2, reserved: 2,
     })
     console.log('Supplier reservation location, simulated payment, replay after expiry and concurrent last-unit result verified.')
+    if (process.env.MQ203A_INTERRUPTION_PROBE === 'yes') {
+      fixture('import', importEnv('routing-worker-interruption', '3'))
+      const cart = await create(supplierKey, supplierLine)
+      assert.equal(cart.status, 200)
+      const id = cart.data.cart.id
+      await prepare(supplierKey, id)
+      await probeInterruptedCompletion(db, id, () => request(supplierKey, `carts/${id}/complete`, {}))
+    }
   } finally {
     await db.end()
   }
