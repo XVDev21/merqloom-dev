@@ -1,6 +1,6 @@
 # ADR-007 · Supplier reservation routing proof
 
-**Status** Proposed for Astra’s review in MQ-203a. Production supplier checkout remains gated.
+**Status** Accepted for a disposable single-supplier routing proof. Production supplier checkout remains gated.
 
 ## Native topology
 
