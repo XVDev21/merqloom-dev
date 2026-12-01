@@ -6,24 +6,29 @@ import { database, type Database } from './import-audit'
 import { proofDatabase, requireProofDatabase } from './routing-proof-target'
 
 type Operation = { supplier_id: string; kind: 'checkout' | 'import' | 'reconcile'; target: string }
-type Owner = Operation & { id: string }
+type Owner = Operation & { id: string; stock_expired: boolean }
 const ownership = new AsyncLocalStorage<Owner>()
 const operations = 'supplier_proof_operation'
-const ownerColumns = ['id', 'supplier_id', 'kind', 'target'] as const
+const ownerColumns = ['id', 'supplier_id', 'kind', 'target', 'stock_expired'] as const
 
 export const operationConflict = () => new MedusaError(MedusaError.Types.CONFLICT, 'Supplier operation is busy or requires reconciliation.')
+
+export async function recordProofStockExpiry(db: Database, ownerId: string) {
+  const changed = await db<Owner>(operations).where({ id: ownerId, kind: 'checkout' }).update({ stock_expired: true })
+  if (changed !== 1) throw operationConflict()
+}
 
 export async function assertProofOwnership(db: Database, ...allowed: Operation[]) {
   const owner = ownership.getStore()
   if (!owner || !allowed.some(operation => operation.kind === owner.kind &&
       operation.supplier_id === owner.supplier_id && operation.target === owner.target) ||
-      !await db<Owner>(operations).where(owner).first('id')) {
+      !await db<Owner>(operations).where({ id: owner.id, supplier_id: owner.supplier_id, kind: owner.kind, target: owner.target }).first('id')) {
     throw operationConflict()
   }
 }
 
 export async function withProofOwnership<T>(
-  container: MedusaContainer, operation: Operation, run: (settle: () => void) => Promise<T>, recovery = false,
+  container: MedusaContainer, operation: Operation, run: (settle: () => void, owner: Owner) => Promise<T>, recovery = false,
 ): Promise<T> {
   requireProofDatabase(process.env)
   const db = database(container)
@@ -44,7 +49,7 @@ export async function withProofOwnership<T>(
     if (!owner) throw operationConflict()
     let settled = false
     try {
-      const value = await ownership.run(owner, () => run(() => { settled = true }))
+      const value = await ownership.run(owner, () => run(() => { settled = true }, owner))
       return { ok: true as const, value }
     } catch (error) {
       return { ok: false as const, error }

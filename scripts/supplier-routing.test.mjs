@@ -381,6 +381,18 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
         const expired = await withOrderPending(db, () => submit(expiringId), async () => delay(Math.max(0, expiry - Date.now()) + 100))
         assert.equal(expired.status, 409, 'expiry during native completion cannot return a successful order')
         const [{ order_id: expiredOrder }] = await linked(expiringId)
+        const expiredPayment = await one(`select p.id from order_payment_collection op
+          join payment p on p.payment_collection_id=op.payment_collection_id
+          where op.order_id=$1 and op.deleted_at is null and p.deleted_at is null`, [expiredOrder])
+        const expiredState = () => one(`select o.status, p.canceled_at, (select id from supplier_proof_operation where target=$2) as owner
+          from "order" o cross join payment p where o.id=$1 and p.id=$3`, [expiredOrder, expiringId, expiredPayment.id])
+        await db.query('update payment set captured_at=now() where id=$1', [expiredPayment.id])
+        try {
+          const beforeRecovery = await expiredState()
+          assert.ok(beforeRecovery.owner)
+          assert.throws(() => recover('checkout', expiringId), 'captured payment requires manual investigation')
+          assert.deepEqual(await expiredState(), beforeRecovery)
+        } finally { await db.query('update payment set captured_at=null where id=$1', [expiredPayment.id]) }
         recover('checkout', expiringId)
         assert.equal((await one('select status from "order" where id=$1', [expiredOrder])).status, 'canceled')
       } finally {
@@ -409,6 +421,17 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
         assert.deepEqual(await recoveryState(), beforeRecovery)
       } finally {
         await db.query('update payment_session set amount=amount-1 where id=$1', [stalledSession.id])
+      }
+      await db.query(`create function mq203a_keep_owner() returns trigger language plpgsql as $$
+        begin raise exception 'Proof interrupted before ownership release'; end $$`)
+      await db.query('create trigger mq203a_keep_owner before delete on supplier_proof_operation for each row execute function mq203a_keep_owner()')
+      try {
+        const originalOwner = (await recoveryState()).owner
+        assert.throws(() => recover('checkout', id), 'simulate loss of the final ownership release')
+        assert.deepEqual(await recoveryState(), { status: 'canceled', owner: originalOwner, reservations: 0 })
+      } finally {
+        await db.query('drop trigger mq203a_keep_owner on supplier_proof_operation')
+        await db.query('drop function mq203a_keep_owner()')
       }
       recover('checkout', id)
       assert.deepEqual(await linked(id), [{ order_id: stalled }], 'native recovery preserves one linked order')

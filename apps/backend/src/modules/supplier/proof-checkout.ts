@@ -5,21 +5,23 @@ import { cancelOrderWorkflow, completeCartWorkflow } from '@medusajs/medusa/core
 import { getSupplierEligibility } from './eligibility'
 import { database, type Database } from './import-audit'
 import { singleManagedItem } from './native-inventory'
-import { operationConflict, withProofOwnership } from './proof-ownership'
+import { operationConflict, recordProofStockExpiry, withProofOwnership } from './proof-ownership'
 import { isProofChannel, proofSupplier, proofTopology, validateSupplierProofCart } from './routing-proof'
 
-type Line = { id: string; variant_id: string; quantity: BigNumberInput }
+type Line = { id: string; variant_id: string; quantity: BigNumberInput; unit_price: BigNumberInput }
 type CommerceRecord = { id: string; total: BigNumberInput; currency_code: string; items: Line[] }
 type ProofCart = CommerceRecord & { sales_channel_id: string; customer_id: string; completed_at?: string }
 type ProofOrder = CommerceRecord & { sales_channel_id: string; customer_id: string; status: string }
 
 const cartUnavailable = () => new MedusaError(MedusaError.Types.NOT_FOUND, 'Supplier cart unavailable.')
 const systemProvider = 'pp_system_default'
+const commerceFields = ['id', 'sales_channel_id', 'customer_id', 'currency_code', 'total',
+  'items.id', 'items.variant_id', 'items.quantity', 'items.unit_price']
 
 async function cartForProof(container: MedusaContainer, id: string) {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const { data } = await query.graph({ entity: 'cart', filters: { id },
-    fields: ['id', 'sales_channel_id', 'customer_id', 'completed_at', 'currency_code', 'total', 'items.id', 'items.variant_id', 'items.quantity'] })
+    fields: [...commerceFields, 'completed_at'] })
   const cart = data[0] as ProofCart | undefined
   if (!cart || !await isProofChannel(database(container), cart.sales_channel_id)) throw cartUnavailable()
   return cart
@@ -32,7 +34,7 @@ async function linkedOrder(container: MedusaContainer, cart: ProofCart) {
   if (links.length !== 1) throw operationConflict()
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const { data } = await query.graph({ entity: 'order', filters: { id: links[0].order_id },
-    fields: ['id', 'sales_channel_id', 'customer_id', 'status', 'currency_code', 'total', 'items.id', 'items.variant_id', 'items.quantity'] })
+    fields: [...commerceFields, 'status'] })
   const order = data[0] as ProofOrder | undefined
   if (!order || order.sales_channel_id !== cart.sales_channel_id || order.customer_id !== cart.customer_id) throw operationConflict()
   return order
@@ -43,7 +45,8 @@ const paymentState = (db: Database, cartId: string) => db('cart_payment_collecti
   .join('payment_session as ps', 'ps.payment_collection_id', 'pc.id')
   .leftJoin('payment as p', function () { this.on('p.payment_session_id', '=', 'ps.id').onNull('p.deleted_at') })
   .where({ 'cp.cart_id': cartId }).whereNull('cp.deleted_at').whereNull('pc.deleted_at').whereNull('ps.deleted_at')
-  .select('pc.id as collection_id', 'pc.amount as collection_amount', 'pc.currency_code as collection_currency',
+  .select('pc.id as collection_id', 'pc.status as collection_status',
+    'pc.amount as collection_amount', 'pc.currency_code as collection_currency',
     'ps.status', 'ps.amount as session_amount', 'ps.currency_code as session_currency', 'ps.provider_id as session_provider',
     'p.id as payment_id', 'p.amount as payment_amount', 'p.currency_code as payment_currency',
     'p.payment_collection_id as payment_collection_id', 'p.provider_id as payment_provider', 'p.canceled_at', 'p.captured_at')
@@ -57,28 +60,48 @@ const reservations = (db: Database, order: ProofOrder) => db('reservation_item')
   .whereIn('line_item_id', order.items.map(item => item.id)).whereNull('deleted_at')
   .select('line_item_id', 'location_id', 'inventory_item_id', 'quantity')
 
-async function readyOrder(db: Database, cart: ProofCart, order: ProofOrder) {
-  if (!cart.completed_at || order.status !== 'pending' || order.currency_code !== cart.currency_code ||
+async function verifiedOrderState(db: Database, cart: ProofCart, order: ProofOrder) {
+  if (!cart.completed_at || order.currency_code !== cart.currency_code ||
       !MathBN.eq(order.total, cart.total) || order.items.length !== 1 || cart.items.length !== 1) throw operationConflict()
   const [cartLine] = cart.items
   const [line] = order.items
-  if (line.variant_id !== cartLine.variant_id || !MathBN.eq(line.quantity, cartLine.quantity)) throw operationConflict()
+  if (line.variant_id !== cartLine.variant_id || !MathBN.eq(line.quantity, cartLine.quantity) ||
+      !MathBN.eq(line.unit_price, cartLine.unit_price)) throw operationConflict()
 
   const payments = await paymentState(db, cart.id)
   const payment = payments[0]
-  if (payments.length !== 1 || !matchesCartPayment(cart, payment) || payment.status !== 'authorized' ||
-      !payment.payment_id || payment.canceled_at || payment.captured_at || payment.payment_provider !== systemProvider ||
-      payment.payment_collection_id !== payment.collection_id || payment.payment_currency !== order.currency_code ||
-      !MathBN.eq(payment.payment_amount, order.total)) throw operationConflict()
+  if (payments.length !== 1 || !matchesCartPayment(cart, payment)) throw operationConflict()
   const orderCollections = await db('order_payment_collection').where({ order_id: order.id })
     .whereNull('deleted_at').select('payment_collection_id')
   if (orderCollections.length !== 1 || orderCollections[0].payment_collection_id !== payment.collection_id) throw operationConflict()
+  const collectionPayments = await db('payment').where({ payment_collection_id: payment.collection_id }).whereNull('deleted_at').select('id')
+  if (payment.payment_id) {
+    const capture = await db('capture').where({ payment_id: payment.payment_id }).whereNull('deleted_at').first('id')
+    if (collectionPayments.length !== 1 || collectionPayments[0].id !== payment.payment_id || capture || payment.captured_at ||
+        payment.payment_provider !== systemProvider || payment.payment_collection_id !== payment.collection_id ||
+        payment.payment_currency !== order.currency_code || !MathBN.eq(payment.payment_amount, order.total)) throw operationConflict()
+  } else if (collectionPayments.length) throw operationConflict()
+  if (await db('order_fulfillment').where({ order_id: order.id }).whereNull('deleted_at').first('id')) throw operationConflict()
 
   const { locationId } = await proofTopology(db, cart.sales_channel_id)
   const inventoryId = await singleManagedItem(db, line.variant_id)
+  if (!inventoryId) throw operationConflict()
   const rows = await reservations(db, order)
-  if (!inventoryId || rows.length !== 1 || rows[0].line_item_id !== line.id || rows[0].location_id !== locationId ||
-      rows[0].inventory_item_id !== inventoryId || !MathBN.eq(rows[0].quantity, line.quantity)) throw operationConflict()
+  const exactReservation = rows.length === 1 && rows[0].line_item_id === line.id && rows[0].location_id === locationId &&
+    rows[0].inventory_item_id === inventoryId && MathBN.eq(rows[0].quantity, line.quantity)
+  return { payment, exactReservation, noReservations: rows.length === 0 }
+}
+
+const pendingAuthorization = (payment: Awaited<ReturnType<typeof paymentState>>[number]) =>
+  payment.status === 'pending' && !payment.payment_id
+
+const hasAuthorization = (payment: Awaited<ReturnType<typeof paymentState>>[number]) =>
+  payment.status === 'authorized' && Boolean(payment.payment_id)
+
+async function readyOrder(db: Database, cart: ProofCart, order: ProofOrder) {
+  const { payment, exactReservation } = await verifiedOrderState(db, cart, order)
+  if (order.status !== 'pending' || !exactReservation || !hasAuthorization(payment) ||
+      payment.collection_status !== 'authorized' || payment.canceled_at) throw operationConflict()
   return { id: order.id, total: order.total, currency_code: order.currency_code }
 }
 
@@ -94,7 +117,7 @@ export async function completeSupplierProofCart(
   await authorize()
   const supplier = await proofSupplier(db)
   if (!supplier) throw cartUnavailable()
-  return withProofOwnership(container, { supplier_id: supplier.id, kind: 'checkout', target: input.cartId }, async settle => {
+  return withProofOwnership(container, { supplier_id: supplier.id, kind: 'checkout', target: input.cartId }, async (settle, owner) => {
     const cart = await authorize()
     const existing = await linkedOrder(container, cart)
     if (existing) {
@@ -106,8 +129,8 @@ export async function completeSupplierProofCart(
     const preflight = await (async () => {
       try {
         const payments = await paymentState(db, cart.id)
-        if (cart.completed_at || cart.items.length !== 1 || payments.length !== 1 || payments[0].payment_id ||
-            payments[0].status !== 'pending' || !matchesCartPayment(cart, payments[0])) {
+        if (cart.completed_at || cart.items.length !== 1 || payments.length !== 1 ||
+            !pendingAuthorization(payments[0]) || !matchesCartPayment(cart, payments[0])) {
           throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Supplier cart payment does not match the order total.')
         }
         const observation = await validateSupplierProofCart(container, cart.sales_channel_id, cart.items)
@@ -124,7 +147,11 @@ export async function completeSupplierProofCart(
     if (!order || order.id !== result.id) throw operationConflict()
     const receipt = await readyOrder(db, completed, order)
     const latest = await getSupplierEligibility(container, preflight)
-    if (!latest.eligible || latest.observedAt !== preflight.observedAt) throw operationConflict()
+    if (latest.observedAt !== preflight.observedAt) throw operationConflict()
+    if (!latest.eligible) {
+      if (latest.reason === 'STALE') await recordProofStockExpiry(db, owner.id)
+      throw operationConflict()
+    }
     settle()
     return receipt
   })
@@ -136,15 +163,23 @@ export async function cancelInterruptedProofCheckout(container: MedusaContainer,
   const db = database(container)
   const supplier = await proofSupplier(db)
   if (!supplier) throw cartUnavailable()
-  return withProofOwnership(container, { supplier_id: supplier.id, kind: 'checkout', target: cartId }, async settle => {
+  return withProofOwnership(container, { supplier_id: supplier.id, kind: 'checkout', target: cartId }, async (settle, owner) => {
     const cart = await cartForProof(container, cartId)
     const order = await linkedOrder(container, cart)
     if (!order) throw operationConflict()
-    if (order.status !== 'canceled') await cancelOrderWorkflow(container).run({ input: { order_id: order.id } })
+    if (order.status !== 'canceled') {
+      const { payment, exactReservation } = await verifiedOrderState(db, cart, order)
+      const recoverable = owner.stock_expired
+        ? hasAuthorization(payment) && payment.collection_status === 'authorized' && !payment.canceled_at
+        : pendingAuthorization(payment) && ['not_paid', 'awaiting'].includes(payment.collection_status)
+      if (order.status !== 'pending' || !exactReservation || !recoverable) throw operationConflict()
+      await cancelOrderWorkflow(container).run({ input: { order_id: order.id } })
+    }
     const canceled = await linkedOrder(container, cart)
-    const payments = await paymentState(db, cartId)
-    if (canceled?.status !== 'canceled' || (await reservations(db, order)).length ||
-        payments.some(payment => payment.payment_id && !payment.canceled_at)) throw operationConflict()
+    if (canceled?.id !== order.id || canceled.status !== 'canceled') throw operationConflict()
+    const { payment, noReservations } = await verifiedOrderState(db, cart, canceled)
+    const canceledPayment = owner.stock_expired ? hasAuthorization(payment) && Boolean(payment.canceled_at) : pendingAuthorization(payment)
+    if (!noReservations || payment.collection_status !== 'canceled' || !canceledPayment) throw operationConflict()
     settle()
     return canceled.id
   }, true)

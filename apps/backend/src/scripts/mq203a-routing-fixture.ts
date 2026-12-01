@@ -27,6 +27,7 @@ export default async function routingFixture({ container }: { container: MedusaC
       id uuid not null unique,
       kind text not null check (kind in ('checkout', 'import', 'reconcile')),
       target text not null,
+      stock_expired boolean not null default false,
       started_at timestamptz not null default now()
     )`)
     return
