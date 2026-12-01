@@ -1,8 +1,8 @@
 # Product requirements
 
-Astra recorded the original requirements decision on November 22, 2026. Sol now owns the PRD and milestone acceptance. See the [progress record](../roadmap/PROGRESS.md) for accepted work and pending gates.
+Astra recorded the original requirements decision on November 22, 2026. Astra owns the PRD and milestone acceptance. The [approved merchant pilot](../design/merchant-pilot/PRODUCT_DIRECTION.md) defines the current audience, ownership, route boundaries and release sequence. The original demonstration requirements below remain the regression baseline. See the [progress record](../roadmap/PROGRESS.md) for accepted work and pending gates.
 
-## Audience and decision
+## Original demonstration audience and decision
 
 Hypothesis: an independent merchant or technical evaluator wants to inspect how product discovery connects to fulfillment before choosing whether a walkthrough is worthwhile. Their alternative is evaluating disconnected storefront and operations demos; uncertainty is whether the workflow actually works.
 

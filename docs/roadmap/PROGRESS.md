@@ -135,3 +135,7 @@ Terra prepared the connected Studio, catalog and product walkthrough for indepen
 ## UX-003 demo catalog and motion · November 30
 
 Terra prepared four opt-in workspace products, a bounded Studio and Store motion pass and an isolated Desk Tray 3D study for independent rendered review. The [verification record](../verification/UX-003.md) includes disposable fixture, browser, media and mobile lab evidence. Status: IN_REVIEW on [PR #29](https://github.com/XVDev21/merqloom-dev/pull/29); Sol owns review, merge, retained-demo rollout and any live 3D dependency decision. The broader redesign and MQ-203 remain on hold.
+
+## December 1 · Merchant pilot approval and MQ-203a release
+
+The owner approved one configured merchant per deployment, assisted activation, separate Platform, Console, Storefront and Account experiences, and the revised M2 sequence. Astra owns decisions and acceptance. Sol owns implementation. Terra is available for bounded assignments. The [decision and rendered concepts](../design/merchant-pilot/PRODUCT_DIRECTION.md) and [MQ-203a handoff](../handoffs/SOL_MQ-203A_SUPPLIER_ROUTING.md) are the release record. The pre-release main was b7efc53. UX-002 Browse, UX-003 and UX-005 were reconciled against merges #26, #29 and #31. The owner approved retiring superseded draft #27 while retaining its history. MQ-203b, MQ-204 and MQ-205 await their gates.
