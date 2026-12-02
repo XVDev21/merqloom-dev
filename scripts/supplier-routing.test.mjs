@@ -250,6 +250,15 @@ async function verifyDispatch(db, { one, firstOrder, secondOrder, newOrder, stal
     dispatch(firstOrder, 'blocked')
     assert.deepEqual(await journal(firstOrder), [], 'expired observation creates no dispatch intent')
   })
+  const payment = await one(`select p.id from order_payment_collection c join payment p on p.payment_collection_id=c.payment_collection_id
+    where c.order_id=$1 and c.deleted_at is null and p.deleted_at is null`, [firstOrder])
+  await db.query('update payment set amount=amount+1 where id=$1', [payment.id])
+  try {
+    dispatch(firstOrder, 'blocked')
+    assert.deepEqual(await journal(firstOrder), [], 'mismatched native payment creates no dispatch intent')
+  } finally {
+    await db.query('update payment set amount=amount-1 where id=$1', [payment.id])
+  }
 
   let beforeSend
   await interruptDispatch(db, { action: 'dispatch-scan', order: firstOrder, marker: 2030311,

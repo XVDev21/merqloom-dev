@@ -16,6 +16,7 @@ type State = 'pending' | 'accepted' | 'failed'
 type Request = {
   order_id: string; supplier_id: string; request_key: string; payload: Payload; digest: string
   fulfillment_id: string | null; status: State; attempts: number; lease_token: string | null
+  lease_until: Date | null; next_attempt_at: Date; receipt_reference: string | null; error_code: string | null
 }
 type Attempt = { request_key: string; number: number; digest: string; receipt: MockReceipt | null }
 type Submit = SupplierAdapter['submitFulfillment']
