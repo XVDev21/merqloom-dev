@@ -60,11 +60,11 @@ Owner: Terra. Reviewer: Sol. Dependencies: MQ-201 accepted. Gate: M2. Status: AC
 
 ## MQ-203: Durable mock fulfillment/retries
 
-Owner Sol. Reviewer Astra. Gate M2. MQ-203a routing, interrupted replay and durable coordination are accepted as disposable proofs through [PR #35](https://github.com/XVDev21/merqloom-dev/pull/35) at `e0149c1`. MQ-203b’s [disposable mock dispatch proof](../verification/MQ-203B-DISPATCH.md) is IN_REVIEW. Storefront purchasing and pilot dispatch remain gated.
+Owner Sol. Reviewer Astra. Gate M2. MQ-203a routing, interrupted replay and durable coordination are accepted as disposable proofs through [PR #35](https://github.com/XVDev21/merqloom-dev/pull/35) at `e0149c1`. Astra accepted MQ-203b’s [disposable mock dispatch proof](../verification/MQ-203B-DISPATCH.md) on [PR #36](https://github.com/XVDev21/merqloom-dev/pull/36) at `9054aac`. Storefront purchasing, pilot dispatch, missing native fulfillment-link recovery and asynchronous-worker recovery remain gated.
 
 ## MQ-204: Authorized supplier Admin extension
 
-Owner: Sol. Reviewer: Astra. Dependencies: MQ-203b and pilot owner authorization. Gate: M2. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none.
+Owner Sol. Reviewer Astra. Gate M2. Status PLANNED. The [merchant authorization contract and execution handoff](../handoffs/SOL_MQ-204_AUTHORIZED_SUPPLIER_OPERATIONS.md) are proposed for Astra’s review. Implementation awaits an accepted owner-binding decision and a separate release.
 
 ## MQ-205: Supplier E2E and direct regression gate
 
