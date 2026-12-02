@@ -230,7 +230,7 @@ async function interruptDispatch(db, { action, order, marker, before, table, pre
   }
 }
 
-async function verifyDispatch(db, { one, firstOrder, secondOrder, newOrder, staleObservation }) {
+async function verifyDispatch(db, { t, one, firstOrder, firstReceipt, secondOrder, newOrder, replay, staleObservation }) {
   const journal = id => db.query(`select request_key, digest, fulfillment_id, status, attempts, receipt_reference,
     lease_token, next_attempt_at > clock_timestamp() as waiting from supplier_proof_dispatch where order_id=$1`, [id])
     .then(r => r.rows)
@@ -272,6 +272,7 @@ async function verifyDispatch(db, { one, firstOrder, secondOrder, newOrder, stal
   })
   dispatch(firstOrder, 'pending')
   assert.deepEqual(await supplierAttempts(beforeSend.request_key), [], 'a second worker cannot use a current lease')
+  const afterAllocation = await replay(firstOrder)
   await makeDue(firstOrder)
   dispatch(firstOrder)
   const [sent] = await journal(firstOrder)
@@ -330,9 +331,48 @@ async function verifyDispatch(db, { one, firstOrder, secondOrder, newOrder, stal
   assert.equal((await supplierAttempts(rejected.request_key))[0].outcome, 'rejected')
   await assertNative(rejectedOrder, rejected.fulfillment_id)
   console.log('Dispatch retry backoff, three-attempt exhaustion and terminal supplier rejection verified.')
+
+  await t.test('allocated checkout replays its receipt even after stock observation expiry', async () => {
+    const recordedAttempts = await supplierAttempts(sent.request_key)
+    await staleObservation(async () => {
+      const expiredReplay = await replay(firstOrder)
+      assert.equal(expiredReplay.status, 200, 'a verified, allocated order keeps its receipt after expiry')
+      assert.deepEqual(expiredReplay.data, firstReceipt)
+    })
+    assert.deepEqual(afterAllocation, { status: 200, data: firstReceipt }, 'receipt is available before mock acknowledgement')
+    assert.deepEqual(await journal(firstOrder), [sent])
+    assert.deepEqual(await supplierAttempts(sent.request_key), recordedAttempts)
+    await assertNative(firstOrder, sent.fulfillment_id)
+  })
+
+  await t.test('reconciliation advances past a full blocked batch, then revisits it', async () => {
+    const pageSize = 24
+    const candidates = []
+    for (let index = 0; index <= pageSize; index++) candidates.push(await newOrder())
+    candidates.sort()
+    const blocked = candidates.slice(0, pageSize)
+    const missed = candidates[pageSize]
+    const shiftPayments = (orders, amount) => db.query(`update payment p set amount=p.amount+$2
+      from order_payment_collection c where p.payment_collection_id=c.payment_collection_id
+      and c.order_id=any($1::text[]) and c.deleted_at is null and p.deleted_at is null`, [orders, amount])
+    assert.equal((await shiftPayments(blocked, 1)).rowCount, pageSize)
+    try {
+      fixture('dispatch-scan')
+      assert.deepEqual(await journal(missed), [], 'the first tick inspects only its bounded batch')
+      fixture('dispatch-scan')
+      assert.equal((await journal(missed))[0]?.status, 'accepted', 'a fresh worker must reach the later missed order')
+      assert.equal((await db.query('select 1 from supplier_proof_dispatch where order_id=any($1::text[])', [blocked])).rowCount, 0)
+    } finally {
+      await shiftPayments(blocked, -1)
+    }
+    fixture('dispatch-scan')
+    const reconsidered = (await journal(blocked[0]))[0]
+    assert.equal(reconsidered?.status, 'accepted', 'a later tick wraps and reconsiders restored eligibility')
+    await assertNative(blocked[0], reconsidered.fulfillment_id)
+  })
 }
 
-test('native supplier routing preserves the direct channel and rejects unsafe cart mutations', { timeout: 300000 }, async () => {
+test('native supplier routing preserves the direct channel and rejects unsafe cart mutations', { timeout: 420000 }, async t => {
   const target = requireProofDatabase(process.env)
   requireProofOrigin(process.env.MQ203A_PROOF_ORIGIN)
   const db = new Client({ connectionString: target.href })
@@ -587,9 +627,11 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
       }
     }
     if (dispatchEnabled) {
-      fixture('import', importEnv('routing-dispatch-fresh', '8'))
+      fixture('import', importEnv('routing-dispatch-fresh', '40'))
       await verifyDispatch(db, {
-        one, firstOrder: order, secondOrder: contenders.find(result => result.data.type === 'order').data.order.id,
+        t, one, firstOrder: order, firstReceipt: placed.data,
+        secondOrder: contenders.find(result => result.data.type === 'order').data.order.id,
+        replay: async id => submit((await one('select cart_id from order_cart where order_id=$1 and deleted_at is null', [id])).cart_id),
         newOrder: async () => {
           const draft = await create(supplierKey, supplierLine, owner)
           assert.equal(draft.status, 200)
