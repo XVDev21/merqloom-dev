@@ -198,7 +198,206 @@ function recover(kind, target) {
   })
 }
 
-test('native supplier routing preserves the direct channel and rejects unsafe cart mutations', { timeout: 180000 }, async () => {
+const dispatchEnabled = process.env.MERQLOOM_SUPPLIER_DISPATCH_PROOF === 'true'
+const dispatch = (id, state = 'accepted', failure) => fixture('dispatch', {
+  MQ203B_PROOF_ORDER_ID: id, MQ203B_EXPECT_STATE: state, MQ203B_DISPATCH_FAILURE: failure,
+})
+
+async function interruptDispatch(db, { action, order, marker, before, table, predicate }, check) {
+  await db.query(`create function mq203b_pause() returns trigger language plpgsql as $$
+    begin perform pg_advisory_xact_lock(${marker}); return new; end $$`)
+  await db.query(`create trigger mq203b_pause before ${before} on ${table}
+    for each row ${predicate ? `when (${predicate})` : ''} execute function mq203b_pause()`)
+  await db.query('select pg_advisory_lock($1)', [marker])
+  const worker = spawn(process.execPath, ['node_modules/@medusajs/cli/cli.js', ...fixtureArgs.slice(-2)], {
+    cwd: new URL('../apps/backend/', import.meta.url),
+    env: { ...process.env, MQ203A_FIXTURE_ACTION: action, MQ203B_SCAN_FIRST: 'yes', MQ203B_PROOF_ORDER_ID: order },
+    stdio: 'inherit',
+  })
+  const exited = once(worker, 'exit')
+  try {
+    const checkpoint = await Promise.race([awaitPendingLock(db, marker).then(() => 'held'), exited.then(() => 'exited')])
+    assert.equal(checkpoint, 'held', 'dispatch worker reached its restart checkpoint')
+    await check()
+    worker.kill('SIGKILL')
+    assert.deepEqual(await exited, [null, 'SIGKILL'])
+  } finally {
+    if (worker.exitCode === null && worker.signalCode === null) worker.kill('SIGKILL')
+    await exited
+    await db.query('select pg_advisory_unlock($1)', [marker])
+    await db.query(`drop trigger mq203b_pause on ${table}`)
+    await db.query('drop function mq203b_pause()')
+  }
+}
+
+async function verifyDispatch(db, { t, one, firstOrder, firstReceipt, secondOrder, newOrder, replay, staleObservation }) {
+  const journal = id => db.query(`select request_key, digest, fulfillment_id, status, attempts, receipt_reference,
+    lease_token, next_attempt_at > clock_timestamp() as waiting from supplier_proof_dispatch where order_id=$1`, [id])
+    .then(r => r.rows)
+  const supplierAttempts = key => db.query(`select number, outcome, receipt->>'reference' as reference, digest
+    from supplier_proof_dispatch_attempt where request_key=$1 order by number`, [key]).then(r => r.rows)
+  const assertNative = async (id, fulfillmentId) => {
+    const native = await one(`select f.id, f.shipped_at, f.delivered_at, f.canceled_at,
+       (select count(*)::int from fulfillment_label l where l.fulfillment_id=f.id and l.deleted_at is null) as labels
+       from order_fulfillment ofl join fulfillment f on f.id=ofl.fulfillment_id
+       where ofl.order_id=$1 and ofl.deleted_at is null and f.deleted_at is null`, [id])
+    assert.deepEqual(native, { id: fulfillmentId, shipped_at: null, delivered_at: null, canceled_at: null, labels: 0 })
+  }
+  const makeDue = id => db.query("update supplier_proof_dispatch set lease_until=clock_timestamp()-interval '1 second' where order_id=$1", [id])
+
+  assert.deepEqual(await journal(firstOrder), [], 'native completion with dispatch disabled produced a missed event')
+  await staleObservation(async () => {
+    dispatch(firstOrder, 'blocked')
+    assert.deepEqual(await journal(firstOrder), [], 'expired observation creates no dispatch intent')
+  })
+  const payment = await one(`select p.id from order_payment_collection c join payment p on p.payment_collection_id=c.payment_collection_id
+    where c.order_id=$1 and c.deleted_at is null and p.deleted_at is null`, [firstOrder])
+  await db.query('update payment set amount=amount+1 where id=$1', [payment.id])
+  try {
+    dispatch(firstOrder, 'blocked')
+    assert.deepEqual(await journal(firstOrder), [], 'mismatched native payment creates no dispatch intent')
+  } finally {
+    await db.query('update payment set amount=amount-1 where id=$1', [payment.id])
+  }
+
+  let beforeSend
+  await interruptDispatch(db, { action: 'dispatch-scan', order: firstOrder, marker: 2030311,
+    before: 'insert', table: 'supplier_proof_dispatch_attempt' }, async () => {
+    beforeSend = (await journal(firstOrder))[0]
+    assert.ok(beforeSend.lease_token && beforeSend.fulfillment_id)
+    assert.equal(beforeSend.status, 'pending')
+    assert.equal(beforeSend.attempts, 0)
+    assert.deepEqual(await supplierAttempts(beforeSend.request_key), [])
+    await assertNative(firstOrder, beforeSend.fulfillment_id)
+  })
+  dispatch(firstOrder, 'pending')
+  assert.deepEqual(await supplierAttempts(beforeSend.request_key), [], 'a second worker cannot use a current lease')
+  const afterAllocation = await replay(firstOrder)
+  await makeDue(firstOrder)
+  dispatch(firstOrder)
+  const [sent] = await journal(firstOrder)
+  assert.equal(sent.status, 'accepted')
+  assert.equal(sent.request_key, beforeSend.request_key)
+  assert.equal(sent.fulfillment_id, beforeSend.fulfillment_id)
+  assert.equal(sent.attempts, 1)
+  assert.match(sent.receipt_reference, /^MOCK-[a-f0-9]{64}$/)
+  await assertNative(firstOrder, sent.fulfillment_id)
+  console.log('Dispatch restarted before send and reused the reconciled native fulfillment and intent.')
+
+  let afterAck
+  let acknowledgement
+  await interruptDispatch(db, { action: 'dispatch', order: secondOrder, marker: 2030312, before: 'update',
+    table: 'supplier_proof_dispatch', predicate: "new.status = 'accepted'" }, async () => {
+    afterAck = (await journal(secondOrder))[0]
+    assert.equal(afterAck.status, 'pending')
+    assert.equal(afterAck.attempts, 1)
+    assert.equal(afterAck.receipt_reference, null)
+    acknowledgement = (await supplierAttempts(afterAck.request_key))[0]
+    assert.equal(acknowledgement.outcome, 'acknowledged')
+    assert.equal(acknowledgement.digest, afterAck.digest)
+    await assertNative(secondOrder, afterAck.fulfillment_id)
+  })
+  await makeDue(secondOrder)
+  fixture('dispatch-event', { MQ203B_PROOF_ORDER_ID: secondOrder })
+  fixture('dispatch-event', { MQ203B_PROOF_ORDER_ID: secondOrder })
+  const [accepted] = await journal(secondOrder)
+  assert.equal(accepted.status, 'accepted')
+  assert.equal(accepted.receipt_reference, acknowledgement.reference)
+  assert.equal(accepted.fulfillment_id, afterAck.fulfillment_id)
+  assert.deepEqual(await supplierAttempts(accepted.request_key), [acknowledgement])
+  await assertNative(secondOrder, accepted.fulfillment_id)
+  console.log('Dispatch restarted after acknowledgement and duplicate delivery reused one receipt without shipment.')
+
+  const retryOrder = await newOrder()
+  for (const attempt of [1, 2, 3]) {
+    dispatch(retryOrder, attempt < 3 ? 'pending' : 'failed', 'transient')
+    const [failed] = await journal(retryOrder)
+    assert.equal(failed.attempts, attempt)
+    assert.equal(failed.receipt_reference, null)
+    if (attempt < 3) {
+      assert.equal(failed.waiting, true)
+      await db.query('update supplier_proof_dispatch set next_attempt_at=clock_timestamp() where order_id=$1', [retryOrder])
+    }
+  }
+  const [failed] = await journal(retryOrder)
+  dispatch(retryOrder, 'failed')
+  assert.equal((await journal(retryOrder))[0].attempts, 3)
+  assert.deepEqual((await supplierAttempts(failed.request_key)).map(row => row.outcome), ['retryable', 'retryable', 'retryable'])
+  await assertNative(retryOrder, failed.fulfillment_id)
+  const rejectedOrder = await newOrder()
+  dispatch(rejectedOrder, 'failed', 'permanent')
+  const [rejected] = await journal(rejectedOrder)
+  assert.equal(rejected.attempts, 1)
+  assert.equal((await supplierAttempts(rejected.request_key))[0].outcome, 'rejected')
+  await assertNative(rejectedOrder, rejected.fulfillment_id)
+  console.log('Dispatch retry backoff, three-attempt exhaustion and terminal supplier rejection verified.')
+
+  await t.test('allocated checkout replays its receipt even after stock observation expiry', async () => {
+    const recordedAttempts = await supplierAttempts(sent.request_key)
+    await staleObservation(async () => {
+      const expiredReplay = await replay(firstOrder)
+      assert.equal(expiredReplay.status, 200, 'a verified, allocated order keeps its receipt after expiry')
+      assert.deepEqual(expiredReplay.data, firstReceipt)
+    })
+    assert.deepEqual(afterAllocation, { status: 200, data: firstReceipt }, 'receipt is available before mock acknowledgement')
+    await db.query('update supplier_proof_dispatch set fulfillment_id=null where order_id=$1', [firstOrder])
+    try {
+      assert.equal((await replay(firstOrder)).status, 409, 'an incomplete allocation cannot authorize receipt replay')
+    } finally {
+      await db.query('update supplier_proof_dispatch set fulfillment_id=$2 where order_id=$1', [firstOrder, sent.fulfillment_id])
+    }
+    const owner = await one(`insert into supplier_proof_operation (supplier_id, id, kind, target)
+      select supplier_id, gen_random_uuid(), 'dispatch', order_id from supplier_proof_dispatch where order_id=$1 returning id`, [firstOrder])
+    try {
+      assert.equal((await replay(firstOrder)).status, 409, 'an unresolved owner still fences an allocated order')
+      assert.equal((await db.query('select 1 from supplier_proof_operation where id=$1', [owner.id])).rowCount, 1)
+    } finally {
+      await db.query('delete from supplier_proof_operation where id=$1', [owner.id])
+    }
+    assert.deepEqual(await journal(firstOrder), [sent])
+    assert.deepEqual(await supplierAttempts(sent.request_key), recordedAttempts)
+    await assertNative(firstOrder, sent.fulfillment_id)
+  })
+
+  await t.test('reconciliation advances past a full blocked batch, then revisits it', async () => {
+    const pageSize = 24
+    const candidates = []
+    for (let index = 0; index <= pageSize; index++) candidates.push(await newOrder())
+    candidates.sort()
+    const blocked = candidates.slice(0, pageSize)
+    const missed = candidates[pageSize]
+    const shiftPayments = (orders, amount) => db.query(`update payment p set amount=p.amount+$2
+      from order_payment_collection c where p.payment_collection_id=c.payment_collection_id
+      and c.order_id=any($1::text[]) and c.deleted_at is null and p.deleted_at is null`, [orders, amount])
+    assert.equal((await shiftPayments(blocked, 1)).rowCount, pageSize)
+    try {
+      fixture('dispatch-scan')
+      assert.deepEqual(await journal(missed), [], 'the first tick inspects only its bounded batch')
+      const newer = await newOrder()
+      fixture('dispatch-scan')
+      assert.equal((await journal(missed))[0]?.status, 'accepted', 'a fresh worker must reach the later missed order')
+      assert.deepEqual(await journal(newer), [], 'new arrivals cannot extend an in-progress scan cycle')
+      assert.equal((await db.query('select 1 from supplier_proof_dispatch where order_id=any($1::text[])', [blocked])).rowCount, 0)
+      const restored = blocked.slice(0, 1)
+      await shiftPayments(restored, -1)
+      try {
+        fixture('dispatch-scan')
+        const reconsidered = (await journal(restored[0]))[0]
+        assert.equal(reconsidered?.status, 'accepted', 'the next cycle reconsiders restored eligibility')
+        await assertNative(restored[0], reconsidered.fulfillment_id)
+        assert.deepEqual(await journal(newer), [], 'a wrapped page still respects the per-tick limit')
+        fixture('dispatch-scan')
+        assert.equal((await journal(newer))[0]?.status, 'accepted', 'a new arrival progresses in the next cycle')
+      } finally {
+        await shiftPayments(restored, 1)
+      }
+    } finally {
+      await shiftPayments(blocked, -1)
+    }
+  })
+}
+
+test('native supplier routing preserves the direct channel and rejects unsafe cart mutations', { timeout: 420000 }, async t => {
   const target = requireProofDatabase(process.env)
   requireProofOrigin(process.env.MQ203A_PROOF_ORIGIN)
   const db = new Client({ connectionString: target.href })
@@ -324,6 +523,10 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
     })
     assert.equal(placed.status, 200)
     assert.equal(placed.data.type, 'order')
+    if (dispatchEnabled) {
+      const proofDispatchJournal = await one("select to_regclass('public.supplier_proof_dispatch') is not null as present")
+      assert.equal(proofDispatchJournal.present, true, 'verified supplier orders require a durable dispatch journal in the proof database')
+    }
     assert.equal(placed.data.order.currency_code, 'php')
     assert.ok(Number(placed.data.order.total) > 0)
     const order = placed.data.order.id
@@ -404,6 +607,11 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
       const id = cart.data.cart.id
       await prepare(supplierKey, id)
       const stalled = await probeInterruptedCompletion(db, id, () => submit(id))
+      if (dispatchEnabled) {
+        dispatch(stalled, 'blocked')
+        const untouched = await one('select count(*)::int as requests from supplier_proof_dispatch where order_id=$1', [stalled])
+        assert.equal(untouched.requests, 0, 'unresolved checkout owner and partial payment fence dispatch')
+      }
       fixture('import', { ...importEnv('routing-during-recovery', '3'), MQ203A_EXPECT_BUSY: 'yes' })
       const stalledSession = await one(`select ps.id from cart_payment_collection cp
         join payment_session ps on ps.payment_collection_id=cp.payment_collection_id
@@ -438,6 +646,33 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
       assert.equal((await one('select status from "order" where id=$1', [stalled])).status, 'canceled')
       assert.equal((await submit(id)).status, 409, 'canceled cart cannot reorder by replay')
       assert.equal((await db.query('select 1 from supplier_proof_operation')).rowCount, 0)
+      if (dispatchEnabled) {
+        dispatch(stalled, 'blocked')
+        assert.equal((await db.query('select 1 from supplier_proof_dispatch where order_id=$1', [stalled])).rowCount, 0)
+      }
+    }
+    if (dispatchEnabled) {
+      fixture('import', importEnv('routing-dispatch-fresh', '40'))
+      await verifyDispatch(db, {
+        t, one, firstOrder: order, firstReceipt: placed.data,
+        secondOrder: contenders.find(result => result.data.type === 'order').data.order.id,
+        replay: async id => submit((await one('select cart_id from order_cart where order_id=$1 and deleted_at is null', [id])).cart_id),
+        newOrder: async () => {
+          const draft = await create(supplierKey, supplierLine, owner)
+          assert.equal(draft.status, 200)
+          await prepare(supplierKey, draft.data.cart.id)
+          const result = await submit(draft.data.cart.id)
+          assert.equal(result.status, 200)
+          return result.data.order.id
+        },
+        staleObservation: async check => {
+          const latest = await one('select id, observed_at from supplier_observation order by created_at desc limit 1')
+          await db.query('update supplier_observation set observed_at=$1 where id=$2', [new Date(Date.now() - 3600000).toISOString(), latest.id])
+          try { await check() } finally {
+            await db.query('update supplier_observation set observed_at=$1 where id=$2', [latest.observed_at, latest.id])
+          }
+        },
+      })
     }
   } finally {
     await db.end()

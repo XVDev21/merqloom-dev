@@ -153,3 +153,7 @@ Sol reproduced the late-import race and false success when a second worker repla
 ### MQ-203a · Durable coordination proof
 
 Astra accepted the interruption guard on [PR #34](https://github.com/XVDev21/merqloom-dev/pull/34). Sol submitted the [disposable coordination proof](../verification/MQ-203A-COORDINATION.md) for review. It covers customer ownership, simultaneous checkout and imports, reconciliation, and native cancellation of uncertain linked orders. MQ-203b storefront purchasing and dispatch stay gated.
+
+### MQ-203b · Durable mock dispatch proof
+
+Astra accepted [PR #35](https://github.com/XVDev21/merqloom-dev/pull/35) at `e0149c1` and released the bounded [disposable dispatch proof](../verification/MQ-203B-DISPATCH.md). The slice covers native supplier allocation, a durable mock request, worker restart, and missed or duplicate delivery. Storefront purchasing, pilot dispatch and asynchronous recovery await separate acceptance.

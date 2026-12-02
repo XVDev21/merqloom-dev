@@ -5,7 +5,7 @@ import { MedusaError } from '@medusajs/framework/utils'
 import { database, type Database } from './import-audit'
 import { proofDatabase, requireProofDatabase } from './routing-proof-target'
 
-type Operation = { supplier_id: string; kind: 'checkout' | 'import' | 'reconcile'; target: string }
+type Operation = { supplier_id: string; kind: 'checkout' | 'import' | 'reconcile' | 'dispatch'; target: string }
 type Owner = Operation & { id: string; stock_expired: boolean }
 const ownership = new AsyncLocalStorage<Owner>()
 const operations = 'supplier_proof_operation'
@@ -27,19 +27,24 @@ export async function assertProofOwnership(db: Database, ...allowed: Operation[]
   }
 }
 
-export async function withProofOwnership<T>(
-  container: MedusaContainer, operation: Operation, run: (settle: () => void, owner: Owner) => Promise<T>, recovery = false,
-): Promise<T> {
+export async function withProofGate<T>(container: MedusaContainer, supplierId: string, run: (gate: Database) => Promise<T>) {
   requireProofDatabase(process.env)
-  const db = database(container)
-  const outcome = await db.transaction(async trx => {
+  return database(container).transaction(async trx => {
     const { rows: [gate] } = await trx.raw(
       'select current_database() as database, pg_try_advisory_xact_lock(hashtext(?), hashtext(?)) as acquired',
-      [operations, operation.supplier_id],
+      [operations, supplierId],
     )
     if (gate.database !== proofDatabase) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'Dedicated proof database required.')
     if (!gate.acquired) throw operationConflict()
+    return run(trx)
+  })
+}
 
+export async function withProofOwnership<T>(
+  container: MedusaContainer, operation: Operation, run: (settle: () => void, owner: Owner, gate: Database) => Promise<T>, recovery = false,
+): Promise<T> {
+  const db = database(container)
+  const outcome = await withProofGate(container, operation.supplier_id, async trx => {
     // Commit independently from the gate transaction so a lost connection or
     // worker leaves a durable record that prevents normal takeover.
     const owner = recovery
@@ -49,7 +54,7 @@ export async function withProofOwnership<T>(
     if (!owner) throw operationConflict()
     let settled = false
     try {
-      const value = await ownership.run(owner, () => run(() => { settled = true }, owner))
+      const value = await ownership.run(owner, () => run(() => { settled = true }, owner, trx))
       return { ok: true as const, value }
     } catch (error) {
       return { ok: false as const, error }

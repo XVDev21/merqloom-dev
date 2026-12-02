@@ -1,0 +1,210 @@
+import { randomUUID } from 'node:crypto'
+import type { MedusaContainer } from '@medusajs/framework'
+import { MathBN, MedusaError } from '@medusajs/framework/utils'
+import { createOrderFulfillmentWorkflow } from '@medusajs/medusa/core-flows'
+import { mockSupplierAdapter } from './adapters/mock'
+import type { MockReceipt, SupplierAdapter } from './adapters/types'
+import { database, type Database } from './import-audit'
+import { verifiedSupplierDispatchOrder } from './proof-checkout'
+import { dispatchRequests, payloadDigest, requestKey, verifyAllocation, type DispatchPayload, type DispatchRequest } from './proof-dispatch-allocation'
+import { operationConflict, withProofGate, withProofOwnership } from './proof-ownership'
+import { proofChannelName, proofSupplier, proofSupplierCode } from './routing-proof'
+import { supplierDispatchProofEnabled } from './routing-proof-target'
+
+type Attempt = { request_key: string; number: number; digest: string; receipt: MockReceipt | null }
+type Submit = SupplierAdapter['submitFulfillment']
+const attempts = 'supplier_proof_dispatch_attempt'
+const scanCursors = 'supplier_proof_dispatch_cursor'
+const maxScanPage = 24
+const maxAttempts = 3
+const isBlocked = (error: unknown) => error instanceof MedusaError &&
+  [MedusaError.Types.CONFLICT, MedusaError.Types.NOT_FOUND, MedusaError.Types.INVALID_DATA].includes(error.type)
+const inventoryLevel = (db: Database, p: DispatchPayload) => db('inventory_level')
+  .where({ inventory_item_id: p.inventoryId, location_id: p.locationId }).whereNull('deleted_at')
+  .first('stocked_quantity', 'reserved_quantity')
+
+async function allocate(container: MedusaContainer, supplierId: string, orderId: string) {
+  const db = database(container)
+  const existing = await db<DispatchRequest>(dispatchRequests).where({ order_id: orderId }).first()
+  if (existing?.fulfillment_id) return existing
+  return withProofOwnership(container, { supplier_id: supplierId, kind: 'dispatch', target: orderId }, async (settle, _owner, gate) => {
+    const previous = await gate<DispatchRequest>(dispatchRequests).where({ order_id: orderId }).first()
+    if (previous) {
+      // A worker that reached native allocation may have committed effects.
+      // Keep its intent fenced until the native state can be inspected.
+      if (!previous.fulfillment_id) throw operationConflict()
+      settle()
+      return previous
+    }
+    let payload: DispatchPayload
+    let before
+    try {
+      const order = await verifiedSupplierDispatchOrder(container, orderId)
+      if (order.payload.supplierId !== supplierId || !order.reservationId || order.fulfillmentIds.length) throw operationConflict()
+      payload = { ...order.payload, reservationId: order.reservationId }
+      before = await inventoryLevel(db, payload)
+      if (!before || MathBN.lt(before.reserved_quantity, payload.quantity)) throw operationConflict()
+    } catch (error) {
+      settle()
+      throw error
+    }
+    const key = requestKey(supplierId, orderId)
+    // Commit intent before crossing the native workflow boundary. Any lost
+    // native result leaves the owner and intent in place. Creation is one-shot.
+    const [request] = await db<DispatchRequest>(dispatchRequests).insert({
+      order_id: orderId, supplier_id: supplierId, request_key: key, payload, digest: payloadDigest(payload),
+    }).returning('*')
+    const { result } = await createOrderFulfillmentWorkflow(container).run({ input: {
+      order_id: orderId, location_id: payload.locationId, shipping_option_id: payload.optionId,
+      items: [{ id: payload.lineId, quantity: payload.quantity }], no_notification: true,
+      metadata: { merqloom_proof_dispatch: key },
+    } })
+    request.fulfillment_id = result.id
+    await verifyAllocation(db, await verifiedSupplierDispatchOrder(container, orderId), request)
+    const after = await inventoryLevel(db, payload)
+    if (!after || !MathBN.eq(after.stocked_quantity, MathBN.sub(before.stocked_quantity, payload.quantity)) ||
+        !MathBN.eq(after.reserved_quantity, MathBN.sub(before.reserved_quantity, payload.quantity))) throw operationConflict()
+    const changed = await gate<DispatchRequest>(dispatchRequests).where({ request_key: key, fulfillment_id: null }).update({ fulfillment_id: result.id })
+    if (changed !== 1) throw operationConflict()
+    settle()
+    return request
+  })
+}
+
+async function dispatchGate<T>(container: MedusaContainer, request: DispatchRequest, run: (gate: Database) => Promise<T>) {
+  return withProofGate(container, request.supplier_id, async gate => {
+    if (await gate('supplier_proof_operation').where({ supplier_id: request.supplier_id }).first('id')) throw operationConflict()
+    return run(gate)
+  })
+}
+
+const pending = (db: Database, request: DispatchRequest) =>
+  db<DispatchRequest>(dispatchRequests).where({ request_key: request.request_key, status: 'pending' })
+
+async function claim(container: MedusaContainer, request: DispatchRequest) {
+  return dispatchGate(container, request, async gate => {
+    const token = randomUUID()
+    const changed = await pending(gate, request).whereRaw('next_attempt_at <= clock_timestamp()')
+      .where(builder => builder.whereNull('lease_until').orWhereRaw('lease_until <= clock_timestamp()'))
+      .update({ lease_token: token, lease_until: gate.raw("clock_timestamp() + interval '45 seconds'") })
+    return changed === 1 ? token : undefined
+  })
+}
+
+function ownedClaim(db: Database, request: DispatchRequest, token: string) {
+  return pending(db, request).where({ lease_token: token }).whereRaw('lease_until > clock_timestamp()')
+}
+
+async function acknowledged(db: Database, request: DispatchRequest) {
+  const ack = await db<Attempt>(attempts).where({ request_key: request.request_key }).whereNotNull('receipt').first()
+  if (ack && (ack.digest !== request.digest || ack.receipt?.requestKey !== request.request_key ||
+      !mockSupplierAdapter.getFulfillmentStatus({ supplierCode: proofSupplierCode, receipt: ack.receipt }).ok)) throw operationConflict()
+  return ack?.receipt
+}
+
+async function send(container: MedusaContainer, request: DispatchRequest, token: string, submit: Submit) {
+  return dispatchGate(container, request, async gate => {
+    const current = await ownedClaim(gate, request, token).forUpdate().first()
+    if (!current) throw operationConflict()
+    await verifyAllocation(gate, await verifiedSupplierDispatchOrder(container, request.order_id), current)
+    if (await acknowledged(gate, current)) return 'acknowledged' as const
+    if (current.attempts >= maxAttempts) throw operationConflict()
+
+    const number = current.attempts + 1
+    await gate(attempts).insert({ request_key: current.request_key, number, digest: current.digest, outcome: 'started' })
+    let result
+    try {
+      // The offline adapter has no side effects. The committed receipt in the
+      // attempt journal is the simulated supplier acknowledgement.
+      result = submit({ supplierCode: proofSupplierCode, requestKey: current.request_key,
+        lines: [{ externalSku: current.payload.externalSku, quantity: current.payload.quantity }] })
+    } catch {
+      result = undefined
+    }
+    const receipt = result?.ok ? result.value : null
+    const errorCode = result?.ok ? null : result?.reason ?? 'TRANSIENT_TRANSPORT'
+    await gate(attempts).where({ request_key: current.request_key, number }).update({
+      outcome: receipt ? 'acknowledged' : result ? 'rejected' : 'retryable', receipt, error_code: errorCode,
+    })
+
+    const status = !receipt && (result || number === maxAttempts) ? 'failed' : 'pending'
+    const changed = await ownedClaim(gate, current, token).update(receipt
+      ? { attempts: number }
+      : { attempts: number, status, error_code: errorCode, lease_token: null, lease_until: null,
+          next_attempt_at: gate.raw("clock_timestamp() + (? * interval '1 second')", [2 ** number]) })
+    if (changed !== 1) throw operationConflict()
+    return receipt ? 'acknowledged' as const : status
+  })
+}
+
+async function accept(container: MedusaContainer, request: DispatchRequest, token: string) {
+  return dispatchGate(container, request, async gate => {
+    const current = await ownedClaim(gate, request, token).forUpdate().first()
+    if (!current) throw operationConflict()
+    await verifyAllocation(gate, await verifiedSupplierDispatchOrder(container, request.order_id), current)
+    const receipt = await acknowledged(gate, current)
+    if (!receipt) throw operationConflict()
+    const changed = await ownedClaim(gate, current, token).update({
+      status: 'accepted', receipt_reference: receipt.reference, lease_until: null, lease_token: null, error_code: null,
+    })
+    if (changed !== 1) throw operationConflict()
+    return 'accepted' as const
+  })
+}
+
+export async function dispatchSupplierProofOrder(container: MedusaContainer, orderId: string, submit = mockSupplierAdapter.submitFulfillment) {
+  if (!supplierDispatchProofEnabled() || !/^order_[A-Za-z0-9]+$/.test(orderId)) return 'blocked'
+  try {
+    const supplier = await proofSupplier(database(container))
+    if (!supplier) return 'blocked'
+    const request = await allocate(container, supplier.id, orderId)
+    if (request.status !== 'pending') return request.status
+    const token = await claim(container, request)
+    if (!token) return 'pending'
+    const result = await send(container, request, token, submit)
+    return result === 'acknowledged' ? await accept(container, request, token) : result
+  } catch (error) {
+    if (isBlocked(error)) return 'blocked'
+    throw error
+  }
+}
+
+export async function reconcileSupplierProofDispatch(container: MedusaContainer, limit = maxScanPage) {
+  if (!supplierDispatchProofEnabled()) return
+  const db = database(container)
+  const supplier = await proofSupplier(db)
+  if (!supplier) return
+  const pageSize = Number.isSafeInteger(limit) && limit > 0 ? Math.min(limit, maxScanPage) : maxScanPage
+  const orders = await withProofGate(container, supplier.id, async gate => {
+    const page = (ceiling: string, after?: string) => gate('order as o')
+      .join('sales_channel as s', 's.id', 'o.sales_channel_id')
+      .join('order_cart as oc', 'oc.order_id', 'o.id')
+      .join('cart as c', 'c.id', 'oc.cart_id')
+      .leftJoin(dispatchRequests + ' as r', 'r.order_id', 'o.id')
+      .where({ 's.name': proofChannelName, 'o.status': 'pending' })
+      .whereNull('o.deleted_at').whereNull('s.deleted_at').whereNull('oc.deleted_at').whereNull('c.deleted_at')
+      .whereNotNull('c.completed_at')
+      .where('o.id', '<=', ceiling)
+      .modify(query => { if (after) query.where('o.id', '>', after) })
+      .where(q => q.whereNull('r.order_id').orWhere(n => n.where('r.status', 'pending').whereNotNull('r.fulfillment_id')
+        .whereRaw('r.next_attempt_at <= clock_timestamp()')
+        .where(lease => lease.whereNull('r.lease_until').orWhereRaw('r.lease_until <= clock_timestamp()'))))
+      .orderBy('o.id').limit(pageSize).distinct('o.id')
+    const cursor = await gate(scanCursors).where({ supplier_id: supplier.id }).first('after_order_id', 'ceiling_order_id')
+    let ceiling = cursor?.ceiling_order_id
+    let batch: { id: string }[] = cursor ? await page(cursor.ceiling_order_id, cursor.after_order_id) : []
+    if (!batch.length) {
+      // Freeze this cycle's upper bound so a continuous stream of newer orders
+      // cannot keep the scan from revisiting earlier blocked or not-yet-due ones.
+      const lastOrder = await gate('order').orderBy('id', 'desc').first('id')
+      if (!lastOrder) return []
+      ceiling = lastOrder.id
+      batch = await page(ceiling)
+    }
+    if (batch.length) await gate(scanCursors).insert({
+      supplier_id: supplier.id, after_order_id: batch[batch.length - 1].id, ceiling_order_id: ceiling,
+    }).onConflict('supplier_id').merge()
+    return batch
+  })
+  for (const { id } of orders) await dispatchSupplierProofOrder(container, id)
+}
