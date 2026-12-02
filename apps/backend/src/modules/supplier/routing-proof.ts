@@ -7,6 +7,7 @@ import { singleManagedItem } from './native-inventory'
 import { supplierRoutingProofEnabled } from './routing-proof-target'
 
 export const proofChannelName = 'MQ-203a supplier routing proof'
+export const proofSupplierCode = 'fictional-north'
 
 export async function proofChannelForLocation(db: Database, locationId: string) {
   if (!supplierRoutingProofEnabled()) return undefined
@@ -27,19 +28,20 @@ const unavailable = () => new MedusaError(MedusaError.Types.INVALID_DATA, 'Suppl
 const wrongSource = () => new MedusaError(MedusaError.Types.INVALID_DATA, 'Use a separate cart for supplier products.')
 
 export const proofSupplier = (db: Database) =>
-  db<{ id: string }>('supplier').where({ code: 'fictional-north' }).whereNull('deleted_at').first('id')
+  db<{ id: string }>('supplier').where({ code: proofSupplierCode }).whereNull('deleted_at').first('id')
 
 export const isProofChannel = async (db: Database, channelId: string | null | undefined) => Boolean(channelId &&
   await db('sales_channel').where({ id: channelId, name: proofChannelName, is_disabled: false }).whereNull('deleted_at').first('id'))
 
 export async function proofTopology(db: Database, channelId: string) {
   const mapping = await db('supplier_mapping as m').join('supplier as s', 's.id', 'm.supplier_id')
-    .where({ 's.code': 'fictional-north', 'm.external_sku': 'POUCH-NATURAL' })
-    .whereNull('m.deleted_at').whereNull('s.deleted_at').select('m.id', 'm.supplier_id').first()
+    .where({ 's.code': proofSupplierCode, 'm.external_sku': 'POUCH-NATURAL' })
+    .whereNull('m.deleted_at').whereNull('s.deleted_at').select('m.id', 'm.supplier_id', 'm.external_sku').first()
   const locations = await db('stock_location').where({ name: 'Fictional North supplier stock' }).whereNull('deleted_at')
     .whereRaw("metadata->>'supplier_code' = ? and metadata->>'synthetic' = ?", ['fictional-north', 'true']).select('id')
   if (!mapping || locations.length !== 1 || await proofChannelForLocation(db, locations[0].id) !== channelId) throw unavailable()
-  return { supplierId: mapping.supplier_id as string, mappingId: mapping.id as string, locationId: locations[0].id as string }
+  return { supplierId: mapping.supplier_id as string, mappingId: mapping.id as string,
+    locationId: locations[0].id as string, externalSku: mapping.external_sku as string }
 }
 
 export async function validateSupplierProofCart(container: MedusaContainer, channelId: string | null | undefined, lines: RoutingLine[]) {

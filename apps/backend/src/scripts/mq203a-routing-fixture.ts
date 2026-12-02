@@ -11,8 +11,10 @@ import {
 import { database } from '../modules/supplier/import-audit'
 import { proofChannelName } from '../modules/supplier/routing-proof'
 import { startSupplierImport } from '../workflows/import-supplier-csv'
-import { proofDatabase, requireProofDatabase } from '../modules/supplier/routing-proof-target'
+import { proofDatabase, requireProofDatabase, supplierDispatchProofEnabled } from '../modules/supplier/routing-proof-target'
 import { completeSupplierProofCart } from '../modules/supplier/proof-checkout'
+import { dispatchSupplierProofOrder, reconcileSupplierProofDispatch } from '../modules/supplier/proof-dispatch'
+import supplierProofDispatch from '../subscribers/supplier-proof-dispatch'
 import reconcileSupplierImport from './reconcile-supplier-import'
 
 export default async function routingFixture({ container }: { container: MedusaContainer }) {
@@ -25,11 +27,62 @@ export default async function routingFixture({ container }: { container: MedusaC
     await db.raw(`create table supplier_proof_operation (
       supplier_id text primary key references supplier (id) on update cascade,
       id uuid not null unique,
-      kind text not null check (kind in ('checkout', 'import', 'reconcile')),
+      kind text not null check (kind in ('checkout', 'import', 'reconcile', 'dispatch')),
       target text not null,
       stock_expired boolean not null default false,
       started_at timestamptz not null default now()
     )`)
+    if (supplierDispatchProofEnabled()) await db.raw(`create table supplier_proof_dispatch (
+      order_id text primary key,
+      supplier_id text not null references supplier (id),
+      request_key text not null unique,
+      payload jsonb not null,
+      digest text not null,
+      fulfillment_id text unique,
+      status text not null default 'pending' check (status in ('pending', 'accepted', 'failed')),
+      attempts integer not null default 0 check (attempts between 0 and 3),
+      lease_token uuid,
+      lease_until timestamptz,
+      next_attempt_at timestamptz not null default now(),
+      receipt_reference text unique,
+      error_code text,
+      created_at timestamptz not null default now(),
+      check ((lease_token is null) = (lease_until is null)),
+      check ((status = 'accepted') = (receipt_reference is not null))
+    );
+    create table supplier_proof_dispatch_attempt (
+      request_key text not null references supplier_proof_dispatch (request_key),
+      number integer not null check (number between 1 and 3),
+      digest text not null,
+      outcome text not null check (outcome in ('started', 'retryable', 'rejected', 'acknowledged')),
+      receipt jsonb,
+      error_code text,
+      created_at timestamptz not null default now(),
+      primary key (request_key, number),
+      check ((outcome = 'acknowledged') = (receipt is not null))
+    );
+    create unique index supplier_proof_dispatch_ack_once on supplier_proof_dispatch_attempt (request_key)
+      where receipt is not null;`)
+    return
+  }
+  if (action === 'dispatch-scan') {
+    assert.ok(supplierDispatchProofEnabled())
+    await reconcileSupplierProofDispatch(container, process.env.MQ203B_SCAN_FIRST === 'yes' ? 1 : undefined)
+    return
+  }
+  if (action === 'dispatch' || action === 'dispatch-event') {
+    assert.ok(supplierDispatchProofEnabled())
+    const orderId = process.env.MQ203B_PROOF_ORDER_ID ?? ''
+    assert.match(orderId, /^order_[A-Za-z0-9]+$/)
+    if (action === 'dispatch-event') {
+      await supplierProofDispatch({ container, event: { name: 'order.placed', data: { id: orderId } }, pluginOptions: {} })
+      return
+    }
+    const failure = process.env.MQ203B_DISPATCH_FAILURE
+    const submit = failure === 'transient' ? () => { throw new Error('Synthetic transport failure') }
+      : failure === 'permanent' ? () => ({ ok: false as const, reason: 'UNKNOWN_SKU' as const }) : undefined
+    const status = await dispatchSupplierProofOrder(container, orderId, submit)
+    assert.equal(status, process.env.MQ203B_EXPECT_STATE ?? 'accepted', `supplier dispatch status: ${status}`)
     return
   }
   if (action === 'infrastructure') {
