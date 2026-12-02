@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import type { MedusaContainer } from '@medusajs/framework'
 import { MathBN, MedusaError } from '@medusajs/framework/utils'
 import { createOrderFulfillmentWorkflow } from '@medusajs/medusa/core-flows'
@@ -6,62 +6,29 @@ import { mockSupplierAdapter } from './adapters/mock'
 import type { MockReceipt, SupplierAdapter } from './adapters/types'
 import { database, type Database } from './import-audit'
 import { verifiedSupplierDispatchOrder } from './proof-checkout'
+import { dispatchRequests, payloadDigest, requestKey, verifyAllocation, type DispatchPayload, type DispatchRequest } from './proof-dispatch-allocation'
 import { operationConflict, withProofGate, withProofOwnership } from './proof-ownership'
 import { proofChannelName, proofSupplier, proofSupplierCode } from './routing-proof'
 import { supplierDispatchProofEnabled } from './routing-proof-target'
 
-type VerifiedOrder = Awaited<ReturnType<typeof verifiedSupplierDispatchOrder>>
-type Payload = VerifiedOrder['payload'] & { reservationId: string }
-type State = 'pending' | 'accepted' | 'failed'
-type Request = {
-  order_id: string; supplier_id: string; request_key: string; payload: Payload; digest: string
-  fulfillment_id: string | null; status: State; attempts: number; lease_token: string | null
-  lease_until: Date | null; next_attempt_at: Date; receipt_reference: string | null; error_code: string | null
-}
 type Attempt = { request_key: string; number: number; digest: string; receipt: MockReceipt | null }
 type Submit = SupplierAdapter['submitFulfillment']
-const requests = 'supplier_proof_dispatch'
 const attempts = 'supplier_proof_dispatch_attempt'
+const scanCursors = 'supplier_proof_dispatch_cursor'
+const maxScanPage = 24
 const maxAttempts = 3
-const hash = (values: unknown[]) => createHash('sha256').update(JSON.stringify(values)).digest('hex')
-const requestKey = (supplierId: string, orderId: string) => hash(['supplier-proof', 'submit-fulfillment', supplierId, orderId])
-const payloadDigest = (p: Payload) => hash([1, p.supplierId, p.mappingId, p.externalSku, p.orderId, p.cartId, p.lineId,
-  p.variantId, p.inventoryId, p.locationId, p.optionId, p.quantity, p.reservationId, p.currency, p.total])
 const isBlocked = (error: unknown) => error instanceof MedusaError &&
   [MedusaError.Types.CONFLICT, MedusaError.Types.NOT_FOUND, MedusaError.Types.INVALID_DATA].includes(error.type)
-const inventoryLevel = (db: Database, p: Payload) => db('inventory_level')
+const inventoryLevel = (db: Database, p: DispatchPayload) => db('inventory_level')
   .where({ inventory_item_id: p.inventoryId, location_id: p.locationId }).whereNull('deleted_at')
   .first('stocked_quantity', 'reserved_quantity')
 
-async function verifyAllocation(db: Database, order: VerifiedOrder, request: Request) {
-  const p = request.payload
-  if (request.order_id !== order.payload.orderId || request.supplier_id !== order.payload.supplierId ||
-      request.request_key !== requestKey(request.supplier_id, request.order_id) ||
-      request.digest !== payloadDigest({ ...order.payload, reservationId: p.reservationId }) ||
-      request.digest !== payloadDigest(p) || !request.fulfillment_id || !order.noReservations ||
-      order.fulfillmentIds.length !== 1 || order.fulfillmentIds[0] !== request.fulfillment_id) throw operationConflict()
-
-  const fulfillment = await db('fulfillment').where({ id: request.fulfillment_id }).whereNull('deleted_at')
-    .first('location_id', 'provider_id', 'shipping_option_id', 'metadata', 'shipped_at', 'delivered_at', 'canceled_at')
-  const items = await db('fulfillment_item').where({ fulfillment_id: request.fulfillment_id }).whereNull('deleted_at')
-    .select('line_item_id', 'inventory_item_id', 'quantity')
-  const orderItem = await db('order_item').where({ order_id: p.orderId, item_id: p.lineId }).whereNull('deleted_at')
-    .orderBy('version', 'desc').first('fulfilled_quantity', 'shipped_quantity')
-  const label = await db('fulfillment_label').where({ fulfillment_id: request.fulfillment_id }).whereNull('deleted_at').first('id')
-  if (!fulfillment || fulfillment.location_id !== p.locationId || fulfillment.provider_id !== 'manual_manual' ||
-      fulfillment.shipping_option_id !== p.optionId || fulfillment.metadata?.merqloom_proof_dispatch !== request.request_key ||
-      fulfillment.shipped_at || fulfillment.delivered_at || fulfillment.canceled_at || label ||
-      items.length !== 1 || items[0].line_item_id !== p.lineId || items[0].inventory_item_id !== p.inventoryId ||
-      !MathBN.eq(items[0].quantity, p.quantity) || !orderItem || !MathBN.eq(orderItem.fulfilled_quantity, p.quantity) ||
-      !MathBN.eq(orderItem.shipped_quantity, 0)) throw operationConflict()
-}
-
 async function allocate(container: MedusaContainer, supplierId: string, orderId: string) {
   const db = database(container)
-  const existing = await db<Request>(requests).where({ order_id: orderId }).first()
+  const existing = await db<DispatchRequest>(dispatchRequests).where({ order_id: orderId }).first()
   if (existing?.fulfillment_id) return existing
   return withProofOwnership(container, { supplier_id: supplierId, kind: 'dispatch', target: orderId }, async (settle, _owner, gate) => {
-    const previous = await gate<Request>(requests).where({ order_id: orderId }).first()
+    const previous = await gate<DispatchRequest>(dispatchRequests).where({ order_id: orderId }).first()
     if (previous) {
       // A worker that reached native allocation may have committed effects.
       // Keep its intent fenced until the native state can be inspected.
@@ -69,7 +36,7 @@ async function allocate(container: MedusaContainer, supplierId: string, orderId:
       settle()
       return previous
     }
-    let payload: Payload
+    let payload: DispatchPayload
     let before
     try {
       const order = await verifiedSupplierDispatchOrder(container, orderId)
@@ -84,7 +51,7 @@ async function allocate(container: MedusaContainer, supplierId: string, orderId:
     const key = requestKey(supplierId, orderId)
     // Commit intent before crossing the native workflow boundary. Any lost
     // native result leaves the owner and intent in place. Creation is one-shot.
-    const [request] = await db<Request>(requests).insert({
+    const [request] = await db<DispatchRequest>(dispatchRequests).insert({
       order_id: orderId, supplier_id: supplierId, request_key: key, payload, digest: payloadDigest(payload),
     }).returning('*')
     const { result } = await createOrderFulfillmentWorkflow(container).run({ input: {
@@ -97,24 +64,24 @@ async function allocate(container: MedusaContainer, supplierId: string, orderId:
     const after = await inventoryLevel(db, payload)
     if (!after || !MathBN.eq(after.stocked_quantity, MathBN.sub(before.stocked_quantity, payload.quantity)) ||
         !MathBN.eq(after.reserved_quantity, MathBN.sub(before.reserved_quantity, payload.quantity))) throw operationConflict()
-    const changed = await gate<Request>(requests).where({ request_key: key, fulfillment_id: null }).update({ fulfillment_id: result.id })
+    const changed = await gate<DispatchRequest>(dispatchRequests).where({ request_key: key, fulfillment_id: null }).update({ fulfillment_id: result.id })
     if (changed !== 1) throw operationConflict()
     settle()
     return request
   })
 }
 
-async function dispatchGate<T>(container: MedusaContainer, request: Request, run: (gate: Database) => Promise<T>) {
+async function dispatchGate<T>(container: MedusaContainer, request: DispatchRequest, run: (gate: Database) => Promise<T>) {
   return withProofGate(container, request.supplier_id, async gate => {
     if (await gate('supplier_proof_operation').where({ supplier_id: request.supplier_id }).first('id')) throw operationConflict()
     return run(gate)
   })
 }
 
-const pending = (db: Database, request: Request) =>
-  db<Request>(requests).where({ request_key: request.request_key, status: 'pending' })
+const pending = (db: Database, request: DispatchRequest) =>
+  db<DispatchRequest>(dispatchRequests).where({ request_key: request.request_key, status: 'pending' })
 
-async function claim(container: MedusaContainer, request: Request) {
+async function claim(container: MedusaContainer, request: DispatchRequest) {
   return dispatchGate(container, request, async gate => {
     const token = randomUUID()
     const changed = await pending(gate, request).whereRaw('next_attempt_at <= clock_timestamp()')
@@ -124,18 +91,18 @@ async function claim(container: MedusaContainer, request: Request) {
   })
 }
 
-function ownedClaim(db: Database, request: Request, token: string) {
+function ownedClaim(db: Database, request: DispatchRequest, token: string) {
   return pending(db, request).where({ lease_token: token }).whereRaw('lease_until > clock_timestamp()')
 }
 
-async function acknowledged(db: Database, request: Request) {
+async function acknowledged(db: Database, request: DispatchRequest) {
   const ack = await db<Attempt>(attempts).where({ request_key: request.request_key }).whereNotNull('receipt').first()
   if (ack && (ack.digest !== request.digest || ack.receipt?.requestKey !== request.request_key ||
       !mockSupplierAdapter.getFulfillmentStatus({ supplierCode: proofSupplierCode, receipt: ack.receipt }).ok)) throw operationConflict()
   return ack?.receipt
 }
 
-async function send(container: MedusaContainer, request: Request, token: string, submit: Submit) {
+async function send(container: MedusaContainer, request: DispatchRequest, token: string, submit: Submit) {
   return dispatchGate(container, request, async gate => {
     const current = await ownedClaim(gate, request, token).forUpdate().first()
     if (!current) throw operationConflict()
@@ -170,7 +137,7 @@ async function send(container: MedusaContainer, request: Request, token: string,
   })
 }
 
-async function accept(container: MedusaContainer, request: Request, token: string) {
+async function accept(container: MedusaContainer, request: DispatchRequest, token: string) {
   return dispatchGate(container, request, async gate => {
     const current = await ownedClaim(gate, request, token).forUpdate().first()
     if (!current) throw operationConflict()
@@ -202,24 +169,42 @@ export async function dispatchSupplierProofOrder(container: MedusaContainer, ord
   }
 }
 
-export async function reconcileSupplierProofDispatch(container: MedusaContainer, limit = 24) {
+export async function reconcileSupplierProofDispatch(container: MedusaContainer, limit = maxScanPage) {
   if (!supplierDispatchProofEnabled()) return
   const db = database(container)
   const supplier = await proofSupplier(db)
   if (!supplier) return
-  // Verify the database target before scanning. Process a bounded batch and
-  // let the same candidate validation govern events, retries, and the scan.
-  const orders = await withProofGate(container, supplier.id, gate => gate('order as o')
-    .join('sales_channel as s', 's.id', 'o.sales_channel_id')
-    .join('order_cart as oc', 'oc.order_id', 'o.id')
-    .join('cart as c', 'c.id', 'oc.cart_id')
-    .leftJoin(requests + ' as r', 'r.order_id', 'o.id')
-    .where({ 's.name': proofChannelName, 'o.status': 'pending' })
-    .whereNull('o.deleted_at').whereNull('s.deleted_at').whereNull('oc.deleted_at').whereNull('c.deleted_at')
-    .whereNotNull('c.completed_at')
-    .where(q => q.whereNull('r.order_id').orWhere(n => n.where('r.status', 'pending').whereNotNull('r.fulfillment_id')
-      .whereRaw('r.next_attempt_at <= clock_timestamp()')
-      .where(lease => lease.whereNull('r.lease_until').orWhereRaw('r.lease_until <= clock_timestamp()'))))
-    .orderBy('o.id').limit(limit).select('o.id'))
+  const pageSize = Number.isSafeInteger(limit) && limit > 0 ? Math.min(limit, maxScanPage) : maxScanPage
+  const orders = await withProofGate(container, supplier.id, async gate => {
+    const page = (ceiling: string, after?: string) => gate('order as o')
+      .join('sales_channel as s', 's.id', 'o.sales_channel_id')
+      .join('order_cart as oc', 'oc.order_id', 'o.id')
+      .join('cart as c', 'c.id', 'oc.cart_id')
+      .leftJoin(dispatchRequests + ' as r', 'r.order_id', 'o.id')
+      .where({ 's.name': proofChannelName, 'o.status': 'pending' })
+      .whereNull('o.deleted_at').whereNull('s.deleted_at').whereNull('oc.deleted_at').whereNull('c.deleted_at')
+      .whereNotNull('c.completed_at')
+      .where('o.id', '<=', ceiling)
+      .modify(query => { if (after) query.where('o.id', '>', after) })
+      .where(q => q.whereNull('r.order_id').orWhere(n => n.where('r.status', 'pending').whereNotNull('r.fulfillment_id')
+        .whereRaw('r.next_attempt_at <= clock_timestamp()')
+        .where(lease => lease.whereNull('r.lease_until').orWhereRaw('r.lease_until <= clock_timestamp()'))))
+      .orderBy('o.id').limit(pageSize).distinct('o.id')
+    const cursor = await gate(scanCursors).where({ supplier_id: supplier.id }).first('after_order_id', 'ceiling_order_id')
+    let ceiling = cursor?.ceiling_order_id
+    let batch: { id: string }[] = cursor ? await page(cursor.ceiling_order_id, cursor.after_order_id) : []
+    if (!batch.length) {
+      // Freeze this cycle's upper bound so a continuous stream of newer orders
+      // cannot keep the scan from revisiting earlier blocked or not-yet-due ones.
+      const lastOrder = await gate('order').orderBy('id', 'desc').first('id')
+      if (!lastOrder) return []
+      ceiling = lastOrder.id
+      batch = await page(ceiling)
+    }
+    if (batch.length) await gate(scanCursors).insert({
+      supplier_id: supplier.id, after_order_id: batch[batch.length - 1].id, ceiling_order_id: ceiling,
+    }).onConflict('supplier_id').merge()
+    return batch
+  })
   for (const { id } of orders) await dispatchSupplierProofOrder(container, id)
 }

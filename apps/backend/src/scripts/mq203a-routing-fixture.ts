@@ -62,7 +62,12 @@ export default async function routingFixture({ container }: { container: MedusaC
       check ((outcome = 'acknowledged') = (receipt is not null))
     );
     create unique index supplier_proof_dispatch_ack_once on supplier_proof_dispatch_attempt (request_key)
-      where receipt is not null;`)
+      where receipt is not null;
+    create table supplier_proof_dispatch_cursor (
+      supplier_id text primary key references supplier (id),
+      after_order_id text not null,
+      ceiling_order_id text not null
+    );`)
     return
   }
   if (action === 'dispatch-scan') {

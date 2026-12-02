@@ -5,6 +5,7 @@ import { cancelOrderWorkflow, completeCartWorkflow } from '@medusajs/medusa/core
 import { getSupplierEligibility } from './eligibility'
 import { database, type Database } from './import-audit'
 import { singleManagedItem } from './native-inventory'
+import { verifyPersistedAllocation, type VerifiedDispatchOrder } from './proof-dispatch-allocation'
 import { operationConflict, recordProofStockExpiry, withProofOwnership } from './proof-ownership'
 import { isProofChannel, proofSupplier, proofTopology, validateSupplierProofCart } from './routing-proof'
 
@@ -105,10 +106,13 @@ function requireAuthorizedOrder(order: ProofOrder, payment: Awaited<ReturnType<t
       payment.collection_status !== 'authorized' || payment.canceled_at) throw operationConflict()
 }
 
-async function readyOrder(db: Database, cart: ProofCart, order: ProofOrder) {
-  const { payment, exactReservation, fulfillments } = await verifiedOrderState(db, cart, order)
-  requireAuthorizedOrder(order, payment)
-  if (!exactReservation || fulfillments.length) throw operationConflict()
+async function readyOrder(db: Database, cart: ProofCart, order: ProofOrder, allowAllocatedReplay = false) {
+  const state = await verifiedOrderState(db, cart, order)
+  requireAuthorizedOrder(order, state.payment)
+  if (!state.exactReservation || state.fulfillments.length) {
+    if (!allowAllocatedReplay || !state.noReservations || state.fulfillments.length !== 1) throw operationConflict()
+    await verifyPersistedAllocation(db, await dispatchOrderState(db, cart, order, state))
+  }
   return { id: order.id, total: order.total, currency_code: order.currency_code }
 }
 
@@ -121,6 +125,13 @@ export async function verifiedSupplierDispatchOrder(container: MedusaContainer, 
   if (order?.id !== orderId) throw operationConflict()
   const state = await verifiedOrderState(db, cart, order)
   requireAuthorizedOrder(order, state.payment)
+  if (!(await getSupplierEligibility(container, state.topology)).eligible) throw operationConflict()
+  return dispatchOrderState(db, cart, order, state)
+}
+
+async function dispatchOrderState(
+  db: Database, cart: ProofCart, order: ProofOrder, state: Awaited<ReturnType<typeof verifiedOrderState>>,
+): Promise<VerifiedDispatchOrder> {
   const [line] = order.items
   const quantity = MathBN.convert(line.quantity).toNumber()
   const { topology } = state
@@ -131,10 +142,9 @@ export async function verifiedSupplierDispatchOrder(container: MedusaContainer, 
     .join('location_fulfillment_set as l', 'l.fulfillment_set_id', 'z.fulfillment_set_id')
     .where({ 'o.id': optionId, 'o.provider_id': 'manual_manual', 'l.stock_location_id': topology.locationId })
     .whereNull('o.deleted_at').whereNull('z.deleted_at').whereNull('l.deleted_at').first('o.id')
-  if (!mapping || !option || !optionId || !Number.isSafeInteger(quantity) || quantity < 1 ||
-      !(await getSupplierEligibility(container, topology)).eligible) throw operationConflict()
+  if (!mapping || !option || !optionId || !Number.isSafeInteger(quantity) || quantity < 1) throw operationConflict()
   return {
-    payload: { orderId, cartId: cart.id, ...topology, inventoryId: state.inventoryId, lineId: line.id,
+    payload: { orderId: order.id, cartId: cart.id, ...topology, inventoryId: state.inventoryId, lineId: line.id,
       variantId: line.variant_id, quantity, optionId, currency: order.currency_code,
       total: MathBN.convert(order.total).toFixed() },
     reservationId: state.reservationId,
@@ -162,7 +172,7 @@ export async function completeSupplierProofCart(
       // Reading an existing order cannot create another one. An interrupted
       // checkout is fenced before reaching this branch by its durable owner.
       settle()
-      return readyOrder(db, cart, existing)
+      return readyOrder(db, cart, existing, true)
     }
     const preflight = await (async () => {
       try {

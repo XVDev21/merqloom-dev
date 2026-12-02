@@ -340,6 +340,20 @@ async function verifyDispatch(db, { t, one, firstOrder, firstReceipt, secondOrde
       assert.deepEqual(expiredReplay.data, firstReceipt)
     })
     assert.deepEqual(afterAllocation, { status: 200, data: firstReceipt }, 'receipt is available before mock acknowledgement')
+    await db.query('update supplier_proof_dispatch set fulfillment_id=null where order_id=$1', [firstOrder])
+    try {
+      assert.equal((await replay(firstOrder)).status, 409, 'an incomplete allocation cannot authorize receipt replay')
+    } finally {
+      await db.query('update supplier_proof_dispatch set fulfillment_id=$2 where order_id=$1', [firstOrder, sent.fulfillment_id])
+    }
+    const owner = await one(`insert into supplier_proof_operation (supplier_id, id, kind, target)
+      select supplier_id, gen_random_uuid(), 'dispatch', order_id from supplier_proof_dispatch where order_id=$1 returning id`, [firstOrder])
+    try {
+      assert.equal((await replay(firstOrder)).status, 409, 'an unresolved owner still fences an allocated order')
+      assert.equal((await db.query('select 1 from supplier_proof_operation where id=$1', [owner.id])).rowCount, 1)
+    } finally {
+      await db.query('delete from supplier_proof_operation where id=$1', [owner.id])
+    }
     assert.deepEqual(await journal(firstOrder), [sent])
     assert.deepEqual(await supplierAttempts(sent.request_key), recordedAttempts)
     await assertNative(firstOrder, sent.fulfillment_id)
@@ -359,16 +373,27 @@ async function verifyDispatch(db, { t, one, firstOrder, firstReceipt, secondOrde
     try {
       fixture('dispatch-scan')
       assert.deepEqual(await journal(missed), [], 'the first tick inspects only its bounded batch')
+      const newer = await newOrder()
       fixture('dispatch-scan')
       assert.equal((await journal(missed))[0]?.status, 'accepted', 'a fresh worker must reach the later missed order')
+      assert.deepEqual(await journal(newer), [], 'new arrivals cannot extend an in-progress scan cycle')
       assert.equal((await db.query('select 1 from supplier_proof_dispatch where order_id=any($1::text[])', [blocked])).rowCount, 0)
+      const restored = blocked.slice(0, 1)
+      await shiftPayments(restored, -1)
+      try {
+        fixture('dispatch-scan')
+        const reconsidered = (await journal(restored[0]))[0]
+        assert.equal(reconsidered?.status, 'accepted', 'the next cycle reconsiders restored eligibility')
+        await assertNative(restored[0], reconsidered.fulfillment_id)
+        assert.deepEqual(await journal(newer), [], 'a wrapped page still respects the per-tick limit')
+        fixture('dispatch-scan')
+        assert.equal((await journal(newer))[0]?.status, 'accepted', 'a new arrival progresses in the next cycle')
+      } finally {
+        await shiftPayments(restored, 1)
+      }
     } finally {
       await shiftPayments(blocked, -1)
     }
-    fixture('dispatch-scan')
-    const reconsidered = (await journal(blocked[0]))[0]
-    assert.equal(reconsidered?.status, 'accepted', 'a later tick wraps and reconsiders restored eligibility')
-    await assertNative(blocked[0], reconsidered.fulfillment_id)
   })
 }
 
