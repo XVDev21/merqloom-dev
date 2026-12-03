@@ -1,6 +1,6 @@
 import { defineRouteConfig } from '@medusajs/admin-sdk'
 import { Badge, Button, Container, Heading, Text } from '@medusajs/ui'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { merchantRequest } from '../../../api/admin/supplier/requests'
@@ -50,6 +50,7 @@ const send = (body:unknown):RequestInit => ({method:'POST', headers:{'Content-Ty
 const dateFormat = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'short'})
 const asTime = (value:string) => <time dateTime={value}>{dateFormat.format(new Date(value))}</time>
 const forbidden = (error:unknown) => error instanceof RequestFailed && [401,403].includes(error.status)
+const supplierRequestKey = (id:string) => ['supplier-request', id]
 
 function Panel({title, children}: {title:string; children:ReactNode}) {
   return <Container className="mq-supplier-panel"><Heading level="h2">{title}</Heading>{children}</Container>
@@ -129,11 +130,11 @@ function RequestDetail({id, refresh}: {id:string; refresh:()=> void}) {
   const working = useRef(false)
   const path = `requests/${encodeURIComponent(id)}`
   const detail = useQuery({
-    queryKey:['supplier-request', id], queryFn:({signal}) => call<{request:RequestView}>(path, {signal}),
+    queryKey:supplierRequestKey(id), queryFn:({signal}) => call<{request:RequestView}>(path, {signal}),
     gcTime:0, retry:false,
   })
   const retry = useMutation({
-    mutationFn:(key:string) => call(`${path}/retry`, send({idempotencyKey:key})),
+    mutationFn:({key}:{key:string; attempt:number}) => call(`${path}/retry`, send({idempotencyKey:key})),
     onSuccess:() => { retryKey.current = null },
     onSettled:() => {
       working.current = false
@@ -147,8 +148,9 @@ function RequestDetail({id, refresh}: {id:string; refresh:()=> void}) {
   </div>
   if (!detail.data) return <Text role="status" className="mq-supplier-detail">Loading request…</Text>
   const request = detail.data.request
+  const currentRetryError = retry.isError && retry.variables?.attempt === request.attempts && request.status === 'retryable'
   return <div className="mq-supplier-detail">
-    <Text weight="plus">{requestStatus[request.status]}</Text>
+    <Text weight="plus" role={['retry_queued','accepted'].includes(request.status) ? 'status' : undefined}>{requestStatus[request.status]}</Text>
     {request.status === 'retryable' && <Text size="small" className="text-ui-fg-subtle">
       {request.canRetry ? 'This request can be queued again.' : request.nextAttemptAt ?
         <>Earliest retry {asTime(request.nextAttemptAt)}.</> : 'Retry is unavailable. Contact your operator if it persists.'}
@@ -161,17 +163,17 @@ function RequestDetail({id, refresh}: {id:string; refresh:()=> void}) {
           if (working.current || detail.isFetching || !request.canRetry) return
           retryKey.current ??= crypto.randomUUID()
           working.current = true
-          retry.mutate(retryKey.current)
+          retry.mutate({key:retryKey.current, attempt:request.attempts})
         }}>Queue retry</Button>}
     </div>
     {retry.isPending && <Text role="status">Queueing retry…</Text>}
-    {retry.isSuccess && <Text role="status">Retry queued. Check this request for the outcome.</Text>}
-    {retry.isError && <Text role="alert">{forbidden(retry.error) ? 'You no longer have permission to retry.' :
+    {currentRetryError && <Text role="alert">{forbidden(retry.error) ? 'You no longer have permission to retry.' :
       'The retry could not be confirmed. Check the current status before trying again.'}</Text>}
   </div>
 }
 
 const SuppliersPage = () => {
+  const queryClient = useQueryClient()
   const [importsOffset, setImportsOffset] = useState(0)
   const [requestsOffset, setRequestsOffset] = useState(0)
   const [selected, setSelected] = useState<string>()
@@ -181,13 +183,17 @@ const SuppliersPage = () => {
     placeholderData:previous => previous, gcTime:0, retry:false,
   })
   const refresh = () => { void overview.refetch() }
+  function refreshOpenView() {
+    refresh()
+    if (selected) void queryClient.invalidateQueries({queryKey:supplierRequestKey(selected), exact:true})
+  }
   const data = overview.data
   return <section className="mq-suppliers" aria-labelledby="supplier-title">
     <Container className="mq-supplier-title">
       <div><Heading id="supplier-title" level="h1">Suppliers</Heading>
         <Text size="small" className="text-ui-fg-subtle">Check stock freshness, import history and supplier requests.</Text></div>
       {data && !overview.isError && <Button size="small" variant="secondary" aria-disabled={overview.isFetching}
-        onClick={() => {if (!overview.isFetching) refresh()}}>Refresh</Button>}
+        onClick={() => {if (!overview.isFetching) refreshOpenView()}}>Refresh</Button>}
     </Container>
     {overview.isFetching && <Text role="status">{data ? 'Refreshing supplier operations…' : 'Loading supplier operations…'}</Text>}
     {overview.isError ? <Container>
