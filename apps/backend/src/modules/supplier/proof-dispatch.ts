@@ -13,11 +13,12 @@ import { supplierDispatchProofEnabled } from './routing-proof-target'
 
 type Attempt = { request_key: string; number: number; digest: string; receipt: MockReceipt | null }
 type Submit = SupplierAdapter['submitFulfillment']
-const attempts = 'supplier_proof_dispatch_attempt'
+export const dispatchAttempts = 'supplier_proof_dispatch_attempt'
+export const merchantRetries = 'supplier_proof_merchant_retry'
 const scanCursors = 'supplier_proof_dispatch_cursor'
 const maxScanPage = 24
-const maxAttempts = 3
-const isBlocked = (error: unknown) => error instanceof MedusaError &&
+export const maxDispatchAttempts = 3
+export const isBlockedDispatch = (error: unknown) => error instanceof MedusaError &&
   [MedusaError.Types.CONFLICT, MedusaError.Types.NOT_FOUND, MedusaError.Types.INVALID_DATA].includes(error.type)
 const inventoryLevel = (db: Database, p: DispatchPayload) => db('inventory_level')
   .where({ inventory_item_id: p.inventoryId, location_id: p.locationId }).whereNull('deleted_at')
@@ -71,7 +72,7 @@ async function allocate(container: MedusaContainer, supplierId: string, orderId:
   })
 }
 
-async function dispatchGate<T>(container: MedusaContainer, request: DispatchRequest, run: (gate: Database) => Promise<T>) {
+export async function dispatchGate<T>(container: MedusaContainer, request: DispatchRequest, run: (gate: Database) => Promise<T>) {
   return withProofGate(container, request.supplier_id, async gate => {
     if (await gate('supplier_proof_operation').where({ supplier_id: request.supplier_id }).first('id')) throw operationConflict()
     return run(gate)
@@ -95,8 +96,8 @@ function ownedClaim(db: Database, request: DispatchRequest, token: string) {
   return pending(db, request).where({ lease_token: token }).whereRaw('lease_until > clock_timestamp()')
 }
 
-async function acknowledged(db: Database, request: DispatchRequest) {
-  const ack = await db<Attempt>(attempts).where({ request_key: request.request_key }).whereNotNull('receipt').first()
+export async function acknowledged(db: Database, request: DispatchRequest) {
+  const ack = await db<Attempt>(dispatchAttempts).where({ request_key: request.request_key }).whereNotNull('receipt').first()
   if (ack && (ack.digest !== request.digest || ack.receipt?.requestKey !== request.request_key ||
       !mockSupplierAdapter.getFulfillmentStatus({ supplierCode: proofSupplierCode, receipt: ack.receipt }).ok)) throw operationConflict()
   return ack?.receipt
@@ -108,10 +109,10 @@ async function send(container: MedusaContainer, request: DispatchRequest, token:
     if (!current) throw operationConflict()
     await verifyAllocation(gate, await verifiedSupplierDispatchOrder(container, request.order_id), current)
     if (await acknowledged(gate, current)) return 'acknowledged' as const
-    if (current.attempts >= maxAttempts) throw operationConflict()
+    if (current.attempts >= maxDispatchAttempts) throw operationConflict()
 
     const number = current.attempts + 1
-    await gate(attempts).insert({ request_key: current.request_key, number, digest: current.digest, outcome: 'started' })
+    await gate(dispatchAttempts).insert({ request_key: current.request_key, number, digest: current.digest, outcome: 'started' })
     let result
     try {
       // The offline adapter has no side effects. The committed receipt in the
@@ -123,11 +124,11 @@ async function send(container: MedusaContainer, request: DispatchRequest, token:
     }
     const receipt = result?.ok ? result.value : null
     const errorCode = result?.ok ? null : result?.reason ?? 'TRANSIENT_TRANSPORT'
-    await gate(attempts).where({ request_key: current.request_key, number }).update({
+    await gate(dispatchAttempts).where({ request_key: current.request_key, number }).update({
       outcome: receipt ? 'acknowledged' : result ? 'rejected' : 'retryable', receipt, error_code: errorCode,
     })
 
-    const status = !receipt && (result || number === maxAttempts) ? 'failed' : 'pending'
+    const status = !receipt && (result || number === maxDispatchAttempts) ? 'failed' : 'pending'
     const changed = await ownedClaim(gate, current, token).update(receipt
       ? { attempts: number }
       : { attempts: number, status, error_code: errorCode, lease_token: null, lease_until: null,
@@ -164,7 +165,7 @@ export async function dispatchSupplierProofOrder(container: MedusaContainer, ord
     const result = await send(container, request, token, submit)
     return result === 'acknowledged' ? await accept(container, request, token) : result
   } catch (error) {
-    if (isBlocked(error)) return 'blocked'
+    if (isBlockedDispatch(error)) return 'blocked'
     throw error
   }
 }

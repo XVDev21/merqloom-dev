@@ -31,6 +31,12 @@ jobs:
           pnpm build
       - name: Exercise production services
         run: |
+          docker compose exec -T postgres psql -U merqloom -d merqloom -v ON_ERROR_STOP=1 -c "alter database merqloom set merqloom.mq204_import_test = 'enabled'"
+          DATABASE_URL="$(node --input-type=module -e 'import {readFileSync} from "node:fs"; import {parseEnv} from "node:util"; process.stdout.write(parseEnv(readFileSync("apps/backend/.env","utf8")).DATABASE_URL)')"
+          export DATABASE_URL MQ204_TEST_DATABASE_URL="$DATABASE_URL" MQ204_TEST_DISPOSABLE=yes MQ204_TEST_ORIGIN=http://127.0.0.1:19000
+          export MQ204_TEST_BINDING_DIR="$RUNNER_TEMP"
+          export MERQLOOM_SUPPLIER_OWNER_FILE="$RUNNER_TEMP/mq204-owner.json"
+          export MQ202_BACKEND_LOG="$RUNNER_TEMP/backend.log"
           pnpm --dir apps/backend start > "$RUNNER_TEMP/backend.log" 2>&1 &
           pnpm --dir apps/storefront start > "$RUNNER_TEMP/store.log" 2>&1 &
           curl --retry 30 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:19000/health
@@ -40,7 +46,7 @@ jobs:
         run: |
           docker compose exec -T postgres sh -euc '
             set -o pipefail
-            test "$(psql -U merqloom -d merqloom -X -Atc "select count(*) = 0 from pg_tables where schemaname = '\''public'\'' and tablename in ('\''supplier_proof_operation'\'', '\''supplier_proof_dispatch'\'', '\''supplier_proof_dispatch_attempt'\'', '\''supplier_proof_dispatch_cursor'\'')")" = t
+            test "$(psql -U merqloom -d merqloom -X -Atc "select count(*) = 0 from pg_tables where schemaname = '\''public'\'' and tablename in ('\''supplier_proof_operation'\'', '\''supplier_proof_dispatch'\'', '\''supplier_proof_dispatch_attempt'\'', '\''supplier_proof_dispatch_cursor'\'', '\''supplier_proof_merchant_retry'\'')")" = t
             test "$(psql -U merqloom -d merqloom -X -Atc "select not exists (select 1 from mikro_orm_migrations where name like '\''%20261201121600%'\'')")" = t
             createdb -U merqloom mq203a_proof
             pg_dump -U merqloom -d merqloom --no-owner --no-privileges | psql -U merqloom -d mq203a_proof -X -q -v ON_ERROR_STOP=1
@@ -54,12 +60,14 @@ jobs:
           ')"
           export MQ203A_PROOF_DATABASE_URL DATABASE_URL="$MQ203A_PROOF_DATABASE_URL"
           export MERQLOOM_MQ203A_DISPOSABLE=yes MERQLOOM_SUPPLIER_ROUTING_PROOF=true MQ203A_PROOF_ORIGIN=http://127.0.0.1:19001
+          export MERQLOOM_SUPPLIER_DISPATCH_PROOF=true MERQLOOM_SUPPLIER_MERCHANT_RETRY_PROOF=true
+          export MQ204_TEST_BINDING_DIR="$RUNNER_TEMP" MERQLOOM_SUPPLIER_OWNER_FILE="$RUNNER_TEMP/mq204-proof-owner.json"
           (
             cd apps/backend/.medusa/server
-            export MERQLOOM_LOOPBACK_HTTP=true NODE_ENV=production
+            export MERQLOOM_LOOPBACK_HTTP=true NODE_ENV=production MEDUSA_WORKER_MODE=server
             exec node --env-file=../../.env ../../node_modules/@medusajs/cli/cli.js start --host 127.0.0.1 --port 19001
           ) > "$RUNNER_TEMP/mq203a-proof.log" 2>&1 &
           proof_pid=$!
           trap 'kill "$proof_pid" 2>/dev/null || true' EXIT
           curl --retry 30 --retry-connrefused --retry-delay 1 -fsS "$MQ203A_PROOF_ORIGIN/health"
-          MQ203A_INTERRUPTION_PROBE=yes MERQLOOM_SUPPLIER_DISPATCH_PROOF=true pnpm test:supplier-routing
+          MQ203A_INTERRUPTION_PROBE=yes pnpm test:supplier-routing

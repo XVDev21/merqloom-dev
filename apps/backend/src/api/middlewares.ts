@@ -1,6 +1,7 @@
 import { authenticate, defineMiddlewares, errorHandler, getHttpResponseFromError } from '@medusajs/framework/http'
 import type { MedusaNextFunction, MedusaRequest, MedusaResponse } from '@medusajs/framework/http'
 import { supplierRoutingProofEnabled } from '../modules/supplier/routing-proof-target'
+import { supplierAuthentication } from './admin/supplier/access'
 
 // Only fixed strings may leave this mapping: paths and query strings can contain
 // cart IDs, payment IDs, or arbitrary customer-supplied data.
@@ -42,13 +43,24 @@ export default defineMiddlewares({
       matcher: '/store/supplier-proof/carts/:id/complete', method: ['POST' as const],
       middlewares: [authenticate('customer', ['bearer'])],
     }] : []),
+    // Each supplier handler opts out of the default Admin API-key path.
     { matcher: '/admin/supplier/imports', method:['POST'], bodyParser:{sizeLimit:'512kb'},
-      middlewares:[authenticate('user', ['session','bearer'])] },
+      middlewares:supplierAuthentication },
     { matcher: '/admin/supplier/imports/:id', method:['GET'],
-      middlewares:[authenticate('user', ['session','bearer'])] },
+      middlewares:supplierAuthentication },
+    { matcher: '/admin/supplier/overview', method:['GET'], middlewares:supplierAuthentication },
+    { matcher: '/admin/supplier/requests/:id', method:['GET'], middlewares:supplierAuthentication },
+    { matcher: '/admin/supplier/requests/:id/retry', method:['POST'], bodyParser:{sizeLimit:'2kb'},
+      middlewares:supplierAuthentication },
   ],
   errorHandler: (error: unknown, req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
     if (req.originalUrl.startsWith('/store/')) attachDiagnostic(req, res)
+    if (req.originalUrl.startsWith('/admin/supplier/')) {
+      const { statusCode } = getHttpResponseFromError(error)
+      res.setHeader('Cache-Control', 'private, no-store')
+      res.status(statusCode).json({error:{code:statusCode >= 500 ? 'SUPPLIER_UNAVAILABLE' : 'SUPPLIER_REQUEST_REJECTED'}})
+      return
+    }
     if (req.scope) { nativeErrorHandler(error, req, res, next); return }
     // The native fallback uses console.error with the raw error when scope is absent.
     const { statusCode, body } = getHttpResponseFromError(error)

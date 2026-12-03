@@ -163,3 +163,9 @@ Astra accepted [PR #35](https://github.com/XVDev21/merqloom-dev/pull/35) at `e01
 Astra accepted [PR #36](https://github.com/XVDev21/merqloom-dev/pull/36) at merge `9054aaca95ebc5e24cf8b9ef4d1b7bd7542581d6`. Foundation and Compose passed on the reviewed head `c969862`. The disposable proof includes allocated receipt replay after observation expiry and bounded reconciliation past a blocked batch. Storefront purchasing, pilot dispatch, missing-link recovery and asynchronous-worker recovery remain gated. [Foundation](https://github.com/XVDev21/merqloom-dev/actions/runs/46989117819) · [Compose](https://github.com/XVDev21/merqloom-dev/actions/runs/46989117664)
 
 Sol proposed the [MQ-204 merchant authorization handoff](../handoffs/SOL_MQ-204_AUTHORIZED_SUPPLIER_OPERATIONS.md) for Astra’s review. It defines the single-store owner binding, scoped supplier views, separately authorized import and retry, private exception details and acceptance tests. MQ-204 remains PLANNED.
+
+### MQ-204 release · December 3
+
+Astra released the [MQ-204 handoff](../handoffs/SOL_MQ-204_AUTHORIZED_SUPPLIER_OPERATIONS.md) from main `0b2afb4`. The first checkpoint covers ownership and the actor matrix for existing import routes. The disposable HTTP regression reproduced an unbound Admin import returning 200 before the policy, then confirmed a 403 with no import write after it. The import workflow and authenticated HTTP checks passed on unpublished disposable services.
+
+Sol submitted the Suppliers Admin route, scoped status and disposable merchant retry for Astra’s review. The [verification record](../verification/MQ-204.md) covers the actor matrix, retry audit and rendered states. Supplier purchasing, pilot dispatch, missing-link recovery and asynchronous-worker recovery remain separate gates.

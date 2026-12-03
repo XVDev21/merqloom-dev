@@ -11,9 +11,9 @@ import {
 import { database } from '../modules/supplier/import-audit'
 import { proofChannelName } from '../modules/supplier/routing-proof'
 import { startSupplierImport } from '../workflows/import-supplier-csv'
-import { proofDatabase, requireProofDatabase, supplierDispatchProofEnabled } from '../modules/supplier/routing-proof-target'
+import { proofDatabase, requireProofDatabase, supplierDispatchProofEnabled, supplierMerchantRetryEnabled } from '../modules/supplier/routing-proof-target'
 import { completeSupplierProofCart } from '../modules/supplier/proof-checkout'
-import { dispatchSupplierProofOrder, reconcileSupplierProofDispatch } from '../modules/supplier/proof-dispatch'
+import { dispatchSupplierProofOrder, merchantRetries, reconcileSupplierProofDispatch } from '../modules/supplier/proof-dispatch'
 import supplierProofDispatch from '../subscribers/supplier-proof-dispatch'
 import reconcileSupplierImport from './reconcile-supplier-import'
 
@@ -68,6 +68,17 @@ export default async function routingFixture({ container }: { container: MedusaC
       after_order_id text not null,
       ceiling_order_id text not null
     );`)
+    if (supplierDispatchProofEnabled() && supplierMerchantRetryEnabled()) await db.raw(`create table ?? (
+      request_key text not null references supplier_proof_dispatch (request_key),
+      attempt integer not null check (attempt between 1 and 2),
+      actor_id text not null,
+      idempotency_key text not null,
+      reason text not null check (reason = 'TRANSIENT_TRANSPORT'),
+      outcome text not null check (outcome = 'queued'),
+      created_at timestamptz not null default clock_timestamp(),
+      primary key (request_key, attempt),
+      unique (actor_id, idempotency_key)
+    )`, [merchantRetries])
     return
   }
   if (action === 'dispatch-scan') {

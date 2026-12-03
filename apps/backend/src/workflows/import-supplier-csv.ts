@@ -10,7 +10,7 @@ import { supplierRoutingProofEnabled } from '../modules/supplier/routing-proof-t
 import { withProofOwnership } from '../modules/supplier/proof-ownership'
 import { MedusaError } from '@medusajs/framework/utils'
 
-const envelope = z.object({
+const supplierImportInput = z.object({
   supplierId:z.string().trim().min(1).max(128),
   idempotencyKey:z.string().trim().min(1).max(128),
   csv:z.string().max(512 * 1024),
@@ -43,17 +43,19 @@ const applySupplierImportWorkflow = createWorkflow('apply-supplier-import', (inp
 })
 
 // The CSV remains outside workflow state and audit storage; only its digest is retained.
-export async function startSupplierImport(container:MedusaContainer, input:unknown):Promise<ImportResponse> {
-  const parsed = envelope.safeParse(input)
+export async function startSupplierImport(container:MedusaContainer, input:unknown, allowedSources?:ReadonlyMap<string, string>):Promise<ImportResponse> {
+  const parsed = supplierImportInput.safeParse(input)
   if (!parsed.success) return {httpStatus:400, error:{code:'INVALID_ENVELOPE'}}
   const {supplierId, idempotencyKey} = parsed.data
+  const locationId = allowedSources?.get(supplierId)
+  if (allowedSources && !locationId) return {httpStatus:404, error:{code:'SUPPLIER_NOT_FOUND'}}
   const db = database(container)
   const supplier = await db('supplier').where({id:supplierId, code:'fictional-north'}).whereNull('deleted_at').first('id')
   if (!supplier) return {httpStatus:400, error:{code:'SUPPLIER_UNAVAILABLE'}}
-  if (!supplierRoutingProofEnabled()) return executeImport(container, parsed.data)
+  if (!supplierRoutingProofEnabled()) return executeImport(container, parsed.data, locationId)
   try {
     return await withProofOwnership(container, { supplier_id:supplierId, kind:'import', target:idempotencyKey }, async settle => {
-      const result = await executeImport(container, parsed.data)
+      const result = await executeImport(container, parsed.data, locationId)
       settle()
       return result
     })
@@ -65,8 +67,11 @@ export async function startSupplierImport(container:MedusaContainer, input:unkno
   }
 }
 
-async function executeImport(container:MedusaContainer, {supplierId, idempotencyKey, csv}:z.infer<typeof envelope>):Promise<ImportResponse> {
+async function executeImport(container:MedusaContainer, {supplierId, idempotencyKey, csv}:z.infer<typeof supplierImportInput>, authorizedLocation?:string):Promise<ImportResponse> {
   const db = database(container)
+  if (authorizedLocation && await supplierLocation(container, supplierId) !== authorizedLocation) {
+    return {httpStatus:404, error:{code:'SUPPLIER_NOT_FOUND'}}
+  }
   const digest = createHash('sha256').update(csv, 'utf8').digest('hex')
   const claim = await claimImport(db, supplierId, idempotencyKey, digest)
   if (claim.kind === 'busy') return {httpStatus:409, error:{code:'IMPORT_IN_PROGRESS'}}
@@ -82,6 +87,7 @@ async function executeImport(container:MedusaContainer, {supplierId, idempotency
     const targets = await existingTargets(db, supplierId, file.rows)
     await updateImport(db, runId, {targets, row_count:file.rows.length})
     const locationId = await supplierLocation(container, supplierId)
+    if (authorizedLocation && locationId !== authorizedLocation) throw new ImportRejected('LOCATION_UNAVAILABLE')
     const plan = await preflightImport(container, supplierId, locationId, file.rows)
     await updateImport(db, runId, {plan})
   } catch (error) {

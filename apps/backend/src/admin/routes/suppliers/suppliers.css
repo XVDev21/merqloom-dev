@@ -1,0 +1,119 @@
+.mq-suppliers {
+  display: grid;
+  gap: 1rem;
+  width: 100%;
+  min-width: 0;
+  max-width: 68rem;
+  margin-inline: auto;
+}
+
+.mq-supplier-activity {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (min-width: 68rem) {
+  .mq-supplier-activity {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+}
+
+.mq-supplier-title,
+.mq-supplier-row,
+.mq-supplier-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+
+.mq-supplier-panel,
+.mq-supplier-form,
+.mq-supplier-detail {
+  display: grid;
+  gap: .65rem;
+}
+
+.mq-supplier-stock {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: .75rem 1rem;
+  padding-block: .35rem;
+}
+
+.mq-supplier-stock > .mq-supplier-disclosure {
+  grid-column: 1 / -1;
+}
+
+.mq-supplier-disclosure summary {
+  cursor: pointer;
+  width: fit-content;
+  padding-block: .45rem;
+  font-weight: 500;
+}
+
+.mq-supplier-form {
+  justify-items: start;
+  padding-block: .5rem;
+}
+
+.mq-supplier-form input {
+  width: 100%;
+  max-width: 24rem;
+}
+
+.mq-supplier-list {
+  min-width: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mq-supplier-list > li {
+  border-top: 1px solid var(--border-base, #ddd);
+}
+
+.mq-supplier-row,
+.mq-supplier-detail {
+  padding-block: .6rem;
+}
+
+.mq-supplier-detail {
+  margin-bottom: .5rem;
+  padding-inline: .75rem;
+  border-inline-start: 2px solid var(--border-strong, #859892);
+}
+
+.mq-supplier-actions a {
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+.mq-suppliers :is(a, summary, input):focus-visible {
+  outline: 2px solid var(--border-interactive, #0b7565);
+  outline-offset: .2rem;
+}
+
+@media (max-width: 36rem) {
+  .mq-supplier-stock {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+
+  .mq-suppliers :is(button, summary, a) {
+    min-height: 2.75rem;
+  }
+
+  .mq-supplier-actions a {
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mq-suppliers :is(button, a) {
+    transition: none;
+  }
+}

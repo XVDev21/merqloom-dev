@@ -69,6 +69,8 @@ Use hosted Foundation and Compose for the fixed-loopback integration suite. The 
 
 Before a suite, inspect `docker compose ls --all`, `docker compose ps`, and `ss -ltnp` (or the operating system's equivalent). Confirm all four services, their ports and backing volumes belong to the disposable project and no other project will be stopped or reset. `make test` requires `MERQLOOM_TEST_DISPOSABLE=yes`; its guard checks the selected project's service labels and published endpoints and compares the test checkout's configured database, Redis and publishable key to that project. It prints no credentials. The flag is an operator designation, not proof that data is disposable; do not set it until you have verified ownership.
 
+Foundation configures the supplier HTTP test automatically. For an unpublished disposable reproduction, supply the matching `DATABASE_URL` and `MQ204_TEST_DATABASE_URL`, set `MQ204_TEST_DISPOSABLE=yes` and use that backend's loopback origin as `MQ204_TEST_ORIGIN`. Set `MQ204_TEST_BINDING_DIR` to a private test directory and configure the backend and test with its absent `mq204-owner.json` as `MERQLOOM_SUPPLIER_OWNER_FILE`. The confirmed disposable database needs the `merqloom.mq204_import_test` database setting set to `enabled` before the test can write. [Hosted setup](../../.github/workflows/foundation.yml) · [Supplier verification](../verification/MQ-204.md)
+
 ```bash
 ./scripts/store-env.sh
 MERQLOOM_TEST_DISPOSABLE=yes make test
