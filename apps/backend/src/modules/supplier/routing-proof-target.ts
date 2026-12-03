@@ -5,6 +5,9 @@ export const proofDatabase = 'mq203a_proof'
 export const supplierDispatchProofEnabled = () =>
   process.env.MERQLOOM_SUPPLIER_DISPATCH_PROOF === 'true' && supplierRoutingProofEnabled()
 
+export const supplierMerchantRetryEnabled = () =>
+  process.env.MERQLOOM_SUPPLIER_MERCHANT_RETRY_PROOF === 'true' && supplierDispatchProofEnabled()
+
 export function supplierRoutingProofEnabled() {
   if (process.env.MERQLOOM_SUPPLIER_ROUTING_PROOF !== 'true') return false
   try {

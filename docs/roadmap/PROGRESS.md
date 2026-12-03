@@ -167,3 +167,5 @@ Sol proposed the [MQ-204 merchant authorization handoff](../handoffs/SOL_MQ-204_
 ### MQ-204 release · December 3
 
 Astra released the [MQ-204 handoff](../handoffs/SOL_MQ-204_AUTHORIZED_SUPPLIER_OPERATIONS.md) from main `0b2afb4`. The first checkpoint covers ownership and the actor matrix for existing import routes. The disposable HTTP regression reproduced an unbound Admin import returning 200 before the policy, then confirmed a 403 with no import write after it. The import workflow and authenticated HTTP checks passed on unpublished disposable services.
+
+Sol submitted the Suppliers Admin route, scoped status and disposable merchant retry for Astra’s review. The [verification record](../verification/MQ-204.md) covers the actor matrix, retry audit and rendered states. Supplier purchasing, pilot dispatch, missing-link recovery and asynchronous-worker recovery remain separate gates.

@@ -43,9 +43,14 @@ export default defineMiddlewares({
       matcher: '/store/supplier-proof/carts/:id/complete', method: ['POST' as const],
       middlewares: [authenticate('customer', ['bearer'])],
     }] : []),
+    // Each supplier handler opts out of the default Admin API-key path.
     { matcher: '/admin/supplier/imports', method:['POST'], bodyParser:{sizeLimit:'512kb'},
       middlewares:supplierAuthentication },
     { matcher: '/admin/supplier/imports/:id', method:['GET'],
+      middlewares:supplierAuthentication },
+    { matcher: '/admin/supplier/overview', method:['GET'], middlewares:supplierAuthentication },
+    { matcher: '/admin/supplier/requests/:id', method:['GET'], middlewares:supplierAuthentication },
+    { matcher: '/admin/supplier/requests/:id/retry', method:['POST'], bodyParser:{sizeLimit:'2kb'},
       middlewares:supplierAuthentication },
   ],
   errorHandler: (error: unknown, req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {

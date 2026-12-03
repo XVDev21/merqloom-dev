@@ -24,10 +24,20 @@ export const getImportRun = (db:Database, id:string):Promise<ImportRun | undefin
   db<ImportRun>('supplier_import_run').where({id}).whereNull('deleted_at').first()
 export const importsForSuppliers = (db:Database, supplierIds:string[]) =>
   db<ImportRun>('supplier_import_run').whereIn('supplier_id', supplierIds).whereNull('deleted_at')
+const importFailureCodes = new Set([
+  'INVALID_UTF8', 'FILE_TOO_LARGE', 'RECORD_TOO_LARGE', 'TOO_MANY_ROWS', 'INVALID_HEADER',
+  'INVALID_CSV', 'INVALID_SKU', 'INVALID_QUANTITY', 'INVALID_TIMESTAMP', 'FUTURE_OBSERVATION',
+  'DUPLICATE_EXTERNAL_SKU', 'DUPLICATE_VARIANT_SKU', 'SUPPLIER_UNAVAILABLE', 'LOCATION_UNAVAILABLE',
+  'VARIANT_UNAVAILABLE', 'SUPPLIER_SKU_UNAVAILABLE', 'INVENTORY_AMBIGUOUS', 'MAPPING_RECONCILIATION',
+  'MAPPING_CONFLICT', 'OLDER_OBSERVATION', 'TIMESTAMP_CONFLICT', 'INVENTORY_RECONCILIATION',
+  'RESERVATION_CONFLICT', 'STOCK_DRIFT', 'IMPORT_FAILED', 'RECONCILIATION_REQUIRED',
+])
 export function publicImportRun(run:ImportRun):PublicImportRun {
+  const code = run.error_code && (importFailureCodes.has(run.error_code) ? run.error_code : 'IMPORT_FAILED')
+  const row = run.error_row
   return { id:run.id, status:run.status, rowCount:run.row_count, appliedCount:run.applied_count,
     startedAt:new Date(run.created_at).toISOString(), completedAt:run.completed_at ? new Date(run.completed_at).toISOString() : null,
-    ...(run.error_code && {error:{code:run.error_code, ...(run.error_row && {row:run.error_row})}}) }
+    ...(code && {error:{code, ...(row && Number.isInteger(row) && row > 0 && row <= 102 && {row})}}) }
 }
 
 export async function claimImport(db:Database, supplierId:string, idempotencyKey:string, payloadHash:string) {

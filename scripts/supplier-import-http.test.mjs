@@ -1,28 +1,45 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
-import { parseEnv } from 'node:util'
 import { createOperator } from './native-admin-test-helper.mjs'
+import { disposableOwnerFile } from './supplier-test-owner.mjs'
 
 const require = createRequire(new URL('../apps/storefront/package.json', import.meta.url))
 const {Client} = require('pg')
-const databaseUrl = process.env.DATABASE_URL ?? parseEnv(readFileSync('apps/backend/.env','utf8')).DATABASE_URL
-const store = process.env.MQ204_TEST_ORIGIN ? {} : parseEnv(readFileSync('apps/storefront/.env.local','utf8'))
-const origin = process.env.MQ204_TEST_ORIGIN ?? store.MEDUSA_BACKEND_URL
-const bindingFile = process.env.MERQLOOM_SUPPLIER_OWNER_FILE
-
-function setBinding(binding) {
-  writeFileSync(`${bindingFile}.next`, JSON.stringify(binding), { mode:0o600 })
-  renameSync(`${bindingFile}.next`, bindingFile)
+function disposableImportTarget(env) {
+  assert.equal(env.MQ204_TEST_DISPOSABLE, 'yes', 'verify disposable MQ-204 backend and database first')
+  assert.ok(env.MQ204_TEST_DATABASE_URL && env.DATABASE_URL === env.MQ204_TEST_DATABASE_URL,
+    'explicitly select the disposable database for both the test and native CLI')
+  const origin = new URL(env.MQ204_TEST_ORIGIN ?? 'invalid')
+  assert.ok(origin.protocol === 'http:' && origin.hostname === '127.0.0.1' && origin.port && origin.href === `${origin.origin}/`,
+    'select the disposable loopback backend')
+  return { databaseUrl:env.MQ204_TEST_DATABASE_URL, origin:origin.origin }
 }
 
+test('supplier import verification refuses an unspecified or mismatched test environment', () => {
+  assert.throws(() => disposableImportTarget({}), /verify disposable/)
+  assert.throws(() => disposableImportTarget({MQ204_TEST_DISPOSABLE:'yes', DATABASE_URL:'retained', MQ204_TEST_DATABASE_URL:'disposable'}), /explicitly select/)
+  assert.throws(() => disposableOwnerFile('mq204-owner.json', {
+    MQ204_TEST_BINDING_DIR:'/run/test', MERQLOOM_SUPPLIER_OWNER_FILE:'/run/provisioned-owner.json',
+  }), /dedicated disposable/)
+})
+
 test('supplier import Admin routes require a user and return bounded sanitized audit', {timeout:120000}, async () => {
-  assert.ok(bindingFile, 'set a private owner file in the disposable test environment')
+  const {databaseUrl, origin} = disposableImportTarget(process.env)
+  const {set:setBinding, remove:removeBinding} = disposableOwnerFile('mq204-owner.json')
   const suffix = randomBytes(6).toString('hex'), db = new Client({connectionString:databaseUrl})
   await db.connect()
   try {
+    const marker = await db.query("select current_setting('merqloom.mq204_import_test', true) as marker")
+    assert.equal(marker.rows[0].marker, 'enabled', 'database must be marked disposable before any HTTP or file mutations')
+    const publishableKey = (await db.query("select token from api_key where title='Default Publishable API Key' and type='publishable' and revoked_at is null and deleted_at is null")).rows[0]?.token
+    const regionId = (await db.query("select id from region where currency_code='php' and deleted_at is null")).rows[0]?.id
+    assert.ok(publishableKey && regionId)
+    const baseline = await fetch(`${origin}/store/regions`, {headers:{'x-publishable-api-key':publishableKey}})
+    assert.equal(baseline.status, 200, 'the loopback API recognizes the disposable database key')
+    assert.ok((await baseline.json()).regions.some(region => region.id === regionId), 'the API serves the disposable database region')
     const supplier = await db.query("select id from supplier where code='fictional-north' and deleted_at is null")
     assert.equal(supplier.rows.length, 1)
     const supplierId = supplier.rows[0].id
@@ -34,16 +51,15 @@ test('supplier import Admin routes require a user and return bounded sanitized a
     const count = async () => (await db.query('select count(*)::int as n from supplier_import_run')).rows[0].n
     const before = await count()
     assert.ok([401,403].includes((await request('',{payload:body})).status))
-    assert.ok([401,403].includes((await request('/sirun_missing')).status))
+    const guest = await request('/sirun_missing')
+    assert.equal(guest.status, 401)
+    assert.equal(guest.headers.get('cache-control'), 'private, no-store')
     const customerEmail = `customer-${suffix}@example.test`, password = randomBytes(24).toString('base64url')
     const customer = await fetch(`${origin}/auth/customer/emailpass/register`, {method:'POST',
       headers:{'content-type':'application/json'}, body:JSON.stringify({email:customerEmail,password})})
     assert.equal(customer.status, 200)
     const customerToken = (await customer.json()).token
     assert.ok(customerToken)
-    const publishableKey = store.MEDUSA_PUBLISHABLE_KEY ??
-      (await db.query("select token from api_key where type='publishable' and deleted_at is null limit 1")).rows[0]?.token
-    assert.ok(publishableKey)
     const created = await fetch(`${origin}/store/customers`, {method:'POST',
       headers:{'content-type':'application/json', authorization:`Bearer ${customerToken}`, 'x-publishable-api-key':publishableKey},
       body:JSON.stringify({email:customerEmail, first_name:'Demo', last_name:'Customer'})})
@@ -57,7 +73,9 @@ test('supplier import Admin routes require a user and return bounded sanitized a
     assert.equal(await count(), before, 'rejected principals create no audit or commerce writes')
     const email = `operator-${suffix}@example.test`
     const token = await createOperator(db, origin, email, password)
-    assert.equal((await request('',{token,payload:body})).status, 403, 'an authenticated Admin has no grant by default')
+    const unbound = await request('',{token,payload:body})
+    assert.equal(unbound.status, 403, 'an authenticated Admin has no grant by default')
+    assert.equal(unbound.headers.get('cache-control'), 'private, no-store')
     assert.equal(await count(), before)
     const one = async (sql, values = []) => (await db.query(sql, values)).rows[0].id
     const ownerId = await one('select id from "user" where email=$1 and deleted_at is null', [email])
@@ -86,6 +104,7 @@ test('supplier import Admin routes require a user and return bounded sanitized a
     const foreignDetail = await request(`/${foreignRun}`,{token})
     const unknownDetail = await request('/sirun_missing',{token})
     assert.equal(foreignDetail.status, 404)
+    assert.equal(foreignDetail.headers.get('cache-control'), 'private, no-store')
     assert.deepEqual(await foreignDetail.json(), await unknownDetail.json())
     assert.equal((await request('',{token,payload:{...body,supplierId:foreign}})).status, 404)
     const secretKey = await fetch(`${origin}/admin/api-keys`, {method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json'},
@@ -109,19 +128,36 @@ test('supplier import Admin routes require a user and return bounded sanitized a
       await db.query('drop trigger if exists mq202_http_failure on supplier_import_run')
       await db.query('drop function if exists mq202_http_failure()')
     }
-    const accepted = await request('',{headers:{cookie,origin},payload:body})
+    const imported = {...body, csv:`${body.csv}POUCH-NATURAL,MQ-SUPPLIER-POUCH,6,${new Date().toISOString()}\n`}
+    const accepted = await request('',{headers:{cookie,origin},payload:imported})
     assert.equal(accepted.status, 200)
     assert.equal(accepted.headers.get('cache-control'), 'private, no-store')
     const result = await accepted.json()
     assert.equal(result.run.status, 'succeeded')
-    assert.equal(result.run.rowCount, 0)
+    assert.equal(result.run.rowCount, 1)
     assert.doesNotMatch(JSON.stringify(result), /external_sku|idempotencyKey|payload_hash|supplier_id/)
     const fetched = await request(`/${result.run.id}`,{token})
     assert.equal(fetched.status, 200)
     assert.deepEqual(await fetched.json(), result)
+    const overview = await fetch(`${origin}/admin/supplier/overview`, {headers:{authorization:`Bearer ${token}`}})
+    assert.equal(overview.status, 200)
+    const overviewData = await overview.json()
+    assert.ok(overviewData.imports.some(run => run.id === result.run.id))
+    assert.ok(!overviewData.imports.some(run => run.id === foreignRun))
+    assert.equal(overviewData.sources[0].freshness.reason, 'FRESH')
+    assert.deepEqual(overviewData.requests, [])
+    assert.equal(overviewData.proofAvailable, false)
+    await db.query("update supplier_import_run set error_code='MQ204_PRIVATE_AUDIT_SENTINEL' where id=$1", [result.run.id])
+    try {
+      const privateRun = await request(`/${result.run.id}`,{token})
+      assert.equal((await privateRun.json()).run.error.code, 'IMPORT_FAILED')
+    } finally {
+      await db.query('update supplier_import_run set error_code=null where id=$1', [result.run.id])
+    }
+    assert.doesNotMatch(JSON.stringify(overviewData), /private-sentinel|payload_hash|external_sku/)
     assert.ok([401,403].includes((await request(`/${result.run.id}`,{token:customerBearer})).status))
-    assert.equal((await request('',{token,payload:body})).status, 200)
-    assert.equal((await request('',{token,payload:{...body,csv:body.csv+'\n'}})).status, 409)
+    assert.equal((await request('',{token,payload:imported})).status, 200)
+    assert.equal((await request('',{token,payload:body})).status, 409)
     const sentinel = 'MQ202_PRIVATE_CSV_SENTINEL'
     const rejected = await request('',{token,payload:{...body,idempotencyKey:`bad-${suffix}`,
       csv:`${body.csv}${sentinel},UNAPPROVED,5,2026-01-01T00:00:00Z\n`}})
@@ -150,7 +186,7 @@ test('supplier import Admin routes require a user and return bounded sanitized a
         'CSV values and database errors stay out of backend output')
     }
   } finally {
-    rmSync(bindingFile,{force:true})
+    removeBinding()
     await db.end()
   }
 })

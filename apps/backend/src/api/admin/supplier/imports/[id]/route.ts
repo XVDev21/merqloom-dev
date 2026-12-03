@@ -2,6 +2,8 @@ import type { AuthenticatedMedusaRequest, MedusaResponse } from '@medusajs/frame
 import { database, importsForSuppliers, publicImportRun } from '../../../../../modules/supplier/import-audit'
 import { identifier, supplierGrant } from '../../access'
 
+export const AUTHENTICATE = false
+
 export async function GET(req:AuthenticatedMedusaRequest, res:MedusaResponse) {
   const grant = await supplierGrant(req, res, 'read')
   if (!grant) return

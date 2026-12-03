@@ -10,7 +10,7 @@ import { supplierRoutingProofEnabled } from '../modules/supplier/routing-proof-t
 import { withProofOwnership } from '../modules/supplier/proof-ownership'
 import { MedusaError } from '@medusajs/framework/utils'
 
-export const supplierImportInput = z.object({
+const supplierImportInput = z.object({
   supplierId:z.string().trim().min(1).max(128),
   idempotencyKey:z.string().trim().min(1).max(128),
   csv:z.string().max(512 * 1024),
@@ -43,10 +43,12 @@ const applySupplierImportWorkflow = createWorkflow('apply-supplier-import', (inp
 })
 
 // The CSV remains outside workflow state and audit storage; only its digest is retained.
-export async function startSupplierImport(container:MedusaContainer, input:unknown, locationId?:string):Promise<ImportResponse> {
+export async function startSupplierImport(container:MedusaContainer, input:unknown, allowedSources?:ReadonlyMap<string, string>):Promise<ImportResponse> {
   const parsed = supplierImportInput.safeParse(input)
   if (!parsed.success) return {httpStatus:400, error:{code:'INVALID_ENVELOPE'}}
   const {supplierId, idempotencyKey} = parsed.data
+  const locationId = allowedSources?.get(supplierId)
+  if (allowedSources && !locationId) return {httpStatus:404, error:{code:'SUPPLIER_NOT_FOUND'}}
   const db = database(container)
   const supplier = await db('supplier').where({id:supplierId, code:'fictional-north'}).whereNull('deleted_at').first('id')
   if (!supplier) return {httpStatus:400, error:{code:'SUPPLIER_UNAVAILABLE'}}

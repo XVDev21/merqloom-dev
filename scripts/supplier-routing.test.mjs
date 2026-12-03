@@ -6,6 +6,8 @@ import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
+import { createOperator } from './native-admin-test-helper.mjs'
+import { disposableOwnerFile } from './supplier-test-owner.mjs'
 
 process.env.TS_NODE_PROJECT = new URL('../apps/backend/tsconfig.json', import.meta.url).pathname
 const backendRequire = createRequire(new URL('../apps/backend/package.json', import.meta.url))
@@ -395,6 +397,97 @@ async function verifyDispatch(db, { t, one, firstOrder, firstReceipt, secondOrde
       await shiftPayments(blocked, -1)
     }
   })
+
+  if (process.env.MERQLOOM_SUPPLIER_MERCHANT_RETRY_PROOF === 'true') {
+    await t.test('merchant retry queues one audited action and preserves the native allocation', async () => {
+      const order = await newOrder()
+      dispatch(order, 'pending', 'transient')
+      const [before] = await journal(order)
+      const origin = process.env.MQ203A_PROOF_ORIGIN
+      const {set:setOwner, remove:removeOwner} = disposableOwnerFile('mq204-proof-owner.json')
+      const email = 'mq204-owner@example.test'
+      const user = await createOperator(db, origin, email, 'mq204-disposable-synthetic-password')
+      const binding = {
+        ownerId:(await one('select id from "user" where email=$1', [email])).id,
+        storeId:(await one('select id from store where deleted_at is null')).id,
+        adminOrigin:origin,
+        channelIds:[(await one('select sales_channel_id from "order" where id=$1', [order])).sales_channel_id],
+        sources:[await one(`select supplier_id as "supplierId", payload->>'locationId' as "locationId"
+          from supplier_proof_dispatch where order_id=$1`, [order])],
+        permissions:['read','retry'],
+      }
+      const detail = id => send('', `/admin/supplier/requests/${id}`, undefined, user)
+      const retry = (id, idempotencyKey, token = user) => send('', `/admin/supplier/requests/${id}/retry`, {idempotencyKey}, token)
+      const due = () => db.query('update supplier_proof_dispatch set next_attempt_at=clock_timestamp() where order_id=$1', [order])
+      const audit = () => db.query('select actor_id, attempt, reason, outcome from supplier_proof_merchant_retry where request_key=$1', [before.request_key]).then(r => r.rows)
+      setOwner(binding)
+      try {
+        assert.equal((await retry(order, 'merchant-1', '')).status, 401)
+        await db.query("update supplier_proof_dispatch set next_attempt_at=clock_timestamp()+interval '30 seconds' where order_id=$1", [order])
+        assert.equal((await retry(order, 'merchant-1')).status, 409, 'cooldown gates retry')
+        await due()
+        setOwner({...binding, permissions:['read']})
+        assert.equal((await retry(order, 'merchant-1')).status, 403)
+        setOwner({...binding, channelIds:['sc_foreign']})
+        const unknown = await detail('order_unknown')
+        assert.equal(unknown.status, 404)
+        assert.deepEqual(await detail(order), unknown, 'foreign orders match unknown orders')
+        assert.equal((await retry(order, 'merchant-1')).status, 404)
+        const foreignList = await send('', '/admin/supplier/overview', undefined, user)
+        assert.deepEqual(foreignList.data.requests, [])
+        setOwner(binding)
+        await db.query(`insert into order_cart (id,order_id,cart_id)
+          select gen_random_uuid()::text,$2,cart_id from order_cart where order_id=$1 and deleted_at is null`, [order, secondOrder])
+        try {
+          assert.deepEqual(await detail(order), unknown, 'a reverse link to a second order makes ownership ambiguous')
+          assert.equal((await retry(order, 'merchant-1')).status, 404)
+        } finally {
+          await db.query(`delete from order_cart where order_id=$2 and cart_id in
+            (select cart_id from order_cart where order_id=$1 and deleted_at is null)`, [order, secondOrder])
+        }
+        await db.query('update supplier_proof_dispatch set fulfillment_id=null where order_id=$1', [order])
+        try {
+          const response = await detail(order)
+          assert.equal(response.status, 200)
+          assert.equal(response.data.request.status, 'reconcile')
+          assert.equal((await retry(order, 'merchant-1')).status, 409)
+        } finally {
+          await db.query('update supplier_proof_dispatch set fulfillment_id=$2 where order_id=$1', [order, before.fulfillment_id])
+        }
+        await staleObservation(async () => assert.equal((await retry(order, 'merchant-1')).status, 409))
+        await db.query("update supplier_proof_dispatch set lease_token=gen_random_uuid(), lease_until=clock_timestamp()-interval '1 second' where order_id=$1", [order])
+        try {
+          assert.equal((await retry(order, 'merchant-1')).status, 409, 'an expired lease still requires worker reconciliation')
+        } finally {
+          await db.query('update supplier_proof_dispatch set lease_token=null, lease_until=null where order_id=$1', [order])
+        }
+        await db.query("update supplier_proof_dispatch set payload=payload || '{\"private\":\"MQ204_PRIVATE_PAYLOAD_SENTINEL\"}' where order_id=$1", [order])
+        const scoped = await detail(order)
+        assert.equal(scoped.status, 200)
+        assert.equal(scoped.data.request.canRetry, true)
+        assert.doesNotMatch(JSON.stringify(scoped), /MQ204_PRIVATE|lease|digest|reservation|cartId|requestKey|receipt_reference/)
+        const outcomes = await Promise.all([retry(order, 'merchant-1'), retry(order, 'merchant-1'), retry(order, 'merchant-2')])
+        assert.ok(outcomes.some(result => result.status === 202))
+        assert.ok(outcomes.every(result => [202,409].includes(result.status)))
+        const winningKey = outcomes[0].status === 202 || outcomes[1].status === 202 ? 'merchant-1' : 'merchant-2'
+        assert.equal((await retry(order, winningKey)).status, 202, 'replays return the committed action')
+        assert.deepEqual(await audit(), [{actor_id:binding.ownerId, attempt:1, reason:'TRANSIENT_TRANSPORT', outcome:'queued'}])
+        assert.deepEqual(await supplierAttempts(before.request_key).then(items => items.map(row => row.outcome)), ['retryable'])
+        assert.equal((await detail(order)).data.request.status, 'retry_queued')
+        for (let tick = 0; tick < 4 && (await journal(order))[0].status !== 'accepted'; tick++) {
+          fixture('dispatch-scan')
+        }
+        const [after] = await journal(order)
+        assert.equal(after.fulfillment_id, before.fulfillment_id)
+        assert.equal(after.attempts, 2)
+        assert.equal(after.status, 'accepted')
+        assert.equal((await retry(order, 'merchant-new')).status, 409)
+        await assertNative(order, after.fulfillment_id)
+      } finally {
+        removeOwner()
+      }
+    })
+  }
 }
 
 test('native supplier routing preserves the direct channel and rejects unsafe cart mutations', { timeout: 420000 }, async t => {
