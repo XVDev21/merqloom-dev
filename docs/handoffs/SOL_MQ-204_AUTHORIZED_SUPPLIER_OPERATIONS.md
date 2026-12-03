@@ -1,6 +1,6 @@
 # MQ-204 · Authorized supplier operations
 
-**Proposed for Astra’s review. Implementation is gated.** Baseline main `9054aaca95ebc5e24cf8b9ef4d1b7bd7542581d6` accepted [PR #36](https://github.com/XVDev21/merqloom-dev/pull/36) as a disposable mock dispatch proof. The [recorded evidence](../verification/MQ-203B-DISPATCH.md) supports this proposal. Use the [approved merchant pilot](../design/merchant-pilot/PRODUCT_DIRECTION.md) and [native transaction contract](../decisions/ADR-007-supplier-routing-proof.md#dispatch-and-recovery-contract).
+**Released to Sol by Astra.** Start from main `0b2afb4b027e3d907e1f6e8af501e74c49142a87` on `feat/MQ-204-authorized-supplier-operations`. [Astra release](https://github.com/XVDev21/merqloom-dev/pull/37#issuecomment-7369395422) · [Disposable dispatch evidence](../verification/MQ-203B-DISPATCH.md) · [Approved merchant pilot](../design/merchant-pilot/PRODUCT_DIRECTION.md) · [Native transaction contract](../decisions/ADR-007-supplier-routing-proof.md#dispatch-and-recovery-contract)
 
 ## Product scope
 
@@ -40,9 +40,9 @@ A permitted retry queues reconciliation of an existing request with a recorded r
 
 Accept a bounded idempotency key for the merchant action. Commit the request to reconcile and its audit entry together. Audit the authorized actor, owned request, server time, allowlisted reason and outcome. Record an actual provider attempt only through the existing dispatcher. Replayed and concurrent clicks must produce one effective action. Return queued or reconciled status only after its durable write succeeds. Keep the action disabled outside the verified disposable environment until separately authorized.
 
-## Proposed implementation handoff
+## Implementation handoff
 
-After Astra approves this contract and releases the task, start from the verified main commit that contains the approved handoff. Sol implements on one shared-checkout branch and leaves the PR open for Astra. Apply permission and ownership checks first, then add the scoped queries and Admin route, then wire the narrowly authorized retry into the existing mock reconciliation path. Preserve native Medusa authority and reuse the MQ-202 audit projection. Keep fixture data unpublished. Any schema or runtime promotion beyond the approved disposable scope requires a separate decision.
+Sol implements on one shared-checkout branch and leaves the PR open for Astra. Apply permission and ownership checks first, then add the scoped queries and Admin route, then wire the authorized retry into mock reconciliation. Preserve native Medusa authority and reuse the MQ-202 audit projection. Keep fixture data unpublished. Any schema or runtime promotion beyond the approved disposable scope requires a separate decision.
 
 Run the following acceptance checks with hosted or unpublished disposable services and synthetic identities.
 

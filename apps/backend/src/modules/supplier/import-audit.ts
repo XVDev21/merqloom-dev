@@ -22,6 +22,8 @@ export type PublicImportRun = {
 export const database = (container: MedusaContainer) => container.resolve<Database>(ContainerRegistrationKeys.PG_CONNECTION)
 export const getImportRun = (db:Database, id:string):Promise<ImportRun | undefined> =>
   db<ImportRun>('supplier_import_run').where({id}).whereNull('deleted_at').first()
+export const importsForSuppliers = (db:Database, supplierIds:string[]) =>
+  db<ImportRun>('supplier_import_run').whereIn('supplier_id', supplierIds).whereNull('deleted_at')
 export function publicImportRun(run:ImportRun):PublicImportRun {
   return { id:run.id, status:run.status, rowCount:run.row_count, appliedCount:run.applied_count,
     startedAt:new Date(run.created_at).toISOString(), completedAt:run.completed_at ? new Date(run.completed_at).toISOString() : null,

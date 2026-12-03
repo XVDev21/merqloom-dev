@@ -64,7 +64,7 @@ Owner Sol. Reviewer Astra. Gate M2. MQ-203a routing, interrupted replay and dura
 
 ## MQ-204: Authorized supplier Admin extension
 
-Owner Sol. Reviewer Astra. Gate M2. Status PLANNED. The [merchant authorization contract and execution handoff](../handoffs/SOL_MQ-204_AUTHORIZED_SUPPLIER_OPERATIONS.md) are proposed for Astra’s review. Implementation awaits an accepted owner-binding decision and a separate release.
+Owner Sol. Reviewer Astra. Gate M2. [Released contract and handoff](../handoffs/SOL_MQ-204_AUTHORIZED_SUPPLIER_OPERATIONS.md). Status IN_PROGRESS from main `0b2afb4` on `feat/MQ-204-authorized-supplier-operations`.
 
 ## MQ-205: Supplier E2E and direct regression gate
 

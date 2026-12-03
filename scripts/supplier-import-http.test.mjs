@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import { parseEnv } from 'node:util'
@@ -8,20 +8,27 @@ import { createOperator } from './native-admin-test-helper.mjs'
 
 const require = createRequire(new URL('../apps/storefront/package.json', import.meta.url))
 const {Client} = require('pg')
-const backend = parseEnv(readFileSync('apps/backend/.env','utf8'))
-const store = parseEnv(readFileSync('apps/storefront/.env.local','utf8'))
-const origin = store.MEDUSA_BACKEND_URL
+const databaseUrl = process.env.DATABASE_URL ?? parseEnv(readFileSync('apps/backend/.env','utf8')).DATABASE_URL
+const store = process.env.MQ204_TEST_ORIGIN ? {} : parseEnv(readFileSync('apps/storefront/.env.local','utf8'))
+const origin = process.env.MQ204_TEST_ORIGIN ?? store.MEDUSA_BACKEND_URL
+const bindingFile = process.env.MERQLOOM_SUPPLIER_OWNER_FILE
+
+function setBinding(binding) {
+  writeFileSync(`${bindingFile}.next`, JSON.stringify(binding), { mode:0o600 })
+  renameSync(`${bindingFile}.next`, bindingFile)
+}
 
 test('supplier import Admin routes require a user and return bounded sanitized audit', {timeout:120000}, async () => {
-  const suffix = randomBytes(6).toString('hex'), db = new Client({connectionString:backend.DATABASE_URL})
+  assert.ok(bindingFile, 'set a private owner file in the disposable test environment')
+  const suffix = randomBytes(6).toString('hex'), db = new Client({connectionString:databaseUrl})
   await db.connect()
   try {
     const supplier = await db.query("select id from supplier where code='fictional-north' and deleted_at is null")
     assert.equal(supplier.rows.length, 1)
     const supplierId = supplier.rows[0].id
     const body = {supplierId, idempotencyKey:`http-${suffix}`, csv:'external_sku,variant_sku,quantity,observed_at\n'}
-    const request = (path, {token, payload, raw} = {}) => fetch(`${origin}/admin/supplier/imports${path}`, {
-      method:payload || raw ? 'POST' : 'GET', headers:{'content-type':'application/json', ...(token && {authorization:`Bearer ${token}`})},
+    const request = (path, {token, payload, raw, headers} = {}) => fetch(`${origin}/admin/supplier/imports${path}`, {
+      method:payload || raw ? 'POST' : 'GET', headers:{'content-type':'application/json', ...(token && {authorization:`Bearer ${token}`}), ...headers},
       ...((payload || raw) && {body:raw ?? JSON.stringify(payload)}),
     })
     const count = async () => (await db.query('select count(*)::int as n from supplier_import_run')).rows[0].n
@@ -34,8 +41,11 @@ test('supplier import Admin routes require a user and return bounded sanitized a
     assert.equal(customer.status, 200)
     const customerToken = (await customer.json()).token
     assert.ok(customerToken)
+    const publishableKey = store.MEDUSA_PUBLISHABLE_KEY ??
+      (await db.query("select token from api_key where type='publishable' and deleted_at is null limit 1")).rows[0]?.token
+    assert.ok(publishableKey)
     const created = await fetch(`${origin}/store/customers`, {method:'POST',
-      headers:{'content-type':'application/json', authorization:`Bearer ${customerToken}`, 'x-publishable-api-key':store.MEDUSA_PUBLISHABLE_KEY},
+      headers:{'content-type':'application/json', authorization:`Bearer ${customerToken}`, 'x-publishable-api-key':publishableKey},
       body:JSON.stringify({email:customerEmail, first_name:'Demo', last_name:'Customer'})})
     assert.equal(created.status, 200)
     const login = await fetch(`${origin}/auth/customer/emailpass`, {method:'POST', headers:{'content-type':'application/json'},
@@ -45,7 +55,46 @@ test('supplier import Admin routes require a user and return bounded sanitized a
     assert.ok([401,403].includes((await request('',{token:customerBearer,payload:body})).status))
     assert.ok([401,403].includes((await request('/sirun_missing',{token:customerBearer})).status))
     assert.equal(await count(), before, 'rejected principals create no audit or commerce writes')
-    const token = await createOperator(db, origin, `operator-${suffix}@example.test`, password)
+    const email = `operator-${suffix}@example.test`
+    const token = await createOperator(db, origin, email, password)
+    assert.equal((await request('',{token,payload:body})).status, 403, 'an authenticated Admin has no grant by default')
+    assert.equal(await count(), before)
+    const one = async (sql, values = []) => (await db.query(sql, values)).rows[0].id
+    const ownerId = await one('select id from "user" where email=$1 and deleted_at is null', [email])
+    const binding = { ownerId, adminOrigin:origin,
+      storeId:await one('select id from store where deleted_at is null'),
+      channelIds:[await one('select id from sales_channel where deleted_at is null order by id limit 1')],
+      sources:[{supplierId, locationId:await one("select id from stock_location where name='Fictional North supplier stock' and deleted_at is null")}],
+      permissions:['read','import'],
+    }
+    setBinding({...binding, storeId:'store_unbound'})
+    assert.equal((await request('/sirun_missing',{token})).status, 403)
+    setBinding({...binding, permissions:['read']})
+    const session = await fetch(`${origin}/auth/session`, {method:'POST',headers:{authorization:`Bearer ${token}`}})
+    assert.ok(session.ok)
+    const cookie = session.headers.get('set-cookie')?.split(';')[0]
+    assert.ok(cookie)
+    assert.equal((await request('/sirun_missing',{headers:{cookie}})).status, 404)
+    assert.equal((await request('',{headers:{cookie,origin},payload:body})).status, 403)
+    assert.equal(await count(), before)
+    setBinding(binding)
+    assert.equal((await request('',{headers:{cookie,origin:'https://foreign.example.test'},payload:body})).status, 403)
+    const foreign = await one("insert into supplier (id,code,name) values ($1,$2,'Private foreign supplier') returning id",
+      [`sup_foreign${suffix}`,`foreign-${suffix}`])
+    const foreignRun = await one("insert into supplier_import_run (id,supplier_id,idempotency_key,payload_hash,status) values ($1,$2,'foreign','private-sentinel','succeeded') returning id",
+      [`sirun_foreign${suffix}`,foreign])
+    const foreignDetail = await request(`/${foreignRun}`,{token})
+    const unknownDetail = await request('/sirun_missing',{token})
+    assert.equal(foreignDetail.status, 404)
+    assert.deepEqual(await foreignDetail.json(), await unknownDetail.json())
+    assert.equal((await request('',{token,payload:{...body,supplierId:foreign}})).status, 404)
+    const secretKey = await fetch(`${origin}/admin/api-keys`, {method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json'},
+      body:JSON.stringify({title:`Disposable key ${suffix}`,type:'secret'})})
+    assert.equal(secretKey.status, 200)
+    const key = (await secretKey.json()).api_key.token
+    assert.ok(key)
+    const authorization = `Basic ${Buffer.from(`${key}:`).toString('base64')}`
+    assert.ok([401,403].includes((await request('/sirun_missing',{headers:{authorization}})).status))
     const invalidJson = await request('',{token,raw:'MQ202_PRIVATE_MALFORMED_JSON_SENTINEL'})
     assert.equal(invalidJson.status, 400)
     assert.doesNotMatch(await invalidJson.text(), /MQ202_PRIVATE_MALFORMED_JSON_SENTINEL/)
@@ -60,8 +109,9 @@ test('supplier import Admin routes require a user and return bounded sanitized a
       await db.query('drop trigger if exists mq202_http_failure on supplier_import_run')
       await db.query('drop function if exists mq202_http_failure()')
     }
-    const accepted = await request('',{token,payload:body})
+    const accepted = await request('',{headers:{cookie,origin},payload:body})
     assert.equal(accepted.status, 200)
+    assert.equal(accepted.headers.get('cache-control'), 'private, no-store')
     const result = await accepted.json()
     assert.equal(result.run.status, 'succeeded')
     assert.equal(result.run.rowCount, 0)
@@ -82,7 +132,9 @@ test('supplier import Admin routes require a user and return bounded sanitized a
     assert.equal((await large.json()).run.error.code, 'FILE_TOO_LARGE')
     const oversized = await request('',{token,raw:JSON.stringify({...body,csv:'a'.repeat(512*1024)})})
     assert.equal(oversized.status, 413)
-    const storeHeaders = {'x-publishable-api-key':store.MEDUSA_PUBLISHABLE_KEY}
+    setBinding({...binding, permissions:[]})
+    assert.equal((await request('',{headers:{cookie,origin},payload:body})).status, 403, 'revocation affects the current session')
+    const storeHeaders = {'x-publishable-api-key':publishableKey}
     const supplierStock = await db.query("select il.stocked_quantity from inventory_level il join stock_location sl on sl.id=il.location_id where sl.name='Fictional North supplier stock' and il.deleted_at is null")
     assert.equal(supplierStock.rows.length, 1)
     assert.equal(Number(supplierStock.rows[0].stocked_quantity), 6, 'workflow fixture populated only the isolated supplier location')
@@ -97,5 +149,8 @@ test('supplier import Admin routes require a user and return bounded sanitized a
       assert.doesNotMatch(readFileSync(process.env.MQ202_BACKEND_LOG,'utf8'), /MQ202_PRIVATE_(CSV|DATABASE|MALFORMED_JSON)_SENTINEL/,
         'CSV values and database errors stay out of backend output')
     }
-  } finally { await db.end() }
+  } finally {
+    rmSync(bindingFile,{force:true})
+    await db.end()
+  }
 })

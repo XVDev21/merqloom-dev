@@ -31,6 +31,8 @@ jobs:
           pnpm build
       - name: Exercise production services
         run: |
+          export MERQLOOM_SUPPLIER_OWNER_FILE="$RUNNER_TEMP/mq204-owner.json"
+          export MQ202_BACKEND_LOG="$RUNNER_TEMP/backend.log"
           pnpm --dir apps/backend start > "$RUNNER_TEMP/backend.log" 2>&1 &
           pnpm --dir apps/storefront start > "$RUNNER_TEMP/store.log" 2>&1 &
           curl --retry 30 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:19000/health
