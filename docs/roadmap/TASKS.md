@@ -64,11 +64,11 @@ Owner Sol. Reviewer Astra. Gate M2. MQ-203a routing, interrupted replay and dura
 
 ## MQ-204: Authorized supplier Admin extension
 
-Owner Sol. Reviewer Astra. Gate M2. Status IN_REVIEW from main `0b2afb4` on `feat/MQ-204-authorized-supplier-operations`. [Released handoff](../handoffs/SOL_MQ-204_AUTHORIZED_SUPPLIER_OPERATIONS.md) · [Verification](../verification/MQ-204.md)
+Owner Sol. Reviewer Astra. Gate M2. Status ACCEPTED. Astra accepted `fb3add7` and merged [PR #38](https://github.com/XVDev21/merqloom-dev/pull/38) at `82c7c5c`. Scope covers owner authorization and disposable retry verification. [Released handoff](../handoffs/SOL_MQ-204_AUTHORIZED_SUPPLIER_OPERATIONS.md) · [Verification](../verification/MQ-204.md)
 
 ## MQ-205: Supplier E2E and direct regression gate
 
-Acceptance: Astra. Verification: Sol. Dependencies: MQ-201 through MQ-204. Gate: M2. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none.
+Acceptance belongs to Astra. Sol submitted disposable verification from main `82c7c5c`. Status IN_REVIEW with M2 pending. The same-order supplier proof passed through the native API and authorized merchant UI. Buyer supplier checkout and buyer-safe postpurchase access remain gates. [Evidence and proposed remediation](../verification/MQ-205.md)
 
 ## MQ-301: Accessibility/security/regression/CI
 
