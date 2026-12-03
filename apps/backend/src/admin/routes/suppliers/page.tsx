@@ -126,7 +126,7 @@ function ImportForm({source, refresh}: {source:Overview['sources'][number]; refr
 }
 
 function RequestDetail({id, refresh}: {id:string; refresh:()=> void}) {
-  const retryKey = useRef<string | null>(null)
+  const retryAction = useRef<{key:string; attempt:number} | null>(null)
   const working = useRef(false)
   const path = `requests/${encodeURIComponent(id)}`
   const detail = useQuery({
@@ -134,8 +134,7 @@ function RequestDetail({id, refresh}: {id:string; refresh:()=> void}) {
     gcTime:0, retry:false,
   })
   const retry = useMutation({
-    mutationFn:({key}:{key:string; attempt:number}) => call(`${path}/retry`, send({idempotencyKey:key})),
-    onSuccess:() => { retryKey.current = null },
+    mutationFn:({key, attempt}:{key:string; attempt:number}) => call(`${path}/retry`, send({idempotencyKey:key, attempt})),
     onSettled:() => {
       working.current = false
       void detail.refetch()
@@ -161,9 +160,11 @@ function RequestDetail({id, refresh}: {id:string; refresh:()=> void}) {
       {(request.canRetry || retry.isPending) && <Button size="small" aria-disabled={retry.isPending || detail.isFetching}
         onClick={() => {
           if (working.current || detail.isFetching || !request.canRetry) return
-          retryKey.current ??= crypto.randomUUID()
+          if (retryAction.current?.attempt !== request.attempts) {
+            retryAction.current = {key:crypto.randomUUID(), attempt:request.attempts}
+          }
           working.current = true
-          retry.mutate({key:retryKey.current, attempt:request.attempts})
+          retry.mutate(retryAction.current)
         }}>Queue retry</Button>}
     </div>
     {retry.isPending && <Text role="status">Queueing retry…</Text>}
