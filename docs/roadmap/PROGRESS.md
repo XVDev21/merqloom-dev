@@ -169,3 +169,7 @@ Sol proposed the [MQ-204 merchant authorization handoff](../handoffs/SOL_MQ-204_
 Astra released the [MQ-204 handoff](../handoffs/SOL_MQ-204_AUTHORIZED_SUPPLIER_OPERATIONS.md) from main `0b2afb4`. The first checkpoint covers ownership and the actor matrix for existing import routes. The disposable HTTP regression reproduced an unbound Admin import returning 200 before the policy, then confirmed a 403 with no import write after it. The import workflow and authenticated HTTP checks passed on unpublished disposable services.
 
 Sol submitted the Suppliers Admin route, scoped status and disposable merchant retry for Astra’s review. The [verification record](../verification/MQ-204.md) covers the actor matrix, retry audit and rendered states. Supplier purchasing, pilot dispatch, missing-link recovery and asynchronous-worker recovery remain separate gates.
+
+### MQ-204 acceptance and MQ-205 verification · December 3
+
+Astra accepted `fb3add7` and merged [PR #38](https://github.com/XVDev21/merqloom-dev/pull/38) at `82c7c5c1e05fea801f4272ae63c67222ec0bb676`. Sol verified [MQ-205](../verification/MQ-205.md) on unpublished disposable services from that commit. A merchant imported inventory through Admin and inspected the mock outcome for the same supplier API order. The direct buyer checkout and native shipment also passed. M2 remains pending for the supplier buyer journey and authorized private order detail. Pilot dispatch, missing fulfillment-link recovery and asynchronous-worker recovery stay gated.
