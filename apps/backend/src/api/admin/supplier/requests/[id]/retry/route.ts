@@ -1,6 +1,6 @@
 import type { AuthenticatedMedusaRequest, MedusaResponse } from '@medusajs/framework/http'
 import { z } from '@medusajs/framework/zod'
-import { database } from '../../../../../../modules/supplier/import-audit'
+import { database, type Database } from '../../../../../../modules/supplier/import-audit'
 import { dispatchGate, isBlockedDispatch, maxDispatchAttempts, merchantRetries } from '../../../../../../modules/supplier/proof-dispatch'
 import { dispatchRequests } from '../../../../../../modules/supplier/proof-dispatch-allocation'
 import { operationConflict } from '../../../../../../modules/supplier/proof-ownership'
@@ -24,19 +24,23 @@ export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse)
   const {idempotencyKey, attempt} = data.data
   const request = await merchantProofAvailable(db) && await scopedRequests(db, grant).where('r.order_id', id.data).first()
   if (!request) { res.status(404).json({error:{code:'REQUEST_NOT_FOUND'}}); return }
+  const key = {actor_id:grant.ownerId, idempotency_key:idempotencyKey}
 
+  async function hasReceipt(connection: Database, requestKey: string) {
+    const replay = await connection(merchantRetries).where(key).first('request_key', 'attempt')
+    if (!replay) return false
+    if (replay.request_key !== requestKey || replay.attempt !== attempt) throw operationConflict()
+    return true
+  }
   try {
-    const queued = await dispatchGate(req.scope, request, async gate => {
+    // The committed audit row is immutable. A scoped replay only reads its
+    // receipt and can succeed while the supplier gate is occupied.
+    const queued = await hasReceipt(db, request.request_key) || await dispatchGate(req.scope, request, async gate => {
       const currentGrant = await supplierGrant(req, res, 'retry', gate)
       if (!currentGrant) return false
       const current = await scopedRequests(gate, currentGrant).where('r.order_id', id.data).forUpdate('r').first()
       if (!current) { res.status(404).json({error:{code:'REQUEST_NOT_FOUND'}}); return false }
-      const key = {actor_id:currentGrant.ownerId, idempotency_key:idempotencyKey}
-      const replay = await gate(merchantRetries).where(key).first('request_key', 'attempt')
-      if (replay) {
-        if (replay.request_key !== current.request_key || replay.attempt !== attempt) throw operationConflict()
-        return true
-      }
+      if (await hasReceipt(gate, current.request_key)) return true
       if (current.attempts !== attempt || !await canRetryRequest(req.scope, gate, current)) throw operationConflict()
       const added = await gate(merchantRetries).insert({...key, request_key:current.request_key, attempt,
         reason:'TRANSIENT_TRANSPORT', outcome:'queued'}).onConflict().ignore().returning('request_key')

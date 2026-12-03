@@ -399,7 +399,7 @@ async function verifyDispatch(db, { t, one, firstOrder, firstReceipt, secondOrde
   })
 
   if (process.env.MERQLOOM_SUPPLIER_MERCHANT_RETRY_PROOF === 'true') {
-    await t.test('merchant retry queues one audited action and preserves the native allocation', async () => {
+    await t.test('merchant retry audits one action per attempt and preserves the native allocation', async () => {
       const order = await newOrder()
       dispatch(order, 'pending', 'transient')
       const [before] = await journal(order)
@@ -469,9 +469,15 @@ async function verifyDispatch(db, { t, one, firstOrder, firstReceipt, secondOrde
         const lost = await loseWriteResponse(() => retry(order, 'merchant-1'))
         assert.equal(lost.status, 202)
         assert.equal(lost.data.attempt, 1)
-        const duplicates = await Promise.all([retry(order, 'merchant-1'), retry(order, 'merchant-1'), retry(order, 'different')])
-        assert.ok(duplicates.some(result => result.status === 202))
-        assert.ok(duplicates.every(result => [202,409].includes(result.status)))
+        await db.query('begin')
+        try {
+          await db.query('select pg_advisory_xact_lock(hashtext($1),hashtext($2))', ['supplier_proof_operation', binding.sources[0].supplierId])
+          const duplicates = await Promise.all([retry(order, 'merchant-1'), retry(order, 'merchant-1'), retry(order, 'different')])
+          assert.deepEqual(duplicates.slice(0, 2), [lost, lost], 'a committed receipt remains replayable during supplier contention')
+          assert.equal(duplicates[2].status, 409, 'a different key still needs the supplier gate')
+        } finally {
+          await db.query('rollback')
+        }
         const firstAudit = {actor_id:binding.ownerId, attempt:1, reason:'TRANSIENT_TRANSPORT', outcome:'queued'}
         assert.deepEqual(await audit(), [firstAudit])
         assert.deepEqual(await supplierAttempts(before.request_key).then(items => items.map(row => row.outcome)), ['retryable'])
@@ -486,8 +492,10 @@ async function verifyDispatch(db, { t, one, firstOrder, firstReceipt, secondOrde
         assert.equal((await retry(order, 'merchant-1', 2)).status, 409, 'the same key cannot authorize a changed intent')
         assert.equal((await retry(order, 'delayed', 1)).status, 409, 'a stale click cannot queue a later attempt')
         assert.deepEqual(await audit(), [firstAudit])
-        const second = await retry(order, 'merchant-2', 2)
-        assert.equal(second.status, 202)
+        const contenders = await Promise.all([retry(order, 'merchant-2', 2), retry(order, 'merchant-2', 2)])
+        assert.ok(contenders.every(result => [202,409].includes(result.status)))
+        const second = contenders.find(result => result.status === 202)
+        assert.ok(second, 'a current intent queues one action even when its deliveries race')
         assert.equal(second.data.attempt, 2)
         assert.deepEqual(await audit(), [firstAudit, {...firstAudit, attempt:2}])
         assert.equal((await journal(order))[0].attempts, 2, 'queueing does not count as an attempt')
