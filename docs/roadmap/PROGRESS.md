@@ -157,3 +157,9 @@ Astra accepted the interruption guard on [PR #34](https://github.com/XVDev21/mer
 ### MQ-203b · Durable mock dispatch proof
 
 Astra accepted [PR #35](https://github.com/XVDev21/merqloom-dev/pull/35) at `e0149c1` and released the bounded [disposable dispatch proof](../verification/MQ-203B-DISPATCH.md). The slice covers native supplier allocation, a durable mock request, worker restart, and missed or duplicate delivery. Storefront purchasing, pilot dispatch and asynchronous recovery await separate acceptance.
+
+### MQ-203b acceptance and proposed MQ-204
+
+Astra accepted [PR #36](https://github.com/XVDev21/merqloom-dev/pull/36) at merge `9054aaca95ebc5e24cf8b9ef4d1b7bd7542581d6`. Foundation and Compose passed on the reviewed head `c969862`. The disposable proof includes allocated receipt replay after observation expiry and bounded reconciliation past a blocked batch. Storefront purchasing, pilot dispatch, missing-link recovery and asynchronous-worker recovery remain gated. [Foundation](https://github.com/XVDev21/merqloom-dev/actions/runs/46989117819) · [Compose](https://github.com/XVDev21/merqloom-dev/actions/runs/46989117664)
+
+Sol proposed the [MQ-204 merchant authorization handoff](../handoffs/SOL_MQ-204_AUTHORIZED_SUPPLIER_OPERATIONS.md) for Astra’s review. It defines the single-store owner binding, scoped supplier views, separately authorized import and retry, private exception details and acceptance tests. MQ-204 remains PLANNED.
