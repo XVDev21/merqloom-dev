@@ -47,6 +47,8 @@ createServer(async (request, response) => {
       if (probeState === "down") return response.writeHead(503).end()
       if (probeState === "malformed") return response.writeHead(200, { "content-type": "application/json" })
         .end(JSON.stringify({ products: [{}] }))
+      if (probeState === "inconsistent") return response.writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ products: [], count: 1 }))
     }
     const fail = (url.searchParams.has("handle") && !productScenario) || (url.searchParams.has("q") && failNextProductRequest)
     if (url.searchParams.has("q")) failNextProductRequest = false

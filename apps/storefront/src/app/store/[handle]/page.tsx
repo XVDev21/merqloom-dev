@@ -13,11 +13,7 @@ import StoreState from "../store-state"
 import styles from "../store.module.css"
 import NavigationPending from "../navigation-pending"
 
-const readProduct = cache(async (handle: string) => {
-  const product = await getProduct(handle)
-  if (product !== undefined && product?.handle !== handle) throw new Error("Unexpected Store product lookup response")
-  return product
-})
+const readProduct = cache(getProduct)
 
 export async function generateMetadata({ params }: { params: Promise<{ handle: string }> }): Promise<Metadata> {
   const { handle } = await params

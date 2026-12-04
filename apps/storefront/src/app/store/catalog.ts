@@ -35,17 +35,19 @@ async function storeRequest<T>(resource: string, params: Record<string, string>,
   return response.json() as Promise<T>
 }
 
-export async function hasPublishedProduct(handle: string) {
-  const { products } = await storeRequest<{ products: Pick<Product, "handle">[] }>("products", {
-    handle,
-    fields: "handle",
-    limit: "1",
-  })
-  if (!Array.isArray(products) || products.length > 1 ||
-      (products.length === 1 && products[0]?.handle !== handle)) {
+async function lookupProduct<T extends Pick<Product, "handle">>(
+  params: Record<string, string>, key?: string,
+): Promise<T | undefined> {
+  const { products, count } = await storeRequest<{ products: T[]; count: number }>("products", params, key)
+  if (!Array.isArray(products) || count !== products.length || products.length > 1 ||
+      (products.length === 1 && products[0]?.handle !== params.handle)) {
     throw new Error("Unexpected Store product lookup response")
   }
-  return products.length === 1
+  return products[0]
+}
+
+export async function hasPublishedProduct(handle: string) {
+  return Boolean(await lookupProduct({ handle, fields: "handle", limit: "1" }))
 }
 
 export function readFilters(params: SearchParams): CatalogFilters {
@@ -110,10 +112,10 @@ export async function getProduct(handle: string) {
     region_id: region.id,
     limit: "1",
   }
-  const { products: [product] } = await storeRequest<{ products: Product[] }>("products", params)
+  const product = await lookupProduct<Product>(params)
   const proofKey = supplierProofKey()
   if (proofKey && product?.metadata?.source === 'supplier' && product.metadata.synthetic === true) {
-    const {products:[scoped]} = await storeRequest<{products:Product[]}>("products", params, proofKey)
+    const scoped = await lookupProduct<Product>(params, proofKey)
     if (scoped?.id === product.id) return scoped
   }
   return product
