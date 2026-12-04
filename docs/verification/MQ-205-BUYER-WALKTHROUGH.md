@@ -26,6 +26,10 @@ Stocked / reserved / available moved from `2 / 0 / 2` on import to `2 / 1 / 1` a
 
 Playwright CLI exercised 390 and 1440 CSS px widths, keyboard finish selection and placement, pending feedback bound to the request, reduced motion, a no-JavaScript status revisit and expired authorization. Visual review found low contrast on the receipt status link. The mint link measured 11.71:1 against the receipt panel after the correction and remained keyboard reachable. Shared captures mask private contact and order references.
 
+## Astra's cart review follow-up
+
+On `a89ddd5`, removing the last item left its original source on the session cart, so the other source still showed the separate-order notice. The [focused browser check](../../scripts/supplier-cart-switch-browser.js) reproduced both paths with rendered add and remove controls. After the fix, the other source still gets a separate-order notice while an item remains. Once the cart is empty, the next source creates a correctly scoped native cart and replaces the session binding after its first line succeeds. Both directions passed on new browser sessions. The disposable database had zero orders after the regression run.
+
 ## Disposable runtime and scope
 
 Use the [disposable integration procedure](../architecture/LOCAL_ENVIRONMENT.md#disposable-integration-verification) with the dedicated `mq203a_proof` database and an unpublished backend at `http://127.0.0.1:19001`. The backend uses the existing guarded routing, dispatch and merchant proof flags, verified owner binding, and controlled server worker mode. Start its disposable storefront in the same network namespace. Set `MERQLOOM_SUPPLIER_BUYER_PROOF=true`, `MERQLOOM_MQ203A_DISPOSABLE=yes`, that exact Medusa origin, the seed `MEDUSA_PUBLISHABLE_KEY` and a distinct `MERQLOOM_SUPPLIER_BUYER_KEY` minted by the proof topology. The signed direct workflow still requires the paired `MERQLOOM_CHECKOUT_SECRET`.

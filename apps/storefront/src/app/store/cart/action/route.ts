@@ -55,22 +55,32 @@ export async function POST(request: NextRequest) {
       const product = action === 'add' ? await getProduct(handle) : undefined
       const variant = product?.variants?.find(item => item.id === variantId)
       const supplier = isSupplierProofProduct(product)
+      let replaceEmptyCart = false
       if (action === 'add') {
         if (product?.handle !== handle || (!supplier && product?.metadata?.source !== 'direct') || !variant?.manage_inventory ||
           typeof variant.inventory_quantity !== 'number' || variant.inventory_quantity < quantity! || !variant.calculated_price) return '/store/cart?error=unavailable'
-        if (session.cartId && Boolean(session.supplierBuyerId) !== supplier) return '/store/cart?error=separate'
+        if (session.cartId && Boolean(session.supplierBuyerId) !== supplier) {
+          const previous = await getSessionCart(session, buyer?.access)
+          if (previous.completed_at) return '/store/cart?error=expired'
+          if (previous.items?.length !== 0) return '/store/cart?error=separate'
+          replaceEmptyCart = true
+          buyer = undefined
+        }
         if (supplier && !buyer) buyer = await readBuyer() ?? undefined
         if (supplier && !buyer) return signInPath(`/store/${handle}?variant=${variantId}`)
       }
       const access = buyer?.access
-      if (!session.cartId) {
+      if (!session.cartId || replaceEmptyCart) {
         if (action !== 'add') return '/store/cart?error=expired'
         const buyerId = buyer?.customer.id
-        const cart = checkCartOwner(await createCart(access, access ? {variant_id:variantId,quantity:quantity!} : undefined), buyerId)
+        // Create and validate the new source's first line before replacing the session binding.
+        const firstLine = access || replaceEmptyCart ? {variant_id:variantId,quantity:quantity!} : undefined
+        const cart = checkCartOwner(await createCart(access, firstLine), buyerId)
         session.cartId = cart.id
         session.supplierBuyerId = buyerId
+        session.phase = 'open'
         await saveSession(token, session)
-        if (access) return '/store/cart?notice=updated'
+        if (firstLine) return '/store/cart?notice=updated'
       }
       const cart = await getSessionCart(session, access)
       if (cart.completed_at) return '/store/cart?error=expired'
