@@ -68,13 +68,13 @@ Owner Sol. Reviewer Astra. Gate M2. Status ACCEPTED. Astra accepted `fb3add7` an
 
 ## MQ-205: Supplier E2E and direct regression gate
 
-Owner Sol. Reviewer Astra. Status IN_REVIEW with M2 pending. Astra accepted [PR #39](https://github.com/XVDev21/merqloom-dev/pull/39) as disposable API evidence, [PR #40](https://github.com/XVDev21/merqloom-dev/pull/40) for buyer order reads, and [PR #41](https://github.com/XVDev21/merqloom-dev/pull/41) for signed native completion. The rendered supplier checkout and same-order buyer-to-merchant walkthrough are submitted for review. Pilot activation and recovery remain separately gated. [Rendered walkthrough](../verification/MQ-205-BUYER-WALKTHROUGH.md) · [Earlier API evidence](../verification/MQ-205.md)
+Owner Sol. Reviewer Astra. Status ACCEPTED. Astra accepted MQ-205 and M2 for disposable simulated commerce and merged [PR #42](https://github.com/XVDev21/merqloom-dev/pull/42) at `ee95351cb1712f2691661290af32af24e05781c3`. This includes the same-order rendered buyer and merchant walkthrough and the empty-cart source-switch regression. Live supplier purchase, pilot dispatch, missing-link recovery and asynchronous-worker recovery remain gated. [Rendered walkthrough](../verification/MQ-205-BUYER-WALKTHROUGH.md) · [Earlier API and buyer-boundary evidence](../verification/MQ-205.md)
 
 ## MQ-301: Accessibility/security/regression/CI
 
-Owner: Sol. Reviewer: Astra. Dependencies: M2 accepted. Gate: M3. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none.
+Owner Sol. Reviewer Astra. Gate M3. Status IN_REVIEW. Branch `verify/MQ-301-release-baselines`, released from `ee95351`. See the [audit, baselines and disposition](../verification/MQ-301.md). Astra owns the review and release of MQ-302.
 
-Capture the database request and storefront lab baselines listed in [Engineering improvements](#engineering-improvements). Record revision, fixture size, run conditions and results. Timebox optional profiling, tuning and hosted k6 to the M3 schedule. Transfer any open predeployment acceptance evidence to MQ-401 when MQ-301 closes.
+Captured the database request and storefront lab baselines in [Engineering improvements](#engineering-improvements). Optional profiling, tuning and hosted k6 follow in MQ-401. The fresh-cart and no-JavaScript missing-product findings are submitted for a separate M3 disposition.
 
 ## MQ-302: Repeatable demo and portfolio evidence
 
@@ -88,15 +88,17 @@ Owner: Astra. Dependencies: MQ-302. Gate: M3. Status: PLANNED. Git: NOT_COMMITTE
 
 Implementation: Sol. Release reviewer: Astra. Gate: before public deployment. Dependencies: M3 accepted, a staging environment and an approved deployment plan. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none. Schedule this separately from the December 7 demo. Astra closes each predeployment criterion below on evidence and records any optimization ruled out by that evidence. Completion of this task is an engineering gate for a separate deployment decision.
 
+Close the [MQ-301 public release gates](../verification/MQ-301.md#release-disposition). Verify private origin or equivalent ownership controls for native pre-completion cart reads and writes, authenticated restricted Admin access, and private cache and crawler policy at the chosen ingress. Set canonical URLs, sitemap and sharing metadata using the approved host before indexing public routes.
+
 ## Engineering improvements
 
 | Area | MVP work and owner | MQ-401 acceptance before public deployment |
 | --- | --- | --- |
-| Database optimization | Sol, MQ-301. Count catalog and checkout calls with one and multiple cart lines. Investigate checkout batching or SQL plans when measured cost warrants it. MQ-201 owns the mapping uniqueness constraint. | Verify the request and query budget on representative staging data. Resolve measured repetition and index candidates with before/after evidence and M1/M2 integrity checks. |
+| Database optimization | Sol, MQ-301. Measured 15 Medusa calls for one checkout line and 23 for three lines. MQ-201 owns the mapping uniqueness constraint. | Investigate repeated region/product reads and representative SQL plans. With any adopted change, verify one- and multiple-line budgets and M1/M2 integrity, including stale stock, mixed source and replay. |
 | Application caching | Astra reviews candidates from MQ-301 read timings. MQ-203 owns worker persistence and replay. Preserve fresh cart, checkout, inventory and supplier eligibility reads. | Record the cache decision using measured benefit. For any adopted metadata cache, verify scope, hit rate, invalidation, failure fallback and separation from session and durable work state. |
 | Frontend performance | Sol, MQ-301. Capture mobile lab LCP, CLS, resource bytes and the LCP element on Studio, catalog and product detail. | Close any outstanding lab baseline or regression work. Verify agreed production build budgets in staging and record the plan for field LCP, INP and CLS measurements. |
 | API rate limiting and resource protection | Terra, MQ-202. Verify supplier file, row, field and batch limits. MQ-301 reviews request cost and checkout lease/recovery behavior where applicable. | Verify ingress body, rate and timeout budgets, expected 413 and 429 responses, normal checkout and restricted origin exposure on the selected hosting topology. Close any outstanding lease or crash-recovery evidence required for that topology. |
-| Dedicated k6 load testing | Sol, MQ-301 if the schedule allows. Keep a short, opt-in hosted HTTP smoke on synthetic disposable data outside routine tests. | Deliver any outstanding k6 smoke and run a bounded staging workload on synthetic data. Attach the workload, endpoint p95, error and dropped-iteration results against approved budgets and confirm expected commerce state. |
+| Dedicated k6 load testing | MQ-301 captured serial HTTP and SQL counts. Dedicated load verification moves to MQ-401. | Run a short opt-in hosted smoke and a bounded staging workload on synthetic data outside routine tests. Attach the workload, endpoint p95, error and dropped-iteration results against approved budgets and confirm expected commerce state. |
 | Code health and dependencies | Apply [engineering standards](../../AGENTS.md#engineering-standards) on each M2/M3 change. Verify duplication and unused dependency candidates in focused changes when justified. | Review remaining dependency advisories and confirmed cleanup risks. Prove any manifest removal with a frozen install, builds and affected regressions. Record any retained findings and their disposition. |
 
 ## UX-001: Public product copy and routing

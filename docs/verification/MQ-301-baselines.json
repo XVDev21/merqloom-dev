@@ -1,0 +1,455 @@
+{
+  "codeRevision": "ee95351cb1712f2691661290af32af24e05781c3",
+  "environment": {
+    "fixtureProducts": 6,
+    "fixtureVariants": 7,
+    "storefront": "Next.js 16.3.8 production",
+    "backend": "Medusa 2.23.0 production",
+    "node": "22.23.4",
+    "chromium": "156.0.8078.129",
+    "postgres": "16.15",
+    "publishedPorts": 0,
+    "supplierProof": false
+  },
+  "mobile": {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "network": {
+      "offline": false,
+      "latency": 150,
+      "downloadThroughput": 200000,
+      "uploadThroughput": 93750
+    },
+    "cpu": 4,
+    "settleMs": 3000,
+    "samples": [
+      {
+        "route": "/",
+        "sample": 1,
+        "status": 200,
+        "lcp": 1468,
+        "element": "img",
+        "asset": "/studio/concept-visualization.webp",
+        "cls": 0.01180254661585803,
+        "bytes": 301986
+      },
+      {
+        "route": "/",
+        "sample": 2,
+        "status": 200,
+        "lcp": 1476,
+        "element": "img",
+        "asset": "/studio/concept-visualization.webp",
+        "cls": 0.01180254661585803,
+        "bytes": 301986
+      },
+      {
+        "route": "/",
+        "sample": 3,
+        "status": 200,
+        "lcp": 1460,
+        "element": "img",
+        "asset": "/studio/concept-visualization.webp",
+        "cls": 0.01180254661585803,
+        "bytes": 301986
+      },
+      {
+        "route": "/store",
+        "sample": 1,
+        "status": 200,
+        "lcp": 1224,
+        "element": "img",
+        "asset": "/catalog/pen-rest.webp",
+        "cls": 0.023792518738636165,
+        "bytes": 225870
+      },
+      {
+        "route": "/store",
+        "sample": 2,
+        "status": 200,
+        "lcp": 1204,
+        "element": "img",
+        "asset": "/catalog/pouch-natural.webp",
+        "cls": 0.023792518738636165,
+        "bytes": 225866
+      },
+      {
+        "route": "/store",
+        "sample": 3,
+        "status": 200,
+        "lcp": 1184,
+        "element": "img",
+        "asset": "/catalog/pen-rest.webp",
+        "cls": 0.023792518738636165,
+        "bytes": 225871
+      },
+      {
+        "route": "/store/desk-tray",
+        "sample": 1,
+        "status": 200,
+        "lcp": 528,
+        "element": "img",
+        "asset": "/catalog/tray-natural.webp",
+        "cls": 0.0033358775986728245,
+        "bytes": 209857
+      },
+      {
+        "route": "/store/desk-tray",
+        "sample": 2,
+        "status": 200,
+        "lcp": 516,
+        "element": "img",
+        "asset": "/catalog/tray-natural.webp",
+        "cls": 0.0033358775986728245,
+        "bytes": 209860
+      },
+      {
+        "route": "/store/desk-tray",
+        "sample": 3,
+        "status": 200,
+        "lcp": 512,
+        "element": "img",
+        "asset": "/catalog/tray-natural.webp",
+        "cls": 0.0033358775986728245,
+        "bytes": 209855
+      }
+    ]
+  },
+  "checkout": {
+    "database": "PostgreSQL 16",
+    "skuCount": 6,
+    "orders": 2,
+    "rows": [
+      {
+        "stage": "Platform",
+        "lines": 0,
+        "status": 200,
+        "elapsedMs": 27,
+        "statements": 0,
+        "medusaCalls": {}
+      },
+      {
+        "stage": "catalog",
+        "lines": 0,
+        "status": 200,
+        "elapsedMs": 56,
+        "statements": 25,
+        "medusaCalls": {
+          "GET /store/:other": 1,
+          "GET /store/regions": 1,
+          "GET /store/products": 1
+        }
+      },
+      {
+        "stage": "PDP",
+        "lines": 0,
+        "status": 200,
+        "elapsedMs": 54,
+        "statements": 25,
+        "medusaCalls": {
+          "GET /store/regions": 1,
+          "GET /store/products": 1
+        }
+      },
+      {
+        "stage": "checkout details",
+        "lines": 1,
+        "status": 200,
+        "elapsedMs": 39,
+        "statements": 15,
+        "medusaCalls": {
+          "GET /store/carts/:id": 1
+        }
+      },
+      {
+        "stage": "prepare",
+        "lines": 1,
+        "status": 303,
+        "elapsedMs": 794,
+        "statements": 436,
+        "medusaCalls": {
+          "GET /store/carts/:id": 2,
+          "GET /store/regions": 1,
+          "GET /store/products": 1,
+          "POST /store/carts/:id": 1,
+          "GET /store/shipping-options": 1,
+          "POST /store/carts/:id/shipping-methods": 1,
+          "POST /store/payment-collections": 1,
+          "POST /store/payment-collections/:id/payment-sessions": 1
+        }
+      },
+      {
+        "stage": "review",
+        "lines": 1,
+        "status": 200,
+        "elapsedMs": 40,
+        "statements": 21,
+        "medusaCalls": {
+          "GET /store/carts/:id": 1
+        }
+      },
+      {
+        "stage": "place order",
+        "lines": 1,
+        "status": 303,
+        "elapsedMs": 296,
+        "statements": 142,
+        "medusaCalls": {
+          "GET /store/carts/:id": 1,
+          "GET /store/regions": 1,
+          "GET /store/products": 1,
+          "POST /store/carts/:id/complete": 1
+        }
+      },
+      {
+        "stage": "confirmation",
+        "lines": 1,
+        "status": 200,
+        "elapsedMs": 10,
+        "statements": 0,
+        "medusaCalls": {}
+      },
+      {
+        "stage": "checkout details",
+        "lines": 3,
+        "status": 200,
+        "elapsedMs": 31,
+        "statements": 15,
+        "medusaCalls": {
+          "GET /store/carts/:id": 1
+        }
+      },
+      {
+        "stage": "prepare",
+        "lines": 3,
+        "status": 303,
+        "elapsedMs": 701,
+        "statements": 485,
+        "medusaCalls": {
+          "GET /store/carts/:id": 2,
+          "GET /store/regions": 3,
+          "GET /store/products": 3,
+          "POST /store/carts/:id": 1,
+          "GET /store/shipping-options": 1,
+          "POST /store/carts/:id/shipping-methods": 1,
+          "POST /store/payment-collections": 1,
+          "POST /store/payment-collections/:id/payment-sessions": 1
+        }
+      },
+      {
+        "stage": "review",
+        "lines": 3,
+        "status": 200,
+        "elapsedMs": 37,
+        "statements": 21,
+        "medusaCalls": {
+          "GET /store/carts/:id": 1
+        }
+      },
+      {
+        "stage": "place order",
+        "lines": 3,
+        "status": 303,
+        "elapsedMs": 319,
+        "statements": 192,
+        "medusaCalls": {
+          "GET /store/carts/:id": 1,
+          "GET /store/regions": 3,
+          "GET /store/products": 3,
+          "POST /store/carts/:id/complete": 1
+        }
+      },
+      {
+        "stage": "confirmation",
+        "lines": 3,
+        "status": 200,
+        "elapsedMs": 9,
+        "statements": 0,
+        "medusaCalls": {}
+      }
+    ]
+  },
+  "browser": [
+    {
+      "width": 320,
+      "studioSkip": true,
+      "storeSkip": true,
+      "escapeRestoration": true,
+      "filterKeyboard": true,
+      "finishKeyboard": true,
+      "cartAndCheckout": true,
+      "horizontalOverflow": false,
+      "reducedMotion": true
+    },
+    {
+      "width": 390,
+      "studioSkip": true,
+      "storeSkip": true,
+      "escapeRestoration": true,
+      "filterKeyboard": true,
+      "finishKeyboard": true,
+      "cartAndCheckout": true,
+      "horizontalOverflow": false,
+      "reducedMotion": true
+    },
+    {
+      "noJS": true,
+      "catalog": 200,
+      "walnut": true,
+      "missingStatus": 404,
+      "missingVisibleChars": 0,
+      "freshCheckoutStatus": 200,
+      "freshCheckoutPath": "/store/cart?error=expired",
+      "freshCartEmpty": true,
+      "freshCartExpiry": true
+    }
+  ],
+  "metadata": [
+    {
+      "route": "/",
+      "status": 200,
+      "location": null,
+      "policy": "s-maxage=31536000",
+      "indexHeader": null,
+      "title": "Merqloom | Storefront and fulfillment",
+      "description": true,
+      "canonical": null,
+      "ogTitle": false,
+      "robots": null
+    },
+    {
+      "route": "/store",
+      "status": 200,
+      "location": null,
+      "policy": "private, no-cache, no-store, max-age=0, must-revalidate",
+      "indexHeader": null,
+      "title": "Desk accessories | Merqloom Store",
+      "description": true,
+      "canonical": null,
+      "ogTitle": false,
+      "robots": null
+    },
+    {
+      "route": "/store/desk-tray",
+      "status": 200,
+      "location": null,
+      "policy": "private, no-cache, no-store, max-age=0, must-revalidate",
+      "indexHeader": null,
+      "title": "Desk tray | Merqloom Store",
+      "description": true,
+      "canonical": null,
+      "ogTitle": false,
+      "robots": null
+    },
+    {
+      "route": "/store?q=desk+tray",
+      "status": 200,
+      "location": null,
+      "policy": "private, no-cache, no-store, max-age=0, must-revalidate",
+      "indexHeader": null,
+      "title": "Desk accessories | Merqloom Store",
+      "description": true,
+      "canonical": null,
+      "ogTitle": false,
+      "robots": null
+    },
+    {
+      "route": "/store/cart",
+      "status": 200,
+      "location": null,
+      "policy": "private, no-cache, no-store, max-age=0, must-revalidate",
+      "indexHeader": null,
+      "title": "Cart | Merqloom Store",
+      "description": true,
+      "canonical": null,
+      "ogTitle": false,
+      "robots": null
+    },
+    {
+      "route": "/store/checkout",
+      "status": 307,
+      "location": "/store/cart?error=expired",
+      "policy": "private, no-cache, no-store, max-age=0, must-revalidate",
+      "indexHeader": null,
+      "title": "Checkout | Merqloom Store",
+      "description": true,
+      "canonical": null,
+      "ogTitle": false,
+      "robots": null
+    },
+    {
+      "route": "/store/confirmation",
+      "status": 200,
+      "location": null,
+      "policy": "private, no-cache, no-store, max-age=0, must-revalidate",
+      "indexHeader": null,
+      "title": "Order confirmation | Merqloom Store",
+      "description": true,
+      "canonical": null,
+      "ogTitle": false,
+      "robots": null
+    },
+    {
+      "route": "/store/account/sign-in",
+      "status": 404,
+      "location": null,
+      "policy": "private, no-cache, no-store, max-age=0, must-revalidate",
+      "indexHeader": null,
+      "title": "Merqloom | Storefront to fulfillment",
+      "description": true,
+      "canonical": null,
+      "ogTitle": false,
+      "robots": "noindex"
+    },
+    {
+      "route": "/robots.txt",
+      "status": 404,
+      "location": null,
+      "policy": "private, no-cache, no-store, max-age=0, must-revalidate",
+      "indexHeader": null,
+      "title": "Merqloom | Storefront to fulfillment",
+      "description": true,
+      "canonical": null,
+      "ogTitle": false,
+      "robots": "noindex"
+    },
+    {
+      "route": "/sitemap.xml",
+      "status": 404,
+      "location": null,
+      "policy": "private, no-cache, no-store, max-age=0, must-revalidate",
+      "indexHeader": null,
+      "title": "Merqloom | Storefront to fulfillment",
+      "description": true,
+      "canonical": null,
+      "ogTitle": false,
+      "robots": "noindex"
+    },
+    {
+      "route": "/roadmap",
+      "status": 308,
+      "location": "/",
+      "policy": "s-maxage=31536000",
+      "indexHeader": null,
+      "title": "Merqloom | Storefront to fulfillment",
+      "description": true,
+      "canonical": null,
+      "ogTitle": false,
+      "robots": null
+    },
+    {
+      "route": "/review/desk-tray-3d/",
+      "status": 308,
+      "location": "/review/desk-tray-3d",
+      "policy": null,
+      "indexHeader": null,
+      "title": null,
+      "description": false,
+      "canonical": null,
+      "ogTitle": false,
+      "robots": null
+    }
+  ]
+}
