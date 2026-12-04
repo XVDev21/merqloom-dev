@@ -34,6 +34,9 @@ test('Store copy keeps the pouch browse-only and the shared footer customer-faci
     assert.doesNotMatch(html, /href="\/roadmap"|in development|Supplier fulfillment is planned|Next\.js|Medusa/i)
     if (path.endsWith('organizer-pouch')) assert.doesNotMatch(html, /Add Natural to cart/)
   }
+  for (const path of ['/store/account/sign-in','/store/account/orders/order_NoFixture']) {
+    assert.equal((await page(path)).response.status, 404, 'default storefront does not expose preview account routes')
+  }
 })
 
 test('Catalog cards show native PHP prices and applied search criteria', async () => {

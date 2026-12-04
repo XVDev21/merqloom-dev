@@ -2,7 +2,10 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { cache } from "react"
 import { notFound } from "next/navigation"
-import { catalogHref, demoPrice, fulfillmentSource, getProduct, readFilters, type CatalogFilters, type SearchParams, type Variant } from "../catalog"
+import { catalogHref, demoPrice, fulfillmentSource, getProduct, isSupplierProofProduct, readFilters, type CatalogFilters, type SearchParams, type Variant } from "../catalog"
+import { readBuyer, signInPath } from "../buyer-session"
+import { supplierAvailable } from "../cart-native"
+import { supplierProofKey } from "../supplier-config"
 import TrayGallery from "../tray-gallery"
 import ProductImage from "../product-image"
 import PendingButton from "../pending-button"
@@ -53,6 +56,9 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
   const variants = [...(product.variants ?? [])].sort((a, b) => (a.title ?? "").localeCompare(b.title ?? "") || a.id.localeCompare(b.id))
   const selected = ambiguous ? undefined : requested === undefined ? variants[0] : variants.find(variant => variant.id === requested)
   const supplier = product.metadata?.source === "supplier"
+  const proofKey = isSupplierProofProduct(product) ? supplierProofKey() : undefined
+  const supplierStock = proofKey && selected ? await supplierAvailable(proofKey, selected.id, 1).catch(() => false) : false
+  const buyer = supplierStock ? await readBuyer().catch(() => null) : null
   const description = product.description?.replace(/^Fictional\s+/i, "")
     .replace(/\s*Supplier fulfillment is planned\.\s*$/i, "")
   const price = selected ? demoPrice(selected) : null
@@ -81,7 +87,7 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
         <h1>{product.title}</h1>
         {selected ? <div className={styles.stock} role="status">
           <p className={styles.price}>{price ?? "Price unavailable"}</p>
-          <p>{availability(selected, supplier)}</p>
+          <p>{availability(selected, supplier && !supplierStock)}</p>
         </div> : <p className={styles.stock} role="status">{variants.length
           ? "This finish is unavailable. Choose a listed finish to see its price and stock."
           : "No finishes are available for this product."}</p>}
@@ -99,7 +105,10 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
             })}
           </div>
         </div>}
-        {selected && !supplier && product.metadata?.source === "direct" && selected.manage_inventory &&
+        {selected && supplierStock && !buyer && price && <div className={styles.addToCart}>
+          <Link className={styles.supplierSignIn} href={signInPath(`/store${suffix}?variant=${selected.id}`)}>Sign in to order</Link>
+        </div>}
+        {selected && (product.metadata?.source === "direct" || (supplierStock && buyer)) && selected.manage_inventory &&
           typeof selected.inventory_quantity === "number" && selected.inventory_quantity > 0 && price &&
           <form className={styles.addToCart} action="/store/cart/action" method="post">
             <input type="hidden" name="action" value="add" />

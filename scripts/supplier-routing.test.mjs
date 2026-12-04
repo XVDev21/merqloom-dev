@@ -577,6 +577,10 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
 
     fixture('link')
     const { token: supplierKey } = await key('MQ-203a supplier proof key')
+    const availability = (key, quantity) => request(key, `supplier-proof/availability?variant_id=${pouch}&quantity=${quantity}`)
+    assert.deepEqual(await availability(supplierKey, 1), {status:200,data:{available:true}})
+    assert.deepEqual(await availability(supplierKey, 3), {status:200,data:{available:false}})
+    assert.deepEqual(await availability(directKey, 1), {status:200,data:{available:false}})
     const owner = await shopper(supplierKey, 'owner')
     const other = await shopper(supplierKey, 'other')
     const supplier = await create(supplierKey, [{ variant_id: pouch, quantity: 1 }], owner)
@@ -670,7 +674,16 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
       assert.equal(proofDispatchJournal.present, true, 'verified supplier orders require a durable dispatch journal in the proof database')
     }
     assert.equal(placed.data.order.currency_code, 'php')
-    assert.ok(Number(placed.data.order.total) > 0)
+    assert.equal(Number(placed.data.order.total), 330)
+    assert.equal(Number(placed.data.order.item_subtotal), 320)
+    assert.equal(Number(placed.data.order.shipping_total), 10)
+    assert.equal(Number(placed.data.order.tax_total), 0)
+    assert.deepEqual(Object.keys(placed.data.order).sort(),
+      ['currency_code','display_id','id','item_subtotal','items','shipping_total','tax_total','total'])
+    const [line] = placed.data.order.items
+    assert.deepEqual(Object.keys(line).sort(), ['quantity','title','total','variant_title'])
+    assert.equal(Number(line.quantity), 1)
+    assert.equal(Number(line.total), 320)
     const order = placed.data.order.id
     assert.deepEqual(await linked(supplierId), [{ order_id: order }])
     const readOrder = id => orderDetail(supplierKey, id, bearer(owner))

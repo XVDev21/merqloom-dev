@@ -181,3 +181,7 @@ Astra accepted [PR #39](https://github.com/XVDev21/merqloom-dev/pull/39) as evid
 ### MQ-205 native completion boundary · December 4
 
 Astra accepted [PR #40](https://github.com/XVDev21/merqloom-dev/pull/40) at `1c1c010` and released the [signed completion slice](../verification/MQ-205-COMPLETION.md). It adds server authorization and a fixed receipt projection to direct native completion, with the existing Medusa transaction and browser session for recovery. Astra reviews the proof and paired-service rollout before acceptance. The rendered supplier buyer journey, M2 acceptance and pilot release remain pending.
+
+### MQ-205 rendered supplier walkthrough · December 4
+
+Astra accepted [PR #41](https://github.com/XVDev21/merqloom-dev/pull/41) at `6c525aa` and released disposable buyer checkout. The [rendered walkthrough](../verification/MQ-205-BUYER-WALKTHROUGH.md) follows one native order through merchant import, buyer sign-in and checkout, interrupted response recovery, revisited status and the same authorized merchant outcome. Default supplier purchase, pilot activation and M2 remain gated.

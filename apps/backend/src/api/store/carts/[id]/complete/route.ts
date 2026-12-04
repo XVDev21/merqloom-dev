@@ -1,20 +1,8 @@
 import type { AuthenticatedMedusaRequest, MedusaResponse } from '@medusajs/framework/http'
-import type { OrderDTO, OrderLineItemDTO } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, MedusaError, Modules } from '@medusajs/framework/utils'
 import { completeCartWorkflowId } from '@medusajs/medusa/core-flows'
 import { checkoutUnavailable, hasCompletionProof } from '../../completion-access'
-
-const receiptFields = [
-  'display_id', 'currency_code', 'item_subtotal', 'shipping_total', 'tax_total', 'total',
-  'items.title', 'items.variant_title', 'items.quantity', 'items.total',
-]
-type ReceiptLine = Pick<OrderLineItemDTO, 'title' | 'variant_title' | 'quantity'> & {
-  total: OrderLineItemDTO['total'] | null
-}
-type ReceiptOrder = Pick<OrderDTO, 'currency_code' | 'item_subtotal' | 'shipping_total' | 'tax_total' | 'total'> & {
-  display_id: OrderDTO['display_id'] | string | null
-  items?: (ReceiptLine | null)[] | null
-}
+import { completionReceipt } from '../../completion-receipt'
 
 export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse) {
   res.setHeader('Cache-Control', 'private, no-store')
@@ -46,22 +34,10 @@ export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse)
     return
   }
 
-  const orderId = result?.id
-  if (typeof orderId !== 'string' || !/^order_[A-Za-z0-9]{1,100}$/.test(orderId)) {
+  const order = await completionReceipt(req.scope, result?.id, [cart.sales_channel_id])
+  if (!order) {
     checkoutUnavailable(res, 503)
     return
   }
-  const {data} = await query.graph({entity:'order', fields:receiptFields,
-    filters:{id:orderId, sales_channel_id:cart.sales_channel_id}})
-  const order: ReceiptOrder | undefined = data[0]
-  const items = order?.items?.filter(item => item != null)
-  if (!order || !items?.length || items.length !== order.items?.length) {
-    checkoutUnavailable(res, 503)
-    return
-  }
-  res.json({type:'order', order:{
-    display_id:order.display_id, currency_code:order.currency_code, item_subtotal:order.item_subtotal,
-    shipping_total:order.shipping_total, tax_total:order.tax_total, total:order.total,
-    items:items.map(({title, variant_title, quantity, total}) => ({title, variant_title, quantity, total})),
-  }})
+  res.json({type:'order', order})
 }

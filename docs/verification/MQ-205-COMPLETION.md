@@ -2,6 +2,8 @@
 
 Astra accepted the [buyer order read boundary](MQ-205-BUYER-BOUNDARY.md) in [PR #40](https://github.com/XVDev21/merqloom-dev/pull/40) at `1c1c010a851d0ef0c3991ccf2c1935181ae7ddef`. This follow-up covers the remaining native direct completion endpoint. Astra owns acceptance. M2 and supplier pilot release remain pending.
 
+Astra accepted `0651ac0` and merged [PR #41](https://github.com/XVDev21/merqloom-dev/pull/41) at `6c525aa`. Foundation passed 36 production and seven supplier-routing checks. All four required Foundation and Compose runs passed on the reviewed head. [Foundation](https://github.com/XVDev21/merqloom-dev/actions/runs/47302308112) · [Compose](https://github.com/XVDev21/merqloom-dev/actions/runs/47302308126)
+
 ## Access and response contract
 
 - The Next server checks the same-origin form and the existing Redis checkout session, then signs only the cart ID held in that session. It persists `completing` before calling Medusa. A request carries a 60-second proof bound to the completion purpose, the cart and the publishable key. The signer uses a dedicated server secret and disallows redirects on the signed request.

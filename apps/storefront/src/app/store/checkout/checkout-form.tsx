@@ -5,7 +5,7 @@ import PendingButton from '../pending-button'
 import styles from '../store.module.css'
 import { checkoutFields, checkoutInput, fieldLabels, invalidFields, type CheckoutField, type CheckoutInput } from './validation'
 
-export default function CheckoutForm({ initialInvalid, initialValues }: { initialInvalid: CheckoutField[]; initialValues: Partial<CheckoutInput> }) {
+export default function CheckoutForm({ initialInvalid, initialValues, accountEmail }: { initialInvalid: CheckoutField[]; initialValues: Partial<CheckoutInput>; accountEmail?: string }) {
   const [invalid, setInvalid] = useState(initialInvalid)
   function validate(event: FormEvent<HTMLFormElement>) {
     const errors = invalidFields(checkoutInput(new FormData(event.currentTarget)))
@@ -25,7 +25,7 @@ export default function CheckoutForm({ initialInvalid, initialValues }: { initia
         const [label, message] = fieldLabels[name]
         return <div className={styles.field} key={name}>
           <label htmlFor={name}>{label}</label>
-          <input id={name} name={name} type={name === 'email' ? 'email' : 'text'} autoComplete="off" maxLength={120} defaultValue={initialValues[name] ?? ''} aria-invalid={invalid.includes(name) || undefined} aria-describedby={invalid.includes(name) ? `${name}-error` : undefined} autoFocus={name === initialInvalid[0]} onChange={() => setInvalid(current => current.filter(field => field !== name))} required />
+          <input id={name} name={name} type={name === 'email' ? 'email' : 'text'} autoComplete="off" maxLength={120} defaultValue={name === 'email' && accountEmail ? accountEmail : initialValues[name] ?? ''} readOnly={name === 'email' && Boolean(accountEmail)} aria-invalid={invalid.includes(name) || undefined} aria-describedby={invalid.includes(name) ? `${name}-error` : undefined} autoFocus={name === initialInvalid[0]} onChange={() => setInvalid(current => current.filter(field => field !== name))} required />
           {invalid.includes(name) && <p id={`${name}-error`} className={styles.fieldError}>{message}</p>}
         </div>
       })}

@@ -1,6 +1,7 @@
 import "server-only"
 
 import type { StoreCollection, StoreProduct, StoreProductVariant, StoreRegion } from "@medusajs/types"
+import { supplierProofKey } from "./supplier-config"
 
 export type SearchParams = Record<string, string | string[] | undefined>
 export type CatalogFilters = { q: string; collection: string; page: number }
@@ -22,11 +23,11 @@ const listFields = "id,title,handle,description,metadata,collection.id,collectio
 const priceFields = ",variants.id,variants.title,*variants.calculated_price"
 const detailFields = listFields + ",material,length,width,height,variants.id,variants.title,variants.sku,variants.manage_inventory,variants.inventory_quantity,variants.options.value,*variants.calculated_price"
 
-async function storeRequest<T>(resource: string, params: Record<string, string>): Promise<T> {
+async function storeRequest<T>(resource: string, params: Record<string, string>, key = process.env.MEDUSA_PUBLISHABLE_KEY ?? ""): Promise<T> {
   const url = new URL("/store/" + resource, process.env.MEDUSA_BACKEND_URL)
   url.search = new URLSearchParams(params).toString()
   const response = await fetch(url, {
-    headers: { "x-publishable-api-key": process.env.MEDUSA_PUBLISHABLE_KEY ?? "" },
+    headers: { "x-publishable-api-key": key },
     cache: "no-store",
     signal: AbortSignal.timeout(5000),
   })
@@ -90,12 +91,18 @@ async function getDemoRegion() {
 
 export async function getProduct(handle: string) {
   const region = await getDemoRegion()
-  const { products: [product] } = await storeRequest<{ products: Product[] }>("products", {
+  const params = {
     handle,
     fields: detailFields,
     region_id: region.id,
     limit: "1",
-  })
+  }
+  const { products: [product] } = await storeRequest<{ products: Product[] }>("products", params)
+  const proofKey = supplierProofKey()
+  if (proofKey && product?.metadata?.source === 'supplier' && product.metadata.synthetic === true) {
+    const {products:[scoped]} = await storeRequest<{products:Product[]}>("products", params, proofKey)
+    if (scoped?.id === product.id) return scoped
+  }
   return product
 }
 
@@ -121,6 +128,10 @@ export function catalogPrice(product: Product) {
 
 export function fulfillmentSource(product: Product) {
   if (product.metadata?.source === "direct") return "Merchant stock"
-  if (product.metadata?.source === "supplier") return "Unavailable to order"
+  if (product.metadata?.source === "supplier") return supplierProofKey() && product.metadata.synthetic === true ? "Check supplier availability" : "Unavailable to order"
   return "Fulfillment source unavailable"
+}
+
+export function isSupplierProofProduct(product?: Product) {
+  return product?.metadata?.source === 'supplier' && product.metadata.synthetic === true && Boolean(supplierProofKey())
 }
