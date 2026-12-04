@@ -164,6 +164,19 @@ async function orderCount(cartId) {
   finally { await db.end() }
 }
 
+async function assertRecoveredReceipt({redis, cookie, cartId, orderId, nativeReceipt, html}) {
+  const session = await sessionFor(redis, cookie)
+  assert.equal(session.phase, 'complete')
+  assert.ok(session.cartId === cartId, 'checkout still uses the original cart')
+  assert.equal(session.order?.displayId, nativeReceipt.display_id, 'Redis and Medusa agree on the receipt number')
+  assert.equal(session.order?.total, nativeReceipt.total, 'Redis and Medusa agree on the total')
+  const linked = await orderCount(cartId)
+  assert.equal(linked.length, 1)
+  assert.ok(linked[0] === orderId, 'recovery preserved the original native order link')
+  const visibleText = html.replace(/<!--[\s\S]*?-->/g, '')
+  assert.ok(visibleText.includes(`Order #${nativeReceipt.display_id} is confirmed.`), 'the confirmation shows the same receipt number')
+}
+
 test('a rejected address edit revokes review until valid details are reviewed again', async () => {
   const all = await variants(), redis = redisClient()
   try {
@@ -349,15 +362,14 @@ test('concurrent completion, interrupted response and retries yield one durable 
       assert.match(retry.headers.get('location'), /confirmation/)
       const firstHtml = await (await fetch(origin + '/store/confirmation', {headers:{cookie}})).text()
       const refreshed = await (await fetch(origin + '/store/confirmation', {headers:{cookie}})).text()
-      assert.match(firstHtml, /Test order confirmed/)
-      assert.match(refreshed, /PHP\s460\.00/)
+      assert.ok(firstHtml.includes('Test order confirmed'), 'checkout confirmation is visible')
+      assert.ok(/PHP\s460\.00/.test(refreshed), 'the refreshed confirmation preserves the total')
       await assertCompletionDenied(cartId)
       const linked = await orderCount(cartId)
       assert.equal(linked.length, 1)
       const receipt = await signedNativeReceipt(cartId, '?fields=%2Bemail,%2Bshipping_address.*,%2Bpayment_collections.*')
       assert.equal(receipt.total, 460)
-      assert.match(firstHtml, new RegExp(`Order #${receipt.display_id} is confirmed`))
-      assert.deepEqual(await orderCount(cartId), linked)
+      await assertRecoveredReceipt({redis, cookie, cartId, orderId:linked[0], nativeReceipt:receipt, html:firstHtml})
     }
   } finally { await redis.quit() }
 })
@@ -415,6 +427,7 @@ test('a lost backend response can be retried against the original cart after pro
     const expiry = Math.floor(Date.now() / 1000) + 4
     const firstProof = completionProof(secret, session.cartId, key, expiry)
     const nativeResult = await signedNativeReceipt(session.cartId, '', firstProof)
+    assert.equal(nativeResult.total, 460)
     const linked = await orderCount(session.cartId)
     assert.equal(linked.length, 1)
     await new Promise(resolve => setTimeout(resolve, Math.max(0, expiry * 1000 - Date.now() + 50)))
@@ -422,7 +435,6 @@ test('a lost backend response can be retried against the original cart after pro
     const retry = await post('/store/checkout/action', {action:'complete'}, cookie)
     assert.match(retry.headers.get('location'), /confirmation/)
     const receipt = await fetch(origin + '/store/confirmation', {headers:{cookie}})
-    assert.match(await receipt.text(), new RegExp(`Order #${nativeResult.display_id} is confirmed`))
-    assert.deepEqual(await orderCount(session.cartId), linked)
+    await assertRecoveredReceipt({redis, cookie, cartId:session.cartId, orderId:linked[0], nativeReceipt:nativeResult, html:await receipt.text()})
   } finally { await redis.quit() }
 })
