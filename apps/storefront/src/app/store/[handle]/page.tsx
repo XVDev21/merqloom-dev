@@ -51,7 +51,7 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
   const product = await readProduct(handle).catch(() => null)
   if (product === null) return <StoreState title="Product details are temporarily unavailable"
     message="The product could not be loaded." href={catalogHref(filters, suffix, requested)} label="Retry product" />
-  if (!product || product.handle !== handle) notFound()
+  if (!product) notFound()
 
   const variants = [...(product.variants ?? [])].sort((a, b) => (a.title ?? "").localeCompare(b.title ?? "") || a.id.localeCompare(b.id))
   const selected = ambiguous ? undefined : requested === undefined ? variants[0] : variants.find(variant => variant.id === requested)

@@ -58,3 +58,29 @@ test('Product metadata describes the Store experience', async () => {
     assert.match(html, /Compare finishes, prices and availability/)
   }
 })
+
+test('Unknown products return a readable 404 document', async () => {
+  const {response, html} = await page('/store/mq301-missing-product')
+  assert.equal(response.status, 404)
+  const body = html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i)?.[1] ?? ''
+  const markup = body.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  assert.ok(/<h1\b[^>]*>Product not found<\/h1>/.test(markup), 'the response body contains the heading outside scripts')
+  assert.ok(/<a\b[^>]*href="\/store"[^>]*>Browse the catalog<\/a>/.test(markup), 'the response body contains a catalog recovery link')
+  assert.match(response.headers.get('cache-control'), /no-store/)
+})
+
+test('Checkout distinguishes a fresh browser from a lost cart session', async () => {
+  const fresh = await fetch(origin + '/store/checkout', {redirect:'manual'})
+  assert.equal(fresh.status, 307)
+  assert.equal(new URL(fresh.headers.get('location'), origin).pathname, '/store/cart')
+  assert.equal(new URL(fresh.headers.get('location'), origin).search, '')
+  assert.match(fresh.headers.get('cache-control'), /private.*no-store/)
+  await fresh.body?.cancel()
+
+  const lost = await fetch(origin + '/store/checkout', {
+    redirect:'manual', headers:{cookie:`merqloom_session=${'a'.repeat(64)}`},
+  })
+  assert.equal(lost.status, 307)
+  assert.equal(new URL(lost.headers.get('location'), origin).search, '?error=expired')
+  await lost.body?.cancel()
+})

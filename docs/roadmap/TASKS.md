@@ -72,9 +72,9 @@ Owner Sol. Reviewer Astra. Status ACCEPTED. Astra accepted MQ-205 and M2 for dis
 
 ## MQ-301: Accessibility/security/regression/CI
 
-Owner Sol. Reviewer Astra. Gate M3. Status IN_REVIEW. Branch `verify/MQ-301-release-baselines`, released from `ee95351`. See the [audit, baselines and disposition](../verification/MQ-301.md). Astra owns the review and release of MQ-302.
+Owner Sol. Reviewer Astra. Gate M3. Status IN_REVIEW. Astra accepted the audit and baselines in [PR #43](https://github.com/XVDev21/merqloom-dev/pull/43) at `328c2fb1b02adb6799a48930c6e657651496c555`. The required buyer recovery follow-up is in review on `fix/MQ-301-buyer-recovery`. [Baseline](../verification/MQ-301.md) · [Buyer recovery](../verification/MQ-301-BUYER-RECOVERY.md)
 
-Captured the database request and storefront lab baselines in [Engineering improvements](#engineering-improvements). Optional profiling, tuning and hosted k6 follow in MQ-401. The fresh-cart and no-JavaScript missing-product findings are submitted for a separate M3 disposition.
+Captured the database request and storefront lab baselines in [Engineering improvements](#engineering-improvements). Optional profiling, tuning and hosted k6 follow in MQ-401. Astra reviews the fresh-cart and missing-product corrections before MQ-302 release. M3 remains pending.
 
 ## MQ-302: Repeatable demo and portfolio evidence
 
