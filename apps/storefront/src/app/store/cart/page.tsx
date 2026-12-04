@@ -4,7 +4,8 @@ import Image from 'next/image'
 import OrderTotals from '../order-totals'
 import { CartThumbnail } from '../product-image'
 import view from '../transaction.module.css'
-import { getCart, money, StoreFailure } from '../cart-native'
+import { money, StoreFailure } from '../cart-native'
+import { buyerForCart, getSessionCart, signInPath } from '../buyer-session'
 import PendingButton from '../pending-button'
 import { readSession } from '../session'
 import styles from '../store.module.css'
@@ -15,6 +16,7 @@ export const metadata = { title: 'Cart | Merqloom Store' }
 const messages: Record<string, string> = {
   expired: 'This cart is no longer available. Start a new cart to continue.',
   unavailable: 'That item or quantity is no longer available. Check the available stock and try again.',
+  separate: 'This item requires a separate order. Finish the items in your cart or remove them before starting another order.',
   quantity: 'Enter a whole quantity of at least one.',
   invalid: 'That cart change could not be applied. Please try again.',
   busy: 'A cart change is already in progress. Please wait and try again.',
@@ -27,10 +29,15 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
   const search = await searchParams
   let current: Awaited<ReturnType<typeof readSession>>
   try { current = await readSession() } catch { return <div className={styles.message}><h1>Cart temporarily unavailable</h1><p>Please try again.</p><a href="/store/cart">Retry cart</a></div> }
+  let buyer
+  try { buyer = current.session && await buyerForCart(current.session) } catch (error) {
+    if (error instanceof StoreFailure && error.status === 401) return <div className={styles.message}><h1>Sign in to view your cart</h1><p>Use the same account you started with.</p><Link href={signInPath('/store/cart')}>Sign in</Link></div>
+    return <div className={styles.message}><h1>Cart temporarily unavailable</h1><a href="/store/cart">Retry cart</a></div>
+  }
   if (current.session?.phase === 'complete') return <div className={styles.message}><h1>Order placed</h1><p>Your simulated order is ready to view.</p><Link href="/store/confirmation">View confirmation</Link><Reset /></div>
   if (current.session?.phase === 'completing') return <div className={styles.message}><h1>Order status pending</h1><p>Keep this cart while we check your simulated order.</p><Link href="/store/checkout">Check order status</Link></div>
   let cart
-  try { cart = current.session?.cartId ? await getCart(current.session.cartId) : undefined } catch (error) {
+  try { cart = current.session?.cartId ? await getSessionCart(current.session, buyer?.access) : undefined } catch (error) {
     if (error instanceof StoreFailure && error.status === 404) return <div className={styles.message}><h1>Cart unavailable</h1><p>This cart has expired or is no longer available.</p><Reset /></div>
     return <div className={styles.message}><h1>Cart temporarily unavailable</h1><p>Please try again.</p><a href="/store/cart">Retry cart</a></div>
   }

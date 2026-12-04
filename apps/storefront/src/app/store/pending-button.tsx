@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 
-export default function PendingButton({ children, pending = 'Please wait…' }: { children: React.ReactNode; pending?: string }) {
+export default function PendingButton({ children, pending = 'Please wait…', autoFocus }: { children: React.ReactNode; pending?: string; autoFocus?: boolean }) {
   const ref = useRef<HTMLButtonElement>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
@@ -19,5 +19,5 @@ export default function PendingButton({ children, pending = 'Please wait…' }: 
     window.addEventListener('pageshow', onPageShow)
     return () => { form.removeEventListener('submit', onSubmit); window.removeEventListener('pageshow', onPageShow) }
   }, [])
-  return <button ref={ref} type="submit" disabled={busy} aria-disabled={busy}><span aria-live="polite">{busy ? pending : children}</span></button>
+  return <button ref={ref} type="submit" disabled={busy} aria-disabled={busy} autoFocus={autoFocus}><span aria-live="polite">{busy ? pending : children}</span></button>
 }

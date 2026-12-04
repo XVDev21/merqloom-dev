@@ -5,6 +5,8 @@ import ReceiptLines from '../receipt-lines'
 import view from '../transaction.module.css'
 import PendingButton from '../pending-button'
 import { readSession } from '../session'
+import { buyerForCart, signInPath } from '../buyer-session'
+import { StoreFailure } from '../cart-native'
 import styles from '../store.module.css'
 
 export const dynamic = 'force-dynamic'
@@ -14,11 +16,16 @@ export default async function Confirmation() {
   try { current = await readSession() } catch { return <div className={styles.message}><h1>Confirmation temporarily unavailable</h1><p>Please try again.</p><a href="/store/confirmation">Retry confirmation</a></div> }
   const order = current.session?.phase === 'complete' ? current.session.order : undefined
   if (!order) return <div className={styles.message}><h1>No confirmed order in this session</h1><p>If an order is still processing, return to checkout to check its status.</p><Link href="/store/checkout">Go to checkout</Link></div>
+  try { if (current.session) await buyerForCart(current.session) } catch (error) {
+    if (error instanceof StoreFailure && error.status === 401) return <div className={styles.message}><h1>Sign in to view your receipt</h1><p>Use the same account you placed the order with.</p><Link href={signInPath('/store/confirmation')}>Sign in</Link></div>
+    return <div className={styles.message}><h1>Confirmation temporarily unavailable</h1><a href="/store/confirmation">Retry confirmation</a></div>
+  }
   return <section className={view.journey}>
     <div className={view.receiptLayout}>
       <div className={view.confirmed}>
         <h1>Test order confirmed</h1>
         <p>Order #{order.displayId} is confirmed. Payment and shipping are simulated: no charge or delivery will take place.</p>
+        {order.orderId && <Link className={view.statusLink} href={`/store/account/orders/${order.orderId}`} prefetch={false}>View order status</Link>}
       </div>
       <div className={view.paper}>
         <h2>Receipt #{order.displayId}</h2>

@@ -1,7 +1,8 @@
 /* eslint-disable @next/next/no-html-link-for-pages -- Retry must issue a fresh document request. */
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { getCart, money, StoreFailure } from '../cart-native'
+import { money, StoreFailure } from '../cart-native'
+import { buyerForCart, getSessionCart, signInPath } from '../buyer-session'
 import OrderTotals from '../order-totals'
 import ReceiptLines from '../receipt-lines'
 import view from '../transaction.module.css'
@@ -26,11 +27,16 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   let current: Awaited<ReturnType<typeof readSession>>
   try { current = await readSession() } catch { return <div className={styles.message}><h1>Checkout temporarily unavailable</h1><p>Please try again.</p><a href="/store/checkout">Retry checkout</a></div> }
   if (!current.session?.cartId) redirect('/store/cart?error=expired')
+  let buyer
+  try { buyer = await buyerForCart(current.session) } catch (error) {
+    if (error instanceof StoreFailure && error.status === 401) redirect(signInPath('/store/checkout'))
+    return <div className={styles.message}><h1>Checkout temporarily unavailable</h1><a href="/store/checkout">Retry checkout</a></div>
+  }
   if (current.session.phase === 'complete') redirect('/store/confirmation')
   let cart
-  try { cart = await getCart(current.session.cartId) } catch (error) {
+  try { cart = await getSessionCart(current.session, buyer?.access) } catch (error) {
     if (error instanceof StoreFailure && error.status === 404 && current.session.phase !== 'completing') redirect('/store/cart?error=expired')
-    if (current.session.phase === 'completing') return <div className={styles.message}><h1>Order status pending</h1><p>Keep this cart while we check whether the simulated order was placed.</p><form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Checking…">Check simulated order status</PendingButton></form></div>
+    if (current.session.phase === 'completing') return <div className={styles.message}><h1>Order status pending</h1><p>Keep this cart while we check whether the simulated order was placed.</p><form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Checking…" autoFocus={Boolean(buyer)}>Check simulated order status</PendingButton></form></div>
     return <div className={styles.message}><h1>Checkout temporarily unavailable</h1><p>Keep this cart and try again.</p><a href="/store/checkout">Retry checkout</a></div>
   }
   const invalid = (search.invalid ?? '').split(',').filter((name): name is CheckoutField => checkoutFields.includes(name as CheckoutField))
@@ -56,7 +62,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
       <div className={view.decision}>
         {locked ? <><h2>Check your order</h2>
           <p>The result is not yet confirmed. Check the same cart to see whether the order was placed.</p>
-          <form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Checking…">Check simulated order status</PendingButton></form>
+          <form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Checking…" autoFocus={Boolean(buyer)}>Check simulated order status</PendingButton></form>
         </> : review ? <>
           <h2>Review your order</h2>
           <div className={view.address}>
@@ -71,7 +77,8 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
             <p><span>Order total</span><strong>{money(cart.total)}</strong></p>
             <input type="hidden" name="action" value="complete" /><PendingButton pending="Placing order…">Place test order</PendingButton>
           </form>
-        </> : <CheckoutForm initialInvalid={invalid} initialValues={{ email: cart.email ?? '', first_name: address?.first_name ?? '', last_name: address?.last_name ?? '', address_1: address?.address_1 ?? '', city: address?.city ?? '', postal_code: address?.postal_code ?? '' }} />}
+        </> : <CheckoutForm initialInvalid={invalid} accountEmail={buyer?.customer.email}
+          initialValues={{ email: cart.email ?? '', first_name: address?.first_name ?? '', last_name: address?.last_name ?? '', address_1: address?.address_1 ?? '', city: address?.city ?? '', postal_code: address?.postal_code ?? '' }} />}
       </div>
       {!locked && !review && summary}
     </div>

@@ -62,6 +62,8 @@
 .confirmed { background:var(--brand-forest); color:white; padding:clamp(26px,4vw,64px); }
 .confirmed h1 { font-size:clamp(2.6rem,4.7vw,4.7rem); }
 .journey .confirmed p { color:#d9e7df; max-width:40ch; }
+.confirmed a.statusLink { min-height:44px; display:inline-flex; align-items:center; color:var(--brand-mint); }
+.confirmed a.statusLink:focus-visible { outline-color:var(--brand-mint); }
 @media(max-width:760px) {
   .receiptLayout { grid-template-columns:1fr; }
   .lineBody form:last-child button { text-align:left; }
