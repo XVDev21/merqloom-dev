@@ -185,3 +185,9 @@ Astra accepted [PR #40](https://github.com/XVDev21/merqloom-dev/pull/40) at `1c1
 ### MQ-205 rendered supplier walkthrough · December 4
 
 Astra accepted [PR #41](https://github.com/XVDev21/merqloom-dev/pull/41) at `6c525aa` and released disposable buyer checkout. The [rendered walkthrough](../verification/MQ-205-BUYER-WALKTHROUGH.md) follows one native order through merchant import, buyer sign-in and checkout, interrupted response recovery, revisited status and the same authorized merchant outcome. Default supplier purchase, pilot activation and M2 remain gated.
+
+### MQ-205 acceptance and MQ-301 release · December 5
+
+Astra accepted MQ-205 and M2 for disposable simulated commerce on [PR #42](https://github.com/XVDev21/merqloom-dev/pull/42), merged at `ee95351cb1712f2691661290af32af24e05781c3`. Foundation and Compose passed on the reviewed head `213fb404ac0713e0fa0bc25fa5bd25307b14120b`. Pilot activation, live supplier purchase and dispatch, missing fulfillment-link recovery and asynchronous-worker recovery remain gated. [Walkthrough](../verification/MQ-205-BUYER-WALKTHROUGH.md) · [Foundation](https://github.com/XVDev21/merqloom-dev/actions/runs/47351999633) · [Compose](https://github.com/XVDev21/merqloom-dev/actions/runs/47351999637)
+
+Astra released MQ-301 from this main revision. Sol used unpublished disposable production services to measure mobile rendering and checkout work and assess the public routes. The [MQ-301 review](../verification/MQ-301.md) records the measured baselines, two buyer navigation defects and the MQ-401 predeployment gates. MQ-302 awaits Astra’s decision.
