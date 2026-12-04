@@ -110,6 +110,18 @@ export default async function routingFixture({ container }: { container: MedusaC
     }
     return
   }
+  if (action === 'validate-direct-channel') {
+    const id = process.env.MQ203A_CART_ID ?? ''
+    const claimedChannel = process.env.MQ203A_EXPECT_DIRECT_CHANNEL ?? ''
+    const cart = await db('cart as c').join('sales_channel as s', 's.id', 'c.sales_channel_id')
+      .where({'c.id':id, 's.name':'Default Sales Channel'}).whereNull('c.deleted_at').first('c.sales_channel_id')
+    assert.ok(cart && claimedChannel !== cart.sales_channel_id, 'expected a synthetic direct cart and a different channel')
+    assert.match(claimedChannel, /^sc_[A-Za-z0-9]+$/)
+    const input = {id, merqloom_sales_channel_id:claimedChannel}
+    await assert.rejects(completeCartWorkflow(container).run({input}),
+      {type:MedusaError.Types.NOT_FOUND}, 'a changed channel is rejected by the locked native workflow')
+    return
+  }
   const supplier = await db('supplier').where({ code: 'fictional-north' }).whereNull('deleted_at').first()
   assert.ok(supplier)
   if (action === 'complete' || action === 'coordinate-complete') {

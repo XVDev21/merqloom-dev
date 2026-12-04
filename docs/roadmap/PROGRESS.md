@@ -177,3 +177,7 @@ Astra accepted `fb3add7` and merged [PR #38](https://github.com/XVDev21/merqloom
 ### MQ-205 buyer order boundary · December 4
 
 Astra accepted [PR #39](https://github.com/XVDev21/merqloom-dev/pull/39) as evidence at `a7e6581` and released the first buyer remediation. The [review contract](../verification/MQ-205-BUYER-BOUNDARY.md) covers ownership and sales-channel scope for native order reads, a minimal status projection, neutral transfer denials, and the existing same-browser direct receipt. Native completion still requires a privacy boundary before pilot release. The rendered supplier buyer journey and M2 acceptance remain pending.
+
+### MQ-205 native completion boundary · December 4
+
+Astra accepted [PR #40](https://github.com/XVDev21/merqloom-dev/pull/40) at `1c1c010` and released the [signed completion slice](../verification/MQ-205-COMPLETION.md). It adds server authorization and a fixed receipt projection to direct native completion, with the existing Medusa transaction and browser session for recovery. Astra reviews the proof and paired-service rollout before acceptance. The rendered supplier buyer journey, M2 acceptance and pilot release remain pending.

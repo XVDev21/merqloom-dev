@@ -16,6 +16,11 @@ try {
   assert.equal(`${redis.hostname}:${redis.port}`, compose('port','redis','6379'))
   assert.equal(db.pathname, '/merqloom')
   assert.ok(new URL(store.MERQLOOM_REDIS_URL).href === redis.href)
+  assert.ok(/^[a-f0-9]{64}$/.test(store.MERQLOOM_CHECKOUT_SECRET ?? ''))
+  assert.ok(store.MERQLOOM_CHECKOUT_SECRET === backend.MERQLOOM_CHECKOUT_SECRET)
+  for (const service of ['backend','storefront']) {
+    assert.ok(config.services[service].environment.MERQLOOM_CHECKOUT_SECRET === store.MERQLOOM_CHECKOUT_SECRET)
+  }
   assert.equal(new URL(store.MEDUSA_BACKEND_URL).origin, 'http://127.0.0.1:19000')
   assert.equal(compose('port','backend','9000'), '127.0.0.1:19000')
   assert.equal(compose('port','storefront','8000'), '127.0.0.1:18000')

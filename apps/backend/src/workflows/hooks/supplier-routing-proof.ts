@@ -10,10 +10,10 @@ import {
 import { assertProofOwnership, operationConflict } from '../../modules/supplier/proof-ownership'
 
 type CartLine = RoutingLine & { id: string }
+const proofEnabled = supplierRoutingProofEnabled()
 
-// The normal deployment keeps the accepted browse-only behavior. These hooks
-// are only registered in a disposable backend started with the proof flag.
-if (supplierRoutingProofEnabled()) {
+// Supplier-only cart validation runs on the disposable proof backend.
+if (proofEnabled) {
   createCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
     await validateSupplierProofCart(container, cart.sales_channel_id, cart.items ?? [])
   })
@@ -48,14 +48,19 @@ if (supplierRoutingProofEnabled()) {
       throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'Supplier proof cart ownership cannot change.')
     }
   })
-
-  completeCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
-    const db = database(container)
-    if (await isProofChannel(db, cart.sales_channel_id)) {
-      const supplier = await proofSupplier(db)
-      if (!supplier) throw operationConflict()
-      await assertProofOwnership(db, { supplier_id: supplier.id, kind: 'checkout', target: cart.id })
-    }
-    await validateSupplierProofCart(container, cart.sales_channel_id, cart.items ?? [])
-  })
 }
+
+completeCartWorkflow.hooks.validate(async ({ cart, input }, { container }) => {
+  // The direct route's trusted channel claim must match Medusa's locked cart snapshot.
+  if ('merqloom_sales_channel_id' in input && input.merqloom_sales_channel_id !== cart.sales_channel_id) {
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, 'Checkout unavailable.')
+  }
+  if (!proofEnabled) return
+  const db = database(container)
+  if (await isProofChannel(db, cart.sales_channel_id)) {
+    const supplier = await proofSupplier(db)
+    if (!supplier) throw operationConflict()
+    await assertProofOwnership(db, { supplier_id: supplier.id, kind: 'checkout', target: cart.id })
+  }
+  await validateSupplierProofCart(container, cart.sales_channel_id, cart.items ?? [])
+})

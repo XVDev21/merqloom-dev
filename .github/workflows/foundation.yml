@@ -59,6 +59,8 @@ jobs:
             process.stdout.write(url.href)
           ')"
           export MQ203A_PROOF_DATABASE_URL DATABASE_URL="$MQ203A_PROOF_DATABASE_URL"
+          MERQLOOM_CHECKOUT_SECRET="$(node --input-type=module -e 'import {readFileSync} from "node:fs"; import {parseEnv} from "node:util"; process.stdout.write(parseEnv(readFileSync("apps/backend/.env","utf8")).MERQLOOM_CHECKOUT_SECRET)')"
+          export MERQLOOM_CHECKOUT_SECRET
           export MERQLOOM_MQ203A_DISPOSABLE=yes MERQLOOM_SUPPLIER_ROUTING_PROOF=true MQ203A_PROOF_ORIGIN=http://127.0.0.1:19001
           export MERQLOOM_SUPPLIER_DISPATCH_PROOF=true MERQLOOM_SUPPLIER_MERCHANT_RETRY_PROOF=true
           export MQ204_TEST_BINDING_DIR="$RUNNER_TEMP" MERQLOOM_SUPPLIER_OWNER_FILE="$RUNNER_TEMP/mq204-proof-owner.json"

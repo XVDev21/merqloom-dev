@@ -6,4 +6,6 @@ key=$(docker compose exec -T postgres psql -U merqloom -d merqloom -Atc "select 
 [[ "$key" =~ ^pk_[[:alnum:]]+$ ]] || { echo 'Expected one active seed publishable key.' >&2; exit 1; }
 redis_url=$(sed -n 's/^REDIS_URL=//p' apps/backend/.env)
 [[ "$redis_url" == redis://* || "$redis_url" == rediss://* ]] || { echo 'Expected the backend Redis URL.' >&2; exit 1; }
-printf 'MEDUSA_PUBLISHABLE_KEY=%s\nMEDUSA_BACKEND_URL=http://127.0.0.1:19000\nMERQLOOM_REDIS_URL=%s\n' "$key" "$redis_url" > apps/storefront/.env.local
+checkout_secret=$(sed -n 's/^MERQLOOM_CHECKOUT_SECRET=//p' apps/backend/.env)
+[[ "$checkout_secret" =~ ^[a-f0-9]{64}$ ]] || { echo 'Run the local setup script to provision checkout signing.' >&2; exit 1; }
+printf 'MEDUSA_PUBLISHABLE_KEY=%s\nMEDUSA_BACKEND_URL=http://127.0.0.1:19000\nMERQLOOM_REDIS_URL=%s\nMERQLOOM_CHECKOUT_SECRET=%s\n' "$key" "$redis_url" "$checkout_secret" > apps/storefront/.env.local

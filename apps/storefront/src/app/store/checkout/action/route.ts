@@ -74,7 +74,8 @@ export async function POST(request: NextRequest) {
         await saveSession(token, session)
         return '/store/confirmation'
       } catch (error) {
-        if (!alreadyUncertain && error instanceof StoreFailure && error.status >= 400 && error.status < 500 && error.status !== 409) {
+        // A neutral authorization denial can mean the services are on different credentials.
+        if (!alreadyUncertain && error instanceof StoreFailure && error.status >= 400 && error.status < 500 && error.status !== 404 && error.status !== 409) {
           session.phase = 'open'
           await saveSession(token, session)
           return '/store/checkout?error=declined'

@@ -1,7 +1,9 @@
 import { authenticate, defineMiddlewares, errorHandler, getHttpResponseFromError } from '@medusajs/framework/http'
 import type { MedusaNextFunction, MedusaRequest, MedusaResponse } from '@medusajs/framework/http'
+import { MedusaError } from '@medusajs/framework/utils'
 import { supplierRoutingProofEnabled } from '../modules/supplier/routing-proof-target'
 import { supplierAuthentication } from './admin/supplier/access'
+import { checkoutUnavailable, completionPath } from './store/carts/completion-access'
 import { orderUnavailable, privateOrderResponse } from './store/orders/access'
 
 const buyerOrderListPath = /^\/store\/orders\/?$/i
@@ -18,7 +20,7 @@ const routes: [RegExp, string][] = [
   [/^\/store\/carts\/[^/]+\/line-items$/, '/store/carts/:id/line-items'],
   [/^\/store\/carts\/[^/]+\/line-items\/[^/]+$/, '/store/carts/:id/line-items/:line_id'],
   [/^\/store\/carts\/[^/]+\/shipping-methods$/, '/store/carts/:id/shipping-methods'],
-  [/^\/store\/carts\/[^/]+\/complete$/, '/store/carts/:id/complete'],
+  [completionPath, '/store/carts/:id/complete'],
   [/^\/store\/supplier-proof\/carts\/[^/]+\/complete$/, '/store/supplier-proof/carts/:id/complete'],
   [/^\/store\/shipping-options$/, '/store/shipping-options'],
   [/^\/store\/payment-collections$/, '/store/payment-collections'],
@@ -65,6 +67,13 @@ export default defineMiddlewares({
   ],
   errorHandler: (error: unknown, req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
     if (req.originalUrl.startsWith('/store/')) attachDiagnostic(req, res)
+    if (completionPath.test(req.path)) {
+      const { statusCode } = getHttpResponseFromError(error)
+      const disallowed = error instanceof MedusaError && error.type === MedusaError.Types.NOT_ALLOWED
+      const status = disallowed || statusCode === 401 || statusCode === 403 ? 404 : statusCode
+      checkoutUnavailable(res, status >= 500 ? 503 : status)
+      return
+    }
     if (buyerOrderPath.test(req.path)) {
       const { statusCode } = getHttpResponseFromError(error)
       const invalidListQuery = statusCode === 400 && buyerOrderListPath.test(req.path)

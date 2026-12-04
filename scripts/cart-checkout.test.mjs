@@ -1,9 +1,17 @@
 import { readFileSync } from 'node:fs'
+import { execFileSync, spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { once } from 'node:events'
+import { createRequire } from 'node:module'
+import { createServer } from 'node:net'
+import { setTimeout as delay } from 'node:timers/promises'
 import { parseEnv } from 'node:util'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { completionProof, completionProofHeader } from './checkout-completion-test-helper.mjs'
 
-const { MEDUSA_PUBLISHABLE_KEY: key, MEDUSA_BACKEND_URL: backend } = parseEnv(readFileSync('apps/storefront/.env.local', 'utf8'))
+const localEnv = parseEnv(readFileSync('apps/storefront/.env.local', 'utf8'))
+const { MEDUSA_PUBLISHABLE_KEY: key, MEDUSA_BACKEND_URL: backend, MERQLOOM_CHECKOUT_SECRET: secret } = localEnv
 const origin = 'http://127.0.0.1:18000'
 const storeHeaders = { 'x-publishable-api-key': key }
 
@@ -19,8 +27,35 @@ async function variants() {
   const { products } = await native(`products?${new URLSearchParams({region_id:region.id, fields:'handle,variants.id,variants.sku,variants.inventory_quantity'})}`)
   return Object.fromEntries(products.flatMap(p => p.variants.map(v => [v.sku, {...v, handle:p.handle}])))
 }
-async function post(path, fields, cookie) {
-  return fetch(origin + path, { method:'POST', redirect:'manual', headers:{ origin, 'content-type':'application/x-www-form-urlencoded', ...(cookie && {cookie}) }, body:new URLSearchParams(fields) })
+async function post(path, fields, cookie, requestOrigin = origin) {
+  return fetch(requestOrigin + path, { method:'POST', redirect:'manual', headers:{ origin:requestOrigin, 'content-type':'application/x-www-form-urlencoded', ...(cookie && {cookie}) }, body:new URLSearchParams(fields) })
+}
+
+function nativeCompletion(cartId, proof, query = '', publishableKey = key) {
+  return fetch(`${backend}/store/carts/${cartId}/complete${query}`, {
+    method:'POST', headers:{'x-publishable-api-key':publishableKey, 'content-type':'application/json', ...(proof && {[completionProofHeader]:proof})}, body:'{}',
+  })
+}
+
+async function assertCompletionDenied(cartId, proof, publishableKey) {
+  const response = await nativeCompletion(cartId, proof, '', publishableKey)
+  assert.equal(response.status, 404)
+  assert.equal(response.headers.get('cache-control'), 'private, no-store')
+  assert.deepEqual(await response.json(), {error:{code:'CHECKOUT_UNAVAILABLE'}})
+}
+
+async function signedNativeReceipt(cartId, query, proof = completionProof(secret, cartId, key)) {
+  const response = await nativeCompletion(cartId, proof, query)
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('cache-control'), 'private, no-store')
+  const result = await response.json()
+  assert.deepEqual(Object.keys(result).sort(), ['order','type'])
+  assert.equal(result.type, 'order')
+  assert.deepEqual(Object.keys(result.order).sort(),
+    ['currency_code','display_id','item_subtotal','items','shipping_total','tax_total','total'])
+  assert.ok(result.order.items.length)
+  for (const item of result.order.items) assert.deepEqual(Object.keys(item).sort(), ['quantity','title','total','variant_title'])
+  return result.order
 }
 
 test('adding the selected native variant creates a persistent session cart', async () => {
@@ -55,6 +90,19 @@ test('checkout rejects missing fields and completes one simulated order', async 
   const review = await (await fetch(prepared.headers.get('location'), {headers:{cookie}})).text()
   assert.match(review, /Simulated shipping/)
   assert.match(review, /PHP\s460\.00/)
+  const redis = redisClient()
+  try {
+    const {cartId} = await sessionFor(redis, cookie)
+    await assertCompletionDenied(cartId)
+    await assertCompletionDenied(cartId, 'malformed')
+    await assertCompletionDenied(cartId, completionProof(secret, 'cart_other', key))
+    await assertCompletionDenied(cartId, completionProof(secret, cartId, 'pk_other'))
+    await assertCompletionDenied(cartId, undefined, '')
+    await assertCompletionDenied(cartId, undefined, 'pk_invalid')
+    await assertCompletionDenied(cartId, completionProof(secret, cartId, key, Math.floor(Date.now() / 1000) - 1))
+    await assertCompletionDenied(cartId, completionProof(secret, cartId, key, Math.floor(Date.now() / 1000) + 3600))
+    assert.equal((await orderCount(cartId)).length, 0)
+  } finally { await redis.quit() }
   const completed = await post('/store/checkout/action', {action:'complete'}, cookie)
   assert.equal(completed.status, 303)
   assert.match(completed.headers.get('location'), /confirmation/)
@@ -64,11 +112,7 @@ test('checkout rejects missing fields and completes one simulated order', async 
 })
 
 test('reset cannot erase a cart while another operation holds its session lock', async () => {
-  const { createRequire } = await import('node:module')
-  const require = createRequire(new URL('../apps/storefront/package.json', import.meta.url))
-  const Redis = require('ioredis')
-  const { MERQLOOM_REDIS_URL } = parseEnv(readFileSync('apps/storefront/.env.local', 'utf8'))
-  const redis = new Redis(MERQLOOM_REDIS_URL)
+  const redis = redisClient()
   const all = await variants()
   const natural = all['MQ-DIRECT-TRAY']
   const added = await post('/store/cart/action', {action:'add',handle:natural.handle,variant_id:natural.id,quantity:'1'})
@@ -91,12 +135,9 @@ test('reset cannot erase a cart while another operation holds its session lock',
   }
 })
 
-const { createRequire } = await import('node:module')
-const { execFileSync } = await import('node:child_process')
 const requireFromStore = createRequire(new URL('../apps/storefront/package.json', import.meta.url))
 const Redis = requireFromStore('ioredis')
 const { Client } = requireFromStore('pg')
-const localEnv = parseEnv(readFileSync('apps/storefront/.env.local', 'utf8'))
 const backendEnv = parseEnv(readFileSync('apps/backend/.env', 'utf8'))
 const contact = {email:'shopper@example.test',first_name:'Demo',last_name:'Shopper',address_1:'1 Sample Street',city:'Makati',postal_code:'1200'}
 function redisClient() { return new Redis(localEnv.MERQLOOM_REDIS_URL) }
@@ -123,6 +164,19 @@ async function orderCount(cartId) {
   finally { await db.end() }
 }
 
+async function assertRecoveredReceipt({redis, cookie, cartId, orderId, nativeReceipt, html}) {
+  const session = await sessionFor(redis, cookie)
+  assert.equal(session.phase, 'complete')
+  assert.ok(session.cartId === cartId, 'checkout still uses the original cart')
+  assert.equal(session.order?.displayId, nativeReceipt.display_id, 'Redis and Medusa agree on the receipt number')
+  assert.equal(session.order?.total, nativeReceipt.total, 'Redis and Medusa agree on the total')
+  const linked = await orderCount(cartId)
+  assert.equal(linked.length, 1)
+  assert.ok(linked[0] === orderId, 'recovery preserved the original native order link')
+  const visibleText = html.replace(/<!--[\s\S]*?-->/g, '')
+  assert.ok(visibleText.includes(`Order #${nativeReceipt.display_id} is confirmed.`), 'the confirmation shows the same receipt number')
+}
+
 test('a rejected address edit revokes review until valid details are reviewed again', async () => {
   const all = await variants(), redis = redisClient()
   try {
@@ -145,6 +199,54 @@ test('a rejected address edit revokes review until valid details are reviewed ag
     assert.match(completed.headers.get('location'), /confirmation/)
     assert.equal((await orderCount(cartId)).length, 1)
   } finally { await redis.quit() }
+})
+
+test('a signing mismatch keeps the reviewed cart recoverable and fenced', {timeout:60000}, async () => {
+  const probe = createServer()
+  probe.listen(0, '127.0.0.1')
+  await once(probe, 'listening')
+  const port = probe.address().port
+  await new Promise(resolve => probe.close(resolve))
+  const mismatchOrigin = `http://127.0.0.1:${port}`
+  const mismatched = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', String(port)], {
+    cwd:'apps/storefront', stdio:'ignore', env:{...process.env, NODE_ENV:'production', MERQLOOM_LOOPBACK_HTTP:'true',
+      MERQLOOM_CHECKOUT_SECRET:randomBytes(32).toString('hex')},
+  })
+  const redis = redisClient()
+  try {
+    let ready = false
+    for (let attempt = 0; attempt < 50 && mismatched.exitCode === null; attempt++) {
+      try {
+        const response = await fetch(mismatchOrigin, {signal:AbortSignal.timeout(1000)})
+        ready = response.ok
+        await response.body?.cancel()
+        if (ready) break
+      } catch {}
+      await delay(200)
+    }
+    assert.ok(ready, 'the disposable production storefront with a mismatched secret started')
+    const all = await variants()
+    const cookie = await addCart(all['MQ-DIRECT-TRAY'])
+    const {cartId} = await sessionFor(redis, cookie)
+    const reviewed = await post('/store/checkout/action', {action:'prepare', ...contact}, cookie)
+    assert.match(reviewed.headers.get('location'), /review/)
+    const denied = await post('/store/checkout/action', {action:'complete'}, cookie, mismatchOrigin)
+    assert.match(denied.headers.get('location'), /error=uncertain/)
+    assert.equal((await sessionFor(redis, cookie)).phase, 'completing')
+    assert.equal((await orderCount(cartId)).length, 0)
+    for (const [path,fields] of [['/store/cart/action',{action:'reset'}],['/store/checkout/action',{action:'prepare',...contact}]]) {
+      assert.match((await post(path, fields, cookie)).headers.get('location'), /error=uncertain/)
+    }
+    assert.match((await post('/store/checkout/action', {action:'complete'}, cookie)).headers.get('location'), /confirmation/)
+    assert.equal((await orderCount(cartId)).length, 1)
+  } finally {
+    mismatched.kill('SIGTERM')
+    if (mismatched.exitCode === null && mismatched.signalCode === null) {
+      await Promise.race([once(mismatched, 'exit'), delay(5000, undefined, {ref:false})])
+    }
+    if (mismatched.exitCode === null && mismatched.signalCode === null) mismatched.kill('SIGKILL')
+    await redis.quit()
+  }
 })
 
 test('separate sessions, invalid variants, quantities, and supplier stock are enforced', async () => {
@@ -260,13 +362,14 @@ test('concurrent completion, interrupted response and retries yield one durable 
       assert.match(retry.headers.get('location'), /confirmation/)
       const firstHtml = await (await fetch(origin + '/store/confirmation', {headers:{cookie}})).text()
       const refreshed = await (await fetch(origin + '/store/confirmation', {headers:{cookie}})).text()
-      assert.match(firstHtml, /Test order confirmed/)
-      assert.match(refreshed, /PHP\s460\.00/)
-      const nativeRetry = await fetch(`${backend}/store/carts/${cartId}/complete`, {method:'POST',headers:{...storeHeaders,'content-type':'application/json'},body:'{}'})
-      const completed = await nativeRetry.json()
-      assert.equal(completed.type, 'order')
-      assert.equal(completed.order.total, 460)
-      assert.deepEqual(await orderCount(cartId), [completed.order.id])
+      assert.ok(firstHtml.includes('Test order confirmed'), 'checkout confirmation is visible')
+      assert.ok(/PHP\s460\.00/.test(refreshed), 'the refreshed confirmation preserves the total')
+      await assertCompletionDenied(cartId)
+      const linked = await orderCount(cartId)
+      assert.equal(linked.length, 1)
+      const receipt = await signedNativeReceipt(cartId, '?fields=%2Bemail,%2Bshipping_address.*,%2Bpayment_collections.*')
+      assert.equal(receipt.total, 460)
+      await assertRecoveredReceipt({redis, cookie, cartId, orderId:linked[0], nativeReceipt:receipt, html:firstHtml})
     }
   } finally { await redis.quit() }
 })
@@ -312,7 +415,7 @@ test('editing checkout refreshes the native payment session to the final cart to
   } finally { await redis.quit() }
 })
 
-test('a lost backend response can be retried against the original cart', async () => {
+test('a lost backend response can be retried against the original cart after proof expiry', async () => {
   const all = await variants(), redis = redisClient()
   try {
     const cookie = await addCart(all['MQ-DIRECT-TRAY'])
@@ -321,11 +424,17 @@ test('a lost backend response can be retried against the original cart', async (
     assert.match((await post('/store/checkout/action', {action:'prepare',...contact}, cookie)).headers.get('location'), /review/)
     session.phase = 'completing'
     await redis.set(sessionKey, JSON.stringify(session), 'EX', 60)
-    const nativeResponse = await fetch(`${backend}/store/carts/${session.cartId}/complete`, {method:'POST',headers:{...storeHeaders,'content-type':'application/json'},body:'{}'})
-    const nativeResult = await nativeResponse.json()
-    assert.equal(nativeResult.type, 'order')
+    const expiry = Math.floor(Date.now() / 1000) + 4
+    const firstProof = completionProof(secret, session.cartId, key, expiry)
+    const nativeResult = await signedNativeReceipt(session.cartId, '', firstProof)
+    assert.equal(nativeResult.total, 460)
+    const linked = await orderCount(session.cartId)
+    assert.equal(linked.length, 1)
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, expiry * 1000 - Date.now() + 50)))
+    await assertCompletionDenied(session.cartId, firstProof)
     const retry = await post('/store/checkout/action', {action:'complete'}, cookie)
     assert.match(retry.headers.get('location'), /confirmation/)
-    assert.deepEqual(await orderCount(session.cartId), [nativeResult.order.id])
+    const receipt = await fetch(origin + '/store/confirmation', {headers:{cookie}})
+    await assertRecoveredReceipt({redis, cookie, cartId:session.cartId, orderId:linked[0], nativeReceipt:nativeResult, html:await receipt.text()})
   } finally { await redis.quit() }
 })
