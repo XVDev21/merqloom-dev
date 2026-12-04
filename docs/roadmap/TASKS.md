@@ -68,7 +68,7 @@ Owner Sol. Reviewer Astra. Gate M2. Status ACCEPTED. Astra accepted `fb3add7` an
 
 ## MQ-205: Supplier E2E and direct regression gate
 
-Acceptance belongs to Astra. Sol submitted disposable verification from main `82c7c5c`. Status IN_REVIEW with M2 pending. The same-order supplier proof passed through the native API and authorized merchant UI. Buyer supplier checkout and buyer-safe postpurchase access remain gates. [Evidence and proposed remediation](../verification/MQ-205.md)
+Owner Sol. Reviewer Astra. Status IN_REVIEW with M2 pending. Astra accepted the disposable same-order walkthrough as evidence on [PR #39](https://github.com/XVDev21/merqloom-dev/pull/39) at `a7e6581`. The buyer order-access remediation adds owner- and channel-scoped Store reads and a minimal status projection. A native completion privacy boundary, rendered buyer supplier checkout and same-order postpurchase walkthrough remain acceptance gates. [Walkthrough evidence](../verification/MQ-205.md) · [Buyer access contract and remaining blocker](../verification/MQ-205-BUYER-BOUNDARY.md)
 
 ## MQ-301: Accessibility/security/regression/CI
 

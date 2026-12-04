@@ -173,3 +173,7 @@ Sol submitted the Suppliers Admin route, scoped status and disposable merchant r
 ### MQ-204 acceptance and MQ-205 verification · December 3
 
 Astra accepted `fb3add7` and merged [PR #38](https://github.com/XVDev21/merqloom-dev/pull/38) at `82c7c5c1e05fea801f4272ae63c67222ec0bb676`. Sol verified [MQ-205](../verification/MQ-205.md) on unpublished disposable services from that commit. A merchant imported inventory through Admin and inspected the mock outcome for the same supplier API order. The direct buyer checkout and native shipment also passed. M2 remains pending for the supplier buyer journey and authorized private order detail. Pilot dispatch, missing fulfillment-link recovery and asynchronous-worker recovery stay gated.
+
+### MQ-205 buyer order boundary · December 4
+
+Astra accepted [PR #39](https://github.com/XVDev21/merqloom-dev/pull/39) as evidence at `a7e6581` and released the first buyer remediation. The [review contract](../verification/MQ-205-BUYER-BOUNDARY.md) covers ownership and sales-channel scope for native order reads, a minimal status projection, neutral transfer denials, and the existing same-browser direct receipt. Native completion still requires a privacy boundary before pilot release. The rendered supplier buyer journey and M2 acceptance remain pending.

@@ -2,6 +2,10 @@ import { authenticate, defineMiddlewares, errorHandler, getHttpResponseFromError
 import type { MedusaNextFunction, MedusaRequest, MedusaResponse } from '@medusajs/framework/http'
 import { supplierRoutingProofEnabled } from '../modules/supplier/routing-proof-target'
 import { supplierAuthentication } from './admin/supplier/access'
+import { orderUnavailable, privateOrderResponse } from './store/orders/access'
+
+const buyerOrderListPath = /^\/store\/orders\/?$/i
+const buyerOrderPath = /^\/store\/orders(?:\/[^/]+(?:\/transfer\/[^/]+)?)?\/?$/i
 
 // Only fixed strings may leave this mapping: paths and query strings can contain
 // cart IDs, payment IDs, or arbitrary customer-supplied data.
@@ -19,6 +23,8 @@ const routes: [RegExp, string][] = [
   [/^\/store\/shipping-options$/, '/store/shipping-options'],
   [/^\/store\/payment-collections$/, '/store/payment-collections'],
   [/^\/store\/payment-collections\/[^/]+\/payment-sessions$/, '/store/payment-collections/:id/payment-sessions'],
+  [buyerOrderListPath, '/store/orders'],
+  [/^\/store\/orders\/[^/]+$/, '/store/orders/:id'],
 ]
 
 function attachDiagnostic(req: MedusaRequest, res: MedusaResponse) {
@@ -39,6 +45,10 @@ const nativeErrorHandler = errorHandler()
 export default defineMiddlewares({
   routes: [
     { matcher: '/store/{*splat}', middlewares: [(req, res, next) => { attachDiagnostic(req, res); next() }] },
+    { matcher: buyerOrderPath, middlewares:[(_req, res, next) => { privateOrderResponse(res); next() }] },
+    { matcher: '/store/orders/:id', method:['GET','HEAD'], middlewares:[
+      authenticate('customer', ['session', 'bearer'], {allowUnauthenticated:true}),
+    ] },
     ...(supplierRoutingProofEnabled() ? [{
       matcher: '/store/supplier-proof/carts/:id/complete', method: ['POST' as const],
       middlewares: [authenticate('customer', ['bearer'])],
@@ -55,6 +65,12 @@ export default defineMiddlewares({
   ],
   errorHandler: (error: unknown, req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
     if (req.originalUrl.startsWith('/store/')) attachDiagnostic(req, res)
+    if (buyerOrderPath.test(req.path)) {
+      const { statusCode } = getHttpResponseFromError(error)
+      const invalidListQuery = statusCode === 400 && buyerOrderListPath.test(req.path)
+      orderUnavailable(res, statusCode >= 500 ? 503 : invalidListQuery ? 400 : 404)
+      return
+    }
     if (req.originalUrl.startsWith('/admin/supplier/')) {
       const { statusCode } = getHttpResponseFromError(error)
       res.setHeader('Cache-Control', 'private, no-store')
