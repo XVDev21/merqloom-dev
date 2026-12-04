@@ -35,6 +35,19 @@ async function storeRequest<T>(resource: string, params: Record<string, string>,
   return response.json() as Promise<T>
 }
 
+export async function hasPublishedProduct(handle: string) {
+  const { products } = await storeRequest<{ products: Pick<Product, "handle">[] }>("products", {
+    handle,
+    fields: "handle",
+    limit: "1",
+  })
+  if (!Array.isArray(products) || products.length > 1 ||
+      (products.length === 1 && products[0]?.handle !== handle)) {
+    throw new Error("Unexpected Store product lookup response")
+  }
+  return products.length === 1
+}
+
 export function readFilters(params: SearchParams): CatalogFilters {
   const page = typeof params.page === "string" ? Number(params.page) : 1
   return {
