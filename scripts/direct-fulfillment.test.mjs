@@ -93,12 +93,15 @@ test('direct inventory is reserved, fulfilled and shipped once through authentic
     assert.match(added.headers.get('location'), /notice=updated/)
     const cookie = added.headers.get('set-cookie')?.split(';')[0]
     assert.ok(cookie)
-    const session = JSON.parse(await redis.get(`merqloom:checkout:session:${cookie.split('=')[1]}`))
+    const sessionKey = `merqloom:checkout:session:${cookie.split('=')[1]}`
+    const session = JSON.parse(await redis.get(sessionKey))
     const prepared = await postForm('/store/checkout/action', {action:'prepare',...contact}, cookie)
     assert.match(prepared.headers.get('location'), /review/)
     const completed = await postForm('/store/checkout/action', {action:'complete'}, cookie)
     assert.match(completed.headers.get('location'), /confirmation/)
-    const confirmation = await (await fetch(origin+'/store/confirmation',{headers:{cookie}})).text()
+    const receipt = await fetch(origin+'/store/confirmation',{headers:{cookie}})
+    assert.match(receipt.headers.get('cache-control') ?? '', /no-store/)
+    const confirmation = await receipt.text()
     const confirmationText = confirmation.replace(/<[^>]+>/g, '')
     assert.ok(confirmationText.includes('Test order confirmed') && confirmationText.includes('Fixture tray') && /Natural\s*×\s*1/.test(confirmationText) && /PHP\s460\.00/.test(confirmationText))
     const links = await db.query('select order_id from order_cart where cart_id=$1 and deleted_at is null', [session.cartId])
@@ -170,6 +173,18 @@ test('direct inventory is reserved, fulfilled and shipped once through authentic
     assert.deepEqual(await labelsFor(shipped[0].id), labels)
     assert.deepEqual(await itemProgress(orderId,line.id), {quantity:1,fulfilled_quantity:1,shipped_quantity:1})
     assert.deepEqual(numeric(await inventory()), {stocked:2,reserved:0,available:2})
+
+    const deniedDetail = await fetch(`${store.MEDUSA_BACKEND_URL}/store/orders/${orderId}`, {
+      headers:{'x-publishable-api-key':store.MEDUSA_PUBLISHABLE_KEY},
+    })
+    assert.equal(deniedDetail.status, 404)
+    assert.equal(deniedDetail.headers.get('cache-control'), 'private, no-store')
+    assert.deepEqual(await deniedDetail.json(), {error:{code:'ORDER_UNAVAILABLE'}})
+    assert.ok(await redis.ttl(sessionKey) > 0, 'the browser receipt has a finite session lifetime')
+    assert.equal(await redis.expire(sessionKey, 0), 1)
+    const expired = await (await fetch(origin+'/store/confirmation',{headers:{cookie}})).text()
+    assert.match(expired, /No confirmed order in this session/)
+    assert.doesNotMatch(expired, /Fixture tray/)
   } finally {
     await db.end()
     await redis.quit()

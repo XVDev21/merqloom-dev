@@ -49,6 +49,17 @@ async function send(key, path, body, token) {
 const request = (key, path, body, token) => send(key, `/store/${path}`, body, token)
 const complete = (key, id, token) => request(key, `supplier-proof/carts/${id}/complete`, {}, token)
 
+async function readBuyerOrders(key, path, headers = {}) {
+  const response = await fetch(new URL(`/store/orders${path}`, process.env.MQ203A_PROOF_ORIGIN), {
+    headers:{'x-publishable-api-key':key, ...headers}, signal:AbortSignal.timeout(25000),
+  })
+  return {status:response.status, cache:response.headers.get('cache-control'), data:await response.json()}
+}
+
+const orderDetail = (key, id, headers, query = '') => readBuyerOrders(key, `/${id}${query}`, headers)
+const bearer = token => ({authorization:`Bearer ${token}`})
+const unavailableOrder = {status:404, cache:'private, no-store', data:{error:{code:'ORDER_UNAVAILABLE'}}}
+
 async function shopper(key, name) {
   const email = `routing-${name}@example.test`
   const credentials = { email, password: 'synthetic-proof-local-only' }
@@ -61,17 +72,19 @@ async function shopper(key, name) {
   return signIn.data.token
 }
 
-async function prepare(key, id) {
+async function prepare(key, id, {optionName = 'Simulated supplier shipping', token} = {}) {
   const address = { first_name: 'Proof', last_name: 'Shopper', address_1: '1 Fictional Street', city: 'Makati', postal_code: '1200', country_code: 'ph' }
-  assert.equal((await request(key, `carts/${id}`, { email: 'routing-proof@example.test', shipping_address: address, billing_address: address })).status, 200)
-  const { data: { shipping_options: options } } = await request(key, `shipping-options?cart_id=${id}`)
-  const shipping = options.find(option => option.name === 'Simulated supplier shipping')
-  assert.ok(shipping, 'supplier channel exposes its native shipping option')
-  assert.ok(!options.some(option => option.name === 'Simulated shipping'), 'direct shipping option is outside the supplier channel')
-  assert.equal((await request(key, `carts/${id}/shipping-methods`, { option_id: shipping.id })).status, 200)
-  const collection = await request(key, 'payment-collections', { cart_id: id })
+  assert.equal((await request(key, `carts/${id}`, { email: 'routing-proof@example.test', shipping_address: address, billing_address: address }, token)).status, 200)
+  const { data: { shipping_options: options } } = await request(key, `shipping-options?cart_id=${id}`, undefined, token)
+  const shipping = options.find(option => option.name === optionName)
+  assert.ok(shipping, 'the channel exposes its native shipping option')
+  if (optionName === 'Simulated supplier shipping') {
+    assert.ok(!options.some(option => option.name === 'Simulated shipping'), 'direct shipping option is outside the supplier channel')
+  }
+  assert.equal((await request(key, `carts/${id}/shipping-methods`, { option_id: shipping.id }, token)).status, 200)
+  const collection = await request(key, 'payment-collections', { cart_id: id }, token)
   assert.equal(collection.status, 200)
-  const payment = await request(key, `payment-collections/${collection.data.payment_collection.id}/payment-sessions`, { provider_id: 'pp_system_default' })
+  const payment = await request(key, `payment-collections/${collection.data.payment_collection.id}/payment-sessions`, { provider_id: 'pp_system_default' }, token)
   assert.equal(payment.status, 200)
 }
 
@@ -232,7 +245,7 @@ async function interruptDispatch(db, { action, order, marker, before, table, pre
   }
 }
 
-async function verifyDispatch(db, { t, one, firstOrder, firstReceipt, secondOrder, newOrder, replay, staleObservation }) {
+async function verifyDispatch(db, { t, one, firstOrder, firstReceipt, secondOrder, newOrder, replay, staleObservation, readOrder }) {
   const journal = id => db.query(`select request_key, digest, fulfillment_id, status, attempts, receipt_reference,
     lease_token, next_attempt_at > clock_timestamp() as waiting from supplier_proof_dispatch where order_id=$1`, [id])
     .then(r => r.rows)
@@ -284,6 +297,7 @@ async function verifyDispatch(db, { t, one, firstOrder, firstReceipt, secondOrde
   assert.equal(sent.attempts, 1)
   assert.match(sent.receipt_reference, /^MOCK-[a-f0-9]{64}$/)
   await assertNative(firstOrder, sent.fulfillment_id)
+  assert.equal((await readOrder(firstOrder)).data.order.status, 'preparing', 'mock acknowledgement does not imply shipment')
   console.log('Dispatch restarted before send and reused the reconciled native fulfillment and intent.')
 
   let afterAck
@@ -651,6 +665,63 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
     assert.ok(Number(placed.data.order.total) > 0)
     const order = placed.data.order.id
     assert.deepEqual(await linked(supplierId), [{ order_id: order }])
+    const readOrder = id => orderDetail(supplierKey, id, bearer(owner))
+    await t.test('native buyer order reads require the owner and configured sales channel', async () => {
+      const detail = await readOrder(order)
+      assert.equal(detail.status, 200)
+      assert.equal(detail.cache, 'private, no-store')
+      assert.deepEqual(Object.keys(detail.data.order).sort(), ['currency_code','display_id','id','status','total'])
+      assert.equal(detail.data.order.id, order)
+      assert.equal(detail.data.order.status, 'placed')
+      assert.equal(detail.data.order.currency_code, 'php')
+      assert.equal(Number(detail.data.order.total), 330)
+      assert.deepEqual(await orderDetail(supplierKey, order, bearer(owner), '?fields=%2Bemail,%2Bshipping_address.*'), detail)
+      const session = await fetch(new URL('/auth/session', process.env.MQ203A_PROOF_ORIGIN), {
+        method:'POST', headers:bearer(owner), signal:AbortSignal.timeout(25000),
+      })
+      assert.equal(session.status, 200)
+      const cookie = session.headers.get('set-cookie')?.split(';')[0]
+      assert.ok(cookie)
+      assert.deepEqual(await orderDetail(supplierKey, order, {cookie}), detail)
+      const denied = await Promise.all([
+        orderDetail(supplierKey, order),
+        orderDetail(supplierKey, order, bearer(other)),
+        orderDetail(supplierKey, order, bearer('invalid-session-token')),
+        orderDetail(directKey, order, bearer(owner)),
+        orderDetail(supplierKey, 'order_Unknown', bearer(owner)),
+        orderDetail(supplierKey, `${order}/`, bearer(other)),
+      ])
+      assert.deepEqual(denied, Array(denied.length).fill(unavailableOrder))
+
+      const query = `?id=${order}&limit=1&fields=%2Bemail,%2Bshipping_address.*`
+      const list = (key, shopper, suffix = '') => readBuyerOrders(key, `${query}${suffix}`, bearer(shopper))
+      const ownerList = await list(supplierKey, owner)
+      assert.equal(ownerList.status, 200)
+      assert.equal(ownerList.cache, 'private, no-store')
+      assert.deepEqual(Object.keys(ownerList.data.orders[0] ?? {}).sort(), Object.keys(detail.data.order).sort())
+      assert.deepEqual(ownerList.data, {orders:[detail.data.order], count:1, offset:0, limit:1})
+      const privateList = (count = 0, offset = 0) => ({
+        status:200, cache:'private, no-store', data:{orders:[], count, offset, limit:1},
+      })
+      for (const result of [await list(directKey, owner), await list(supplierKey, other)]) {
+        assert.equal(result.data.count, 0)
+        assert.deepEqual(result, privateList())
+      }
+      assert.deepEqual(await list(supplierKey, owner, '&offset=1'), privateList(1, 1))
+      const unsignedList = await readBuyerOrders(supplierKey, query)
+      assert.equal(unsignedList.status, 401)
+      assert.equal(unsignedList.cache, 'private, no-store')
+
+      const changes = () => one('select count(*)::int as n from order_change where order_id=$1', [order])
+      const beforeTransfer = await changes()
+      for (const action of ['request','cancel','accept','decline']) {
+        const body = action === 'accept' || action === 'decline' ? {token:'synthetic-invalid-transfer-token'} : {}
+        const transfer = await request(supplierKey, `orders/${order}/transfer/${action}`, body, other)
+        assert.equal(transfer.status, 404)
+        assert.deepEqual(transfer.data, unavailableOrder.data)
+      }
+      assert.deepEqual(await changes(), beforeTransfer, 'an unauthorized transfer entry point causes no change')
+    })
     const reserved = await one(`select r.quantity::int as quantity, s.name from reservation_item r
       join stock_location s on s.id=r.location_id join order_item oi on oi.item_id=r.line_item_id
       where oi.order_id=$1 and r.deleted_at is null and oi.deleted_at is null`, [order])
@@ -774,7 +845,7 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
     if (dispatchEnabled) {
       fixture('import', importEnv('routing-dispatch-fresh', '40'))
       await verifyDispatch(db, {
-        t, one, firstOrder: order, firstReceipt: placed.data,
+        t, one, firstOrder: order, firstReceipt: placed.data, readOrder,
         secondOrder: contenders.find(result => result.data.type === 'order').data.order.id,
         replay: async id => submit((await one('select cart_id from order_cart where order_id=$1 and deleted_at is null', [id])).cart_id),
         newOrder: async () => {
@@ -794,6 +865,40 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
         },
       })
     }
+    await t.test('buyer detail distinguishes partial shipment from full native shipment', async () => {
+      const checkout = await create(directKey, [{variant_id:tray, quantity:2}], owner)
+      assert.equal(checkout.status, 200)
+      const cart = checkout.data.cart.id
+      await prepare(directKey, cart, {optionName:'Simulated shipping', token:owner})
+      const placed = await request(directKey, `carts/${cart}/complete`, {}, owner)
+      assert.equal(placed.status, 200)
+      const orderId = placed.data.order.id
+      const detail = () => orderDetail(directKey, orderId, bearer(owner))
+      assert.equal((await detail()).data.order.status, 'placed')
+      const admin = await createOperator(db, process.env.MQ203A_PROOF_ORIGIN,
+        'buyer-status-operator@example.test', 'disposable-buyer-status-synthetic-password')
+      const path = `/admin/orders/${orderId}`
+      const {data} = await send('', path, undefined, admin)
+      const item = data.order.items[0].id
+      const {id:location} = await one("select id from stock_location where name='Demo warehouse' and deleted_at is null")
+      for (const expected of ['partially_shipped','shipped']) {
+        const items = [{id:item,quantity:1}]
+        const created = await send('', path+'/fulfillments', {items,location_id:location,no_notification:true}, admin)
+        assert.equal(created.status, 200)
+        const {id:fulfillment} = await one(`select f.id from order_fulfillment l join fulfillment f on f.id=l.fulfillment_id
+          where l.order_id=$1 and l.deleted_at is null and f.deleted_at is null and f.shipped_at is null`, [orderId])
+        const shipment = await send('', path+`/fulfillments/${fulfillment}/shipments`,
+          {items,labels:[],no_notification:true}, admin)
+        assert.equal(shipment.status, 200)
+        const status = await detail()
+        assert.equal(status.status, 200)
+        assert.equal(status.data.order.status, expected)
+        assert.deepEqual(Object.keys(status.data.order).sort(), ['currency_code','display_id','id','status','total'])
+        const list = await readBuyerOrders(directKey, `?id=${orderId}`, bearer(owner))
+        assert.equal(list.status, 200)
+        assert.equal(list.data.orders[0]?.status, expected)
+      }
+    })
   } finally {
     await db.end()
   }
