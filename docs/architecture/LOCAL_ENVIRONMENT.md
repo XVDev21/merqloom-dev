@@ -19,6 +19,8 @@ On the first local database, the backend runs the existing migrations and demo s
 
 After all four containers exist, Docker Desktop can stop and start the project. `docker compose stop` / `docker compose start` are the equivalent existing-container operations; app entrypoints wait for their dependencies again. Before the first `make start`, Desktop Start cannot create the missing app containers. `make stop` stops the four services without deleting their volumes. Never use `down --volumes` on data you intend to keep.
 
+When upgrading an existing project to signed checkout, run `make start` once after acceptance. Local setup generates the ignored checkout signing secret if absent, and Compose updates both app environments while keeping the data volumes. Docker Desktop Start reuses existing environment settings. Later Desktop stop and start cycles use the updated containers.
+
 Use `make status`, `make verify`, and `make logs` (or `docker compose logs -f backend storefront`) for service status, native Store/catalog readiness, and application output. If initialization fails, check that the selected project and its data services are healthy and that local configuration is present; the startup scripts emit fixed diagnostic codes without printing database credentials. `docker compose ps -a` and the bounded readiness checks help locate a failed service. Keep log captures free of credentials and customer data.
 
 The development containers bind the app source and use the frameworks' development servers. Edits in `apps/storefront/src` and `apps/backend/src` reload without a rebuild; dependencies and generated output stay in the image/container. Run `make start` again after changing the lockfile, package manifests, or other image inputs. If a service cannot start after an image input change, inspect its status and logs before retrying.
@@ -49,13 +51,15 @@ pnpm --dir apps/backend exec medusa db:migrate
 pnpm build
 ```
 
-Run `pnpm --dir apps/backend start` and `pnpm --dir apps/storefront start` in separate terminals. Development alternatives are `pnpm backend:dev` and `pnpm storefront:dev`. The store setup reads the active project's seeded key and copies the backend Redis URL into the ignored storefront environment; confirm the selected project and database before using it. Stop the host app processes before returning to `make start` so they do not contend for ports 19000 and 18000.
+Run `pnpm --dir apps/backend start` and `pnpm --dir apps/storefront start` in separate terminals. Development alternatives are `pnpm backend:dev` and `pnpm storefront:dev`. The store setup reads the active project's seeded key and carries the backend Redis URL and checkout signing secret into the ignored storefront environment. Confirm the selected project and database before using it. Stop the host app processes before returning to `make start` so they do not contend for ports 19000 and 18000.
 
 ## Portable production image contract
 
 Build the independent images with `docker build --target backend-runtime -t merqloom-backend:local .` and `docker build --target storefront-runtime -t merqloom-storefront:local .`. These images have no source bind mounts, do not run the demo seed or migrations as their default command, and do not set the local HTTP exception. Run release migrations separately under the operator's control before starting a production backend. Use HTTPS for the Store's secure session cookies.
 
 Provide backend `DATABASE_URL`, `REDIS_URL`, `STORE_CORS`, `ADMIN_CORS`, `AUTH_CORS`, `JWT_SECRET`, `COOKIE_SECRET`, and `AUTH_MFA_ENCRYPTION_KEY` at runtime. Provide storefront `MEDUSA_BACKEND_URL`, `MERQLOOM_REDIS_URL`, and `MEDUSA_PUBLISHABLE_KEY` at runtime. `PORT` selects the listener port in either image (defaults: backend 9000, storefront 8000). The runtime must supply reachable backing services and browser-facing allowed origins; it must keep secrets out of image layers and logs. Registry publication, deployment and cloud secret handling are separate work.
+
+Set the same dedicated `MERQLOOM_CHECKOUT_SECRET` at runtime in both images. Generate 32 random bytes and encode them as 64 lowercase hex characters. Supply it through the runtime secret store and use HTTPS or a trusted internal connection for signed backend checkout. Coordinate release and rotation across both applications. A buyer can retry from the original browser after the services share a valid credential again. [Completion access and rollout](../verification/MQ-205-COMPLETION.md#configuration-and-rollout)
 
 ## Retained startup after an interruption
 

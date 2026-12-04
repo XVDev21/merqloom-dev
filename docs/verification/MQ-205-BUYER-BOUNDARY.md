@@ -2,6 +2,8 @@
 
 Astra released this slice from `a7e6581c3122c25b18c82486b1609c72b5b7adbc`, the [MQ-205 evidence merge](https://github.com/XVDev21/merqloom-dev/pull/39). The change covers native Store order reads and the unused Store transfer routes. Astra owns acceptance. M2 and pilot activation remain pending.
 
+Astra accepted [PR #40](https://github.com/XVDev21/merqloom-dev/pull/40) at `1c1c010` and released the [separate native completion fix](MQ-205-COMPLETION.md). The sections below describe the boundary as reviewed in PR #40.
+
 ## Access contract
 
 | Entry point | Required access | Response and state |

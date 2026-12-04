@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { createOperator } from './native-admin-test-helper.mjs'
+import { completionProof, completionProofHeader } from './checkout-completion-test-helper.mjs'
 import { disposableOwnerFile } from './supplier-test-owner.mjs'
 
 process.env.TS_NODE_PROJECT = new URL('../apps/backend/tsconfig.json', import.meta.url).pathname
@@ -37,9 +38,9 @@ function fixture(action, env = {}) {
   })
 }
 
-async function send(key, path, body, token) {
+async function send(key, path, body, token, extraHeaders) {
   const response = await fetch(new URL(path, process.env.MQ203A_PROOF_ORIGIN), {
-    headers: { 'x-publishable-api-key': key, 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) },
+    headers: { 'x-publishable-api-key': key, 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }), ...extraHeaders },
     ...(body && { method: 'POST', body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(25000),
   })
@@ -48,6 +49,9 @@ async function send(key, path, body, token) {
 
 const request = (key, path, body, token) => send(key, `/store/${path}`, body, token)
 const complete = (key, id, token) => request(key, `supplier-proof/carts/${id}/complete`, {}, token)
+const completeDirect = (key, id, token) => send(key, `/store/carts/${id}/complete`, {}, token, {
+  [completionProofHeader]:completionProof(process.env.MERQLOOM_CHECKOUT_SECRET, id, key),
+})
 
 async function readBuyerOrders(key, path, headers = {}) {
   const response = await fetch(new URL(`/store/orders${path}`, process.env.MQ203A_PROOF_ORIGIN), {
@@ -591,7 +595,11 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
     assert.equal((await add(supplierKey, supplierId, pouch, 2)).status, 400, 'the new quantity includes existing lines')
 
     await prepare(supplierKey, supplierId)
-    assert.equal((await request(supplierKey, `carts/${supplierId}/complete`, {}, owner)).status, 409,
+    assert.equal((await request(supplierKey, `carts/${supplierId}/complete`, {}, owner)).status, 404,
+      'a native customer token does not authorize the direct server completion route')
+    assert.equal((await completeDirect(directKey, supplierId, owner)).status, 404,
+      'a signed direct request cannot use a cart outside that key’s channel')
+    assert.equal((await completeDirect(supplierKey, supplierId, owner)).status, 409,
       'native supplier completion requires a durable coordinator')
     fixture('complete', { MQ203A_CART_ID: supplierId })
     assert.equal((await complete(supplierKey, supplierId)).status, 401)
@@ -870,9 +878,12 @@ test('native supplier routing preserves the direct channel and rejects unsafe ca
       assert.equal(checkout.status, 200)
       const cart = checkout.data.cart.id
       await prepare(directKey, cart, {optionName:'Simulated shipping', token:owner})
-      const placed = await request(directKey, `carts/${cart}/complete`, {}, owner)
+      fixture('validate-direct-channel', {MQ203A_CART_ID:cart, MQ203A_EXPECT_DIRECT_CHANNEL:supplierChannel})
+      assert.deepEqual(await linked(cart), [], 'a channel change at workflow entry creates no order')
+      const placed = await completeDirect(directKey, cart, owner)
       assert.equal(placed.status, 200)
-      const orderId = placed.data.order.id
+      assert.equal(placed.data.type, 'order')
+      const [{order_id:orderId}] = await linked(cart)
       const detail = () => orderDetail(directKey, orderId, bearer(owner))
       assert.equal((await detail()).data.order.status, 'placed')
       const admin = await createOperator(db, process.env.MQ203A_PROOF_ORIGIN,

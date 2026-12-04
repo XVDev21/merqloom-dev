@@ -37,6 +37,7 @@ services:
       # Medusa treats a Compose DNS name as remote unless local TLS is disabled.
       DATABASE_URL: postgres://merqloom:${POSTGRES_PASSWORD:?Run the local setup script}@postgres:5432/merqloom?sslmode=disable
       REDIS_URL: redis://redis:6379
+      MERQLOOM_CHECKOUT_SECRET: ${MERQLOOM_CHECKOUT_SECRET:-}
       MERQLOOM_LOOPBACK_HTTP: "true"
       CHOKIDAR_USEPOLLING: "true"
       CHOKIDAR_INTERVAL: "500"
@@ -72,6 +73,7 @@ services:
     environment:
       MEDUSA_BACKEND_URL: http://backend:9000
       MERQLOOM_REDIS_URL: redis://redis:6379
+      MERQLOOM_CHECKOUT_SECRET: ${MERQLOOM_CHECKOUT_SECRET:-}
       MERQLOOM_LOOPBACK_HTTP: "true"
       MERQLOOM_TRAY_STUDY: "true"
       WATCHPACK_POLLING: "true"

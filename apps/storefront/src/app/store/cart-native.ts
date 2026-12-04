@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { createHmac } from 'node:crypto'
 import type { StoreRegion } from '@medusajs/types'
 import type { OrderSummary } from './session'
 
@@ -23,11 +24,15 @@ export class StoreFailure extends Error {
   constructor(public status: number) { super('Store request failed') }
 }
 
-export async function native<T>(resource: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
+export async function native<T>(resource: string, body?: unknown, method = body === undefined ? 'GET' : 'POST', completionProof?: string): Promise<T> {
   const url = new URL('/store/' + resource, process.env.MEDUSA_BACKEND_URL)
   const response = await fetch(url, {
     method, cache: 'no-store', signal: AbortSignal.timeout(20000),
-    headers: { 'x-publishable-api-key': process.env.MEDUSA_PUBLISHABLE_KEY ?? '', 'content-type': 'application/json' },
+    headers: {
+      'x-publishable-api-key': process.env.MEDUSA_PUBLISHABLE_KEY ?? '', 'content-type': 'application/json',
+      ...(completionProof && {'x-merqloom-checkout-proof':completionProof}),
+    },
+    ...(completionProof && {redirect:'error'}),
     ...(body !== undefined && { body: JSON.stringify(body) }),
   })
   if (!response.ok) throw new StoreFailure(response.status)
@@ -56,7 +61,13 @@ export async function prepareCart(id: string, email: string, address: Address) {
   return getCart(id)
 }
 export async function completeCart(id: string): Promise<OrderSummary | null> {
-  const result = await native<{ type: 'order' | 'cart'; order?: Order }>(`carts/${id}/complete`, {})
+  const key = process.env.MEDUSA_PUBLISHABLE_KEY
+  const secret = process.env.MERQLOOM_CHECKOUT_SECRET
+  if (!key || !secret || !/^[a-f0-9]{64}$/.test(secret)) throw new Error('Checkout signing is unavailable')
+  const expiry = Math.floor(Date.now() / 1000) + 60
+  const mac = createHmac('sha256', Buffer.from(secret, 'hex'))
+    .update(`merqloom:store:complete:v1\n${id}\n${key}\n${expiry}`).digest('hex')
+  const result = await native<{ type: 'order' | 'cart'; order?: Order }>(`carts/${encodeURIComponent(id)}/complete`, {}, 'POST', `${expiry}.${mac}`)
   if (result.type !== 'order' || !result.order || result.order.currency_code !== 'php') return null
   const order = result.order
   return {

@@ -5,6 +5,7 @@ import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { parseEnv } from 'node:util'
 import { test } from 'node:test'
+import { completionProof, completionProofHeader } from './checkout-completion-test-helper.mjs'
 
 // Capture the real production server's streams in memory; its file transport uses tmpfs.
 test('production Medusa checkout diagnostics omit sensitive request and error data', { timeout: 120000 }, async () => {
@@ -29,9 +30,9 @@ test('production Medusa checkout diagnostics omit sensitive request and error da
   child.stderr.on('data', collect)
   const canary = 'mq103_log_synthetic_secret'
   const headers = {'x-publishable-api-key':env.MEDUSA_PUBLISHABLE_KEY, 'content-type':'application/json', cookie:`mq_canary=${canary}`, referer:`https://redaction.invalid/${canary}`}
-  async function call(path, data, expected = 200) {
-    const response = await fetch(base + '/store/' + path, {method:data === undefined ? 'GET' : 'POST', headers, ...(data === undefined ? {} : {body:JSON.stringify(data)})})
-    assert.equal(response.status, expected, 'native Store request returned expected status')
+  async function call(path, data, extraHeaders) {
+    const response = await fetch(base + '/store/' + path, {method:data === undefined ? 'GET' : 'POST', headers:{...headers,...extraHeaders}, ...(data === undefined ? {} : {body:JSON.stringify(data)})})
+    assert.equal(response.status, 200, 'native Store request returned expected status')
     return response.json()
   }
   try {
@@ -64,7 +65,8 @@ test('production Medusa checkout diagnostics omit sensitive request and error da
     await call(`carts/${cart.id}/shipping-methods`, {option_id:shipping.id})
     const {payment_collection} = await call('payment-collections', {cart_id:cart.id})
     await call(`payment-collections/${payment_collection.id}/payment-sessions`, {provider_id:'pp_system_default'})
-    const completed = await call(`carts/${cart.id}/complete`, {})
+    const proof = completionProof(env.MERQLOOM_CHECKOUT_SECRET, cart.id, env.MEDUSA_PUBLISHABLE_KEY)
+    const completed = await call(`carts/${cart.id}/complete`, {}, {[completionProofHeader]:proof})
     assert.equal(completed.type, 'order')
     const failure = await fetch(base + `/store/carts/${cart.id}/line-items?${canary}`, {method:'POST', headers, body:`{"variant_id":"${canary}"`})
     assert.equal(failure.status, 400, 'malformed JSON exercises Medusa error handling')
@@ -72,7 +74,7 @@ test('production Medusa checkout diagnostics omit sensitive request and error da
     await new Promise(resolve => setTimeout(resolve, 100))
     const fileOutput = logFile && existsSync(logFile) ? readFileSync(logFile).subarray(initialFileLength).toString() : ''
     const captured = output + fileOutput
-    for (const secret of [cart.id, region.id, variant.id, shipping.id, payment_collection.id, completed.order.id, env.MEDUSA_PUBLISHABLE_KEY, canary, 'SyntheticLogName', 'SyntheticLogFamily', 'SyntheticLogStreet', 'SyntheticLogCity', '1987', 'synthetic-log@example.test', 'redaction.invalid', 'SyntaxError', 'Unexpected end of JSON']) {
+    for (const secret of [cart.id, region.id, variant.id, shipping.id, payment_collection.id, proof, env.MERQLOOM_CHECKOUT_SECRET, env.MEDUSA_PUBLISHABLE_KEY, canary, 'SyntheticLogName', 'SyntheticLogFamily', 'SyntheticLogStreet', 'SyntheticLogCity', '1987', 'synthetic-log@example.test', 'redaction.invalid', 'SyntaxError', 'Unexpected end of JSON']) {
       assert.ok(!captured.includes(secret), 'production output does not contain native identifiers, tokens, contact details, URLs, or raw error content')
     }
     assert.ok(!/https?:\/\//.test(captured), 'production output contains no raw URLs')
