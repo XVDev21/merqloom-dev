@@ -74,21 +74,23 @@ Owner Sol. Reviewer Astra. Status ACCEPTED. Astra accepted MQ-205 and M2 for dis
 
 Owner Sol. Reviewer Astra. Gate M3. Status ACCEPTED for the demo. Astra accepted the audit in [PR #43](https://github.com/XVDev21/merqloom-dev/pull/43) and merged both buyer recovery corrections in [PR #44](https://github.com/XVDev21/merqloom-dev/pull/44) at `2c4a41c5a23194f2d65924861af214f942953f3c`. [Baseline](../verification/MQ-301.md) · [Buyer recovery](../verification/MQ-301-BUYER-RECOVERY.md)
 
-Captured the database request and storefront lab baselines in [Engineering improvements](#engineering-improvements). Optional profiling, tuning and hosted k6 follow in MQ-401. M3 remains pending.
+Captured the database request and storefront lab baselines in [Engineering improvements](#engineering-improvements). Optional profiling, tuning and hosted k6 follow in MQ-401.
 
 ## MQ-302: Repeatable demo and portfolio evidence
 
-Owner Sol. Reviewer Astra. Dependencies MQ-301. Gate M3. Status IN_REVIEW. Branch `docs/MQ-302-repeatable-demo`, released from `2c4a41c`. The [operator walkthrough](../verification/MQ-302-DEMO-OPERATOR.md) and [portfolio record](../verification/MQ-302.md) cover the synthetic direct and supplier journeys and clean replay. Astra owns MQ-303 and the release decision.
+Owner Sol. Reviewer Astra. Dependencies MQ-301. Gate M3. Status ACCEPTED on [PR #45](https://github.com/XVDev21/merqloom-dev/pull/45) at `f92a3d2`. The [operator walkthrough](../verification/MQ-302-DEMO-OPERATOR.md) and [portfolio record](../verification/MQ-302.md) cover the synthetic direct and supplier journeys and clean replay. See MQ-303 for the release decision.
 
 ## MQ-303: Final MVP acceptance
 
-Owner: Astra. Dependencies: MQ-302. Gate: M3. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none.
+Owner Astra. Dependency MQ-302. Status ACCEPTED for the original simulated MVP at candidate `f92a3d2`. The [final acceptance decision](../verification/MVP_ACCEPTANCE_2026-12-07.md) records the independent rehearsal, hosted verification, open deployment gates and next product milestone.
 
 ## MQ-401: Predeployment engineering acceptance
 
 Implementation: Sol. Release reviewer: Astra. Gate: before public deployment. Dependencies: M3 accepted, a staging environment and an approved deployment plan. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none. Schedule this separately from the December 7 demo. Astra closes each predeployment criterion below on evidence and records any optimization ruled out by that evidence. Completion of this task is an engineering gate for a separate deployment decision.
 
 Close the [MQ-301 public release gates](../verification/MQ-301.md#release-disposition). Verify private origin or equivalent ownership controls for native pre-completion cart reads and writes, authenticated restricted Admin access, and private cache and crawler policy at the chosen ingress. Set canonical URLs, sitemap and sharing metadata using the approved host before indexing public routes.
+
+Restore a synthetic staging backup into an isolated environment, verify order, inventory and supplier records, and record the recovery time and recovery point before public deployment.
 
 ## Engineering improvements
 
