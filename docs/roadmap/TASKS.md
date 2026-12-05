@@ -78,11 +78,11 @@ Captured the database request and storefront lab baselines in [Engineering impro
 
 ## MQ-302: Repeatable demo and portfolio evidence
 
-Owner Sol. Reviewer Astra. Dependencies MQ-301. Gate M3. Status IN_REVIEW. Branch `docs/MQ-302-repeatable-demo`, released from `2c4a41c`. The [operator walkthrough](../verification/MQ-302-DEMO-OPERATOR.md) and [portfolio record](../verification/MQ-302.md) cover the synthetic direct and supplier journeys and clean replay. Astra owns MQ-303 and the release decision.
+Owner Sol. Reviewer Astra. Dependencies MQ-301. Gate M3. Status ACCEPTED on [PR #45](https://github.com/XVDev21/merqloom-dev/pull/45) at `f92a3d2`. The [operator walkthrough](../verification/MQ-302-DEMO-OPERATOR.md) and [portfolio record](../verification/MQ-302.md) cover the synthetic direct and supplier journeys and clean replay. See MQ-303 for the release decision.
 
 ## MQ-303: Final MVP acceptance
 
-Owner: Astra. Dependencies: MQ-302. Gate: M3. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none.
+Owner Astra. Dependency MQ-302. Status ACCEPTED for the original simulated MVP at candidate `f92a3d2`. The [final acceptance decision](../verification/MVP_ACCEPTANCE_2026-12-07.md) records the independent rehearsal, hosted verification, open deployment gates and next product milestone.
 
 ## MQ-401: Predeployment engineering acceptance
 

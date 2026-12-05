@@ -2,6 +2,12 @@
 
 All items below are future candidates. None may be declared part of the December 7 MVP without an explicit scope change and new acceptance criteria.
 
+## First product milestone after the simulated MVP
+
+The [approved merchant pilot](../design/merchant-pilot/PRODUCT_DIRECTION.md) starts with one configured merchant per deployment. Astra owns the activation journey and interface, and Sol implements the approved contracts. A newly invited owner should be able to sign in, name the shop, resume setup after leaving, and find their first product in native Admin. Verify isolation and the complete journey on a fresh deployment before releasing branded preview and publication. Product sourcing into drafts, returning buyer accounts and a second isolated deployment follow their own acceptance decisions.
+
+MQ-401 requires approved staging and deployment scope. Track private ingress, native cart access, worker recovery, backup and restore, indexing and measured workload budgets in the [task ledger](TASKS.md#mq-401-predeployment-engineering-acceptance).
+
 ## Release 1.1: Production trust and reliability
 
 - Authenticated account security and access review; rate limits, audit trails, secret rotation.

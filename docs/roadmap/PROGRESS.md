@@ -201,3 +201,7 @@ Astra accepted [PR #43](https://github.com/XVDev21/merqloom-dev/pull/43) at `328
 Astra accepted MQ-301 for the demo and merged [PR #44](https://github.com/XVDev21/merqloom-dev/pull/44) at `2c4a41c5a23194f2d65924861af214f942953f3c`. Foundation and Compose passed on the reviewed head `3b5d646f997ec903d06dfb182b2f64f9ec7d2c4c`. [Foundation](https://github.com/XVDev21/merqloom-dev/actions/runs/47449886620) · [Compose](https://github.com/XVDev21/merqloom-dev/actions/runs/47449886629)
 
 Astra released MQ-302 from this main. Sol rehearsed the [operator walkthrough](../verification/MQ-302-DEMO-OPERATOR.md) on clean unpublished data and submitted the [redacted portfolio record](../verification/MQ-302.md) for review. MQ-303, public deployment and pilot activation await their separate acceptance decisions.
+
+## December 5 · December 7 demo checkpoint
+
+Astra accepted MQ-302 on [PR #45](https://github.com/XVDev21/merqloom-dev/pull/45) and ran the written operator procedure on merged candidate `f92a3d2` using a fresh disposable volume. Both orders, both retries, the single mock attempt and the separate simulated shipment passed. MQ-303 accepts M3 for the original simulated MVP. Public deployment remains subject to MQ-401. [Final acceptance and evidence](../verification/MVP_ACCEPTANCE_2026-12-07.md)
