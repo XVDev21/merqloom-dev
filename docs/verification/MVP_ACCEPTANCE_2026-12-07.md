@@ -33,7 +33,7 @@ The merged candidate's [Foundation workflow](https://github.com/XVDev21/merqloom
 
 Start the ordinary local review stack from the repository root with `make start` and open `http://localhost:18000`. Studio leads to the Store. The default Store supports direct guest checkout and shows the pouch as browse-only. For write-producing demonstrations use the [disposable operator guide](MQ-302-DEMO-OPERATOR.md), including its isolated browser, fresh volumes and private scratch folder.
 
-**Copy-ready introduction.** Merqloom connects a shopper's order to merchant operations. The guest buys a tray from direct inventory. A signed-in shopper buys a pouch after the merchant imports fresh supplier stock. The merchant and shopper follow the same native order. Mock supplier acceptance moves the order into preparation. A separate simulated shipment changes the buyer's status to shipped. The demo makes no charges or deliveries.
+**Copy-ready introduction.** Merqloom connects a shopper's order to merchant operations. The guest buys a tray from direct inventory. A signed-in shopper buys a pouch after the merchant imports fresh supplier stock. The merchant and shopper follow the same native order. The merchant sees the mock supplier accept the request. The buyer sees Preparing once Medusa records an active fulfillment. A separate simulated shipment changes the buyer's status to shipped. The demo makes no charges or deliveries.
 
 ## Release boundaries
 
