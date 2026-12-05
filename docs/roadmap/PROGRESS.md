@@ -195,3 +195,9 @@ Astra released MQ-301 from this main revision. Sol used unpublished disposable p
 ### MQ-301 baseline acceptance and buyer recovery · December 5
 
 Astra accepted [PR #43](https://github.com/XVDev21/merqloom-dev/pull/43) at `328c2fb1b02adb6799a48930c6e657651496c555` and required both buyer recovery defects to be corrected before M3. Sol submitted a focused correction for fresh checkout entry and a readable missing-product response without JavaScript. The [recovery report](../verification/MQ-301-BUYER-RECOVERY.md) records failing and passing production checks, browser behavior and the additional product lookup. Astra owns acceptance and the MQ-302 release.
+
+### MQ-301 acceptance and MQ-302 rehearsal · December 5
+
+Astra accepted MQ-301 for the demo and merged [PR #44](https://github.com/XVDev21/merqloom-dev/pull/44) at `2c4a41c5a23194f2d65924861af214f942953f3c`. Foundation and Compose passed on the reviewed head `3b5d646f997ec903d06dfb182b2f64f9ec7d2c4c`. [Foundation](https://github.com/XVDev21/merqloom-dev/actions/runs/47449886620) · [Compose](https://github.com/XVDev21/merqloom-dev/actions/runs/47449886629)
+
+Astra released MQ-302 from this main. Sol rehearsed the [operator walkthrough](../verification/MQ-302-DEMO-OPERATOR.md) on clean unpublished data and submitted the [redacted portfolio record](../verification/MQ-302.md) for review. MQ-303, public deployment and pilot activation await their separate acceptance decisions.

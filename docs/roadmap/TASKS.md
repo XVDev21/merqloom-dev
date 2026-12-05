@@ -72,13 +72,13 @@ Owner Sol. Reviewer Astra. Status ACCEPTED. Astra accepted MQ-205 and M2 for dis
 
 ## MQ-301: Accessibility/security/regression/CI
 
-Owner Sol. Reviewer Astra. Gate M3. Status IN_REVIEW. Astra accepted the audit and baselines in [PR #43](https://github.com/XVDev21/merqloom-dev/pull/43) at `328c2fb1b02adb6799a48930c6e657651496c555`. The required buyer recovery follow-up is in review on `fix/MQ-301-buyer-recovery`. [Baseline](../verification/MQ-301.md) · [Buyer recovery](../verification/MQ-301-BUYER-RECOVERY.md)
+Owner Sol. Reviewer Astra. Gate M3. Status ACCEPTED for the demo. Astra accepted the audit in [PR #43](https://github.com/XVDev21/merqloom-dev/pull/43) and merged both buyer recovery corrections in [PR #44](https://github.com/XVDev21/merqloom-dev/pull/44) at `2c4a41c5a23194f2d65924861af214f942953f3c`. [Baseline](../verification/MQ-301.md) · [Buyer recovery](../verification/MQ-301-BUYER-RECOVERY.md)
 
-Captured the database request and storefront lab baselines in [Engineering improvements](#engineering-improvements). Optional profiling, tuning and hosted k6 follow in MQ-401. Astra reviews the fresh-cart and missing-product corrections before MQ-302 release. M3 remains pending.
+Captured the database request and storefront lab baselines in [Engineering improvements](#engineering-improvements). Optional profiling, tuning and hosted k6 follow in MQ-401. M3 remains pending.
 
 ## MQ-302: Repeatable demo and portfolio evidence
 
-Owner: Sol. Reviewer: Astra. Dependencies: MQ-301. Gate: M3. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none.
+Owner Sol. Reviewer Astra. Dependencies MQ-301. Gate M3. Status IN_REVIEW. Branch `docs/MQ-302-repeatable-demo`, released from `2c4a41c`. The [operator walkthrough](../verification/MQ-302-DEMO-OPERATOR.md) and [portfolio record](../verification/MQ-302.md) cover the synthetic direct and supplier journeys and clean replay. Astra owns MQ-303 and the release decision.
 
 ## MQ-303: Final MVP acceptance
 
