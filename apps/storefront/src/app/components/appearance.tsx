@@ -2,10 +2,9 @@
 
 import { useEffect, useState } from "react"
 
-const storageKey = "merqloom-appearance"
+import { appearanceStorageKey as storageKey } from "../../appearance"
 const readAppearance = () => document.documentElement.dataset.appearance || "system"
 
-// The parser executes this in the document head before any themed content paints.
 export function Appearance() {
   const [choice, setChoice] = useState("system")
   useEffect(() => {

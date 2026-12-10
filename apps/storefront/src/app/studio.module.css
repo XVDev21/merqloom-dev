@@ -165,3 +165,10 @@
   .workflow article { display:grid; grid-template-columns:6.5rem 1fr; gap:.6rem; }
   .workflow p { margin:0; }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .heroObject::before { animation: arcArrival 360ms var(--motion-ease) both; }
+  .heroObject img { animation: imageArrival 300ms var(--motion-ease) both; }
+  @keyframes arcArrival { from { transform:translate(-12px,10px); } to { transform:translate(0,0); } }
+  @keyframes imageArrival { from { transform:translateY(6px); } to { transform:translateY(0); } }
+}
