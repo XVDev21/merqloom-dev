@@ -1,10 +1,10 @@
 .studio {
   --gutter: clamp(20px, 5vw, 80px);
   --header-height: 70px;
-  --muted: #465b55;
+  --muted: var(--muted-text);
   --dark-muted: #c1d9ce;
-  --edge: #cbdad3;
-  background: #fff;
+  --edge: var(--edge-line);
+  background: var(--surface);
   color: var(--ink);
   font: 1rem/1.55 var(--font-brand);
 }
@@ -21,10 +21,10 @@
 .studio :focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
 .hero :focus-visible, .header :focus-visible { outline-color: var(--brand-mint); }
 .wrap { width: min(calc(100% - 2 * var(--gutter)), 1280px); margin-inline: auto; }
-.skip { position: fixed; z-index: 30; inset: 12px auto auto 12px; padding: 12px 16px; background: #fff; color: var(--brand-forest) !important; }
+.skip { position: fixed; z-index: 30; inset: 12px auto auto 12px; padding: 12px 16px; background: var(--surface); color: var(--brand-forest) !important; }
 .skip:not(:focus) { clip-path: inset(50%); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.header { position: sticky; top: 0; z-index: 10; margin: 0; padding: 0; border: 0; background: var(--brand-forest); color: #fff; }
+.header { position: sticky; top: 0; z-index: 10; margin: 0; padding: 0; border: 0; background: var(--brand-forest); color: var(--surface); }
 .headInner { min-height: 70px; display: flex; justify-content: space-between; align-items: center; gap: 20px; position: relative; }
 .brandLink { display: inline-flex; text-decoration: none; }
 .desktopNav, .footInner nav { display: flex; align-items: center; gap: 24px; font-size: .92rem; font-weight: 750; }
@@ -35,13 +35,13 @@
 .mobileMenu summary::-webkit-details-marker { display: none; }
 .mobileMenu summary::after { content: "+"; margin-left: 6px; }
 .mobileMenu[open] summary::after { content: "−"; }
-.mobileMenu nav { position: absolute; right: 0; top: 58px; width: min(288px, 90vw); display: grid; gap: 4px; padding: 14px; border: 1px solid var(--edge); border-radius: 12px; background: #fff; color: var(--brand-forest); box-shadow: 0 14px 36px #0b242126; }
+.mobileMenu nav { position: absolute; right: 0; top: 58px; width: min(288px, 90vw); display: grid; gap: 4px; padding: 14px; border: 1px solid var(--edge); border-radius: 12px; background: var(--surface); color: var(--brand-forest); box-shadow: 0 14px 36px #0b242126; }
 .mobileMenu nav a { display: flex; align-items: center; min-height: 44px; padding: 10px; }
 .mobileMenu .menuStore { flex-direction: column; align-items: flex-start; }
 .mobileMenu .menuStore [role="status"] { display: block; min-height: 1rem; margin: 0; font-size: .75rem; line-height: 1rem; }
 .mobileMenu nav a:hover { background: var(--brand-mist); }
 .mobileMenu nav a:focus-visible { outline-color: var(--brand-emerald); }
-.hero { background: var(--brand-forest); color: #fff; }
+.hero { background: var(--brand-forest); color: var(--surface); }
 .hero { padding-block: clamp(62px, 7vw, 110px) clamp(58px, 6vw, 92px); }
 .heroSplit { display: grid; grid-template-columns: .87fr 1.15fr; align-items: center; gap: clamp(28px, 5vw, 76px); }
 .heroSplit > * { min-width: 0; }
@@ -50,8 +50,8 @@
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
 .studio .button, .quiet { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; gap: 10px; font-weight: 800; }
 .studio .button { position: relative; padding: 10px 18px; border: 1px solid transparent; border-radius: var(--radius-control); background: var(--brand-mint); color: var(--brand-forest); text-align: center; text-decoration: none; transition: background-color var(--motion-quick) var(--motion-ease); }
-.studio .button:hover { background: #fff; }
-.button [role="status"] { position: absolute; top: 100%; left: 0; margin: 3px 0 0; color: #fff; font-size: .78rem; white-space: nowrap; }
+.studio .button:hover { background: var(--surface); }
+.button [role="status"] { position: absolute; top: 100%; left: 0; margin: 3px 0 0; color: var(--surface); font-size: .78rem; white-space: nowrap; }
 .quiet { color: inherit; text-decoration-thickness: 1px; text-underline-offset: .22em; }
 .quiet:hover { text-decoration-thickness: 2px; }
 .hero .entryNotice { margin-top: 20px; color: var(--dark-muted); font-size: .86rem; font-weight: 650; }
@@ -62,8 +62,8 @@
 .finishPreview legend { margin-bottom: 14px; padding: 0; font-weight: 800; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.chips label { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 13px; border: 1px solid #6a8278; border-radius: 6px; background: #fff; color: var(--brand-forest); cursor: pointer; font-weight: 750; }
-.chips input:checked + label { border-color: var(--brand-forest); background: var(--brand-forest); color: #fff; }
+.chips label { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 13px; border: 1px solid var(--edge-line); border-radius: 6px; background: var(--surface); color: var(--brand-forest); cursor: pointer; font-weight: 750; }
+.chips input:checked + label { border-color: var(--brand-forest); background: var(--brand-forest); color: var(--surface); }
 .chips input:focus-visible + label { outline: 3px solid var(--brand-emerald); outline-offset: 3px; }
 .finishScreen, .finishInfo { flex: 0 0 100%; min-width: 0; }
 .finishScreen { display: grid; margin-top: 6px; isolation: isolate; }
@@ -78,7 +78,7 @@
 .finishInfo span:last-child { color: var(--muted); font-size: .86rem; font-weight: 400; }
 .finishPreview .previewNote { margin-top: 10px; color: var(--muted); font-size: .85rem; }
 .finishPreview .quiet { margin-top: 6px; }
-.faq { background: #f0f6f3; }
+.faq { background: var(--brand-mist); }
 .faqLayout { display: grid; grid-template-columns: .72fr 1fr; gap: clamp(24px, 5vw, 70px); }
 .faq details { padding: 10px 0; }
 .faq summary { min-height: 44px; padding: 10px 0; cursor: pointer; font-weight: 800; }
@@ -120,7 +120,7 @@
 .orderSection .sub, .finishChapter .sub { margin-top: 16px; max-width: 57ch; }
 .orderPair, .finishChapter { display: grid; grid-template-columns: minmax(0,.8fr) minmax(0,1.2fr); gap: clamp(18px,3vw,50px); }
 .orderPair { margin-top: 32px; }
-.receiptPaper, .record { padding: clamp(20px,3vw,44px); background: white; }
+.receiptPaper, .record { padding: clamp(20px,3vw,44px); background: var(--surface); }
 .receiptPaper dl { margin-block: 24px; font-variant-numeric: tabular-nums; }
 .receiptPaper dl div { display: flex; justify-content: space-between; padding-block: 5px; gap: 12px; }
 .receiptPaper dl div:last-child { margin-top: 12px; font-weight: 800; font-size: 1.25rem; }
@@ -141,4 +141,27 @@
 .heroObject figcaption { background:var(--ivory); }
 @media(max-width:650px) {
   .heroObject::before { right:-5px; top:-5px; }
+}
+
+.header,.hero { background:light-dark(#2c307b,#202143); color:#fff9ef; }
+.hero .lead,.hero .entryNotice { color:#e2deee; }
+.hero :focus-visible,.header :focus-visible { outline-color:#ffc489; }
+.studio .button { background:#ffc489; color:#222047; }
+.studio .button:hover { background:#ffdbb4; }
+.hero .kicker,.collectionLabel { font-size:.83rem; font-weight:800; letter-spacing:.09em; text-transform:uppercase; }
+.hero .kicker { color:#ffcb98; margin-bottom:1.2rem; }
+.heroObject { background:transparent; }
+.heroObject img { aspect-ratio:1.65; border-radius:48% 48% 0 0 / 66% 66% 0 0; }
+.heroObject::before { width:72%; height:83%; right:-1%; top:-3%; border-radius:50%; background:#ffac66; }
+.heroObject figcaption { border-bottom:4px solid #eb9c65; }
+.workflow { background:var(--brand-mist); color:var(--ink); }
+.workflow .wrap { display:grid; grid-template-columns:repeat(3,1fr); gap:2rem; padding-block:2rem; }
+.workflow h2 { font:600 1.55rem Georgia,serif; }
+.workflow p { max-width:35ch; margin-top:.5rem; color:var(--muted-text); }
+@media(max-width:650px) {
+  .headInner { gap:.5rem; }
+  .headInner .brandLink { margin-right:auto; }
+  .workflow .wrap { grid-template-columns:1fr; gap:1rem; }
+  .workflow article { display:grid; grid-template-columns:6.5rem 1fr; gap:.6rem; }
+  .workflow p { margin:0; }
 }

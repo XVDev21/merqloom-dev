@@ -1,3 +1,4 @@
+import { Appearance } from "../components/appearance"
 import Link from "next/link"
 import Brand from "../components/brand"
 import styles from "./store.module.css"
@@ -9,7 +10,7 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
       <Link className={styles.brand} href="/store"><Brand /> <span className={styles.brandSuffix}>Store</span></Link>
       <nav aria-label="Store">
         <Link href="/" aria-label="Merqloom Studio">Studio</Link>
-        <Link href="/store/cart">Cart</Link>
+        <Link href="/store/cart">Cart</Link><Appearance />
       </nav>
     </header>
     <main id="store-content" tabIndex={-1}>{children}</main>

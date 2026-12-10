@@ -11,5 +11,7 @@ export const metadata: Metadata = {
 }
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  return <html lang="en"><body>{children}</body></html>
+  return <html lang="en" suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html:
+    "try{var a=localStorage.getItem('merqloom-appearance');if(a==='dark'||a==='light')document.documentElement.dataset.appearance=a}catch{}"
+  }} /></head><body>{children}</body></html>
 }

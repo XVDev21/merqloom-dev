@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import Image from "next/image"
 import Form from "next/form"
 import Link from "next/link"
 import { catalogHref, catalogPrice, fulfillmentSource, getCatalog, readFilters, type CatalogFilters, type SearchParams } from "./catalog"
@@ -33,7 +34,15 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
   const emptyTitle = invalidCollection ? "Collection unavailable" : count ? "Page unavailable"
     : filters.q || filters.collection ? "No products match" : "The catalog is empty"
   return <>
-    <div className={styles.catalogIntro}>
+    {!applied.length && cards.length > 0 && <section className={styles.shopFeature} aria-label="Featured desk tray">
+      <div><p className={styles.collectionLabel}>The desk collection</p><h2>A place for the things you reach for.</h2>
+        <p>Keys, pens, loose change. Give the small things a home in Natural or Walnut.</p>
+        <Link href="/store/desk-tray">Explore the desk tray <span aria-hidden="true">↗</span></Link>
+        <a href="#catalog">Browse all products</a>
+      </div>
+      <Image src="/catalog/tray-walnut.webp" alt="Walnut desk tray with a recessed center and rounded rim" width={960} height={720} priority />
+    </section>}
+    <div className={styles.catalogIntro} id="catalog">
       <h1>Desk accessories</h1>
       <p>Orders are simulated. No charges or deliveries.</p>
     </div>

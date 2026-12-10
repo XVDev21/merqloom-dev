@@ -1,3 +1,4 @@
+import { Appearance } from "./components/appearance"
 import type { Metadata } from "next"
 import Image from "next/image"
 import Link from "next/link"
@@ -33,7 +34,7 @@ export default function Studio() {
           <a href="#showcase">Storefront</a><a href="#example-order">Example order</a><a href="#questions">Questions</a>
         </nav>
         <div className={styles.headAction}><StoreAction /></div>
-        <StudioMenu />
+        <Appearance /><StudioMenu />
       </div>
     </header>
 
@@ -41,9 +42,10 @@ export default function Studio() {
       <section className={styles.hero}>
         <div className={`${styles.wrap} ${styles.heroSplit}`}>
           <div>
-            <h1>From storefront<br />to fulfillment.</h1>
-            <p className={styles.lead}>Shoppers choose a finish and check out. Merchants see the same order through to fulfillment.</p>
-            <div className={styles.actions}><StoreAction /><a className={styles.quiet} href="#example-order">View an example order</a></div>
+            <p className={styles.kicker}>Merqloom for merchants</p>
+            <h1>Sell the finish.<br />Track the order.</h1>
+            <p className={styles.lead}>Put Natural and Walnut on the same shelf. Follow the finish your shopper picked all the way to the order you fulfill.</p>
+            <div className={styles.actions}><StoreAction /><a className={styles.quiet} href="#example-order">Follow the order</a></div>
             <p className={styles.entryNotice}>Orders are simulated. No charges or deliveries.</p>
           </div>
           <figure className={styles.heroObject}>
@@ -52,10 +54,15 @@ export default function Studio() {
           </figure>
         </div>
       </section>
+      <section className={styles.workflow} aria-label="Order workflow"><div className={styles.wrap}>
+        <article><h2>Catalog</h2><p>Give each finish its own price and availability.</p></article>
+        <article><h2>Checkout</h2><p>Show the selected finish, shipping and total before the order is placed.</p></article>
+        <article><h2>Fulfillment</h2><p>Review the order and record shipment from the merchant workspace.</p></article>
+      </div></section>
       <section className={styles.orderSection} id="example-order" tabIndex={-1}>
         <div className={styles.wrap}>
-          <h2>One order, from both sides.</h2>
-          <p className={styles.sub}>One Natural desk tray. The shopper’s receipt and the merchant’s fulfillment record are from the same order. Payment and delivery were simulated.</p>
+          <h2>Inside a PHP 460 order.</h2>
+          <p className={styles.sub}>A shopper picked Natural. Shipping added PHP 10. Here’s what the shopper received and what the merchant recorded next.</p>
           <div className={styles.orderPair}>
             <article className={styles.receiptPaper}>
               <h3>Shopper receipt</h3>
@@ -66,7 +73,7 @@ export default function Studio() {
             <article className={styles.record}>
               <h3>Merchant fulfillment</h3>
               <p>The merchant manually marked the tray as shipped.</p>
-              <Image src="/studio/recorded-fulfillment.png" alt="Fulfillment record marked shipped from Demo warehouse" width={740} height={218} unoptimized />
+              <Image src="/studio/recorded-fulfillment.png" alt="Fulfillment record showing the tray marked shipped" width={740} height={218} unoptimized />
               <a href="/studio/recorded-fulfillment.png">Open full-size record</a>
             </article>
           </div>
@@ -76,7 +83,7 @@ export default function Studio() {
       <section className={styles.block} id="showcase" tabIndex={-1}>
         <div className={styles.wrap}>
           <div className={styles.finishChapter}>
-            <div><h2>Choose a finish.</h2><p className={styles.sub}>Compare the Natural and Walnut desk trays, then open the store for current pricing and stock.</p></div>
+            <div><h2>One product. Two finishes.</h2><p className={styles.sub}>Compare the Natural and Walnut desk trays, then open the store for current pricing and stock.</p></div>
               <div className={styles.finishPreview}>
                 <fieldset>
                   <legend>Desk tray finish</legend>
