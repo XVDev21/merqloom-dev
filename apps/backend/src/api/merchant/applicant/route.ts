@@ -35,7 +35,8 @@ export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse)
     try { applicant = await service.createApplicants(filter) }
     catch (error) {
       // A concurrent setup may have committed the unique identity first.
-      ;[applicant] = await service.listApplicants(filter)
+      const [existing] = await service.listApplicants(filter)
+      applicant = existing
       if (!applicant) throw error
     }
   }

@@ -2,6 +2,7 @@ import { authenticate, defineMiddlewares, errorHandler, getHttpResponseFromError
 import type { MedusaNextFunction, MedusaRequest, MedusaResponse } from '@medusajs/framework/http'
 import { MedusaError } from '@medusajs/framework/utils'
 import { supplierRoutingProofEnabled } from '../modules/supplier/routing-proof-target'
+import { allowAuthMethod } from './merchant/auth-method'
 import { supplierAuthentication } from './admin/supplier/access'
 import { checkoutUnavailable, completionPath } from './store/carts/completion-access'
 import { orderUnavailable, privateOrderResponse } from './store/orders/access'
@@ -46,29 +47,7 @@ const nativeErrorHandler = errorHandler()
 
 export default defineMiddlewares({
   routes: [
-    { matcher: '/auth/:actor/:provider{/*rest}', middlewares: [(req, res, next) => {
-      const { actor, provider } = req.params
-      // Native non-provider endpoints have their own authentication middleware.
-      if ((actor === 'mfa' && ['challenges','factors','recovery-codes'].includes(String(provider)))
-        || (actor === 'verification' && ['request','confirm'].includes(String(provider)))
-        || (actor === 'token' && provider === 'refresh')) return next()
-      const allowed = actor === 'merchant_applicant' ? provider === 'merchant-emailpass'
-        : (actor === 'customer' || actor === 'user') ? provider === 'emailpass'
-        : actor === 'emailpass' && provider === 'user'
-      if (!allowed) { res.sendStatus(404); return }
-      if (actor === 'merchant_applicant') {
-        const route = req.originalUrl.split('?',1)[0].replace(/\/$/,'')
-        const login = '/auth/merchant_applicant/merchant-emailpass'
-        if (req.method !== 'POST' || (route !== login && route !== login+'/register')) { res.sendStatus(404); return }
-        const { email, password } = (req.body ?? {}) as { email?:unknown; password?:unknown }
-        if (typeof email !== 'string' || email.length > 254 || email !== email.trim().toLowerCase()
-          || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof password !== 'string'
-          || password.length > 128 || password.length < (route === login ? 1 : 12)) {
-          res.sendStatus(400); return
-        }
-      }
-      next()
-    }] },
+    { matcher: '/auth/:actor/:provider{/*rest}', middlewares:[allowAuthMethod] },
     { matcher: '/merchant/applicant', method:['POST'], middlewares:[
       authenticate('merchant_applicant', ['bearer'], { allowUnregistered:true }),
     ] },
