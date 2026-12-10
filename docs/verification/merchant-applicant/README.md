@@ -22,3 +22,5 @@ All test accounts and orders were synthetic. Writes used an unpublished Docker n
 | Sign-in error | [Light](sign-in-error-light.jpg) | [Dark](sign-in-error-dark.jpg) |
 
 The retained development stack was restored with its existing volumes on accepted source. Both services reported matching checkout signing configuration. The applicant migration and all registration checks were exercised against disposable data.
+
+The integration suite shares the supplier HTTP suite's disposable target check. Before writing, it checks the explicit database selection and marker, then requests regions from the loopback API with that database's live key and matches its PHP region ID. Focused cases covered missing and unequal database settings, a remote origin, an unrecognized key and a different region. Onboarding states that an operator must assign a store and links to the working catalog.

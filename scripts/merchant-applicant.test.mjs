@@ -1,26 +1,37 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
-import { parseEnv } from 'node:util'
+import { disposableTarget, verifiedPublishableKey } from './disposable-test-backend.mjs'
 import { createOperator } from './native-admin-test-helper.mjs'
 
 const require = createRequire(new URL('../apps/storefront/package.json',import.meta.url))
 const { Client } = require('pg')
-const origin = process.env.MQ204_TEST_ORIGIN
 const applicantLogin = '/auth/merchant_applicant/merchant-emailpass'
 
+test('merchant verification rejects ambiguous targets before writes', async () => {
+  const env = {MQ204_TEST_DISPOSABLE:'yes', DATABASE_URL:'selected', MQ204_TEST_DATABASE_URL:'selected', MQ204_TEST_ORIGIN:'http://127.0.0.1:9000'}
+  for (const mismatch of [{DATABASE_URL:''},{MQ204_TEST_DATABASE_URL:''},{DATABASE_URL:'other'},{MQ204_TEST_ORIGIN:'https://example.test'}]) {
+    assert.throws(()=>disposableTarget({...env,...mismatch}))
+  }
+  for (const response of [new Response(null,{status:401}),Response.json({regions:[{id:'different'}]})]) {
+    const values = [{marker:'enabled'},{token:'selected-key'},{id:'selected-region'}]
+    const db = {query:async()=>({rows:[values.shift()]})}
+    await assert.rejects(verifiedPublishableKey(db,env.MQ204_TEST_ORIGIN,async (url,options)=>{
+      assert.equal(url,env.MQ204_TEST_ORIGIN+'/store/regions')
+      assert.equal(options.method,'GET')
+      assert.equal(options.headers['x-publishable-api-key'],'selected-key')
+      return response
+    }),/loopback API recognizes|serves the disposable database region/)
+  }
+})
+
 test('native applicant identities coexist with buyer and invited operator accounts', async () => {
-  assert.equal(process.env.MQ204_TEST_DISPOSABLE, 'yes')
-  assert.equal(process.env.DATABASE_URL, process.env.MQ204_TEST_DATABASE_URL)
-  const db = new Client({connectionString:process.env.DATABASE_URL})
+  const {databaseUrl,origin} = disposableTarget(process.env)
+  const db = new Client({connectionString:databaseUrl})
   await db.connect()
   try {
-    const {rows} = await db.query("select current_setting('merqloom.mq204_import_test',true) as marker")
-    assert.equal(rows[0].marker,'enabled')
-    const publishable = process.env.MEDUSA_PUBLISHABLE_KEY ||
-      parseEnv(readFileSync('apps/storefront/.env.local','utf8')).MEDUSA_PUBLISHABLE_KEY
+    const publishable = await verifiedPublishableKey(db, origin)
     const request = (path, method, body, token) => fetch(new URL(path,origin), {method,
       headers:{'content-type':'application/json','x-publishable-api-key':publishable,...(token && {authorization:'Bearer '+token})},
       ...(body && {body:JSON.stringify(body)})})
@@ -31,8 +42,9 @@ test('native applicant identities coexist with buyer and invited operator accoun
     }
     for (const path of ['/auth/customer/merchant-emailpass','/auth/user/merchant-emailpass',
       '/auth/merchant_applicant/emailpass','/auth/unknown/merchant-emailpass']) {
-      const r = await request(path+'/register','POST',{})
-      assert.ok([400,403,404].includes(r.status),path)
+      const credentials = { email:randomBytes(10).toString('hex')+'@example.test', password:randomBytes(20).toString('hex') }
+      const r = await request(path+'/register','POST',credentials)
+      assert.ok([403,404].includes(r.status),path)
     }
     for (const role of ['customer','user']) {
       const email = role+'-'+randomBytes(8).toString('hex')+'@example.test'
