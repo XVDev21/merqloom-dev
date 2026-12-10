@@ -11,14 +11,20 @@
 }
 
 :root {
-  --ink: #172831;
-  --ivory: #f6f5f0;
-  --action: #087b70;
-  --gold: #d9aa60;
-  --brand-forest: #0b2421;
-  --brand-mint: #a7e8cf;
-  --brand-emerald: #0b7565;
-  --brand-mist: #e8f1ed;
+  color-scheme: light dark;
+  --ink: light-dark(#191b32, #f5efe6);
+  --ivory: light-dark(#f7f3ea, #181824);
+  --surface: light-dark(#fffdf8, #242432);
+  --muted-text: light-dark(#505064, #ccc6cf);
+  --edge-line: light-dark(#797889, #9693a4);
+  --action: light-dark(#313eae, #c5c6ff);
+  --gold: #ffbb65;
+  --brand-forest: light-dark(#252457, #dedcff);
+  --brand-mint: light-dark(#ffc489, #282348);
+  --brand-emerald: var(--action);
+  --brand-mist: light-dark(#eae8f7, #343247);
+  --danger: light-dark(#872a22, #ffbcb1);
+  --alert-surface: light-dark(#ffe7df, #452b31);
   --font-brand: Manrope, system-ui, sans-serif;
   --radius-control: 10px;
   --radius-frame: 18px;
@@ -39,3 +45,7 @@ a { color: var(--action); text-decoration: underline; text-underline-offset: .2e
 a:focus-visible { outline: 3px solid var(--ink); outline-offset: .25rem; }
 li { padding: 1rem 0; border-top: 1px solid var(--ink); }
 h2 { font: normal 2rem/1.35 Georgia, serif; }
+
+:root[data-appearance="dark"] { color-scheme: dark; }
+:root[data-appearance="light"] { color-scheme: light; }
+.appearance { border: 1px solid currentColor; background: var(--surface); color: var(--ink); min-height: 44px; padding: 0 .45rem; font: 700 .82rem var(--font-brand); border-radius: .4rem; }

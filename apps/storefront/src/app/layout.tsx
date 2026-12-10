@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { restoreAppearance } from "../appearance"
 import "./globals.css"
 
 export const metadata: Metadata = {
@@ -11,5 +12,5 @@ export const metadata: Metadata = {
 }
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  return <html lang="en"><body>{children}</body></html>
+  return <html lang="en" suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: restoreAppearance }} /></head><body>{children}</body></html>
 }
