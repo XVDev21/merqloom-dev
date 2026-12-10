@@ -34,7 +34,7 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
   const emptyTitle = invalidCollection ? "Collection unavailable" : count ? "Page unavailable"
     : filters.q || filters.collection ? "No products match" : "The catalog is empty"
   return <>
-    {!applied.length && cards.length > 0 && <section className={styles.shopFeature} aria-label="Featured desk tray">
+    {!applied.length && products.some(product => product.handle === "desk-tray") && <section className={styles.shopFeature} aria-label="Featured desk tray">
       <div><p className={styles.collectionLabel}>The desk collection</p><h2>A place for the things you reach for.</h2>
         <p>Keys, pens, loose change. Give the small things a home in Natural or Walnut.</p>
         <Link href="/store/desk-tray">Explore the desk tray <span aria-hidden="true">↗</span></Link>
@@ -99,5 +99,11 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
         ? <Link href="/store">Browse all products</Link>
         : <a href={catalogHref(filters)}>Reload catalog</a>}
     </div>}
+    {!applied.length && products.some(product => product.handle === "felt-desk-mat") && <aside className={styles.materialStory}>
+      <Image src="/catalog/felt-desk-mat.webp" alt="Felt mat with a low profile and rounded corners" width={960} height={720} />
+      <div><h2>Start with the surface.</h2><p>Lay out a place for your keyboard and mouse, then add a tray for the small things that tend to wander.</p>
+        <Link href="/store/felt-desk-mat">View the felt desk mat</Link>
+      </div>
+    </aside>}
   </>
 }

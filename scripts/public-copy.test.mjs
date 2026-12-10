@@ -10,7 +10,7 @@ const page = async path => {
 test('Studio links to the store and the paired order record', async () => {
   const {response, html} = await page('/')
   assert.equal(response.status, 200)
-  assert.match(html, /Sell the finish/)
+  assert.match(html, /Run your shop/)
   assert.match(html, /Explore the store/)
   assert.match(html, /Orders are simulated\. No charges or deliveries\./)
   assert.match(html, /Merchant fulfillment/)

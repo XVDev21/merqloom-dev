@@ -13,6 +13,7 @@ export const metadata: Metadata = {
 }
 
 const questions = [
+  ["How do I open a shop?", "Setup is assisted. An operator configures your store and grants access to its merchant workspace."],
   ["What can I try in the Store?", "Browse the catalog, compare finishes, and place a test order for available items. The organizer pouch is browse-only."],
   ["Will I be charged?", "No. Payment and shipping are simulated. No payment is collected and nothing ships."],
   ["Who can fulfill an order?", "An authorized merchant can review and manually fulfill a direct-stock order in Admin, then record a simulated shipment."],
@@ -43,8 +44,8 @@ export default function Studio() {
         <div className={`${styles.wrap} ${styles.heroSplit}`}>
           <div>
             <p className={styles.kicker}>Merqloom for merchants</p>
-            <h1>Sell the finish.<br />Track the order.</h1>
-            <p className={styles.lead}>Put Natural and Walnut on the same shelf. Follow the finish your shopper picked all the way to the order you fulfill.</p>
+            <h1>Run your shop<br />from stock to shipment.</h1>
+            <p className={styles.lead}>Price each product, show shoppers what’s available, and see exactly which items to pack when an order comes in.</p>
             <div className={styles.actions}><StoreAction /><a className={styles.quiet} href="#example-order">Follow the order</a></div>
             <p className={styles.entryNotice}>Orders are simulated. No charges or deliveries.</p>
           </div>

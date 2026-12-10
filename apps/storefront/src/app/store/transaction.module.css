@@ -61,7 +61,7 @@
 .receiptLayout { display:grid; grid-template-columns:1fr 1fr; gap:clamp(24px,5vw,76px); align-items:start; }
 .confirmed { background:var(--brand-forest); color:var(--surface); padding:clamp(26px,4vw,64px); }
 .confirmed h1 { font-size:clamp(2.6rem,4.7vw,4.7rem); }
-.journey .confirmed p { color:var(--edge-line); max-width:40ch; }
+.journey .confirmed p { color:var(--surface); max-width:40ch; }
 .confirmed a.statusLink { min-height:44px; display:inline-flex; align-items:center; color:var(--brand-mint); }
 .confirmed a.statusLink:focus-visible { outline-color:var(--brand-mint); }
 @media(max-width:760px) {

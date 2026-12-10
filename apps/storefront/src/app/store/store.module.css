@@ -191,3 +191,9 @@
   .shopFeature img { height:clamp(9rem,37vw,15rem); border-radius:45% 0 0 0; }
   .header nav { gap:.5rem; }
 }
+
+.materialStory { margin-top:clamp(2.5rem,6vw,5rem); border-block:1px solid var(--edge-line); padding-block:1.5rem; display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1fr); align-items:center; gap:clamp(1.25rem,5vw,5rem); }
+.materialStory img { width:100%; height:auto; max-height:20rem; object-fit:cover; }
+.store .materialStory h2 { margin-bottom:.75rem; font:500 clamp(2rem,4vw,4rem)/1 Georgia,serif; }
+.materialStory a { display:inline-flex; align-items:center; min-height:44px; margin-top:.5rem; font-weight:750; }
+@media(max-width:650px) { .materialStory { grid-template-columns:1fr; } }

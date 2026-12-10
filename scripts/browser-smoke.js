@@ -11,7 +11,7 @@ async page => {
     await page.setViewportSize({width, height:width <= 390 ? 640 : 900})
     await page.emulateMedia({reducedMotion:'reduce'})
     await page.goto(base, {waitUntil:'load'})
-    await page.getByRole('heading', {name:'Sell the finish. Track the order.'}).waitFor()
+    await page.getByRole('heading', {name:'Run your shop from stock to shipment.'}).waitFor()
     check(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth), 'Horizontal overflow at ' + width)
     check(await page.evaluate(() => {
       const content = document.body.innerText + ' ' + document.title + ' ' +
@@ -149,7 +149,7 @@ async page => {
   await page.getByRole('link', {name:'Explore the store'}).first().click({noWaitAfter:true})
   await page.waitForTimeout(2000)
   const landed = new URL(page.url()).pathname === '/store'
-  const studioVisible = await page.getByRole('heading', {name:'Sell the finish. Track the order.'}).isVisible()
+  const studioVisible = await page.getByRole('heading', {name:'Run your shop from stock to shipment.'}).isVisible()
   await page.unrouteAll({behavior:'wait'})
   check(failed, 'No Store navigation request was failed')
   if (!landed) {
