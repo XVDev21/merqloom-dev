@@ -1,3 +1,4 @@
+import { readApplicant } from "./(merchant)/session"
 import { Appearance } from "./components/appearance"
 import type { Metadata } from "next"
 import Image from "next/image"
@@ -25,17 +26,18 @@ function StoreAction() {
   </Link>
 }
 
-export default function Studio() {
+export default async function Studio() {
+  const signedIn = !!await readApplicant().catch(() => null)
   return <div className={styles.studio}>
     <a className={styles.skip} href="#studio-content">Skip to content</a>
     <header className={styles.header}>
       <div className={`${styles.wrap} ${styles.headInner}`}>
         <a className={styles.brandLink} href="#studio-content"><Brand reverse /></a>
         <nav className={styles.desktopNav} aria-label="Studio">
-          <a href="#showcase">Storefront</a><a href="#example-order">Example order</a><a href="#questions">Questions</a>
+          <a href="#showcase">Storefront</a><a href="#example-order">Example order</a><Link href={signedIn ? "/onboarding" : "/sign-in"}>{signedIn ? "Shop setup" : "Merchant sign-in"}</Link>
         </nav>
         <div className={styles.headAction}><StoreAction /></div>
-        <Appearance /><StudioMenu />
+        <Appearance /><StudioMenu signedIn={signedIn} />
       </div>
     </header>
 
@@ -46,7 +48,10 @@ export default function Studio() {
             <p className={styles.kicker}>Merqloom for merchants</p>
             <h1>Run your shop<br />from stock to shipment.</h1>
             <p className={styles.lead}>Price each product, show shoppers what’s available, and see exactly which items to pack when an order comes in.</p>
-            <div className={styles.actions}><StoreAction /><a className={styles.quiet} href="#example-order">Follow the order</a></div>
+            <div className={styles.actions}>
+              <Link className={styles.button} href={signedIn ? "/onboarding" : "/start"}>{signedIn ? "Resume shop setup" : "Start your shop"}</Link>
+              <a className={styles.quiet} href="#example-order">Follow the order</a>
+            </div>
             <p className={styles.entryNotice}>Orders are simulated. No charges or deliveries.</p>
           </div>
           <figure className={styles.heroObject}>

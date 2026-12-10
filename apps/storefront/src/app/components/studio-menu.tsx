@@ -5,7 +5,7 @@ import { useRef } from "react"
 import NavigationPending from "../store/navigation-pending"
 import styles from "../studio.module.css"
 
-export default function StudioMenu() {
+export default function StudioMenu({signedIn}:{signedIn:boolean}) {
   const menu = useRef<HTMLDetailsElement>(null)
   const close = () => { if (menu.current) menu.current.open = false }
 
@@ -19,6 +19,7 @@ export default function StudioMenu() {
     <nav aria-label="Mobile">
       <a href="#showcase" onClick={close}>Storefront</a>
       <a href="#example-order" onClick={close}>Example order</a>
+      <Link href={signedIn ? "/onboarding" : "/sign-in"} onClick={close}>{signedIn ? "Shop setup" : "Merchant sign-in"}</Link>
       <a href="#questions" onClick={close}>Questions</a>
       <Link className={styles.menuStore} href="/store" prefetch={false}>
         Explore the store<NavigationPending label="Loading the store…" />

@@ -46,6 +46,33 @@ const nativeErrorHandler = errorHandler()
 
 export default defineMiddlewares({
   routes: [
+    { matcher: '/auth/:actor/:provider{/*rest}', middlewares: [(req, res, next) => {
+      const { actor, provider } = req.params
+      // Native non-provider endpoints have their own authentication middleware.
+      if ((actor === 'mfa' && ['challenges','factors','recovery-codes'].includes(String(provider)))
+        || (actor === 'verification' && ['request','confirm'].includes(String(provider)))
+        || (actor === 'token' && provider === 'refresh')) return next()
+      const allowed = actor === 'merchant_applicant' ? provider === 'merchant-emailpass'
+        : (actor === 'customer' || actor === 'user') ? provider === 'emailpass'
+        : actor === 'emailpass' && provider === 'user'
+      if (!allowed) { res.sendStatus(404); return }
+      if (actor === 'merchant_applicant') {
+        const route = req.originalUrl.split('?',1)[0].replace(/\/$/,'')
+        const login = '/auth/merchant_applicant/merchant-emailpass'
+        if (req.method !== 'POST' || (route !== login && route !== login+'/register')) { res.sendStatus(404); return }
+        const { email, password } = (req.body ?? {}) as { email?:unknown; password?:unknown }
+        if (typeof email !== 'string' || email.length > 254 || email !== email.trim().toLowerCase()
+          || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof password !== 'string'
+          || password.length > 128 || password.length < (route === login ? 1 : 12)) {
+          res.sendStatus(400); return
+        }
+      }
+      next()
+    }] },
+    { matcher: '/merchant/applicant', method:['POST'], middlewares:[
+      authenticate('merchant_applicant', ['bearer'], { allowUnregistered:true }),
+    ] },
+    { matcher: '/merchant/applicant', method:['GET'], middlewares:[authenticate('merchant_applicant', ['bearer'])] },
     { matcher: '/store/{*splat}', middlewares: [(req, res, next) => { attachDiagnostic(req, res); next() }] },
     { matcher: buyerOrderPath, middlewares:[(_req, res, next) => { privateOrderResponse(res); next() }] },
     { matcher: '/store/orders/:id', method:['GET','HEAD'], middlewares:[
