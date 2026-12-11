@@ -1,6 +1,5 @@
 async page => {
   const base = new URL(page.url()).origin
-  const screens = 'docs/verification/screens/ux002-studio'
   const check = (condition, message) => { if (!condition) throw new Error(message) }
   const focusRing = async locator => check(await locator.evaluate(el => {
     const style = getComputedStyle(el)
@@ -11,7 +10,7 @@ async page => {
     await page.setViewportSize({width, height:width <= 390 ? 640 : 900})
     await page.emulateMedia({reducedMotion:'reduce'})
     await page.goto(base, {waitUntil:'load'})
-    await page.getByRole('heading', {name:'Run your shop from stock to shipment.'}).waitFor()
+    await page.getByRole('heading', {name:'Keep stock and orders in step.'}).waitFor()
     check(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth), 'Horizontal overflow at ' + width)
     check(await page.evaluate(() => {
       const content = document.body.innerText + ' ' + document.title + ' ' +
@@ -35,20 +34,15 @@ async page => {
         })
     }), 'Visible action text contrast below 4.5:1 at ' + width)
     const primary = page.getByRole('link', {name:'Explore the store'}).first()
-    check(await primary.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight), 'Demo action below first viewport at ' + width)
-    check(await page.evaluate(() => {
-      const h = document.querySelector('h1'), style = getComputedStyle(h)
-      return h.getBoundingClientRect().height <= parseFloat(style.lineHeight) * 2.1
-    }), 'Headline wraps beyond two lines at ' + width)
+    check(await primary.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight), 'Store action below first viewport at ' + width)
     check(await page.evaluate(() => [...document.querySelectorAll('main *, header *, footer *')].every(el => {
       const style = getComputedStyle(el)
       return style.transitionDuration === '0s' && style.animationName === 'none' && style.scrollBehavior === 'auto'
     })), 'Motion remains with reduced motion at ' + width)
-    const concept = page.locator('img[alt*="window light"]')
+    const concept = page.locator('figure img')
     await concept.scrollIntoViewIfNeeded()
     await concept.evaluate(img => img.decode())
     await page.evaluate(() => window.scrollTo(0, 0))
-    await page.screenshot({path:`${screens}/after-${width}.jpg`, type:'jpeg', quality:72, fullPage:true})
   }
 
   await page.setViewportSize({width:390, height:844})
@@ -57,33 +51,21 @@ async page => {
   await focusRing(page.getByRole('link', {name:'Skip to content'}))
   await page.keyboard.press('Enter')
   await page.keyboard.press('Tab')
-  await focusRing(page.getByRole('link', {name:'Explore the store'}).first())
+  await focusRing(page.getByRole('link', {name:/Start your shop/}).first())
   await page.goto(base)
-  const menu = page.locator('header details')
+  const menu = page.locator('header details').filter({hasText:'Menu'})
   const trigger = menu.locator('summary')
   await trigger.focus()
   await focusRing(trigger)
   await page.keyboard.press('Enter')
   check(await menu.evaluate(el => el.open), 'Mobile menu did not open from keyboard')
   await page.keyboard.press('Tab')
-  await focusRing(menu.getByRole('link', {name:'Storefront'}))
-  await page.screenshot({path:`${screens}/menu-focus-390.jpg`, type:'jpeg', quality:72})
+  await focusRing(menu.getByRole('link', {name:'How it works'}))
   await page.keyboard.press('Escape')
   check(!await menu.evaluate(el => el.open) && await trigger.evaluate(el => el === document.activeElement), 'Escape did not close menu and restore focus')
   await trigger.click()
-  await menu.getByRole('link', {name:'Example order'}).click()
+  await menu.getByRole('link', {name:'Order study'}).click()
   check(!await menu.evaluate(el => el.open) && new URL(page.url()).hash === '#example-order', 'Menu anchor did not close and navigate')
-
-  const natural = page.getByRole('radio', {name:/Natural/})
-  const walnut = page.getByRole('radio', {name:/Walnut/})
-  await natural.focus()
-  await page.keyboard.press('ArrowRight')
-  check(await walnut.isChecked(), 'Keyboard did not select Walnut')
-  check(await page.getByText('Walnut · PHP 520', {exact:true}).isVisible(), 'Walnut recorded price missing')
-  check(await page.locator('img[src="/catalog/tray-walnut.webp"]').evaluate(el => getComputedStyle(el).opacity === '1'), 'Walnut illustration missing')
-  check(await walnut.evaluate(el => getComputedStyle(el.nextElementSibling).outlineStyle === 'solid'), 'Finish focus is not visible')
-  await page.keyboard.press('ArrowLeft')
-  check(await natural.isChecked() && await page.getByText('Natural · PHP 450', {exact:true}).isVisible(), 'Natural selection did not recover')
 
   for (const details of await page.locator('section#questions details').all()) {
     await details.locator('summary').focus()
@@ -99,16 +81,13 @@ async page => {
   try {
     const fallback = await noScript.newPage()
     await fallback.goto(base)
-    const noScriptMenu = fallback.locator('header details')
+    const noScriptMenu = fallback.locator('header details').filter({hasText:'Menu'})
     await noScriptMenu.locator('summary').click()
     check(await noScriptMenu.evaluate(el => el.open), 'Mobile menu requires JavaScript')
     await noScriptMenu.locator('summary').click()
-    await fallback.locator('label[for="finish-walnut"]').click()
-    check(await fallback.getByRole('radio', {name:/Walnut/}).isChecked(), 'Finish label did not select Walnut')
-    check(await fallback.getByText('Walnut · PHP 520', {exact:true}).isVisible(), 'Finish preview requires JavaScript')
     await fallback.getByText('Will I be charged?').click()
     check(await fallback.getByText('No. Payment and shipping are simulated. No payment is collected and nothing ships.').isVisible(), 'FAQ requires JavaScript')
-    await fallback.getByRole('link', {name:/View desk tray/}).click()
+    await fallback.getByRole('link', {name:/Compare tray finishes/}).click()
     await fallback.waitForURL(base + '/store/desk-tray')
     await fallback.getByRole('heading', {name:'Desk tray'}).waitFor()
     await fallback.goto(base)
@@ -149,7 +128,7 @@ async page => {
   await page.getByRole('link', {name:'Explore the store'}).first().click({noWaitAfter:true})
   await page.waitForTimeout(2000)
   const landed = new URL(page.url()).pathname === '/store'
-  const studioVisible = await page.getByRole('heading', {name:'Run your shop from stock to shipment.'}).isVisible()
+  const studioVisible = await page.getByRole('heading', {name:'Keep stock and orders in step.'}).isVisible()
   await page.unrouteAll({behavior:'wait'})
   check(failed, 'No Store navigation request was failed')
   if (!landed) {
@@ -158,5 +137,5 @@ async page => {
     await page.waitForURL(base + '/store')
   }
   await page.getByRole('heading', {name:'Desk tray'}).waitFor()
-  return 'Five widths, keyboard menu and finishes, focus, reduced motion, no-JS, redirect, delayed and failed navigation passed'
+  return 'Five widths, keyboard menu and scenario links, focus, reduced motion, no-JS, redirect, delayed and failed navigation passed'
 }

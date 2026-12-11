@@ -130,7 +130,7 @@ async page => {
   await page.getByRole("link", { name: "Browse the catalog" }).click()
   await catalog().waitFor()
   await page.getByRole("link", { name: "Merqloom Studio" }).click()
-  await page.getByRole("heading", { name: "Run your shop from stock to shipment." }).waitFor()
+  await page.getByRole("heading", { name: "Keep stock and orders in step." }).waitFor()
 
   for (const width of [360, 390, 768, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 })

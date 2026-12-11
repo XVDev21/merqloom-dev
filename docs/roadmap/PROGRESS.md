@@ -205,3 +205,7 @@ Astra released MQ-302 from this main. Sol rehearsed the [operator walkthrough](.
 ## December 5 · December 7 demo checkpoint
 
 Astra accepted MQ-302 on [PR #45](https://github.com/XVDev21/merqloom-dev/pull/45) and ran the written operator procedure on merged candidate `f92a3d2` using a fresh disposable volume. Both orders, both retries, the single mock attempt and the separate simulated shipment passed. MQ-303 accepts M3 for the original simulated MVP. Public deployment remains subject to MQ-401. [Final acceptance and evidence](../verification/MVP_ACCEPTANCE_2026-12-07.md)
+
+### Platform editorial redesign and theme control
+
+Astra Front Designer revised the public landing page, added merchant use cases and a recorded order study, and replaced the shared appearance selector. See the [desktop and phone review](../verification/platform-editorial/README.md). Scope covers public presentation and theme controls.
