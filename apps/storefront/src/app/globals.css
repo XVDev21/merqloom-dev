@@ -48,4 +48,3 @@ h2 { font: normal 2rem/1.35 Georgia, serif; }
 
 :root[data-appearance="dark"] { color-scheme: dark; }
 :root[data-appearance="light"] { color-scheme: light; }
-.appearance { border: 1px solid currentColor; background: var(--surface); color: var(--ink); min-height: 44px; padding: 0 .45rem; font: 700 .82rem var(--font-brand); border-radius: .4rem; }

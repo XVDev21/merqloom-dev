@@ -9,7 +9,7 @@ export default function StudioMenu({signedIn}:{signedIn:boolean}) {
   const menu = useRef<HTMLDetailsElement>(null)
   const close = () => { if (menu.current) menu.current.open = false }
 
-  return <details className={styles.mobileMenu} ref={menu} onKeyDown={event => {
+  return <details name="header-utilities" className={styles.mobileMenu} ref={menu} onKeyDown={event => {
     if (event.key === "Escape" && menu.current?.open) {
       close()
       menu.current.querySelector("summary")?.focus()
@@ -17,10 +17,10 @@ export default function StudioMenu({signedIn}:{signedIn:boolean}) {
   }}>
     <summary>Menu</summary>
     <nav aria-label="Mobile">
-      <a href="#showcase" onClick={close}>Storefront</a>
-      <a href="#example-order" onClick={close}>Example order</a>
+      <a href="#showcase" onClick={close}>How it works</a>
+      <a href="#example-order" onClick={close}>Order study</a>
       <Link href={signedIn ? "/onboarding" : "/sign-in"} onClick={close}>{signedIn ? "Shop setup" : "Merchant sign-in"}</Link>
-      <a href="#questions" onClick={close}>Questions</a>
+      <a href="#questions" onClick={close}>Shop setup information</a>
       <Link className={styles.menuStore} href="/store" prefetch={false}>
         Explore the store<NavigationPending label="Loading the store…" />
       </Link>

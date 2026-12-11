@@ -1,132 +1,79 @@
-import { readApplicant } from "./(merchant)/session"
-import { Appearance } from "./components/appearance"
 import type { Metadata } from "next"
 import Image from "next/image"
 import Link from "next/link"
+import { readApplicant } from "./(merchant)/session"
+import { Appearance } from "./components/appearance"
 import Brand from "./components/brand"
-import StudioMenu from "./components/studio-menu"
 import NavigationPending from "./store/navigation-pending"
+import StudioMenu from "./components/studio-menu"
 import styles from "./studio.module.css"
 
 export const metadata: Metadata = {
-  title: "Merqloom | Storefront and fulfillment",
-  description: "Explore the store and follow a desk tray order from checkout to merchant fulfillment.",
+  title: "Merqloom | Commerce operations for independent shops",
+  description: "Connect your catalog, stock and fulfillment. Follow a recorded order through a working storefront.",
 }
 
-const questions = [
-  ["How do I open a shop?", "Setup is assisted. An operator configures your store and grants access to its merchant workspace."],
-  ["What can I try in the Store?", "Browse the catalog, compare finishes, and place a test order for available items. The organizer pouch is browse-only."],
-  ["Will I be charged?", "No. Payment and shipping are simulated. No payment is collected and nothing ships."],
-  ["Who can fulfill an order?", "An authorized merchant can review and manually fulfill a direct-stock order in Admin, then record a simulated shipment."],
+const scenarios = [
+  { title:"Pack from your shelves.", type:"Direct stock", image:"monitor-riser", alt:"Timber monitor riser", copy:"Show the stock available to shoppers. When an order comes in, review the item and record its fulfillment.", link:"/store", action:"Browse the catalog" },
+  { title:"Price each finish.", type:"Variants", image:"tray-walnut", alt:"Walnut desk tray", copy:"Natural and Walnut share a product page. Each finish keeps its own price and stock count, and the selection follows the shopper to checkout.", link:"/store/desk-tray", action:"Compare tray finishes" },
+  { title:"Separate sourced stock.", type:"Supplier catalog", image:"pouch-natural", alt:"Natural canvas organizer pouch", copy:"Keep supplier availability separate from stock you hold. The organizer pouch shows how shoppers can inspect a sourced item even when ordering is unavailable.", link:"/store/organizer-pouch", action:"Inspect the organizer pouch" },
 ]
 
-function StoreAction() {
-  return <Link className={styles.button} href="/store" prefetch={false}>
-    Explore the store <span aria-hidden="true">↗</span><NavigationPending label="Loading the store…" />
-  </Link>
+function OrderSheet() {
+  return <figure className={styles.board} aria-label="Illustrated fulfillment sheet based on a recorded order">
+    <div className={styles.sheet}>
+      <div className={styles.sheetTop}><span>Fulfillment sheet</span><span>Direct stock</span></div>
+      <div className={styles.sheetItem}>
+        <Image src="/catalog/tray-natural.webp" alt="Natural timber desk tray" width={240} height={180} priority />
+        <div><strong>Desk tray</strong><span>Natural finish · 1 unit</span></div>
+      </div>
+      <dl className={styles.sheetRows}><div><dt>Order received</dt><dd>Natural × 1</dd></div><div><dt>Fulfillment</dt><dd>Manual</dd></div><div><dt>Shipment record</dt><dd>Marked shipped</dd></div></dl>
+      <div className={styles.sheetFoot}><span aria-hidden="true" className={styles.barcode}/><span>Merqloom / Order record</span></div>
+    </div>
+    <figcaption>Recorded fulfillment · simulated shipment</figcaption>
+  </figure>
 }
 
 export default async function Studio() {
-  const signedIn = !!await readApplicant().catch(() => null)
+  const signedIn = !!await readApplicant().catch(()=>null)
+  const destination = signedIn ? "/onboarding" : "/start"
+  const action = signedIn ? "Resume shop setup" : "Start your shop"
   return <div className={styles.studio}>
     <a className={styles.skip} href="#studio-content">Skip to content</a>
-    <header className={styles.header}>
-      <div className={`${styles.wrap} ${styles.headInner}`}>
-        <a className={styles.brandLink} href="#studio-content"><Brand reverse /></a>
-        <nav className={styles.desktopNav} aria-label="Studio">
-          <a href="#showcase">Storefront</a><a href="#example-order">Example order</a><Link href={signedIn ? "/onboarding" : "/sign-in"}>{signedIn ? "Shop setup" : "Merchant sign-in"}</Link>
-        </nav>
-        <div className={styles.headAction}><StoreAction /></div>
-        <Appearance /><StudioMenu signedIn={signedIn} />
-      </div>
-    </header>
-
+    <header className={styles.header}><div className={styles.wrap}>
+      <Link href="/" className={styles.brand}><Brand /></Link>
+      <nav className={styles.desktopNav} aria-label="Platform"><a href="#showcase">How it works</a><a href="#example-order">Order study</a><Link href="/store">Storefront ↗</Link></nav>
+      <div className={styles.utilities}><Appearance/><Link className={styles.login} href={signedIn?"/onboarding":"/sign-in"}>{signedIn?"Shop setup":"Merchant sign-in"}</Link><StudioMenu signedIn={signedIn}/></div>
+    </div></header>
     <main id="studio-content" tabIndex={-1}>
-      <section className={styles.hero}>
-        <div className={`${styles.wrap} ${styles.heroSplit}`}>
-          <div>
-            <p className={styles.kicker}>Merqloom for merchants</p>
-            <h1>Run your shop<br />from stock to shipment.</h1>
-            <p className={styles.lead}>Price each product, show shoppers what’s available, and see exactly which items to pack when an order comes in.</p>
-            <div className={styles.actions}>
-              <Link className={styles.button} href={signedIn ? "/onboarding" : "/start"}>{signedIn ? "Resume shop setup" : "Start your shop"}</Link>
-              <a className={styles.quiet} href="#example-order">Follow the order</a>
-            </div>
-            <p className={styles.entryNotice}>Orders are simulated. No charges or deliveries.</p>
-          </div>
-          <figure className={styles.heroObject}>
-            <Image src="/studio/concept-visualization.webp" alt="Desk tray and canvas pouch in warm window light, concept illustration" width={1400} height={934} priority />
-            <figcaption><span>Natural desk tray<strong>PHP 460 total</strong></span><span>Example order<strong>Marked shipped</strong></span></figcaption>
-          </figure>
-        </div>
-      </section>
-      <section className={styles.workflow} aria-label="Order workflow"><div className={styles.wrap}>
-        <article><h2>Catalog</h2><p>Give each finish its own price and availability.</p></article>
-        <article><h2>Checkout</h2><p>Show the selected finish, shipping and total before the order is placed.</p></article>
-        <article><h2>Fulfillment</h2><p>Review the order and record shipment from the merchant workspace.</p></article>
+      <section className={styles.hero}><div className={styles.wrap}>
+        <div className={styles.pitch}><p className={styles.label}>Commerce for independent shops</p>
+          <h1>Keep stock and orders <em>in step.</em></h1>
+          <p className={styles.lead}>Give shoppers a clear view of what’s available. See which finish they chose, what they paid, and what you need to pack.</p>
+          <div className={styles.actions}><Link href={destination} className={styles.button}>{action} <span aria-hidden="true">→</span></Link><Link href="/store" prefetch={false} className={styles.storeAction}>Explore the store ↗<NavigationPending label="Loading the store…" /></Link></div>
+          <p className={styles.notice}>Orders are simulated. No charges or deliveries.</p>
+        </div><OrderSheet/>
       </div></section>
-      <section className={styles.orderSection} id="example-order" tabIndex={-1}>
-        <div className={styles.wrap}>
-          <h2>Inside a PHP 460 order.</h2>
-          <p className={styles.sub}>A shopper picked Natural. Shipping added PHP 10. Here’s what the shopper received and what the merchant recorded next.</p>
-          <div className={styles.orderPair}>
-            <article className={styles.receiptPaper}>
-              <h3>Shopper receipt</h3>
-              <dl>{[["Natural desk tray × 1", "PHP 450"], ["Shipping", "PHP 10"], ["Tax", "PHP 0"], ["Order total", "PHP 460"]].map(([label, amount]) =>
-                <div key={label}><dt>{label}</dt><dd>{amount}</dd></div>)}</dl>
-              <a href="/studio/recorded-confirmation.png">Open original receipt</a>
-            </article>
-            <article className={styles.record}>
-              <h3>Merchant fulfillment</h3>
-              <p>The merchant manually marked the tray as shipped.</p>
-              <Image src="/studio/recorded-fulfillment.png" alt="Fulfillment record showing the tray marked shipped" width={740} height={218} unoptimized />
-              <a href="/studio/recorded-fulfillment.png">Open full-size record</a>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <section className={styles.block} id="showcase" tabIndex={-1}>
-        <div className={styles.wrap}>
-          <div className={styles.finishChapter}>
-            <div><h2>One product. Two finishes.</h2><p className={styles.sub}>Compare the Natural and Walnut desk trays, then open the store for current pricing and stock.</p></div>
-              <div className={styles.finishPreview}>
-                <fieldset>
-                  <legend>Desk tray finish</legend>
-                  <div className={styles.chips}>
-                    <input type="radio" name="finish" id="finish-natural" defaultChecked />
-                    <label htmlFor="finish-natural">Natural<span className={styles.sr}> · recorded price PHP 450</span></label>
-                    <input type="radio" name="finish" id="finish-walnut" />
-                    <label htmlFor="finish-walnut">Walnut<span className={styles.sr}> · recorded price PHP 520</span></label>
-                    <div className={styles.finishScreen} aria-hidden="true">
-                      <Image className={styles.natural} src="/catalog/tray-natural.webp" alt="" width={960} height={720} unoptimized />
-                      <Image className={styles.walnut} src="/catalog/tray-walnut.webp" alt="" width={960} height={720} unoptimized />
-                    </div>
-                    <div className={styles.finishInfo}>
-                      <span className={styles.natural}>Natural · PHP 450</span><span className={styles.walnut}>Walnut · PHP 520</span>
-                      <span>Catalog illustration</span>
-                    </div>
-                  </div>
-                </fieldset>
-                <p className={styles.previewNote}>Example prices in Philippine pesos.</p>
-                <Link className={styles.quiet} href="/store/desk-tray" prefetch={false}>View desk tray<NavigationPending label="Loading the product…" /></Link>
-              </div>
-          </div>
-        </div>
-      </section>
-
-      <section className={`${styles.block} ${styles.faq}`} id="questions" tabIndex={-1}>
-        <div className={`${styles.wrap} ${styles.faqLayout}`}>
-          <h2>What to expect</h2>
-          <div>{questions.map(([question, answer]) => <details key={question}><summary>{question}</summary><p>{answer}</p></details>)}</div>
-        </div>
-      </section>
+      <section id="showcase" className={styles.chapter}><div className={styles.wrap}>
+        <div className={styles.sectionIntro}><p className={styles.label}>Catalog operations</p><h2>Different products.<br/>Different ways to sell.</h2></div>
+        <div className={styles.scenarios}>{scenarios.map(item=><article key={item.type}>
+          <Image src={'/catalog/'+item.image+'.webp'} width={960} height={720} alt={item.alt}/>
+          <p className={styles.label}>{item.type}</p><h3>{item.title}</h3><p>{item.copy}</p><Link href={item.link}>{item.action} ↗</Link>
+        </article>)}</div>
+      </div></section>
+      <section id="example-order" className={styles.study}><div className={styles.wrap}>
+        <div className={styles.studyIntro}><p className={styles.label}>Recorded order study</p><h2>What happened to one Natural tray?</h2>
+          <p>A shopper ordered a PHP 450 tray with PHP 10 shipping. The merchant then recorded its shipment. Both records below come from that transaction.</p></div>
+        <div className={styles.records}><div><h3>Shopper receipt</h3><strong>PHP 460</strong><p>One Natural tray, shipping included.</p><a href="/studio/recorded-confirmation.png">Open original receipt ↗</a></div>
+          <div><h3>Merchant fulfillment</h3><strong>Marked shipped</strong><p>The merchant recorded fulfillment manually.</p><a href="/studio/recorded-fulfillment.png">Open fulfillment record ↗</a></div></div>
+      </div></section>
+      <section id="questions" className={styles.faq}><div className={styles.wrap}><h2>Merchant questions</h2><div>
+        <details><summary>What happens after I register?</summary><p>Your merchant account is saved. You can sign in and return to setup while an operator assigns your store.</p></details>
+        <details><summary>How does sourced stock differ?</summary><p>Direct stock comes from inventory you hold and fulfill. Sourced items have a separate supplier stock record. Each product page shows whether it can be ordered.</p></details>
+        <details><summary>Will I be charged?</summary><p>No. Payment and shipping are simulated. No payment is collected and nothing ships.</p></details>
+      </div></div></section>
+      <section className={styles.close}><div className={styles.wrap}><div><p className={styles.label}>Assisted merchant setup</p><h2>Open your shop with Merqloom.</h2><p>Create your account first. An operator assigns your store before you manage products and orders.</p></div><Link href={destination} className={styles.button}>{action} →</Link></div></section>
     </main>
-    <footer className={styles.footer}>
-      <div className={`${styles.wrap} ${styles.footInner}`}>
-        <a className={styles.brandLink} href="#studio-content"><Brand /></a>
-        <nav aria-label="Footer"><a href="#showcase">Storefront</a><a href="#example-order">Example order</a><Link href="/store">Store</Link></nav>
-      </div>
-    </footer>
+    <footer className={styles.footer}><div className={styles.wrap}><Brand/><Link href="/store">Explore the store ↗</Link></div></footer>
   </div>
 }
