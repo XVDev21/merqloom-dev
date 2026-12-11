@@ -54,7 +54,24 @@ export default async function Studio() {
           <p className={styles.notice}>Orders are simulated. No charges or deliveries.</p>
         </div><OrderSheet/>
       </div></section>
-      <section id="showcase" className={styles.chapter}><div className={styles.wrap}>
+      <section id="showcase" className={styles.process} aria-labelledby="workflow-title">
+        <div className={styles.wrap}>
+          <div className={styles.processPhoto}>
+            <Image src="/studio/concept-visualization.webp" alt="A wooden desk tray and folded canvas pouch in window light" width={960} height={720} sizes="(max-width: 800px) 90vw, 44vw" />
+          </div>
+          <div>
+            <p className={styles.label}>How it works</p>
+            <h2 id="workflow-title">From the shelf to the packing table.</h2>
+            <dl className={styles.workflow}>
+              <dt>Set up the shelf</dt><dd>Choose a product and give each finish its own price and available quantity.</dd>
+              <dt>Let the buyer choose</dt><dd>A shopper can open a finish by link, check availability, and review the item and shipping total before placing a test order.</dd>
+              <dt>Pack the right item</dt><dd>The order records the finish and quantity. A merchant can use that record to prepare the parcel and record shipment.</dd>
+            </dl>
+            <a href="#example-order">Follow a recorded order ↓</a>
+          </div>
+        </div>
+      </section>
+      <section className={styles.chapter}><div className={styles.wrap}>
         <div className={styles.sectionIntro}><p className={styles.label}>Catalog operations</p><h2>Different products.<br/>Different ways to sell.</h2></div>
         <div className={styles.scenarios}>{scenarios.map(item=><article key={item.type}>
           <Image src={'/catalog/'+item.image+'.webp'} width={960} height={720} alt={item.alt}/>
@@ -67,13 +84,47 @@ export default async function Studio() {
         <div className={styles.records}><div><h3>Shopper receipt</h3><strong>PHP 460</strong><p>One Natural tray, shipping included.</p><a href="/studio/recorded-confirmation.png">Open original receipt ↗</a></div>
           <div><h3>Merchant fulfillment</h3><strong>Marked shipped</strong><p>The merchant recorded fulfillment manually.</p><a href="/studio/recorded-fulfillment.png">Open fulfillment record ↗</a></div></div>
       </div></section>
+      <section id="shop-stories" className={styles.voices} aria-labelledby="voices-title">
+        <div className={styles.wrap}>
+          <div className={styles.voiceIntro}>
+            <p className={styles.label}>Shop perspectives</p>
+            <h2 id="voices-title">On the other side of the order.</h2>
+            <Image src="/catalog/pouch-natural.webp" alt="The canvas organizer pouch used in the supplier walkthrough" width={960} height={720} sizes="(max-width: 800px) 70vw, 28vw" />
+          </div>
+          <figure className={styles.testimonial}>
+            <blockquote>“I placed a simulated order for an organizer pouch and verified that my receipt and the merchant’s fulfillment record referred to the same order.”</blockquote>
+            <figcaption><strong>Sol, Merqloom engineering agent</strong><span>Internal product review, simulated store</span></figcaption>
+            <Link href="/store/organizer-pouch">See the pouch in the catalog ↗</Link>
+          </figure>
+          <div className={styles.sampleStories}>
+            <figure>
+              <figcaption><span className={styles.label}>Illustrative testimonial · Fictional</span><strong>Mara, homewares merchant</strong></figcaption>
+              <blockquote>“Natural and Walnut look similar in a packing box. When the order says Walnut, I know exactly which tray to pull from the shelf.”</blockquote>
+            </figure>
+            <figure>
+              <figcaption><span className={styles.label}>Illustrative testimonial · Fictional</span><strong>Eli, stationery shopper</strong></figcaption>
+              <blockquote>“I sent my partner the link to the finish I liked. They could open that exact tray and check the price before we decided.”</blockquote>
+            </figure>
+          </div>
+        </div>
+      </section>
       <section id="questions" className={styles.faq}><div className={styles.wrap}><h2>Merchant questions</h2><div>
         <details><summary>What happens after I register?</summary><p>Your merchant account is saved. You can sign in and return to setup while an operator assigns your store.</p></details>
         <details><summary>How does sourced stock differ?</summary><p>Direct stock comes from inventory you hold and fulfill. Sourced items have a separate supplier stock record. Each product page shows whether it can be ordered.</p></details>
         <details><summary>Will I be charged?</summary><p>No. Payment and shipping are simulated. No payment is collected and nothing ships.</p></details>
       </div></div></section>
-      <section className={styles.close}><div className={styles.wrap}><div><p className={styles.label}>Assisted merchant setup</p><h2>Open your shop with Merqloom.</h2><p>Create your account first. An operator assigns your store before you manage products and orders.</p></div><Link href={destination} className={styles.button}>{action} →</Link></div></section>
     </main>
-    <footer className={styles.footer}><div className={styles.wrap}><Brand/><Link href="/store">Explore the store ↗</Link></div></footer>
+    <footer className={styles.footer}>
+      <div className={styles.wrap}>
+        <div className={styles.footerPitch}>
+          <p className={styles.label}>Assisted merchant setup</p>
+          <h2>Make room for<br/><em>your shop.</em></h2>
+          <p>Create your merchant account and return to setup when you’re ready. An operator assigns your store before you manage products and orders.</p>
+          <Link href={destination} className={styles.button}>{action} <span aria-hidden="true">→</span></Link>
+        </div>
+        <nav aria-label="Footer"><a href="#showcase">How it works</a><a href="#example-order">Order study</a><a href="#shop-stories">Shop perspectives</a><Link href="/store">Explore the store ↗</Link></nav>
+        <div className={styles.footerSignature}><Brand/><a href="#studio-content">Back to top ↑</a></div>
+      </div>
+    </footer>
   </div>
 }

@@ -1,7 +1,7 @@
 import styles from "./brand.module.css"
 
-export default function Brand({ reverse = false }: { reverse?: boolean }) {
-  return <span className={`${styles.brand} ${reverse ? styles.reverse : ""}`}>
+export default function Brand() {
+  return <span className={styles.brand}>
     <span className={styles.mark} aria-hidden="true" />Merqloom
   </span>
 }

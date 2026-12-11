@@ -209,3 +209,7 @@ Astra accepted MQ-302 on [PR #45](https://github.com/XVDev21/merqloom-dev/pull/4
 ### Platform editorial redesign and theme control
 
 Astra Front Designer revised the public landing page, added merchant use cases and a recorded order study, and replaced the shared appearance selector. See the [desktop and phone review](../verification/platform-editorial/README.md). Scope covers public presentation and theme controls.
+
+### Platform stories, brand mark and section navigation
+
+Extended the merchant landing page with an illustrated workflow, shop perspectives and a footer for assisted activation. Added motion-aware anchor navigation and a matching woven mark. [Design review and captures](../verification/platform-stories/README.md).

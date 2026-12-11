@@ -84,3 +84,9 @@ test('Checkout distinguishes a fresh browser from a lost cart session', async ()
   assert.equal(new URL(lost.headers.get('location'), origin).search, '?error=expired')
   await lost.body?.cancel()
 })
+
+test('Sample testimonials disclose their fictional status alongside each quote', async () => {
+  const { html } = await page('/')
+  assert.equal(html.split('Illustrative testimonial · Fictional</span>').length - 1, 2)
+  assert.match(html, /Internal product review, simulated store/)
+})
