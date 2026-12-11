@@ -9,7 +9,7 @@ export default function StudioMenu({signedIn}:{signedIn:boolean}) {
   const menu = useRef<HTMLDetailsElement>(null)
   const close = () => { if (menu.current) menu.current.open = false }
 
-  return <details className={styles.mobileMenu} ref={menu} onKeyDown={event => {
+  return <details name="header-utilities" className={styles.mobileMenu} ref={menu} onKeyDown={event => {
     if (event.key === "Escape" && menu.current?.open) {
       close()
       menu.current.querySelector("summary")?.focus()

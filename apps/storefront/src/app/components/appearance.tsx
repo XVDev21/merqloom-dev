@@ -38,7 +38,7 @@ export function Appearance() {
     document.addEventListener("focusin",outside)
     return ()=>{window.removeEventListener("storage",sync);document.removeEventListener("pointerdown",outside);document.removeEventListener("focusin",outside)}
   },[])
-  return <details className={styles.control} ref={box} onKeyDown={e=>{if(e.key==="Escape"){close(true);e.stopPropagation()}}}>
+  return <details name="header-utilities" className={styles.control} ref={box} onKeyDown={e=>{if(e.key==="Escape"){close(true);e.stopPropagation()}}}>
     <summary aria-label={'Appearance, '+choice}><Icon choice={choice}/><span>Appearance</span></summary>
     <div className={styles.options} role="group" aria-label="Appearance">{choices.map(option=><button key={option} type="button" aria-pressed={choice===option} onClick={()=>{
       const value = option.toLowerCase()

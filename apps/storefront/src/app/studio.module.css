@@ -75,6 +75,8 @@
   .mobileMenu { display:block; }
   .mobileMenu summary { min-height:44px; display:flex; align-items:center; cursor:pointer; }
   .mobileMenu nav { display:grid; position:absolute; z-index:3; right:5vw; top:90%; background:var(--sheet); border:1px solid var(--line); padding:.55rem 1rem; min-width:12rem; }
+  .mobileMenu nav .menuStore { flex-direction:column; align-items:flex-start; }
+  .menuStore [role=status] { display:block; min-height:1rem; margin:0; font-size:.75rem; line-height:1rem; }
   .mobileMenu nav a { display:flex; align-items:center; min-height:44px; }
   .hero .wrap,.study .wrap { grid-template-columns:1fr; }
   .pitch h1 { font-size:clamp(3.3rem,10vw,5.3rem); }

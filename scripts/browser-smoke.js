@@ -55,6 +55,18 @@ async page => {
   await page.goto(base)
   const menu = page.locator('header details').filter({hasText:'Menu'})
   const trigger = menu.locator('summary')
+  const appearance = page.locator('header details').filter({has:page.locator('summary[aria-label^="Appearance"]')})
+  for (const [first, second, target] of [
+    [menu, appearance, appearance.getByRole('button', {name:'Light'})],
+    [appearance, menu, menu.getByRole('link', {name:'Order study'})],
+  ]) {
+    await first.locator('summary').click()
+    await second.locator('summary').click()
+    check(!await first.evaluate(el => el.open) && await second.evaluate(el => el.open), 'Header panels overlap')
+    await target.click({trial:true})
+    await page.keyboard.press('Escape')
+    check(await second.locator('summary').evaluate(el => el === document.activeElement && !el.parentElement.open), 'Header dismissal lost focus')
+  }
   await trigger.focus()
   await focusRing(trigger)
   await page.keyboard.press('Enter')
@@ -97,24 +109,32 @@ async page => {
     await fallback.getByText('Unavailable to order').waitFor()
   } finally { await noScript.close() }
 
-  await page.goto(base)
-  let delayed = false
-  await page.route('**/store**', async route => {
-    if (new URL(route.request().url()).pathname === '/store' && !delayed) {
-      delayed = true
-      await new Promise(resolve => setTimeout(resolve, 1000))
+  for (const useMenu of [false, true]) {
+    await page.goto(base)
+    let delayed = false
+    await page.route('**/store**', async route => {
+      if (new URL(route.request().url()).pathname === '/store' && !delayed) {
+        delayed = true
+        await new Promise(resolve => setTimeout(resolve, 1000))
+      }
+      await route.continue()
+    })
+    if (useMenu) await trigger.click()
+    const action = (useMenu ? menu : page.locator('main')).getByRole('link', {name:'Explore the store'}).first()
+    const before = useMenu ? await menu.locator('nav').boundingBox() : null
+    const widthBefore = await action.evaluate(el => el.getBoundingClientRect().width)
+    await action.click({noWaitAfter:true})
+    await action.getByText('Loading the store…').waitFor({state:'visible', timeout:2000})
+    check(Math.abs((await action.evaluate(el => el.getBoundingClientRect().width)) - widthBefore) < 1, 'Pending feedback changed action width')
+    if (before) {
+      const pending = await menu.locator('nav').boundingBox()
+      check(['x','y','width','height'].every(key => Math.abs(before[key] - pending[key]) < 1), 'Pending navigation moved the menu')
     }
-    await route.continue()
-  })
-  const action = page.getByRole('link', {name:'Explore the store'}).first()
-  const widthBefore = await action.evaluate(el => el.getBoundingClientRect().width)
-  await action.click({noWaitAfter:true})
-  await page.getByText('Loading the store…').first().waitFor({state:'visible', timeout:2000})
-  check(Math.abs((await action.evaluate(el => el.getBoundingClientRect().width)) - widthBefore) < 1, 'Pending feedback changed action width')
-  await page.waitForURL(base + '/store')
-  await page.unrouteAll({behavior:'wait'})
-  check(delayed, 'Navigation was not delayed')
-  await page.getByRole('heading', {name:'Desk tray'}).waitFor()
+    await page.waitForURL(base + '/store')
+    await page.unrouteAll({behavior:'wait'})
+    check(delayed, 'Navigation was not delayed')
+    await page.getByRole('heading', {name:'Desk tray'}).waitFor()
+  }
 
   await page.goto(base)
   let failed = false
