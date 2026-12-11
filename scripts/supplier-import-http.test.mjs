@@ -3,43 +3,28 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
+import { disposableTarget, verifiedPublishableKey } from './disposable-test-backend.mjs'
 import { createOperator } from './native-admin-test-helper.mjs'
 import { disposableOwnerFile } from './supplier-test-owner.mjs'
 
 const require = createRequire(new URL('../apps/storefront/package.json', import.meta.url))
 const {Client} = require('pg')
-function disposableImportTarget(env) {
-  assert.equal(env.MQ204_TEST_DISPOSABLE, 'yes', 'verify disposable MQ-204 backend and database first')
-  assert.ok(env.MQ204_TEST_DATABASE_URL && env.DATABASE_URL === env.MQ204_TEST_DATABASE_URL,
-    'explicitly select the disposable database for both the test and native CLI')
-  const origin = new URL(env.MQ204_TEST_ORIGIN ?? 'invalid')
-  assert.ok(origin.protocol === 'http:' && origin.hostname === '127.0.0.1' && origin.port && origin.href === `${origin.origin}/`,
-    'select the disposable loopback backend')
-  return { databaseUrl:env.MQ204_TEST_DATABASE_URL, origin:origin.origin }
-}
 
 test('supplier import verification refuses an unspecified or mismatched test environment', () => {
-  assert.throws(() => disposableImportTarget({}), /verify disposable/)
-  assert.throws(() => disposableImportTarget({MQ204_TEST_DISPOSABLE:'yes', DATABASE_URL:'retained', MQ204_TEST_DATABASE_URL:'disposable'}), /explicitly select/)
+  assert.throws(() => disposableTarget({}), /verify disposable/)
+  assert.throws(() => disposableTarget({MQ204_TEST_DISPOSABLE:'yes', DATABASE_URL:'retained', MQ204_TEST_DATABASE_URL:'disposable'}), /explicitly select/)
   assert.throws(() => disposableOwnerFile('mq204-owner.json', {
     MQ204_TEST_BINDING_DIR:'/run/test', MERQLOOM_SUPPLIER_OWNER_FILE:'/run/provisioned-owner.json',
   }), /dedicated disposable/)
 })
 
 test('supplier import Admin routes require a user and return bounded sanitized audit', {timeout:120000}, async () => {
-  const {databaseUrl, origin} = disposableImportTarget(process.env)
+  const {databaseUrl, origin} = disposableTarget(process.env)
   const {set:setBinding, remove:removeBinding} = disposableOwnerFile('mq204-owner.json')
   const suffix = randomBytes(6).toString('hex'), db = new Client({connectionString:databaseUrl})
   await db.connect()
   try {
-    const marker = await db.query("select current_setting('merqloom.mq204_import_test', true) as marker")
-    assert.equal(marker.rows[0].marker, 'enabled', 'database must be marked disposable before any HTTP or file mutations')
-    const publishableKey = (await db.query("select token from api_key where title='Default Publishable API Key' and type='publishable' and revoked_at is null and deleted_at is null")).rows[0]?.token
-    const regionId = (await db.query("select id from region where currency_code='php' and deleted_at is null")).rows[0]?.id
-    assert.ok(publishableKey && regionId)
-    const baseline = await fetch(`${origin}/store/regions`, {headers:{'x-publishable-api-key':publishableKey}})
-    assert.equal(baseline.status, 200, 'the loopback API recognizes the disposable database key')
-    assert.ok((await baseline.json()).regions.some(region => region.id === regionId), 'the API serves the disposable database region')
+    const publishableKey = await verifiedPublishableKey(db, origin)
     const supplier = await db.query("select id from supplier where code='fictional-north' and deleted_at is null")
     assert.equal(supplier.rows.length, 1)
     const supplierId = supplier.rows[0].id

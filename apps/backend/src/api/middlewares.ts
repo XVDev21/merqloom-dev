@@ -2,6 +2,7 @@ import { authenticate, defineMiddlewares, errorHandler, getHttpResponseFromError
 import type { MedusaNextFunction, MedusaRequest, MedusaResponse } from '@medusajs/framework/http'
 import { MedusaError } from '@medusajs/framework/utils'
 import { supplierRoutingProofEnabled } from '../modules/supplier/routing-proof-target'
+import { allowAuthMethod } from './merchant/auth-method'
 import { supplierAuthentication } from './admin/supplier/access'
 import { checkoutUnavailable, completionPath } from './store/carts/completion-access'
 import { orderUnavailable, privateOrderResponse } from './store/orders/access'
@@ -46,6 +47,11 @@ const nativeErrorHandler = errorHandler()
 
 export default defineMiddlewares({
   routes: [
+    { matcher: '/auth/:actor/:provider{/*rest}', middlewares:[allowAuthMethod] },
+    { matcher: '/merchant/applicant', method:['POST'], middlewares:[
+      authenticate('merchant_applicant', ['bearer'], { allowUnregistered:true }),
+    ] },
+    { matcher: '/merchant/applicant', method:['GET'], middlewares:[authenticate('merchant_applicant', ['bearer'])] },
     { matcher: '/store/{*splat}', middlewares: [(req, res, next) => { attachDiagnostic(req, res); next() }] },
     { matcher: buyerOrderPath, middlewares:[(_req, res, next) => { privateOrderResponse(res); next() }] },
     { matcher: '/store/orders/:id', method:['GET','HEAD'], middlewares:[

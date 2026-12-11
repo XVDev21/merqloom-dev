@@ -1,0 +1,11 @@
+.merchant { min-height:100svh; font:1rem/1.55 var(--font-brand); }
+.merchant header { display:flex; align-items:center; justify-content:space-between; padding:1rem clamp(1.25rem,6vw,5rem); border-color:var(--edge-line); margin:0; }
+.merchant header a { color:var(--ink); text-decoration:none; }
+.merchant main { max-width:38rem; padding:clamp(2rem,6vw,5rem) 1.25rem; }
+.merchant h1 { font:500 clamp(2.8rem,6vw,4.5rem)/1 Georgia,serif; letter-spacing:-.05em; margin:.5rem 0 1rem; }
+.merchant form { display:grid; gap:1rem; margin:1.5rem 0; }
+.merchant label { display:grid; gap:.35rem; font-weight:700; }
+.merchant input { color:var(--ink); background:var(--surface); border:1px solid var(--edge-line); padding:.65rem; border-radius:6px; min-height:46px; }
+.merchant button { min-height:46px; border-radius:6px; background:var(--brand-forest); color:var(--surface); padding:.7rem 1rem; font-weight:750; }
+.merchant :focus-visible { outline:3px solid var(--action); outline-offset:3px; }
+.merchant [role=alert] { background:var(--alert-surface); color:var(--danger); padding:1rem; }
