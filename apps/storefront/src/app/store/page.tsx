@@ -40,7 +40,7 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
         <Link href="/store/desk-tray">Explore the desk tray <span aria-hidden="true">↗</span></Link>
         <a href="#catalog">Browse all products</a>
       </div>
-      <Image src="/catalog/tray-walnut.webp" alt="Walnut desk tray with a recessed center and rounded rim" width={960} height={720} priority />
+      <Image src="/studio/concept-visualization.webp" alt="A natural wood tray beside a canvas organizer in window light" width={960} height={720} priority />
     </section>}
     <div className={styles.catalogIntro} id="catalog">
       <h1>Desk accessories</h1>

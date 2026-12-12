@@ -217,3 +217,7 @@ Extended the merchant landing page with an illustrated workflow, shop perspectiv
 ### Platform perspectives and shop guide
 
 The landing page now uses one continuous background, keyboard-accessible paginated team reviews, and an FAQ linked to four merchant and buyer help chapters. [Review and browser evidence](../verification/shop-guide/README.md).
+
+### Store merchandising and order spacing
+
+Realigned the Store catalog, product styling and transaction surfaces with the Platform palette. Updated the landing examples to paginated chat bubbles with named composites. [Store design verification](../verification/store-merchandising/README.md).

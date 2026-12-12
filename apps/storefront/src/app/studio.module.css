@@ -115,7 +115,8 @@
 .workflow { display:grid; gap:.2rem; }
 .workflow dt { font-weight:800; }
 .workflow dd { color:var(--secondary); max-width:44ch; margin-bottom:.9rem; }
-.records { border-radius:.7rem; box-shadow:0 .8rem 3rem #161c180b; }
+.study { padding-block:clamp(3.25rem,6vw,6.75rem); }
+.records { border-radius:clamp(1.1rem,2.3vw,2rem); box-shadow:0 .8rem 3rem #161c180b; }
 .voices .wrap { grid-template-columns:.8fr 1.25fr; }
 .voiceIntro img { display:block; width:min(90%,22rem); height:auto; aspect-ratio:2.25; object-fit:cover; border-radius:1px 6rem 1px 1px; }
 .testimonial blockquote { font:400 clamp(1.65rem,2.8vw,3.4rem)/1.16 Georgia,serif; letter-spacing:-.035em; margin:0; max-width:33ch; }
@@ -166,17 +167,24 @@
 .reviewPages { display:grid; }
 .reviewPages figure { grid-area:1/1; visibility:hidden; }
 .reviewPages figcaption { display:flex; align-items:center; gap:.75rem; }
-.reviewPages img { border-radius:50%; }
+.reviewPages blockquote {
+  position:relative; padding:clamp(1.3rem,3vw,2.8rem); border-radius:2rem 2rem 2rem .5rem;
+  background:var(--sheet); box-shadow:0 .65rem 2.25rem #141b1410;
+  font-size:clamp(1.55rem,2.3vw,2.8rem);
+}
+.reviewPages blockquote::after { content:""; position:absolute; bottom:-.65rem; left:1.6rem; width:1.35rem; height:1rem; background:var(--sheet); clip-path:polygon(0 0,100% 0,0 100%); }
+.reviewPages .chatAvatar { display:grid; place-items:center; flex:none; width:3rem; height:3rem; border-radius:50%; color:#fff6ea; background:#7d402a; font:700 1rem/1 var(--font-brand); }
+.reviewPages figure:nth-child(2) .chatAvatar { background:#345548; }
 .reviewNav { display:flex; gap:.5rem; }
 .reviewNav label { position:relative; scroll-margin-block:1rem; display:grid; place-items:center; width:44px; height:44px; border:1px solid var(--secondary); border-radius:50%; cursor:pointer; }
-.reviewDeck:has(input[id="review-sol"]:checked) [data-review="sol"],
-.reviewDeck:has(input[id="review-astra"]:checked) [data-review="astra"] { visibility:visible; }
-.reviewDeck:has(input[id="review-sol"]:checked) label[for="review-sol"],
-.reviewDeck:has(input[id="review-astra"]:checked) label[for="review-astra"] { color:var(--canvas); background:var(--type); }
-.reviewDeck:has(input[id="review-sol"]:focus-visible) label[for="review-sol"],
-.reviewDeck:has(input[id="review-astra"]:focus-visible) label[for="review-astra"] { outline:3px solid var(--accent); outline-offset:3px; }
+.reviewDeck:has(input[id="review-mara"]:checked) [data-review="mara"],
+.reviewDeck:has(input[id="review-eli"]:checked) [data-review="eli"] { visibility:visible; }
+.reviewDeck:has(input[id="review-mara"]:checked) label[for="review-mara"],
+.reviewDeck:has(input[id="review-eli"]:checked) label[for="review-eli"] { color:var(--canvas); background:var(--type); }
+.reviewDeck:has(input[id="review-mara"]:focus-visible) label[for="review-mara"],
+.reviewDeck:has(input[id="review-eli"]:focus-visible) label[for="review-eli"] { outline:3px solid var(--accent); outline-offset:3px; }
 @media(prefers-reduced-motion:no-preference){
-  .reviewDeck:has(input[id="review-sol"]:checked) [data-review="sol"],
-  .reviewDeck:has(input[id="review-astra"]:checked) [data-review="astra"] { animation:turn-page 240ms ease-out; }
+  .reviewDeck:has(input[id="review-mara"]:checked) [data-review="mara"],
+  .reviewDeck:has(input[id="review-eli"]:checked) [data-review="eli"] { animation:turn-page 240ms ease-out; }
   @keyframes turn-page { from { opacity:0; transform:translateX(.65rem); } to { opacity:1; transform:none; } }
 }

@@ -81,7 +81,7 @@ async page => {
 
   const record = page.getByRole('link', {name:/Open fulfillment record/})
   await record.focus()
-  for (const [key, name] of [['Tab', /Sol/], ['ArrowRight', /Astra/]]) {
+  for (const [key, name] of [['Tab', /Mara Santos/], ['ArrowRight', /Eli Rivera/]]) {
     await page.keyboard.press(key)
     const review = page.getByRole('radio', {name})
     check(await review.evaluate(input => {
