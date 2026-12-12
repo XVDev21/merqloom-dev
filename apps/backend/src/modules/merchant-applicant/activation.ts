@@ -1,0 +1,63 @@
+import type { MedusaContainer } from '@medusajs/framework'
+import { ContainerRegistrationKeys, type createPgConnection } from '@medusajs/framework/utils'
+
+type Database = ReturnType<typeof createPgConnection>
+type Binding = { applicant_id:string; store_id:string; owner_id:string }
+type Activation = Binding & { name:string | null; revision:number; revoked_at:Date | null }
+
+const database = (container:MedusaContainer) => container.resolve<Database>(ContainerRegistrationKeys.PG_CONNECTION)
+const activations = (db:Database) => db<Activation>('merchant_activation')
+
+async function liveStore(db:Database, binding:Binding) {
+  const stores = await db('store').whereNull('deleted_at').limit(2).select<{id:string;name:string}[]>('id','name')
+  if (stores.length !== 1 || stores[0].id !== binding.store_id) return null
+  const owner = await db('user as u')
+    .joinRaw("join auth_identity as a on a.app_metadata->>'user_id' = u.id")
+    .join('provider_identity as p','p.auth_identity_id','a.id')
+    .where({'u.id':binding.owner_id, 'p.provider':'emailpass'})
+    .whereNull('u.deleted_at').whereNull('a.deleted_at').whereNull('p.deleted_at')
+    .first('u.id')
+  return owner ? stores[0] : null
+}
+
+function assigned(activation:Activation, store:{name:string}) {
+  return {status:'assigned' as const,storeName:store.name,name:activation.name,revision:activation.revision}
+}
+
+export async function readActivation(container:MedusaContainer, applicantId:string) {
+  const db = database(container)
+  const row = await activations(db).where({applicant_id:applicantId}).first()
+  if (!row) return {status:'waiting' as const}
+  const store = row.revoked_at ? null : await liveStore(db,row)
+  return store ? assigned(row,store) : {status:'unavailable' as const}
+}
+
+export async function saveActivation(container:MedusaContainer, applicantId:string, name:string, revision:number) {
+  return database(container).transaction(async db => {
+    const row = await activations(db).where({applicant_id:applicantId}).forUpdate().first()
+    if (!row || row.revoked_at) return {status:'unavailable' as const}
+    const store = await liveStore(db,row)
+    if (!store) return {status:'unavailable' as const}
+    if (row.name === name) return assigned(row,store)
+    if (row.revision !== revision) return {status:'conflict' as const,current:assigned(row,store)}
+    const [updated] = await activations(db).where({applicant_id:applicantId})
+      .update({name,revision:revision+1}).returning('*')
+    return assigned(updated,store)
+  })
+}
+
+export async function operateActivation(container:MedusaContainer, action:'assign' | 'revoke', binding:Binding) {
+  const db = database(container)
+  if (action === 'revoke') {
+    return db.transaction(async trx => {
+      const row = await activations(trx).where(binding).forUpdate().first()
+      if (!row) return false
+      if (!row.revoked_at) await activations(trx).where(binding).update({revoked_at:trx.fn.now()})
+      return true
+    })
+  }
+  const applicant = await db('merchant_applicant').where({id:binding.applicant_id}).whereNull('deleted_at').first('id')
+  if (!applicant || !await liveStore(db,binding)) return false
+  await activations(db).insert(binding).onConflict().ignore()
+  return !!await activations(db).where(binding).whereNull('revoked_at').first('applicant_id')
+}

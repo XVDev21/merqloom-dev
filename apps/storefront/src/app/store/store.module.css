@@ -1,15 +1,5 @@
 .store {
   --gutter: clamp(1.125rem, 3vw, 2rem);
-  --ivory: light-dark(#f8f7f2,#1b201e);
-  --surface: light-dark(#fffcf6,#252c28);
-  --ink: light-dark(#252923,#f4f2e8);
-  --muted-text: light-dark(#535a51,#c6cabe);
-  --edge-line: light-dark(#777f73,#849184);
-  --brand-forest: light-dark(#32483d,#cfdfcb);
-  --brand-emerald: light-dark(#405b46,#b8cfae);
-  --brand-mist: light-dark(#e6ece2,#354139);
-  --brand-mint: light-dark(#ffdfbb,#332619);
-  --action: var(--brand-forest);
   --radius-frame: clamp(18px,2vw,30px);
   --radius-control: .95rem;
   --paper: var(--ivory);

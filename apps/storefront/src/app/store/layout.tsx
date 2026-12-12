@@ -1,10 +1,11 @@
 import { Appearance } from "../components/appearance"
 import Link from "next/link"
 import Brand from "../components/brand"
+import palette from "../components/shop-palette.module.css"
 import styles from "./store.module.css"
 
 export default function StoreLayout({ children }: { children: React.ReactNode }) {
-  return <div className={styles.store}>
+  return <div className={`${palette.sage} ${styles.store}`}>
     <a className={styles.skip} href="#store-content">Skip to content</a>
     <header className={styles.header}>
       <Link className={styles.brand} href="/store"><Brand /> <span className={styles.brandSuffix}>Store</span></Link>
