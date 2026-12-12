@@ -39,7 +39,7 @@ async page => {
       const style = getComputedStyle(el)
       return style.transitionDuration === '0s' && style.animationName === 'none' && style.scrollBehavior === 'auto'
     })), 'Motion remains with reduced motion at ' + width)
-    const concept = page.locator('figure img')
+    const concept = page.locator('figure[aria-label*="fulfillment sheet"] img')
     await concept.scrollIntoViewIfNeeded()
     await concept.evaluate(img => img.decode())
     await page.evaluate(() => window.scrollTo(0, 0))
@@ -78,6 +78,17 @@ async page => {
   await trigger.click()
   await menu.getByRole('link', {name:'Order study'}).click()
   check(!await menu.evaluate(el => el.open) && new URL(page.url()).hash === '#example-order', 'Menu anchor did not close and navigate')
+
+  const record = page.getByRole('link', {name:/Open fulfillment record/})
+  await record.focus()
+  for (const [key, name] of [['Tab', /Sol/], ['ArrowRight', /Astra/]]) {
+    await page.keyboard.press(key)
+    const review = page.getByRole('radio', {name})
+    check(await review.evaluate(input => {
+      const rect = input.getBoundingClientRect()
+      return input === document.activeElement && input.checked && rect.top >= 0 && rect.bottom <= innerHeight
+    }), 'Selected testimonial control is outside the keyboard viewport')
+  }
 
   for (const details of await page.locator('section#questions details').all()) {
     await details.locator('summary').focus()

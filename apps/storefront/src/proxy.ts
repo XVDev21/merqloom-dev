@@ -1,20 +1,22 @@
 import { NextResponse, type NextRequest } from "next/server"
+import { chapters } from "./app/help/chapters"
 import { restoreAppearance } from "./appearance"
 import { hasPublishedProduct } from "./app/store/catalog"
 import { productUnavailable } from "./app/store/product-unavailable"
 
 const storeRoutes = new Set(["account", "cart", "checkout", "confirmation"])
-const { title, message, href, label } = productUnavailable
+const guidePaths = new Set(chapters.map(chapter => chapter.slug ? "/help/" + chapter.slug : "/help"))
 
 // On this pinned Next release a dynamic notFound() has status 404 but the
 // boundary is only in the hydration payload. Answer confirmed misses before rendering.
-const notFoundDocument = `<!doctype html>
+function missingPage(request: NextRequest, area: string, { title, message, href, label }: typeof productUnavailable) {
+  const document = `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>${title} | Merqloom Store</title>
+  <title>${title} | ${area}</title>
   <script>${restoreAppearance}</script>
   <style>
     :root { color-scheme: light dark }
@@ -29,7 +31,7 @@ const notFoundDocument = `<!doctype html>
   </style>
 </head>
 <body>
-  <header>Merqloom Store</header>
+  <header>${area}</header>
   <main>
     <h1>${title}</h1>
     <p>${message}</p>
@@ -37,22 +39,32 @@ const notFoundDocument = `<!doctype html>
   </main>
 </body>
 </html>`
+  return new NextResponse(request.method === "HEAD" ? null : document, {
+    status: 404,
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store" },
+  })
+}
 
 export async function proxy(request: NextRequest) {
   if (request.method !== "GET" && request.method !== "HEAD") return NextResponse.next()
+  const path = request.nextUrl.pathname.replace(/\/$/, "")
+  if (path === "/help" || path.startsWith("/help/")) {
+    if (guidePaths.has(path)) return NextResponse.next()
+    return missingPage(request, "Merqloom Help", {
+      title: "Guide not found", message: "Choose a merchant or buyer chapter in the help center.",
+      href: "/help", label: "Browse the help center",
+    })
+  }
   const handle = request.nextUrl.pathname.split("/")[2]
   const decoded = handle && tryDecode(handle)
   if (!decoded || storeRoutes.has(decoded)) return NextResponse.next()
   const exists = await hasPublishedProduct(decoded).catch(() => undefined)
   if (exists !== false) return NextResponse.next()
-  return new NextResponse(request.method === "HEAD" ? null : notFoundDocument, {
-    status: 404,
-    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store" },
-  })
+  return missingPage(request, "Merqloom Store", productUnavailable)
 }
 
 function tryDecode(handle: string) {
   try { return decodeURIComponent(handle) } catch { return undefined }
 }
 
-export const config = { matcher: "/store/:handle" }
+export const config = { matcher: ["/store/:handle", "/help/:path*"] }
