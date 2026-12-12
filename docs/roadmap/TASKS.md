@@ -161,4 +161,4 @@ Git states: NOT_COMMITTED, LOCAL_ONLY, PUSH_PENDING, PUSHED. A rejected Git init
 
 ## Merchant activation and first workspace
 
-READY · Sol implementation · Astra acceptance. [Approved handoff](../handoffs/SOL_MERCHANT_ACTIVATION.md). Exit when the explicitly assigned owner can save a shop name, return to the workspace and reach an authorized native product after a new sign-in on a disposable deployment.
+IN_REVIEW · Sol implementation · Astra acceptance. [Approved handoff](../handoffs/SOL_MERCHANT_ACTIVATION.md) · [Activation contract](../architecture/MERCHANT_ACTIVATION.md) · [Verification](../verification/MERCHANT-ACTIVATION.md). Exit when the explicitly assigned owner can save a shop name, return to the workspace and reach an authorized native product after a new sign-in on a disposable deployment.

@@ -8,12 +8,15 @@ const key = (id: string) => 'merqloom:applicant:session:' + id
 const valid = (value?: string): value is string => !!value && /^[a-f0-9]{64}$/.test(value)
 const ttl = 1800
 type Applicant = { id:string; email:string }
+type AssignedShop = { status:'assigned'; email:string; storeName:string; name:string | null; revision:number }
+type Activation = AssignedShop | { status:'waiting' | 'unavailable'; email:string }
+const activationPath = '/merchant/applicant/activation'
 
-async function request(path:string, method:string, token?:string, credentials?:{email:string;password:string}) {
+async function request(path:string, method:string, token?:string, body?:object) {
   return fetch(new URL(path, process.env.MEDUSA_BACKEND_URL), {
     method, cache:'no-store', redirect:'error', signal:AbortSignal.timeout(10000),
-    headers:{ ...(token && {authorization:'Bearer ' + token}), ...(credentials && {'content-type':'application/json'}) },
-    ...(credentials && {body:JSON.stringify(credentials)}),
+    headers:{ ...(token && {authorization:'Bearer ' + token}), ...(body && {'content-type':'application/json'}) },
+    ...(body && {body:JSON.stringify(body)}),
   })
 }
 
@@ -25,11 +28,41 @@ async function authenticatedApplicant(token:string): Promise<Applicant | null> {
   return applicant?.id && applicant?.email ? applicant : null
 }
 
-export async function readApplicant() {
+async function applicantSession() {
   const id = (await cookies()).get(cookieName)?.value
-  if (!valid(id)) return null
+  if (!id) return {status:'signed-out' as const}
+  if (!valid(id)) return {status:'expired' as const}
   const token = await sessionRedis().get(key(id))
-  return token ? authenticatedApplicant(token) : null
+  return token ? {status:'active' as const,token} : {status:'expired' as const}
+}
+
+export async function readApplicant() {
+  const session = await applicantSession()
+  return session.status === 'active' ? authenticatedApplicant(session.token) : null
+}
+
+export async function readActivation():Promise<Activation | {status:'signed-out' | 'expired'}> {
+  const session = await applicantSession()
+  if (session.status !== 'active') return session
+  const response = await request(activationPath,'GET',session.token)
+  if ([401,403].includes(response.status)) return {status:'expired'}
+  if (!response.ok) throw new Error('Activation unavailable')
+  return response.json()
+}
+
+export async function saveActivation(name:string, revision:number) {
+  const session = await applicantSession()
+  if (session.status !== 'active') return session.status === 'expired' ? {status:'expired' as const} : {status:'signed-out' as const}
+  const response = await request(activationPath,'POST',session.token,{name,revision})
+  if (response.status === 401) return {status:'expired' as const}
+  if (response.status === 403) return {status:'unavailable' as const}
+  if (response.status === 400) return {status:'invalid' as const}
+  if (response.status === 409) {
+    const { current }:{current:AssignedShop} = await response.json()
+    return {status:'conflict' as const,current}
+  }
+  if (!response.ok) throw new Error('Activation unavailable')
+  return {status:'saved' as const}
 }
 
 export async function enterApplicant(email:string,password:string,register:boolean) {

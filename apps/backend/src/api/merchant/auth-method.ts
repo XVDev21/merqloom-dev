@@ -9,6 +9,8 @@ export function allowAuthMethod(req:MedusaRequest, res:MedusaResponse, next:Medu
   const path = req.originalUrl.split('?',1)[0].replace(/\/$/,'')
   const {actor, provider} = req.params
   if (nativeActions.test(path)) return next()
+  // Native Admin discovers its configured sign-in providers before showing the form.
+  if (path === '/auth/user/providers' && (req.method === 'GET' || req.method === 'HEAD')) return next()
   if ((actor === 'customer' || actor === 'user') && provider === 'emailpass') return next()
   if (path === '/auth/emailpass/user') return next()
 

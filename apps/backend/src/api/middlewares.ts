@@ -9,6 +9,7 @@ import { orderUnavailable, privateOrderResponse } from './store/orders/access'
 
 const buyerOrderListPath = /^\/store\/orders\/?$/i
 const buyerOrderPath = /^\/store\/orders(?:\/[^/]+(?:\/transfer\/[^/]+)?)?\/?$/i
+const activationPath = /^\/merchant\/applicant\/activation\/?$/i
 
 // Only fixed strings may leave this mapping: paths and query strings can contain
 // cart IDs, payment IDs, or arbitrary customer-supplied data.
@@ -52,6 +53,10 @@ export default defineMiddlewares({
       authenticate('merchant_applicant', ['bearer'], { allowUnregistered:true }),
     ] },
     { matcher: '/merchant/applicant', method:['GET'], middlewares:[authenticate('merchant_applicant', ['bearer'])] },
+    { matcher: '/merchant/applicant/activation', method:['GET','HEAD','POST'], bodyParser:{sizeLimit:'2kb'}, middlewares:[
+      (_req,res,next) => { res.setHeader('Cache-Control','private, no-store'); next() },
+      authenticate('merchant_applicant', ['bearer']),
+    ] },
     { matcher: '/store/{*splat}', middlewares: [(req, res, next) => { attachDiagnostic(req, res); next() }] },
     { matcher: buyerOrderPath, middlewares:[(_req, res, next) => { privateOrderResponse(res); next() }] },
     { matcher: '/store/orders/:id', method:['GET','HEAD'], middlewares:[
@@ -73,6 +78,12 @@ export default defineMiddlewares({
   ],
   errorHandler: (error: unknown, req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
     if (req.originalUrl.startsWith('/store/')) attachDiagnostic(req, res)
+    if (activationPath.test(req.path)) {
+      const { statusCode } = getHttpResponseFromError(error)
+      res.setHeader('Cache-Control','private, no-store')
+      res.status(statusCode >= 500 ? 503 : statusCode).json({code:statusCode >= 500 ? 'ACTIVATION_UNAVAILABLE' : 'REQUEST_REJECTED'})
+      return
+    }
     if (completionPath.test(req.path)) {
       const { statusCode } = getHttpResponseFromError(error)
       const disallowed = error instanceof MedusaError && error.type === MedusaError.Types.NOT_ALLOWED
