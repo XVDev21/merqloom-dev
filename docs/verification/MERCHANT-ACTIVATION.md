@@ -13,7 +13,7 @@ Medusa 2.23.0 and Next.js 16.3.8 ran production builds on a fresh labeled Docker
 | Draft persistence | Workspace displayed the saved name. After sign-out, a production backend restart and fresh sign-in, it displayed the original name and previous edits were available. The underlying Medusa Store name was unchanged. |
 | Concurrent writes and revocation | Two different names based on the same revision produced one save and one conflict. An identical replay returned the existing revision. A database lock queued a real save behind operator revocation. The queued save returned 403 and the previously signed-in browser lost draft and product-link access on the next request. |
 | Native Admin handoff | The initial browser landed on native sign-in, which had zero login controls because provider discovery returned 404. On the fixed production build, the native provider list returned only `emailpass`, POST and unknown-actor discovery returned 404, and the separate invited native account signed in and reached the real Desk Tray in Products. |
-| Rendering and accessibility | Desktop and phone captures were reviewed. The path worked at 320 and 390 CSS px and at 200% zoom, used visible keyboard focus, switched Light, Dark and System, and respected reduced motion. The light workspace's primary link measured 14.07:1 text contrast. The no-JavaScript path supported foreign registration, owner sign-in, validation, save and expired-session recovery. |
+| Rendering and accessibility | Desktop and phone captures were reviewed. The path worked at 320 and 390 CSS px and at 200% zoom, used visible keyboard focus, switched Light, Dark and System, and respected reduced motion. The no-JavaScript path supported foreign registration, owner sign-in, validation, save and expired-session recovery. |
 
 ## Rendered evidence
 
@@ -32,6 +32,12 @@ Medusa 2.23.0 and Next.js 16.3.8 ran production builds on a fresh labeled Docker
 - The production merchant integration suite passed 4 of 4 after the final backend build. A separate read-only check confirmed the retained database had no activation table and its Store returned HTTP 200.
 - An initial concurrency probe used a snapshot that masked queued Postgres sessions. Refreshing the statistics snapshot let the test observe the revoke and save waiters before releasing the row, without changing the runtime concurrency behavior.
 - Playwright CLI exercised the production journeys and captured the appearance and commerce handoff. GitHub Actions provides the full Foundation and Compose gates on the PR's review head.
+
+## Astra visual review
+
+The initial renders inherited the legacy indigo palette and showed the native Store name without a label. The Console now shares the scoped sage palette from the accepted Store. The workspace labels the Assigned store separately from the saved shop name. Refreshed Console captures above use the corrected palette. The next production Storefront build passed lint and type checking. Playwright rechecked waiting, invalid and failed saves, pending and saved workspace, expired and revoked states, the Store catalog, product detail and Walnut selection.
+
+The primary workspace action measured 9.63:1 at rest and 7.32:1 on hover in Light. Dark measured 10.26:1 at rest and 8.56:1 on hover. Focus remained visible in both themes, and the System selection followed the browser color scheme.
 
 ## Boundaries
 

@@ -1,4 +1,4 @@
-.merchant { min-height:100svh; font:1rem/1.55 var(--font-brand); }
+.merchant { min-height:100svh; background:var(--ivory); color:var(--ink); font:1rem/1.55 var(--font-brand); }
 .merchant header { display:flex; align-items:center; justify-content:space-between; padding:1rem clamp(1.25rem,6vw,5rem); border-color:var(--edge-line); margin:0; }
 .merchant header a { color:var(--ink); text-decoration:none; }
 .merchant main { max-width:38rem; padding:clamp(2rem,6vw,5rem) 1.25rem; }
@@ -81,7 +81,7 @@
   text-decoration:none;
 }
 .panel a.primary { display:inline-flex; gap:.4em; }
-.panel button:not(:disabled):hover, .panel .primary:hover { background:var(--action); }
+.panel button:not(:disabled):hover, .panel .primary:hover { background:var(--brand-emerald); }
 .panel button:not(:disabled):active, .panel .primary:active { background:var(--ink); }
 .panel button:disabled { cursor:wait; }
 .nameForm .primary { margin-top:.35rem; }

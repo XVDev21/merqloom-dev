@@ -58,7 +58,7 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
         </> : <p role="status">Your operator needs to configure access to Admin before you can open Products here.</p>}
         <div className={styles.details}>
           <strong>Shop details</strong>
-          <span>{shop.storeName}</span>
+          <span>Assigned store <strong>{shop.storeName}</strong></span>
           <Link href="/onboarding?edit=1" prefetch={false}>Edit shop name</Link>
         </div>
       </> : <>
