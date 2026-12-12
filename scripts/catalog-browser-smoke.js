@@ -30,6 +30,13 @@ async page => {
   check(await focused(page.getByRole("link", { name: "Skip to content" })), "Missing visible skip-link focus")
   await page.keyboard.press("Enter")
   await page.keyboard.press("Tab")
+  const feature = page.getByRole("region", { name:"Featured desk tray" })
+  if (await feature.count()) {
+    for (const link of await feature.getByRole("link").all()) {
+      check(await focused(link), "Featured collection link needs visible keyboard focus")
+      await page.keyboard.press("Tab")
+    }
+  }
   check(await focused(search()), "Search must receive visible keyboard focus")
   await page.keyboard.type("desk tray")
   await page.keyboard.press("Tab")
