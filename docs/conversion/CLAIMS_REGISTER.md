@@ -91,3 +91,7 @@ November 29, 2026, Manila · Terra · IN_REVIEW by Sol. The Studio's recorded PH
 ## UX-004 · employer-facing presentation under review
 
 “From storefront to fulfillment.” links the existing shopping journey and authorized manual fulfillment. The “PHP 460 total” example includes one Natural tray at PHP 450, simulated shipping of PHP 10 and zero tax. “Marked shipped” refers to the historical merchant record in the paired story. Evidence is the M1 order cited above. Current PDP prices and stock come from the Store API. “Unavailable to order” preserves the pouch restriction. “Orders are simulated. No charges or deliveries.” appears on Studio and catalog entry. Final review explicitly discloses simulated payment and shipping before “Place test order”; confirmation repeats the consequences. These claims describe the local working product and its bounded transaction.
+
+## Platform testimonials
+
+Mara and Eli are fictional examples requested for the public landing page. Each figure labels the quotation as illustrative and fictional. The examples describe variant selection and shareable finish URLs. Sol approved the separately attributed internal engineering-agent account of the [simulated supplier order rehearsal](../verification/MQ-302.md). It describes that isolated walkthrough. The public pouch listing continues to show current availability.
