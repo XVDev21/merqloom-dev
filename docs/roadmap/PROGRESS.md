@@ -213,3 +213,7 @@ Astra Front Designer revised the public landing page, added merchant use cases a
 ### Platform stories, brand mark and section navigation
 
 Extended the merchant landing page with an illustrated workflow, shop perspectives and a footer for assisted activation. Added motion-aware anchor navigation and a matching woven mark. [Design review and captures](../verification/platform-stories/README.md).
+
+### Platform perspectives and shop guide
+
+The landing page now uses one continuous background, keyboard-accessible paginated team reviews, and an FAQ linked to four merchant and buyer help chapters. [Review and browser evidence](../verification/shop-guide/README.md).

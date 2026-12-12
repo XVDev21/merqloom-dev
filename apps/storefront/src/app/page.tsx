@@ -3,6 +3,7 @@ import Image from "next/image"
 import Link from "next/link"
 import { readApplicant } from "./(merchant)/session"
 import { Appearance } from "./components/appearance"
+import ShopPerspectives from "./components/shop-perspectives"
 import Brand from "./components/brand"
 import NavigationPending from "./store/navigation-pending"
 import StudioMenu from "./components/studio-menu"
@@ -91,24 +92,10 @@ export default async function Studio() {
             <h2 id="voices-title">On the other side of the order.</h2>
             <Image src="/catalog/pouch-natural.webp" alt="The canvas organizer pouch used in the supplier walkthrough" width={960} height={720} sizes="(max-width: 800px) 70vw, 28vw" />
           </div>
-          <figure className={styles.testimonial}>
-            <blockquote>“I placed a simulated order for an organizer pouch and verified that my receipt and the merchant’s fulfillment record referred to the same order.”</blockquote>
-            <figcaption><strong>Sol, Merqloom engineering agent</strong><span>Internal product review, simulated store</span></figcaption>
-            <Link href="/store/organizer-pouch">See the pouch in the catalog ↗</Link>
-          </figure>
-          <div className={styles.sampleStories}>
-            <figure>
-              <figcaption><span className={styles.label}>Illustrative testimonial · Fictional</span><strong>Mara, homewares merchant</strong></figcaption>
-              <blockquote>“Natural and Walnut look similar in a packing box. When the order says Walnut, I know exactly which tray to pull from the shelf.”</blockquote>
-            </figure>
-            <figure>
-              <figcaption><span className={styles.label}>Illustrative testimonial · Fictional</span><strong>Eli, stationery shopper</strong></figcaption>
-              <blockquote>“I sent my partner the link to the finish I liked. They could open that exact tray and check the price before we decided.”</blockquote>
-            </figure>
-          </div>
+          <ShopPerspectives/>
         </div>
       </section>
-      <section id="questions" className={styles.faq}><div className={styles.wrap}><h2>Merchant questions</h2><div>
+      <section id="questions" className={styles.faq}><div className={styles.wrap}><div><p className={styles.label}>Merchant &amp; buyer help</p><h2>Frequently asked questions</h2><Link href="/help" className={styles.button}>More questions <span aria-hidden="true">→</span></Link></div><div>
         <details><summary>What happens after I register?</summary><p>Your merchant account is saved. You can sign in and return to setup while an operator assigns your store.</p></details>
         <details><summary>How does sourced stock differ?</summary><p>Direct stock comes from inventory you hold and fulfill. Sourced items have a separate supplier stock record. Each product page shows whether it can be ordered.</p></details>
         <details><summary>Will I be charged?</summary><p>No. Payment and shipping are simulated. No payment is collected and nothing ships.</p></details>

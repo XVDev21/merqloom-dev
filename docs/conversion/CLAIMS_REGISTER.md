@@ -95,3 +95,5 @@ November 29, 2026, Manila · Terra · IN_REVIEW by Sol. The Studio's recorded PH
 ## Platform testimonials
 
 Mara and Eli are fictional examples requested for the public landing page. Each figure labels the quotation as illustrative and fictional. The examples describe variant selection and shareable finish URLs. Sol approved the separately attributed internal engineering-agent account of the [simulated supplier order rehearsal](../verification/MQ-302.md). It describes that isolated walkthrough. The public pouch listing continues to show current availability.
+
+The Shop Guide revision retires the Mara and Eli sample quotations. The two paginated accounts identify the actual project agents and use illustrated avatars. Sol describes the approved simulated supplier walkthrough. Astra describes the cross-route appearance check documented in the [Platform editorial verification](../verification/platform-editorial/README.md).
