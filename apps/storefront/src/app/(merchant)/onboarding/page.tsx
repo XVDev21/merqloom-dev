@@ -1,17 +1,82 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { readApplicant } from '../session'
+import { readActivation } from '../session'
 import { signOutApplicant } from '../actions'
 import PendingButton from '../../store/pending-button'
-export const metadata = { title:'Shop setup | Merqloom' }
-export default async function Onboarding({searchParams}:{searchParams:Promise<{error?:string}>}) {
-  const applicant = await readApplicant().catch(()=>undefined)
-  if (applicant === undefined) return <><h1>Shop setup</h1><p role="alert">Setup is temporarily unavailable.</p><form action="/onboarding"><button>Retry setup</button></form></>
-  if (!applicant) redirect('/sign-in')
-  return <><h1>Shop setup</h1><p>Signed in as <strong>{applicant.email}</strong>.</p>
-    <h2>Awaiting assisted setup</h2><p>Your account is saved. An operator needs to assign a store before you can manage products or orders.</p>
-    <Link href="/store">Explore the store</Link>
-    {(await searchParams).error === 'logout' && <p role="alert">Sign-out could not be completed. Try again.</p>}
-    <form action={signOutApplicant}><PendingButton pending="Signing out…">Sign out</PendingButton></form>
-  </>
+import ShopNameForm from './name-form'
+import styles from '../merchant.module.css'
+
+export const metadata = {title:'Merchant workspace | Merqloom',robots:{index:false,follow:false}}
+
+function adminProducts() {
+  const local = process.env.MERQLOOM_LOOPBACK_HTTP === 'true'
+  const configured = process.env.MERQLOOM_MERCHANT_ADMIN_ORIGIN ?? (local ? 'http://127.0.0.1:19000' : '')
+  const origin = URL.parse(configured)
+  if (!origin || origin.href !== origin.origin + '/') return null
+  if (origin.protocol !== 'https:' &&
+      !(local && origin.protocol === 'http:' && ['127.0.0.1','localhost','[::1]'].includes(origin.hostname))) return null
+  return new URL('/app/products',origin).href
+}
+
+function Refresh({children}:{children:React.ReactNode}) {
+  return <form action="/onboarding"><PendingButton pending="Checking…">{children}</PendingButton></form>
+}
+
+export default async function Onboarding({searchParams}:{searchParams:Promise<{error?:string;edit?:string}>}) {
+  const [activation,query] = await Promise.all([readActivation().catch(()=>undefined),searchParams])
+  if (activation?.status === 'signed-out') redirect('/sign-in')
+  const shop = activation?.status === 'assigned' ? activation : null
+  const showWorkspace = !!shop?.name && query.edit !== '1'
+  const admin = showWorkspace ? adminProducts() : null
+  const signedIn = activation && 'email' in activation
+
+  return <div className={styles.activation}>
+    {signedIn && <aside className={styles.rail} aria-label="Merchant workspace">
+      <p className={styles.railLabel}>Workspace</p>
+      {shop?.name && !showWorkspace
+        ? <Link className={styles.railItem} href="/onboarding" prefetch={false}>Overview</Link>
+        : <span className={styles.railItem} aria-current="page">{showWorkspace ? 'Overview' : 'Shop setup'}</span>}
+      <form action={signOutApplicant} className={styles.signOut}><PendingButton pending="Signing out…">Sign out</PendingButton></form>
+    </aside>}
+    <section className={styles.panel} aria-labelledby="activation-title">
+      <p className={styles.eyebrow}>{showWorkspace ? 'Merchant workspace' : shop ? 'Shop setup' : 'Store assignment'}</p>
+      {query.error === 'logout' && <p role="alert">Sign-out could not be completed. Try again.</p>}
+      {activation === undefined ? <>
+        <h1 id="activation-title">Setup is temporarily unavailable.</h1>
+        <p>Check again to resume your progress.</p>
+        <Refresh>Try again</Refresh>
+      </> : activation.status === 'expired' ? <>
+        <h1 id="activation-title">Your session expired.</h1>
+        <p>Sign in again to pick up where you left off.</p>
+        <Link className={styles.primary} href="/sign-in">Sign in</Link>
+      </> : shop ? showWorkspace ? <>
+        <h1 id="activation-title">{shop.name}</h1>
+        <p>Your shop name is saved. Open Products to review items, finishes and stock.</p>
+        {admin ? <>
+          <a className={styles.primary} href={admin} aria-describedby="product-access">Manage products <span aria-hidden="true">↗</span></a>
+          <p className={styles.linkNote} id="product-access">Products opens in Admin and requires your authorized Admin sign-in.</p>
+        </> : <p role="status">Your operator needs to configure access to Admin before you can open Products here.</p>}
+        <div className={styles.details}>
+          <strong>Shop details</strong>
+          <span>Assigned store <strong>{shop.storeName}</strong></span>
+          <Link href="/onboarding?edit=1" prefetch={false}>Edit shop name</Link>
+        </div>
+      </> : <>
+        <h1 id="activation-title">{shop.name ? 'Edit your shop name.' : 'Name your shop.'}</h1>
+        <p>Choose the name you’ll see in your workspace. Save it to continue to product management.</p>
+        <p className={styles.assigned}>Assigned store <strong>{shop.storeName}</strong></p>
+        <ShopNameForm name={shop.name} revision={shop.revision} />
+      </> : <>
+        <h1 id="activation-title">{activation.status === 'waiting' ? 'Your account is ready.' : 'Shop access is unavailable.'}</h1>
+        <p>{activation.status === 'waiting'
+          ? 'An operator will assign your shop. You can leave and sign in again with this merchant account to check your progress.'
+          : 'Contact your operator to confirm your assignment, then check again.'}</p>
+        {signedIn && <div className={styles.details}>
+          <strong>{activation.status === 'waiting' ? 'Awaiting assignment' : 'Assignment unavailable'}</strong>
+          <span>Signed in as {activation.email}</span>
+        </div>}
+        <Refresh>Check assignment</Refresh>
+      </>}
+    </section>
+  </div>
 }

@@ -221,3 +221,7 @@ The landing page now uses one continuous background, keyboard-accessible paginat
 ### Store merchandising and order spacing
 
 Realigned the Store catalog, product styling and transaction surfaces with the Platform palette. Updated the landing examples to paginated chat bubbles with named composites. [Store design verification](../verification/store-merchandising/README.md).
+
+### Assisted merchant activation · December 12
+
+Sol submitted the waiting, private shop-name setup and first workspace for Astra's review. A separately invited native Admin owner signed in from the workspace handoff and opened a real product in the disposable deployment. The [verification record](../verification/MERCHANT-ACTIVATION.md) covers restart persistence, failure and retry, revoked access, the native provider-discovery correction and desktop and phone captures. [Operator contract](../architecture/MERCHANT_ACTIVATION.md)
