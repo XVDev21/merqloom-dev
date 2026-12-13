@@ -16,6 +16,8 @@ The design draw informed the editorial spacing, large quotation and inverted inv
 - Back to top restored `scrollY < 1` and brought the header back into view with and without JavaScript. The signed-out invitation opened registration. A signed-in synthetic applicant saw Resume shop setup in the invitation and merchant footer and reached onboarding.
 - The isolated production storefront passed lint, strict type checking and build. The seven public-copy checks passed in the disposable production configuration. The retained development lint also scans a mounted, generated 3D bundle. The production lint reports the existing shared Appearance warning.
 
+Astra's review caught stale tab-order and FAQ expectations in the [Studio smoke](../../../scripts/browser-smoke.js). The updated smoke reproduced a second failure under normal motion in its no-JavaScript context. Autofocusing the footer link could begin scrolling down just before Enter selected the top fragment. Smooth scrolling now applies only to scripting-enabled browsing without visible keyboard focus. The complete Studio smoke passed with setup-guide focus, all three perspectives, five FAQs, Back to top, delayed Store requests and failed-navigation recovery.
+
 The taste inspector prompted a flat closing panel, removal of the FAQ kicker and tighter phone quote typography. The final inspection reported nine style failures and eight warnings, chiefly around the inherited editorial labels, type scale, continuous background and shadows. It also flagged outlined mobile FAQs and the absence of a scroll or video motion layer. The FAQ borders separate individually operable questions. New motion responds to visitor input.
 
 ## Rendered evidence

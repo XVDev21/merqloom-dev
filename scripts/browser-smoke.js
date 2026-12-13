@@ -5,6 +5,11 @@ async page => {
     const style = getComputedStyle(el)
     return el === document.activeElement && style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= 2
   }), 'Expected visible focus')
+  const backToTop = async surface => {
+    await surface.getByRole('link', {name:'Back to top'}).focus()
+    await surface.keyboard.press('Enter')
+    await surface.waitForFunction(() => scrollY < 1 && document.querySelector('header').getBoundingClientRect().top >= -.5)
+  }
 
   for (const width of [360, 390, 768, 1280, 1440]) {
     await page.setViewportSize({width, height:width <= 390 ? 640 : 900})
@@ -23,7 +28,7 @@ async page => {
         const channel = Number(value) / 255
         return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4
       }).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0)
-      return [...document.querySelectorAll('main a, header a, footer a, summary, label')]
+      return [...document.querySelectorAll('main a, main button, header a, footer a, summary, label')]
         .filter(el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden')
         .every(el => {
           const color = getComputedStyle(el).color
@@ -81,22 +86,38 @@ async page => {
 
   const record = page.getByRole('link', {name:/Open fulfillment record/})
   await record.focus()
-  for (const [key, name] of [['Tab', /Mara Santos/], ['ArrowRight', /Eli Rivera/]]) {
+  await page.keyboard.press('Tab')
+  await focusRing(page.getByRole('link', {name:/See the merchant setup guide/}))
+  const perspectives = page.getByRole('group', {name:'Illustrative shop conversations'})
+  for (const [key, name] of [['Tab', /Mara Santos/], ['ArrowRight', /Eli Rivera/], ['ArrowRight', /Nina Flores/]]) {
     await page.keyboard.press(key)
-    const review = page.getByRole('radio', {name})
+    const review = perspectives.getByRole('radio', {name})
     check(await review.evaluate(input => {
       const rect = input.getBoundingClientRect()
       return input === document.activeElement && input.checked && rect.top >= 0 && rect.bottom <= innerHeight
     }), 'Selected testimonial control is outside the keyboard viewport')
   }
+  await perspectives.getByRole('button', {name:'Previous', exact:true}).click()
+  check(await perspectives.getByRole('radio', {name:/Eli Rivera/}).isChecked(), 'Previous did not select the preceding perspective')
+  await perspectives.getByRole('button', {name:'Next', exact:true}).click()
+  check(await perspectives.getByRole('radio', {name:/Nina Flores/}).isChecked(), 'Next did not select the following perspective')
+  await perspectives.getByRole('radio', {name:/Mara Santos/}).click()
+  check(await perspectives.getByText('Mara Santos', {exact:true}).isVisible(), 'Direct selection did not reveal the perspective')
 
-  for (const details of await page.locator('section#questions details').all()) {
+  const faq = page.locator('section#questions details')
+  check(await faq.count() === 5, 'Expected five FAQ questions')
+  for (const details of await faq.all()) {
     await details.locator('summary').focus()
     await page.keyboard.press('Space')
     check(await details.evaluate(el => el.open), 'FAQ did not open')
+    check(await details.evaluate(el => {
+      const last = el.lastElementChild.lastElementChild
+      return el.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom >= 22
+    }), 'Open FAQ needs bottom inset after its answer')
     await page.keyboard.press('Enter')
     check(!await details.evaluate(el => el.open), 'FAQ did not close')
   }
+  await backToTop(page)
   const oldRoute = await page.request.get(base + '/roadmap', {maxRedirects:0})
   check(oldRoute.status() === 308 && new URL(oldRoute.headers().location, base).pathname === '/', 'Old route redirect changed')
 
@@ -108,8 +129,12 @@ async page => {
     await noScriptMenu.locator('summary').click()
     check(await noScriptMenu.evaluate(el => el.open), 'Mobile menu requires JavaScript')
     await noScriptMenu.locator('summary').click()
-    await fallback.getByText('Will I be charged?').click()
-    check(await fallback.getByText('No. The public Store lets you review your cart. No payment is collected and nothing ships.').isVisible(), 'FAQ requires JavaScript')
+    const nativePerspectives = fallback.getByRole('group', {name:'Illustrative shop conversations'})
+    await nativePerspectives.getByRole('radio', {name:/Nina Flores/}).click()
+    check(await nativePerspectives.getByText('Nina Flores', {exact:true}).isVisible(), 'Direct perspective selection requires JavaScript')
+    await fallback.getByText('Will trying the public Store charge me or send a parcel?').click()
+    check(await fallback.getByText(/No charge or delivery occurs/).isVisible(), 'FAQ requires JavaScript')
+    await backToTop(fallback)
     await fallback.getByRole('link', {name:/Compare tray finishes/}).click()
     await fallback.waitForURL(base + '/store/desk-tray')
     await fallback.getByRole('heading', {name:'Desk tray'}).waitFor()

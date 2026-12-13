@@ -122,8 +122,10 @@
   .processPhoto { width:min(94%,32rem); }
   .voiceIntro img { width:min(85%,19rem); }
 }
+@media (prefers-reduced-motion:no-preference) and (scripting:enabled) {
+  :global(html):has(.studio):not(:has(.studio :focus-visible)) { scroll-behavior:smooth; }
+}
 @media (prefers-reduced-motion:no-preference) {
-  :global(html):has(.studio) { scroll-behavior:smooth; }
   .studio section:target h2 { animation:arrive 500ms ease-out; }
   @keyframes arrive { from { transform:translateY(.45rem); } to { transform:translateY(0); } }
 }
