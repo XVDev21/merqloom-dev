@@ -89,8 +89,17 @@ test('Public help entry links to the merchant and buyer guide', async () => {
   const { html } = await page('/')
   assert.match(html, /Frequently asked questions/)
   assert.match(html, /href="\/help"/)
-  assert.match(html, /Sample shop conversations/)
-  assert.equal(html.split("Illustrative composite</span>").length - 1, 2)
+  assert.match(html, /Illustrative shop conversations/)
+  assert.equal(html.split("Illustrative composite</span>").length - 1, 3)
+  const questions = html.match(/<section\b[^>]*id="questions"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? ''
+  assert.equal((questions.match(/<details\b/g) ?? []).length, 5)
+  assert.match(questions, /Saving updates only the name in your private workspace/)
+  assert.match(questions, /No charge or delivery occurs/)
+  const footer = html.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/)?.[1] ?? ''
+  for (const group of ['Merchants','Shoppers','Help']) assert.ok(footer.includes(`<h3>${group}</h3>`))
+  for (const link of ['/start','/sign-in','#merchant-setup','/store','/store/cart','/help/checkout','#studio-top']) {
+    assert.ok(footer.includes(`href="${link}"`),`footer links to ${link}`)
+  }
   const buyer = await page('/help/checkout')
   assert.equal(buyer.response.status, 200)
   assert.match(buyer.html, /Will I be charged or receive a delivery/)

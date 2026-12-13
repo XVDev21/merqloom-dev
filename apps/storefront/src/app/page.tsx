@@ -20,6 +20,20 @@ const scenarios = [
   { title:"Separate sourced stock.", type:"Supplier catalog", image:"pouch-natural", alt:"Natural canvas organizer pouch", copy:"Keep supplier availability separate from stock you hold. The organizer pouch shows how shoppers can inspect a sourced item even when ordering is unavailable.", link:"/store/organizer-pouch", action:"Inspect the organizer pouch" },
 ]
 
+const setupSteps = [
+  { title:"Create your merchant account", copy:"Register with an email you can return to. Sign in later to check the same application." },
+  { title:"Wait for your store assignment", copy:"An operator connects your account to a store. When the assignment is ready, save the shop name you want to see in your workspace." },
+  { title:"Open Products in Admin", copy:"Use your workspace to open Products. Your separately authorized Admin account gives you access to the catalog and stock tools." },
+]
+
+const questions = [
+  { question:"What happens after I create an account?", answer:"You can return to setup with the same merchant sign-in. An operator assigns your store before you can name your shop and open your workspace.", href:"/help", label:"Read the setup guide" },
+  { question:"Does saving a shop name publish my store?", answer:"Saving updates only the name in your private workspace. To view and manage the catalog, open Products and sign in with your authorized Admin account." },
+  { question:"How does sourced stock differ from stock I hold?", answer:"Direct stock is inventory you hold and fulfill. Sourced items use a separate supplier stock record. Check availability on the product page before adding an item to the cart.", href:"/help/stock-and-orders", label:"Read about stock and orders" },
+  { question:"Can a shopper share a particular finish?", answer:"Yes. Choose a finish on the product page and copy the address. The recipient opens the same finish and sees its current price and availability.", href:"/help/shopping", label:"Read about products and finishes" },
+  { question:"Will trying the public Store charge me or send a parcel?", answer:"No. The public Store lets you browse products and review a cart. The recorded receipt and shipment come from a separate simulated order. No charge or delivery occurs.", href:"/help/checkout", label:"Read about checkout and receipts" },
+]
+
 function OrderSheet() {
   return <figure className={styles.board} aria-label="Illustrated fulfillment sheet based on a recorded order">
     <div className={styles.sheet}>
@@ -39,7 +53,7 @@ export default async function Studio() {
   const signedIn = !!await readApplicant().catch(()=>null)
   const destination = signedIn ? "/onboarding" : "/start"
   const action = signedIn ? "Resume shop setup" : "Start your shop"
-  return <div className={styles.studio}>
+  return <div id="studio-top" className={styles.studio}>
     <a className={styles.skip} href="#studio-content">Skip to content</a>
     <header className={styles.header}><div className={styles.wrap}>
       <Link href="/" className={styles.brand}><Brand /></Link>
@@ -85,6 +99,17 @@ export default async function Studio() {
         <div className={styles.records}><div><h3>Shopper receipt</h3><strong>PHP 460</strong><p>One Natural tray, shipping included.</p><a href="/studio/recorded-confirmation.png">Open original receipt ↗</a></div>
           <div><h3>Merchant fulfillment</h3><strong>Marked shipped</strong><p>The merchant recorded fulfillment manually.</p><a href="/studio/recorded-fulfillment.png">Open fulfillment record ↗</a></div></div>
       </div></section>
+      <section id="merchant-setup" className={styles.setup} aria-labelledby="setup-title"><div className={styles.wrap}>
+        <div className={styles.setupIntro}>
+          <p className={styles.label}>Assisted setup</p>
+          <h2 id="setup-title">From account to catalog.</h2>
+          <p>Start with an account and follow the steps to your first product. You can leave and pick up setup when your store is assigned.</p>
+          <Link href="/help">See the merchant setup guide <span aria-hidden="true">↗</span></Link>
+        </div>
+        <ol className={styles.setupSteps}>{setupSteps.map(step=><li key={step.title}>
+          <h3>{step.title}</h3><p>{step.copy}</p>
+        </li>)}</ol>
+      </div></section>
       <section id="shop-stories" className={styles.voices} aria-labelledby="voices-title">
         <div className={styles.wrap}>
           <div className={styles.voiceIntro}>
@@ -95,22 +120,31 @@ export default async function Studio() {
           <ShopPerspectives/>
         </div>
       </section>
-      <section id="questions" className={styles.faq}><div className={styles.wrap}><div><p className={styles.label}>Merchant &amp; buyer help</p><h2>Frequently asked questions</h2><Link href="/help" className={styles.button}>More questions <span aria-hidden="true">→</span></Link></div><div>
-        <details><summary>What happens after I register?</summary><p>Your merchant account is saved. You can sign in and return to setup while an operator assigns your store.</p></details>
-        <details><summary>How does sourced stock differ?</summary><p>Direct stock comes from inventory you hold and fulfill. Sourced items have a separate supplier stock record. Each product page shows whether it can be ordered.</p></details>
-        <details><summary>Will I be charged?</summary><p>No. The public Store lets you review your cart. No payment is collected and nothing ships.</p></details>
-      </div></div></section>
-    </main>
-    <footer className={styles.footer}>
-      <div className={styles.wrap}>
-        <div className={styles.footerPitch}>
-          <p className={styles.label}>Assisted merchant setup</p>
-          <h2>Make room for<br/><em>your shop.</em></h2>
-          <p>Create your merchant account and return to setup when you’re ready. An operator assigns your store before you manage products and orders.</p>
-          <Link href={destination} className={styles.button}>{action} <span aria-hidden="true">→</span></Link>
+      <section id="questions" className={styles.faq} aria-labelledby="questions-title"><div className={styles.wrap}>
+        <div><h2 id="questions-title">Frequently asked questions</h2><Link href="/help">Visit the Help Center <span aria-hidden="true">↗</span></Link></div>
+        <div className={styles.questions}>{questions.map(({question,answer,href,label})=><details key={question}>
+          <summary>{question}<span className={styles.disclosure} aria-hidden="true"/></summary>
+          <div className={styles.answer}><p>{answer}</p>{href && <Link href={href}>{label} <span aria-hidden="true">↗</span></Link>}</div>
+        </details>)}</div>
+      </div></section>
+      <section className={styles.closing} aria-labelledby="closing-title"><div className={styles.wrap}>
+        <div className={styles.closingPanel}>
+          <h2 id="closing-title">Make room for <em>your shop.</em></h2>
+          <div className={styles.closingAction}>
+            <p>{signedIn ? "Return to your merchant workspace or check where you are in setup." : "Create a merchant account to start assisted setup. Come back with the same sign-in to check your assignment."}</p>
+            <Link href={destination} className={styles.button}>{action} <span aria-hidden="true">→</span></Link>
+          </div>
         </div>
-        <nav aria-label="Footer"><a href="#showcase">How it works</a><a href="#example-order">Order study</a><a href="#shop-stories">Shop perspectives</a><Link href="/store">Explore the store ↗</Link></nav>
-        <div className={styles.footerSignature}><Brand/><a href="#studio-content">Back to top ↑</a></div>
+      </div></section>
+    </main>
+    <footer className={styles.footer}><div className={styles.wrap}>
+      <div className={styles.footerBrand}><Link href="/" aria-label="Merqloom home"><Brand/></Link><p>Commerce for independent shops.</p></div>
+      <nav className={styles.footerNav} aria-label="Footer">
+        <div><h3>Merchants</h3><Link href={destination}>{action}</Link>{!signedIn && <Link href="/sign-in">Merchant sign-in</Link>}<a href="#merchant-setup">How setup works</a></div>
+        <div><h3>Shoppers</h3><Link href="/store">Browse the Store</Link><Link href="/store/cart">View cart</Link><a href="#example-order">Recorded order</a></div>
+        <div><h3>Help</h3><Link href="/help">Help Center</Link><Link href="/help/stock-and-orders">Stock and orders</Link><Link href="/help/checkout">Checkout and receipts</Link></div>
+      </nav>
+      <div className={styles.footerSignature}><a href="#studio-top">Back to top <span aria-hidden="true">↑</span></a></div>
       </div>
     </footer>
   </div>
