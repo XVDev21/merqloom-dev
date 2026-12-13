@@ -28,7 +28,7 @@ async page => {
     const skip = await headingPosition(page)
     observations.push({width, action:'skip', ...skip})
     check(skip.headingTop >= skip.headerBottom, `Skip obscured headline at ${width}: ${skip.headingTop} < ${skip.headerBottom}`)
-    check(await page.getByText('Orders are simulated. No charges or deliveries.', {exact:true}).isVisible(), 'Requested demo-order disclosure missing')
+    check(await page.getByText('The order study is simulated. No charges or deliveries.', {exact:true}).isVisible(), 'Requested demo-order disclosure missing')
 
     const noScript = await page.context().browser().newContext({javaScriptEnabled:false, viewport:{width,height:640}})
     try {

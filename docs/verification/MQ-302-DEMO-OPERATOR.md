@@ -34,7 +34,7 @@ writeEnv('postgres', { POSTGRES_USER: 'merqloom', POSTGRES_PASSWORD: password, P
 writeEnv('proof', {
   DATABASE_URL: url, MQ203A_PROOF_DATABASE_URL: url, REDIS_URL: 'redis://redis:6379',
   JWT_SECRET: secret(), COOKIE_SECRET: secret(), AUTH_MFA_ENCRYPTION_KEY: secret(),
-  MERQLOOM_CHECKOUT_SECRET: secret(), MERQLOOM_LOOPBACK_HTTP: 'true',
+  MERQLOOM_CHECKOUT_SECRET: secret(), MERQLOOM_LOOPBACK_HTTP: 'true', MERQLOOM_CHECKOUT_MODE: 'simulation',
   MEDUSA_DISABLE_TELEMETRY: 'true', MEDUSA_WORKER_MODE: 'server',
   STORE_CORS: store, ADMIN_CORS: admin, AUTH_CORS: `${store},${admin}`,
   MERQLOOM_MQ203A_DISPOSABLE: 'yes', MQ203A_PROOF_ORIGIN: admin,

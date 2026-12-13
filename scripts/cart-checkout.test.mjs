@@ -438,3 +438,12 @@ test('a lost backend response can be retried against the original cart after pro
     await assertRecoveredReceipt({redis, cookie, cartId:session.cartId, orderId:linked[0], nativeReceipt:nativeResult, html:await receipt.text()})
   } finally { await redis.quit() }
 })
+
+test('cart accepts the browser localhost origin when loopback HTTP is enabled', async () => {
+  const localhost = new URL(origin)
+  localhost.hostname = 'localhost'
+  const response = await post('/store/cart/action', { action:'invalid' }, undefined, localhost.origin)
+  assert.equal(response.status, 303)
+  assert.equal(response.headers.get('location'), localhost.origin + '/store/cart?error=invalid')
+  await response.body?.cancel()
+})

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { chapters } from "./app/help/chapters"
+import { accountPath, handleBuyerAuth } from "./app/store/account/auth0"
 import { restoreAppearance } from "./appearance"
 import { hasPublishedProduct } from "./app/store/catalog"
 import { productUnavailable } from "./app/store/product-unavailable"
@@ -46,6 +47,12 @@ function missingPage(request: NextRequest, area: string, { title, message, href,
 }
 
 export async function proxy(request: NextRequest) {
+  if (request.nextUrl.pathname.startsWith(accountPath + "/auth/")) return handleBuyerAuth(request)
+  if (request.nextUrl.pathname === accountPath) {
+    const response = NextResponse.next()
+    response.headers.set("Cache-Control", "private, no-store")
+    return response
+  }
   if (request.method !== "GET" && request.method !== "HEAD") return NextResponse.next()
   const path = request.nextUrl.pathname.replace(/\/$/, "")
   if (path === "/help" || path.startsWith("/help/")) {
@@ -67,4 +74,4 @@ function tryDecode(handle: string) {
   try { return decodeURIComponent(handle) } catch { return undefined }
 }
 
-export const config = { matcher: ["/store/:handle", "/help/:path*"] }
+export const config = { matcher: ["/store/:handle", "/help/:path*", "/store/account/auth/:path*"] }

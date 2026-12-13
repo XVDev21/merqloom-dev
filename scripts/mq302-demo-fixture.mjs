@@ -64,7 +64,7 @@ async function prepare() {
   save('actors', { admin, buyer })
   const env = {
     MEDUSA_BACKEND_URL: api, MEDUSA_PUBLISHABLE_KEY: directKey, MERQLOOM_SUPPLIER_BUYER_KEY: supplierKey,
-    MERQLOOM_MQ203A_DISPOSABLE: 'yes', MERQLOOM_SUPPLIER_BUYER_PROOF: 'true', MERQLOOM_LOOPBACK_HTTP: 'true',
+    MERQLOOM_CHECKOUT_MODE: 'simulation', MERQLOOM_MQ203A_DISPOSABLE: 'yes', MERQLOOM_SUPPLIER_BUYER_PROOF: 'true', MERQLOOM_LOOPBACK_HTTP: 'true',
     MERQLOOM_REDIS_URL: 'redis://redis:6379', MERQLOOM_CHECKOUT_SECRET,
   }
   writeFileSync(`${dir}/storefront.env`, Object.entries(env).map(([key, value]) => `${key}=${value}\n`).join(''), { mode: 0o600, flag: 'wx' })

@@ -5,6 +5,7 @@ import Link from "next/link"
 import { catalogHref, catalogPrice, fulfillmentSource, getCatalog, readFilters, type CatalogFilters, type SearchParams } from "./catalog"
 import ProductImage from "./product-image"
 import NavigationPending from "./navigation-pending"
+import { isSimulationCheckout } from './checkout-mode'
 import StoreState from "./store-state"
 import styles from "./store.module.css"
 
@@ -44,7 +45,7 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
     </section>}
     <div className={styles.catalogIntro} id="catalog">
       <h1>Desk accessories</h1>
-      <p>Orders are simulated. No charges or deliveries.</p>
+      <p>{isSimulationCheckout() ? 'Orders are simulated. No charges or deliveries.' : 'Choose your items, then sign in to review your cart.'}</p>
     </div>
     <div className={styles.filterBar}>
       <p role="status">{count} {count === 1 ? "product" : "products"}</p>

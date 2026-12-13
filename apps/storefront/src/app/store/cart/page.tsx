@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-html-link-for-pages -- Retry must issue a fresh document request. */
 import Link from 'next/link'
 import Image from 'next/image'
+import { isSimulationCheckout } from '../checkout-mode'
 import OrderTotals from '../order-totals'
 import { CartThumbnail } from '../product-image'
 import view from '../transaction.module.css'
@@ -26,6 +27,7 @@ function Reset() {
   return <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="reset" /><PendingButton>Start a new cart</PendingButton></form>
 }
 export default async function CartPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
+  const simulation = isSimulationCheckout()
   const search = await searchParams
   let current: Awaited<ReturnType<typeof readSession>>
   try { current = await readSession() } catch { return <div className={styles.message}><h1>Cart temporarily unavailable</h1><p>Please try again.</p><a href="/store/cart">Retry cart</a></div> }
@@ -61,9 +63,10 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
           </div>
         </li>)}</ul>
         <aside className={view.paper}>
-          <h2>Order summary</h2>
-          <OrderTotals items={cart.item_subtotal} shipping={cart.shipping_methods?.length ? cart.shipping_total : 'Calculated at checkout'} tax={cart.tax_total} total={cart.total} />
-          <Link className={view.action} href="/store/checkout">Continue to checkout</Link>
+          <h2>{simulation ? 'Order summary' : 'Cart summary'}</h2>
+          {simulation ? <OrderTotals items={cart.item_subtotal} shipping={cart.shipping_methods?.length ? cart.shipping_total : 'Calculated at checkout'} tax={cart.tax_total} total={cart.total} /> : <dl className={view.totals}><div><dt>Item subtotal</dt><dd>{money(cart.item_subtotal)}</dd></div></dl>}
+          <Link className={view.action} href={simulation ? '/store/checkout' : '/store/account'}>{simulation ? 'Continue to checkout' : 'Continue to your account'}</Link>
+          {!simulation && <p>Sign in or create an account to review this cart. No payment is taken.</p>}
         </aside>
       </div>
       <Link className={view.back} href="/store">Continue browsing</Link>

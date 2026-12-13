@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 
 const scenarios = [
   { title:"Pack from your shelves.", type:"Direct stock", image:"monitor-riser", alt:"Timber monitor riser", copy:"Show the stock available to shoppers. When an order comes in, review the item and record its fulfillment.", link:"/store", action:"Browse the catalog" },
-  { title:"Price each finish.", type:"Variants", image:"tray-walnut", alt:"Walnut desk tray", copy:"Natural and Walnut share a product page. Each finish keeps its own price and stock count, and the selection follows the shopper to checkout.", link:"/store/desk-tray", action:"Compare tray finishes" },
+  { title:"Price each finish.", type:"Variants", image:"tray-walnut", alt:"Walnut desk tray", copy:"Natural and Walnut share a product page. Each finish keeps its own price and stock count, and the selection follows the shopper into the cart.", link:"/store/desk-tray", action:"Compare tray finishes" },
   { title:"Separate sourced stock.", type:"Supplier catalog", image:"pouch-natural", alt:"Natural canvas organizer pouch", copy:"Keep supplier availability separate from stock you hold. The organizer pouch shows how shoppers can inspect a sourced item even when ordering is unavailable.", link:"/store/organizer-pouch", action:"Inspect the organizer pouch" },
 ]
 
@@ -52,7 +52,7 @@ export default async function Studio() {
           <h1>Keep stock and orders <em>in step.</em></h1>
           <p className={styles.lead}>Give shoppers a clear view of what’s available. See which finish they chose, what they paid, and what you need to pack.</p>
           <div className={styles.actions}><Link href={destination} className={styles.button}>{action} <span aria-hidden="true">→</span></Link><Link href="/store" prefetch={false} className={styles.storeAction}>Explore the store ↗<NavigationPending label="Loading the store…" /></Link></div>
-          <p className={styles.notice}>Orders are simulated. No charges or deliveries.</p>
+          <p className={styles.notice}>The order study is simulated. No charges or deliveries.</p>
         </div><OrderSheet/>
       </div></section>
       <section id="showcase" className={styles.process} aria-labelledby="workflow-title">
@@ -65,7 +65,7 @@ export default async function Studio() {
             <h2 id="workflow-title">From the shelf to the packing table.</h2>
             <dl className={styles.workflow}>
               <dt>Set up the shelf</dt><dd>Choose a product and give each finish its own price and available quantity.</dd>
-              <dt>Let the buyer choose</dt><dd>A shopper can open a finish by link, check availability, and review the item and shipping total before placing a test order.</dd>
+              <dt>Let the buyer choose</dt><dd>A shopper can open a finish by link, check availability, and review the selected item and its subtotal in the cart.</dd>
               <dt>Pack the right item</dt><dd>The order records the finish and quantity. A merchant can use that record to prepare the parcel and record shipment.</dd>
             </dl>
             <a href="#example-order">Follow a recorded order ↓</a>
@@ -98,7 +98,7 @@ export default async function Studio() {
       <section id="questions" className={styles.faq}><div className={styles.wrap}><div><p className={styles.label}>Merchant &amp; buyer help</p><h2>Frequently asked questions</h2><Link href="/help" className={styles.button}>More questions <span aria-hidden="true">→</span></Link></div><div>
         <details><summary>What happens after I register?</summary><p>Your merchant account is saved. You can sign in and return to setup while an operator assigns your store.</p></details>
         <details><summary>How does sourced stock differ?</summary><p>Direct stock comes from inventory you hold and fulfill. Sourced items have a separate supplier stock record. Each product page shows whether it can be ordered.</p></details>
-        <details><summary>Will I be charged?</summary><p>No. Payment and shipping are simulated. No payment is collected and nothing ships.</p></details>
+        <details><summary>Will I be charged?</summary><p>No. The public Store lets you review your cart. No payment is collected and nothing ships.</p></details>
       </div></div></section>
     </main>
     <footer className={styles.footer}>

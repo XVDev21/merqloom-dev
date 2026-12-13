@@ -9,6 +9,7 @@ import view from '../transaction.module.css'
 import PendingButton from '../pending-button'
 import { readSession } from '../session'
 import styles from '../store.module.css'
+import { isSimulationCheckout } from '../checkout-mode'
 import CheckoutForm from './checkout-form'
 import { checkoutFields, type CheckoutField } from './validation'
 
@@ -23,6 +24,7 @@ const errors: Record<string, string> = {
   invalid: 'Review your details before placing the simulated order.',
 }
 export default async function CheckoutPage({ searchParams }: { searchParams: Promise<{ invalid?: string; error?: string; edit?: string }> }) {
+  if (!isSimulationCheckout()) redirect('/store/account')
   const search = await searchParams
   let current: Awaited<ReturnType<typeof readSession>>
   try { current = await readSession() } catch { return <div className={styles.message}><h1>Checkout temporarily unavailable</h1><p>Please try again.</p><a href="/store/checkout">Retry checkout</a></div> }
