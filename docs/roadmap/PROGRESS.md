@@ -225,3 +225,7 @@ Realigned the Store catalog, product styling and transaction surfaces with the P
 ### Assisted merchant activation · December 12
 
 Sol submitted the waiting, private shop-name setup and first workspace for Astra's review. A separately invited native Admin owner signed in from the workspace handoff and opened a real product in the disposable deployment. The [verification record](../verification/MERCHANT-ACTIVATION.md) covers restart persistence, failure and retry, revoked access, the native provider-discovery correction and desktop and phone captures. [Operator contract](../architecture/MERCHANT_ACTIVATION.md)
+
+### Assisted merchant activation accepted
+
+Astra accepted [PR #54](https://github.com/XVDev21/merqloom-dev/pull/54) at `ea5ca70`, merged as `152e6e2`. The owner saved and resumed a private workspace name, signed in independently to native Admin and opened the Desk Tray. The corrected workspace uses the shared sage palette and labels the assigned native store. [Production and browser evidence](../verification/MERCHANT-ACTIVATION.md). Hosted verification on the accepted head passed in [Foundation](https://github.com/XVDev21/merqloom-dev/actions/runs/48990675421) and [Compose](https://github.com/XVDev21/merqloom-dev/actions/runs/48990675576). The corresponding push runs passed. Acceptance covers the disposable deployment. Applying its migration to the retained preview is a separate rollout.
