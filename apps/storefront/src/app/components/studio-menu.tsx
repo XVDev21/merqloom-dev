@@ -20,7 +20,7 @@ export default function StudioMenu({signedIn}:{signedIn:boolean}) {
       <a href="#showcase" onClick={close}>How it works</a>
       <a href="#example-order" onClick={close}>Order study</a>
       <Link href={signedIn ? "/onboarding" : "/sign-in"} onClick={close}>{signedIn ? "Shop setup" : "Merchant sign-in"}</Link>
-      <a href="#questions" onClick={close}>Shop setup information</a>
+      <a href="#merchant-setup" onClick={close}>Shop setup information</a>
       <Link className={styles.menuStore} href="/store" prefetch={false}>
         Explore the store<NavigationPending label="Loading the store…" />
       </Link>
