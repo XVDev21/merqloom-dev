@@ -109,7 +109,7 @@ async page => {
     check(await noScriptMenu.evaluate(el => el.open), 'Mobile menu requires JavaScript')
     await noScriptMenu.locator('summary').click()
     await fallback.getByText('Will I be charged?').click()
-    check(await fallback.getByText('No. Payment and shipping are simulated. No payment is collected and nothing ships.').isVisible(), 'FAQ requires JavaScript')
+    check(await fallback.getByText('No. The public Store lets you review your cart. No payment is collected and nothing ships.').isVisible(), 'FAQ requires JavaScript')
     await fallback.getByRole('link', {name:/Compare tray finishes/}).click()
     await fallback.waitForURL(base + '/store/desk-tray')
     await fallback.getByRole('heading', {name:'Desk tray'}).waitFor()

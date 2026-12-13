@@ -229,3 +229,7 @@ Sol submitted the waiting, private shop-name setup and first workspace for Astra
 ### Assisted merchant activation accepted
 
 Astra accepted [PR #54](https://github.com/XVDev21/merqloom-dev/pull/54) at `ea5ca70`, merged as `152e6e2`. The owner saved and resumed a private workspace name, signed in independently to native Admin and opened the Desk Tray. The corrected workspace uses the shared sage palette and labels the assigned native store. [Production and browser evidence](../verification/MERCHANT-ACTIVATION.md). Hosted verification on the accepted head passed in [Foundation](https://github.com/XVDev21/merqloom-dev/actions/runs/48990675421) and [Compose](https://github.com/XVDev21/merqloom-dev/actions/runs/48990675576). The corresponding push runs passed. Acceptance covers the disposable deployment. Applying its migration to the retained preview is a separate rollout.
+
+### Buyer account and localhost cart recovery
+
+The public Store now accepts a same-origin cart submission from localhost and ends at the buyer's browser cart. Auth0 settings are private and optional. The public preview shows an unavailable state until configured. [Setup and verification](../architecture/BUYER_AUTH0.md)

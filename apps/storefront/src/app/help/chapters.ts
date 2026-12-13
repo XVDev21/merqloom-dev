@@ -31,11 +31,11 @@ export const chapters = [
   },
   {
     slug: "checkout", audience: "Buyers", title: "Checkout and receipts",
-    intro: "Review the order total and know what to expect after placing a test order.",
+    intro: "Review your cart, sign in as a buyer and see how to read an example receipt.",
     answers: [
-      ["Do I need a merchant account to shop?", "You can use guest checkout for available direct-stock items. Merchant sign-in is for shop setup."],
-      ["What should I check before placing an order?", "Review the item, finish, quantity and shipping amount. The review screen shows the total before you place the test order."],
-      ["Will I be charged or receive a delivery?", "Payments and shipments are simulated. After checkout, the confirmation shows your order receipt. No charge is collected and no package is sent."],
+      ["Do I need a merchant account to shop?", "Add available items to your cart, then use the buyer account link to sign in or create an account. Merchant sign-in is for shop setup."],
+      ["What should I check in my cart?", "Check each item, finish, quantity and subtotal in your cart. The public Store ends with an account cart summary."],
+      ["Will I be charged or receive a delivery?", "No. Reviewing your cart does not create an order or arrange a delivery. The example receipt below comes from a separate test order."],
     ],
     action: "View the sample receipt", href: "/studio/recorded-confirmation.png",
   },

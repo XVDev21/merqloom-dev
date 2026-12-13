@@ -7,6 +7,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
+      MERQLOOM_CHECKOUT_MODE: simulation
+      MERQLOOM_TEST_DISPOSABLE: "yes"
       MEDUSA_DISABLE_TELEMETRY: "true"
       NEXT_TELEMETRY_DISABLED: "1"
     steps:

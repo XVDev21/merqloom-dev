@@ -12,7 +12,7 @@ test('Studio links to the store and the paired order record', async () => {
   assert.equal(response.status, 200)
   assert.match(html, /Keep stock and orders/)
   assert.match(html, /Explore the store/)
-  assert.match(html, /Orders are simulated\. No charges or deliveries\./)
+  assert.match(html, /The order study is simulated\. No charges or deliveries\./)
   assert.match(html, /Merchant fulfillment/)
   assert.match(html, /href="#example-order"/)
   assert.match(html, /PHP 460/)

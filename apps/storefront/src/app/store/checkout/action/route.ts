@@ -4,6 +4,7 @@ import { buyerForCart, getSessionCart, signInPath } from '../../buyer-session'
 import { completeCart, prepareCart, StoreFailure, supplierAvailable, type Address, type BuyerAccess, type Cart } from '../../cart-native'
 import { redirectForm, sameOrigin } from '../../form-security'
 import { readSession, saveSession, withSessionLock } from '../../session'
+import { isSimulationCheckout } from '../../checkout-mode'
 import { checkoutInput, invalidFields } from '../validation'
 
 async function available(cart: Cart, access?: BuyerAccess) {
@@ -27,6 +28,7 @@ function paymentMatches(cart: Cart) {
 
 export async function POST(request: NextRequest) {
   if (!sameOrigin(request)) return new NextResponse('Forbidden', { status: 403 })
+  if (!isSimulationCheckout()) return redirectForm(request, '/store/account')
   const redirect = (path: string) => redirectForm(request, path)
   try {
     const form = await request.formData()
