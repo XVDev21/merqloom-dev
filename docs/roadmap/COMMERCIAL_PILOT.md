@@ -2,7 +2,7 @@
 
 **Goal** — One Philippine merchant can publish a shop, accept a verified USD order and resolve an exception without a database edit. A buyer can follow that order after returning. Preserve M0–M3 as regression evidence.
 
-**Authority** — Xyrel's 17 December 2026 C0 approval, [pilot requirements](../product/PRD.md), [ADR-008](../decisions/ADR-008-commercial-pilot.md) and [task ledger](TASKS.md). Base `6b8ed4d969c74ffa1b6d4c518619ec07b1508548`. Each later work order uses the actual accepted parent SHA. This plan authorizes C0 only.
+**Authority** — Xyrel's 17 December 2026 C0 approval, [pilot requirements](../product/PRD.md), [ADR-008](../decisions/ADR-008-commercial-pilot.md) and [task ledger](TASKS.md). Base `6b8ed4d969c74ffa1b6d4c518619ec07b1508548`. Each later work order uses the actual accepted parent SHA. This plan authorizes C0 only. Dependencies indicate technical readiness. Start C1 or C3 drafts only after C0-R findings are resolved and Astra records Xyrel’s dated release of the affected scope.
 
 ## Decision register
 
@@ -12,8 +12,10 @@
 | O2 | Existing local buyer email login through Auth0, separate applicant, invited Admin and operator. Defer Google and Apple. | New domains, callback allowlist, account recovery owner and invite policy before external testing or account rollout |
 | O3 | Evaluate HitPay and Resend. USD default, PH primary, international expansion later | Merchant eligibility, exact USD methods and settlement, cancellation/refund authority, sender domain, DNS owner, reply address, templates and controlled recipients |
 | O4 | Direct inventory first, one supplier or controlled manual procurement. Single-source carts | Approved SKU and photo rights, USD prices, cost/stock age limits, hold rules, delivery zones and estimates, returns address, operator and escalation window |
-| O5 | Isolated staging before a live pilot. Xyrel alone authorizes release. | Domain, host, monthly ceiling, backup retention, recovery targets, alert owner, approved business, tax, privacy, delivery and returns content |
+| O5 | Isolated staging before a live pilot. Xyrel alone authorizes release. | Domain, host, monthly ceiling, backup retention, recovery targets, alert owner, approved business, tax, privacy, delivery and returns content. Before external C2 publication or C4 integration confirm Philippine retail price display, invoicing, receipt and tax treatment for USD sales with the responsible adviser. |
 | O6 | Local synthetic planning and qualification approved | Each provider or environment requires a dated decision with permitted actions, data, cost cap, expiry and rollback. Secrets go directly into the approved environment. |
+
+O7 records the approved commercial worktree procedure in the [C0 review](../verification/C0-READINESS.md).
 
 **Stop rule for every agent.** Pause the affected task when required business data is missing, access changes, a new cost, external data transfer, provider connection, supplier obligation or release is proposed, or instructions conflict. Preserve the work. Report the decision, options, trade-offs and blocked task to Astra. Astra asks Xyrel and records the answer before resuming. Continue independent approved work. Silence grants no permission.
 

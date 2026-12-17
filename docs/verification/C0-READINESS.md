@@ -42,3 +42,9 @@ Astra verified the following source manuals locally. The table is a manifest of 
 Astra owns the inventory. Before any proposed port, verify the source version, full package checksum, license, hooks, dependencies and permission. Record destination and review date for each approved copy under `.claude/skills/<name>/`. Until then keep the original installed tools under Astra's verification workflow. Report any unavailable capability and its effect. No global changes.
 
 Qualification does not authorize a provider, production access, release, model substitution or spending. On missing owner input, hold the affected work and route the question to Xyrel via Astra. The [decision register](../roadmap/COMMERCIAL_PILOT.md) controls scope.
+
+## C0-R · Independent review and decisions
+
+- Sol identified a conflict between the historical shared-checkout guidance and the commercial worktree procedure. **O7 · 17 December 2026** records Xyrel's approval of the recommended path, including the proposed C0 worktree policy, following the Edition 02 directive (page 23 explicitly permits worktrees). Astra interprets this as a commercial-pilot exception for isolated assignments. Keep one shared owner preview on accepted main, one writer per reserved change and no concurrent edits there. The first use was this isolated documentation worktree. No product worktree is released here.
+- Opus independently flagged the same checkout ambiguity and the difference between dependency readiness and owner release. The working agreement now reserves the shared preview, and the plan records the C1 and C3 release condition. O5 adds confirmation of Philippine USD price display, invoices, receipts and tax treatment before commercial publication or payment integration.
+- For the final disposition, see [PR #58](https://github.com/XVDev21/merqloom-dev/pull/58). C0 closes only on the recorded independent review, green current-head CI and merge. The C1 release decision remains separate.
