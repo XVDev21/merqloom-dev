@@ -10,6 +10,17 @@ Review the PRD, ADRs, task ledger and local runbook first. Record checks, screen
 
 For public-facing work and future frontend handoffs, follow the [public experience brief](docs/design/PUBLIC_EXPERIENCE.md) and use the [claims register](docs/conversion/CLAIMS_REGISTER.md) to verify copy. Use the [approved product direction](docs/design/merchant-pilot/PRODUCT_DIRECTION.md) for future work. Merchant activation starts with assisted provisioning. Keep the working sample available during transition. Consult ui-ux-pro-max for interface work. Keep development tracking in the repository and disclose simulations at the point of decision.
 
+## Commercial pilot working agreement · 17 December 2026
+
+Read the [C0 plan and decision register](docs/roadmap/COMMERCIAL_PILOT.md), [commercial contract](docs/decisions/ADR-008-commercial-pilot.md) and [canonical ledger](docs/roadmap/TASKS.md) before accepting an assignment. These rules govern subsequent pilot work. Historical demo approvals stay scoped to the demo.
+
+- Keep the shared checkout on accepted main for owner review. Use a clean, separate Git worktree and branch per implementation task at its verified handoff SHA. Check the remote base, branch availability, worktrees and local changes first. Preserve other writers' work.
+- Astra owns contracts, fixtures, route integration, design, task release, acceptance and authorized merges. Sol implements commerce and independently reviews Astra changes. Qualified Claude Sonnet implements assigned UI or tests. Claude Opus provides independent read-only review. Each model requires individual recorded clearance. Terra is available for bounded assignments.
+- Before concurrent edits, publish one writer, named reviewer, base, branch, worktree, exact paths, dependency, contract version, tests, stop conditions and rollback per task. Reserve shared routes, public types, global styles, manifests, lockfile, migrations, CI and shared tests individually. A model switch grants no extra authority. For a collision or changed contract pause affected edits, report it to Astra and rebase on the newly accepted contract.
+- Isolate Compose projects, networks, volumes, ports, databases, Redis and synthetic env files. Existing compose.yaml binds fixed ports. Use unpublished test endpoints or approved CI. Stagger large builds. Never reuse retained secrets or store data for practice.
+- Submit open PRs with the actual SHA, scope, checks, screenshots when relevant, limitations and next owner. Merge contract first, producer next, then verified consumer and integration. Recheck combined behavior. Remove a temporary worktree only after verified merge and clean status.
+- All agents pause before an outstanding owner decision. Ask Xyrel through Astra for missing commercial terms or any change in access, cost, data exposure, provider or supplier obligations, or deployment scope. Await a recorded answer. Keep independent approved work moving. No secrets in chat, work orders or Git.
+
 ## Engineering standards
 
 - Keep changes focused and readable. Use the simplest supported approach and check the project's pinned framework and existing helpers first. Use descriptive names and remove unused declarations, unnecessary state and repeated work in changed paths. Share business rules when callers need the same behavior. Keep unrelated cleanup in its own change.

@@ -1,6 +1,21 @@
 # Task ledger
 
-Updated 2026-12-01, Asia/Manila. M0 foundation tasks are accepted. Each M0 entry references the common publication record in docs/verification/M0_ACCEPTANCE.md. Each task requires tests, a verified remote SHA and review. Git states are independent of implementation states.
+Updated 2026-12-17, Asia/Manila. M0 foundation tasks are accepted. Each M0 entry references the common publication record in docs/verification/M0_ACCEPTANCE.md. Each task requires tests, a verified remote SHA and review. Git states are independent of implementation states.
+
+## Commercial release · 17 December 2026
+
+The [C0–C7 pilot plan](COMMERCIAL_PILOT.md) extends the original MQ identifiers. Astra owns the ledger, shared contracts, integration and acceptance. Sol reviews Astra's work. The [C0 record](../verification/C0-READINESS.md) identifies the approved base, audits and model boundaries. No application work has been released by this plan.
+
+| Stage | Status | Dependencies and exit |
+| --- | --- | --- |
+| C0 | IN_REVIEW | Owner-approved direction. Sol audit and model qualification recorded. Accept on independent review and successful Foundation and Compose checks. |
+| C1 | PLANNED | Accepted C0 and assigned entry contract. Prove clean PH/USD install, demo compatibility, mapped buyer and merchant isolation. |
+| C2 | PLANNED | C1 and SetupView v1. Authorized publication and rollback. |
+| C3 | PLANNED | Contract/copy drafts after C0. C2, staffed offer and claims proof before publication. |
+| C4 | PLANNED | C1, C2 prices, O3/O6. Verified USD payment/refund and separate notification evidence. |
+| C5 | PLANNED | C2 mapping, O4. Dispatch requires verified C4 payment, recovery and O6. Preserve MQ-201–205 proof boundaries. |
+| C6 | PLANNED | C2–C5 combined. Two controlled journeys plus incident recovery. |
+| C7 | PLANNED | C6, approved staging and MQ-401 closure. Xyrel decides whether to trade. |
 
 ## MQ-001: Environment/upstream/repository preflight
 
@@ -87,6 +102,8 @@ Owner Astra. Dependency MQ-302. Status ACCEPTED for the original simulated MVP a
 ## MQ-401: Predeployment engineering acceptance
 
 Implementation: Sol. Release reviewer: Astra. Gate: before public deployment. Dependencies: M3 accepted, a staging environment and an approved deployment plan. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none. Schedule this separately from the December 7 demo. Astra closes each predeployment criterion below on evidence and records any optimization ruled out by that evidence. Completion of this task is an engineering gate for a separate deployment decision.
+
+Collect evidence throughout C1–C6. At C7 verify the staged image digests, single migration runner, recovery of interrupted payments and supplier operations, rollback compatibility and incident owner. Attach open defects and the authorized decision separately.
 
 Close the [MQ-301 public release gates](../verification/MQ-301.md#release-disposition). Verify private origin or equivalent ownership controls for native pre-completion cart reads and writes, authenticated restricted Admin access, and private cache and crawler policy at the chosen ingress. Set canonical URLs, sitemap and sharing metadata using the approved host before indexing public routes.
 
