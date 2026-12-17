@@ -1,6 +1,6 @@
 # Full Product Completion Roadmap (Outside the 15-Day MVP)
 
-All items below are future candidates. None may be declared part of the December 7 MVP without an explicit scope change and new acceptance criteria.
+The [commercial plan](COMMERCIAL_PILOT.md) now schedules pilot essentials including restricted access, payments, refunds, email, delivery and recovery before trading. The lists below describe the earlier backlog. Optional self-service and automation extensions require independent approval. None may be declared part of the December 7 MVP without an explicit scope change and new acceptance criteria.
 
 ## First product milestone after the simulated MVP
 

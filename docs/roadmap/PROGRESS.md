@@ -233,3 +233,7 @@ Astra accepted [PR #54](https://github.com/XVDev21/merqloom-dev/pull/54) at `ea5
 ### Buyer account and localhost cart recovery
 
 The public Store now accepts a same-origin cart submission from localhost and ends at the buyer's browser cart. Auth0 settings are private and optional. The public preview shows an unavailable state until configured. [Setup and verification](../architecture/BUYER_AUTH0.md)
+
+### Commercial planning · 17 December 2026
+
+Xyrel approved C0 with the Philippines as the first market, default USD for commercial amounts and future international extension. Astra recorded [the dependency plan and decisions](COMMERCIAL_PILOT.md), [commercial architecture](../decisions/ADR-008-commercial-pilot.md) and [the Sol audit and Claude qualification](../verification/C0-READINESS.md). The accepted PHP demonstrations remain separate. Owner review stays on the existing preview until a controlled rollout. C1 is planned.

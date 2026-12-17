@@ -2,7 +2,7 @@
 
 ## Current public claim policy
 
-Sol owns approval of new copy. Use the [public experience brief](../design/PUBLIC_EXPERIENCE.md#claim-boundaries) to scope claims for the audience and surface. The accepted direct demo covers catalog browsing, finish selection, cart, simulated checkout and authenticated manual fulfillment. [MQ-202](../verification/MQ-202.md) adds authenticated fictional supplier CSV import and stock freshness. The public supplier pouch remains a catalog preview at the MQ-202 baseline. Use the working Store demo as the public action. Development status and dates below are historical or internal material.
+For C3 commercial copy Sol verifies the claim against the current route and evidence, Astra approves wording and renders, and Xyrel confirms the actual offer and costs. Retire illustrative endorsements and sample receipts as commercial proof. Only show a staffed inquiry path and approved USD terms. Prior examples below cover the historical demo. Use the [public experience brief](../design/PUBLIC_EXPERIENCE.md#claim-boundaries) to scope claims for the audience and surface. The accepted direct demo covers catalog browsing, finish selection, cart, simulated checkout and authenticated manual fulfillment. [MQ-202](../verification/MQ-202.md) adds authenticated fictional supplier CSV import and stock freshness. The public supplier pouch remains a catalog preview at the MQ-202 baseline. Use the working Store demo as the public action. Development status and dates below are historical or internal material.
 
 ## Historical claim decisions
 

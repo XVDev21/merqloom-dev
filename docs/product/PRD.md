@@ -2,6 +2,15 @@
 
 Astra recorded the original requirements decision on November 22, 2026. Astra owns the PRD and milestone acceptance. The [approved merchant pilot](../design/merchant-pilot/PRODUCT_DIRECTION.md) defines the current audience, ownership, route boundaries and release sequence. The original demonstration requirements below remain the regression baseline. See the [progress record](../roadmap/PROGRESS.md) for accepted work and pending gates.
 
+## Commercial pilot requirements · 17 December 2026
+
+The [commercial plan](../roadmap/COMMERCIAL_PILOT.md) governs the next release. Start with one Philippine merchant and USD as the default currency. International market configuration follows the [market and money contract](../decisions/ADR-008-commercial-pilot.md). Preserve the public cart-summary endpoint until the approved checkout stages pass.
+
+- Merchant success means resuming assisted setup, publishing one approved product, receiving a verified order and resolving an exception without a database repair.
+- Buyer success means choosing the correct variant, verifying a delivered total, paying once, retrieving a scoped receipt and understanding shipment or refund progress.
+- Operator success means reconciling interrupted work against the original reference without duplicate charges or purchases.
+- Pilot acceptance requires a direct-stock path followed by one approved supplier or recorded manual handoff. Keep mixed carts disabled. C7 includes MQ-401 and a separate owner trading decision.
+
 ## Original demonstration audience and decision
 
 Hypothesis: an independent merchant or technical evaluator wants to inspect how product discovery connects to fulfillment before choosing whether a walkthrough is worthwhile. Their alternative is evaluating disconnected storefront and operations demos; uncertainty is whether the workflow actually works.

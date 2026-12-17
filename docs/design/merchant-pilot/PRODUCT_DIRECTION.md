@@ -4,6 +4,10 @@
 
 The first meaningful merchant outcome is a published shop with a priced, available product and a successful test order. The buyer's outcome is finding the right variant, seeing its total, placing the order once, and understanding what happens next. The operator's outcome is tracing an order to its stock allocation and resolving a supplier exception safely.
 
+## Commercial amendment · 17 December 2026
+
+Use the [commercial pilot](../../roadmap/COMMERCIAL_PILOT.md) for current sequencing and role assignments. Preserve the separation of Platform, Console, Store and Account. The pilot begins in the Philippines with explicit USD prices. The previous PHP shop remains a historical demo. Xyrel controls provider and launch decisions.
+
 ## What exists
 
 Clean shared checkout on main at b7efc53cd13173aae3bcf6993c81311e6ca8fff9, matching GitHub. PR #31 merged UX-005 from 3a12c0d. It carries finish, line details and the native order total through review and confirmation, including recovery on narrow screens. Its accepted code is the baseline. PR #27 is the sole open PR, a conflicting draft at f28791cf with design evidence predating later accepted work. Archive its still-useful comparisons by reference and recommend closing it as superseded on publication of this decision. No merge or branch switch occurred. [PR #31 and checks](https://github.com/XVDev21/merqloom-dev/pull/31/checks) · [draft #27](https://github.com/XVDev21/merqloom-dev/pull/27)

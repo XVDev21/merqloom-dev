@@ -1,6 +1,6 @@
 # Merqloom public experience
 
-The public content policy applies to subsequent frontend work. UX-001 is accepted. The owner approved [Direction B · Product-led Commerce](UX-002_PRODUCT_LED_COMMERCE.md) for UX-002.
+For commercial work use the [commercial plan](../roadmap/COMMERCIAL_PILOT.md) and [claims policy](../conversion/CLAIMS_REGISTER.md). The demo-specific PHP, evidence and historical release instructions below apply to the demo only. UX-001 is accepted. The owner approved [Direction B · Product-led Commerce](UX-002_PRODUCT_LED_COMMERCE.md) for UX-002.
 
 ## Audience and activation
 
