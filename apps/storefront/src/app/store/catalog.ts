@@ -1,6 +1,7 @@
 import "server-only"
 
 import type { StoreCollection, StoreProduct, StoreProductVariant, StoreRegion } from "@medusajs/types"
+import { checkoutCurrency, money, selectPhilippineRegion } from "./cart-native"
 import { supplierProofKey } from "./supplier-config"
 
 export type SearchParams = Record<string, string | string[] | undefined>
@@ -75,7 +76,7 @@ export async function getCatalog(filters: CatalogFilters) {
       limit: String(maxCollections),
       order: "title",
     }),
-    getDemoRegion().catch(() => null),
+    getPhilippineRegion().catch(() => null),
   ])
   const collection = collections.find(item => item.handle === filters.collection)
   if (filters.collection && !collection) {
@@ -93,19 +94,17 @@ export async function getCatalog(filters: CatalogFilters) {
   return { collections, invalidCollection: false, products, count, pageSize }
 }
 
-async function getDemoRegion() {
+async function getPhilippineRegion() {
+  const currency = checkoutCurrency()
   const { regions } = await storeRequest<{ regions: StoreRegion[] }>("regions", {
     fields: "id,currency_code,*countries",
-    currency_code: "php",
+    currency_code: currency,
   })
-  const region = regions.find(item => item.currency_code === "php" &&
-    item.countries?.some(country => country.iso_2 === "ph"))
-  if (!region) throw new Error("The Philippine demo region is unavailable.")
-  return region
+  return selectPhilippineRegion(regions, currency)
 }
 
 export async function getProduct(handle: string) {
-  const region = await getDemoRegion()
+  const region = await getPhilippineRegion()
   const params = {
     handle,
     fields: detailFields,
@@ -121,24 +120,24 @@ export async function getProduct(handle: string) {
   return product
 }
 
-const peso = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP", currencyDisplay: "code" })
+function priceInCurrency(variant: Variant, currency: ReturnType<typeof checkoutCurrency>) {
+  const price = variant.calculated_price
+  return price?.currency_code === currency && Number.isFinite(price.calculated_amount) ? price.calculated_amount : null
+}
 
 export function demoPrice(variant: Variant) {
-  const price = variant.calculated_price
-  return price?.currency_code === "php" && Number.isFinite(price.calculated_amount)
-    ? peso.format(price.calculated_amount)
-    : null
+  const currency = checkoutCurrency()
+  const amount = priceInCurrency(variant, currency)
+  return amount === null ? null : money(amount, currency)
 }
 
 export function catalogPrice(product: Product) {
   const variants = product.variants ?? []
-  const amounts = variants.flatMap(variant => {
-    const price = variant.calculated_price
-    return price?.currency_code === "php" && Number.isFinite(price.calculated_amount) ? [price.calculated_amount] : []
-  })
+  const currency = checkoutCurrency()
+  const amounts = variants.map(variant => priceInCurrency(variant, currency)).filter(amount => amount !== null)
   if (!amounts.length || amounts.length !== variants.length) return null
-  const lowest = amounts.reduce((minimum, amount) => Math.min(minimum, amount))
-  return `${amounts.length > 1 ? "From " : ""}${peso.format(lowest)}`
+  const lowest = Math.min(...amounts)
+  return `${amounts.length > 1 ? "From " : ""}${money(lowest, currency)}`
 }
 
 export function fulfillmentSource(product: Product) {

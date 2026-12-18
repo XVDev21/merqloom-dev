@@ -2,14 +2,15 @@ import 'server-only'
 
 import { createHmac } from 'node:crypto'
 import type { StoreRegion } from '@medusajs/types'
-import type { OrderSummary } from './session'
+import { isSimulationCheckout } from './checkout-mode'
+import type { OrderSummary, StoreCurrency } from './session'
 
 export type CartLine = {
   id: string; product_handle: string; variant_id: string; variant_sku?: string | null; title: string; variant_title: string
   quantity: number; unit_price: number; total: number
 }
 export type Cart = {
-  id: string; completed_at: string | null; items: CartLine[]
+  id: string; currency_code: string; completed_at: string | null; items: CartLine[]
   customer?: { id:string } | null
   email?: string | null; shipping_address?: Partial<Address> | null
   item_subtotal: number; shipping_total: number; tax_total: number; total: number
@@ -46,8 +47,7 @@ export async function native<T>(resource: string, body?: unknown, method = body 
 
 export async function createCart(access?: BuyerAccess, firstLine?: {variant_id:string;quantity:number}) {
   const { regions } = await native<{ regions: StoreRegion[] }>('regions', undefined, 'GET', access)
-  const region = regions.find(r => r.currency_code === 'php' && r.countries?.some(c => c.iso_2 === 'ph'))
-  if (!region) throw new Error('Philippine region unavailable')
+  const region = selectPhilippineRegion(regions, checkoutCurrency(access))
   return (await native<{ cart: Cart }>('carts', { region_id: region.id, ...(firstLine && {items:[firstLine]}) }, 'POST', access)).cart
 }
 export async function getCart(id: string, access?: BuyerAccess) {
@@ -80,18 +80,35 @@ async function directCompletion(id: string) {
   return native<{type:'order'|'cart';order?:Order}>(`carts/${encodeURIComponent(id)}/complete`, {}, 'POST', {completionProof:`${expiry}.${mac}`})
 }
 
-export async function completeCart(id: string, access?: BuyerAccess): Promise<OrderSummary | null> {
+export async function completeCart(id: string, currency: StoreCurrency, access?: BuyerAccess): Promise<OrderSummary | null> {
   const result = access
     ? await native<{type:'order';order:Order}>(`supplier-proof/carts/${encodeURIComponent(id)}/complete`, {}, 'POST', access)
     : await directCompletion(id)
-  if (result.type !== 'order' || !result.order || result.order.currency_code !== 'php') return null
+  if (result.type === 'cart') return null
   const order = result.order
+  if (!order || order.currency_code !== currency) throw new Error('Receipt currency could not be verified')
   if (access && (!order.id || !/^order_[A-Za-z0-9]{1,100}$/.test(order.id))) throw new Error('Supplier receipt unavailable')
   return {
-    displayId: order.display_id,
+    currency, displayId: order.display_id,
     items: order.items.map(item => ({ title: item.title, variant: item.variant_title, quantity: item.quantity, total: item.total })),
     itemSubtotal: order.item_subtotal, shippingTotal: order.shipping_total, taxTotal: order.tax_total, total: order.total,
     ...(access && {orderId:order.id}),
   }
 }
-export const money = (amount: number) => new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', currencyDisplay: 'code' }).format(amount)
+export function checkoutCurrency(access?: BuyerAccess): StoreCurrency {
+  return !access && isSimulationCheckout() && process.env.MERQLOOM_BOOTSTRAP_PROFILE === 'commercial' ? 'usd' : 'php'
+}
+
+export function selectPhilippineRegion(regions: StoreRegion[], currency: StoreCurrency) {
+  const matches = regions.filter(region => region.currency_code === currency && region.countries?.some(country => country.iso_2 === 'ph'))
+  if (matches.length !== 1) throw new Error('Philippine region unavailable')
+  return matches[0]
+}
+
+export function isStoreCurrency(value: unknown): value is StoreCurrency {
+  return value === 'php' || value === 'usd'
+}
+
+export function money(amount: number, currency: StoreCurrency = 'php') {
+  return new Intl.NumberFormat('en-PH', { style: 'currency', currency, currencyDisplay: 'code' }).format(amount)
+}

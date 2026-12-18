@@ -5,7 +5,7 @@ import { isSimulationCheckout } from '../checkout-mode'
 import OrderTotals from '../order-totals'
 import { CartThumbnail } from '../product-image'
 import view from '../transaction.module.css'
-import { money, StoreFailure } from '../cart-native'
+import { isStoreCurrency, money, StoreFailure } from '../cart-native'
 import { buyerForCart, getSessionCart, signInPath } from '../buyer-session'
 import PendingButton from '../pending-button'
 import { readSession } from '../session'
@@ -44,10 +44,12 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
     return <div className={styles.message}><h1>Cart temporarily unavailable</h1><p>Please try again.</p><a href="/store/cart">Retry cart</a></div>
   }
   if (current.expired || cart?.completed_at) return <div className={styles.message}><h1>Cart unavailable</h1><p>This cart has expired or is no longer available.</p><Reset /></div>
+  const currency = cart?.currency_code
+  if (cart && !isStoreCurrency(currency)) return <div className={styles.message}><h1>Cart currency unavailable</h1><a href="/store/cart">Retry cart</a></div>
   return <section className={view.journey}>
     {search.error && messages[search.error] && <p className={styles.error} role="alert">{messages[search.error]}</p>}
     {search.notice === 'updated' && <p role="status" className={styles.notice}>Cart updated.</p>}
-    {!cart?.items?.length ? <div className={view.emptyCart}>
+    {!cart?.items?.length || !isStoreCurrency(currency) ? <div className={view.emptyCart}>
       <div><h1>Your cart is empty</h1><Link className={view.action} href="/store">Browse products</Link></div>
       <Image src="/studio/concept-visualization.webp" alt="Birch desk tray and canvas pouch" width={1400} height={934} priority />
     </div> : <>
@@ -55,7 +57,7 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
       <div className={view.columns}>
         <ul className={view.cartLines}>{cart.items.map(item => <li key={item.id}>
           <CartThumbnail sku={item.variant_sku} />
-          <div className={view.lineBody}><div className={view.lineHeading}><div><h2>{item.title}</h2><p>{item.variant_title}</p></div><strong>{money(item.total)}</strong></div>
+          <div className={view.lineBody}><div className={view.lineHeading}><div><h2>{item.title}</h2><p>{item.variant_title}</p></div><strong>{money(item.total, currency)}</strong></div>
           <div className={styles.lineActions}>
             <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="update" /><input type="hidden" name="line_id" value={item.id} /><label>Quantity <input type="number" name="quantity" min="1" step="1" defaultValue={item.quantity} required /></label><PendingButton pending="Updating…">Update</PendingButton></form>
             <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="remove" /><input type="hidden" name="line_id" value={item.id} /><PendingButton pending="Removing…">Remove<span className={view.srOnly}> {item.title} {item.variant_title}</span></PendingButton></form>
@@ -64,7 +66,7 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
         </li>)}</ul>
         <aside className={view.paper}>
           <h2>{simulation ? 'Order summary' : 'Cart summary'}</h2>
-          {simulation ? <OrderTotals items={cart.item_subtotal} shipping={cart.shipping_methods?.length ? cart.shipping_total : 'Calculated at checkout'} tax={cart.tax_total} total={cart.total} /> : <dl className={view.totals}><div><dt>Item subtotal</dt><dd>{money(cart.item_subtotal)}</dd></div></dl>}
+          {simulation ? <OrderTotals currency={currency} items={cart.item_subtotal} shipping={cart.shipping_methods?.length ? cart.shipping_total : 'Calculated at checkout'} tax={cart.tax_total} total={cart.total} /> : <dl className={view.totals}><div><dt>Item subtotal</dt><dd>{money(cart.item_subtotal, currency)}</dd></div></dl>}
           <Link className={view.action} href={simulation ? '/store/checkout' : '/store/account'}>{simulation ? 'Continue to checkout' : 'Continue to your account'}</Link>
           {!simulation && <p>Sign in or create an account to review this cart. No payment is taken.</p>}
         </aside>
