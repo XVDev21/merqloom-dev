@@ -9,6 +9,7 @@ import { orderUnavailable, privateOrderResponse } from './store/orders/access'
 
 const buyerOrderListPath = /^\/store\/orders\/?$/i
 const buyerOrderPath = /^\/store\/orders(?:\/[^/]+(?:\/transfer\/[^/]+)?)?\/?$/i
+const buyerBindingPath = /^\/internal\/buyer\/session\/?$/i
 const activationPath = /^\/merchant\/applicant\/activation\/?$/i
 
 // Only fixed strings may leave this mapping: paths and query strings can contain
@@ -48,6 +49,7 @@ const nativeErrorHandler = errorHandler()
 
 export default defineMiddlewares({
   routes: [
+    { matcher: '/internal/buyer/session', method:['POST'], bodyParser:{sizeLimit:'1kb'} },
     { matcher: '/auth/:actor/:provider{/*rest}', middlewares:[allowAuthMethod] },
     { matcher: '/merchant/applicant', method:['POST'], middlewares:[
       authenticate('merchant_applicant', ['bearer'], { allowUnregistered:true }),
@@ -78,6 +80,12 @@ export default defineMiddlewares({
   ],
   errorHandler: (error: unknown, req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
     if (req.originalUrl.startsWith('/store/')) attachDiagnostic(req, res)
+    if (buyerBindingPath.test(req.path)) {
+      const { statusCode } = getHttpResponseFromError(error)
+      res.setHeader('Cache-Control','private, no-store')
+      res.status(statusCode >= 500 ? 503 : 404).json({code:'BUYER_BINDING_UNAVAILABLE'})
+      return
+    }
     if (activationPath.test(req.path)) {
       const { statusCode } = getHttpResponseFromError(error)
       res.setHeader('Cache-Control','private, no-store')
