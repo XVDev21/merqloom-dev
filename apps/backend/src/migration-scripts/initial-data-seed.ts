@@ -1,3 +1,4 @@
+import { commercialBootstrapSelected, provisionCommercial } from "../lib/commercial-bootstrap";
 import { MedusaContainer } from "@medusajs/framework";
 import {
   ContainerRegistrationKeys,
@@ -24,6 +25,7 @@ export default async function initial_data_seed({
 }: {
   container: MedusaContainer;
 }) {
+  if (commercialBootstrapSelected()) return provisionCommercial(container);
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER);
   const link = container.resolve(ContainerRegistrationKeys.LINK);
   const query = container.resolve(ContainerRegistrationKeys.QUERY);

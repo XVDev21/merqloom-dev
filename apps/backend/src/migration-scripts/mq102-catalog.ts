@@ -1,3 +1,4 @@
+import { commercialBootstrapSelected } from '../lib/commercial-bootstrap'
 import type { MedusaContainer } from "@medusajs/framework"
 import type { ProductOptionDTO } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/framework/utils"
@@ -18,6 +19,7 @@ const specs = {
 } as const
 
 export default async function upgradeCatalog({ container }: { container: MedusaContainer }) {
+  if (commercialBootstrapSelected()) return
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const { data: products } = await query.graph({
     entity: "product",
