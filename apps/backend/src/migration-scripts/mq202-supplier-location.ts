@@ -1,3 +1,4 @@
+import { commercialBootstrapSelected } from '../lib/commercial-bootstrap'
 import type { MedusaContainer } from '@medusajs/framework'
 import { ContainerRegistrationKeys, MedusaError } from '@medusajs/framework/utils'
 import { createStockLocationsWorkflow } from '@medusajs/medusa/core-flows'
@@ -5,6 +6,7 @@ import { SUPPLIER_MODULE } from '../modules/supplier'
 import SupplierModuleService from '../modules/supplier/service'
 
 export default async function supplierLocation({container}: {container:MedusaContainer}) {
+  if (commercialBootstrapSelected()) return
   const service = container.resolve<SupplierModuleService>(SUPPLIER_MODULE)
   const suppliers = await service.listSuppliers({code:'fictional-north'})
   if (suppliers.length > 1) throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Supplier fixture is ambiguous.')
