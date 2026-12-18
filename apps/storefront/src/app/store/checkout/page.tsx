@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-html-link-for-pages -- Retry must issue a fresh document request. */
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { money, StoreFailure } from '../cart-native'
+import { checkoutCurrency, isStoreCurrency, money, StoreFailure } from '../cart-native'
 import { buyerForCart, getSessionCart, signInPath } from '../buyer-session'
 import OrderTotals from '../order-totals'
 import ReceiptLines from '../receipt-lines'
@@ -35,24 +35,28 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
     return <div className={styles.message}><h1>Checkout temporarily unavailable</h1><a href="/store/checkout">Retry checkout</a></div>
   }
   if (current.session.phase === 'complete') redirect('/store/confirmation')
+  const locked = current.session.phase === 'completing'
+  const statusPending = <div className={styles.message}><h1>Order status pending</h1><p>Keep this cart while we check whether the simulated order was placed.</p><form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Checking…" autoFocus={Boolean(buyer)}>Check simulated order status</PendingButton></form></div>
   let cart
   try { cart = await getSessionCart(current.session, buyer?.access) } catch (error) {
     if (error instanceof StoreFailure && error.status === 404 && current.session.phase !== 'completing') redirect('/store/cart?error=expired')
-    if (current.session.phase === 'completing') return <div className={styles.message}><h1>Order status pending</h1><p>Keep this cart while we check whether the simulated order was placed.</p><form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Checking…" autoFocus={Boolean(buyer)}>Check simulated order status</PendingButton></form></div>
+    if (locked) return statusPending
     return <div className={styles.message}><h1>Checkout temporarily unavailable</h1><p>Keep this cart and try again.</p><a href="/store/checkout">Retry checkout</a></div>
   }
   const invalid = (search.invalid ?? '').split(',').filter((name): name is CheckoutField => checkoutFields.includes(name as CheckoutField))
-  const locked = current.session.phase === 'completing'
-  const review = current.session.phase === 'ready' && search.edit !== '1'
   const items = cart.items ?? []
   if (!items.length && !locked) redirect('/store/cart')
   const address = cart.shipping_address
+  const currency = cart.currency_code
+  if (!isStoreCurrency(currency) || currency !== checkoutCurrency(buyer?.access)) return locked ? statusPending : <div className={styles.message}><h1>Checkout currency unavailable</h1><a href="/store/checkout">Retry checkout</a></div>
+  const reviewed = current.session.reviewed
+  const review = current.session.phase === 'ready' && search.edit !== '1' && reviewed?.currency === currency && reviewed.total === cart.total
   const summary = <aside className={view.paper} aria-label="Order summary">
     <h2>Order summary</h2>
-    <ReceiptLines items={items.map(item => ({
+    <ReceiptLines currency={currency} items={items.map(item => ({
       title: item.title, variant: item.variant_title, quantity: item.quantity, total: item.total, sku: item.variant_sku,
     }))} />
-    <OrderTotals items={cart.item_subtotal} shippingLabel="Simulated shipping"
+    <OrderTotals currency={currency} items={cart.item_subtotal} shippingLabel="Simulated shipping"
       shipping={cart.shipping_methods?.length ? cart.shipping_total : 'Calculated after address'} tax={cart.tax_total} total={cart.total} />
   </aside>
   return <section className={view.journey}>
@@ -76,7 +80,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
           </div>
           <p>Payment and shipping are simulated. You won’t be charged and nothing will be delivered.</p>
           <form action="/store/checkout/action" method="post" className={view.finalAction}>
-            <p><span>Order total</span><strong>{money(cart.total)}</strong></p>
+            <p><span>Order total</span><strong>{money(cart.total, currency)}</strong></p>
             <input type="hidden" name="action" value="complete" /><PendingButton pending="Placing order…">Place test order</PendingButton>
           </form>
         </> : <CheckoutForm initialInvalid={invalid} accountEmail={buyer?.customer.email}

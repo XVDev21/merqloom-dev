@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getProduct, isSupplierProofProduct } from '../../catalog'
 import { buyerForCart, getSessionCart, signInPath } from '../../buyer-session'
-import { completeCart, prepareCart, StoreFailure, supplierAvailable, type Address, type BuyerAccess, type Cart } from '../../cart-native'
+import { checkoutCurrency, completeCart, prepareCart, StoreFailure, supplierAvailable, type Address, type BuyerAccess, type Cart } from '../../cart-native'
 import { redirectForm, sameOrigin } from '../../form-security'
-import { readSession, saveSession, withSessionLock } from '../../session'
+import { readSession, saveSession, withSessionLock, type StoreCurrency } from '../../session'
 import { isSimulationCheckout } from '../../checkout-mode'
 import { checkoutInput, invalidFields } from '../validation'
 
@@ -18,11 +18,11 @@ async function available(cart: Cart, access?: BuyerAccess) {
   }
   return true
 }
-function paymentMatches(cart: Cart) {
+function paymentMatches(cart: Cart, currency: StoreCurrency) {
   const collection = cart.payment_collection
-  return collection?.currency_code === 'php' && collection.amount === cart.total &&
+  return cart.currency_code === currency && collection?.currency_code === currency && collection.amount === cart.total &&
     collection.payment_sessions?.some(session => session.provider_id === 'pp_system_default' &&
-      session.currency_code === 'php' && session.amount === cart.total &&
+      session.currency_code === currency && session.amount === cart.total &&
       ['pending', 'requires_more', 'authorized', 'captured', 'pending_authorization'].includes(session.status))
 }
 
@@ -41,20 +41,24 @@ export async function POST(request: NextRequest) {
       if (!session?.cartId) return '/store/cart?error=expired'
       const buyer = await buyerForCart(session)
       const access = buyer?.access
+      const currency = checkoutCurrency(access)
       if (session.phase === 'complete') return '/store/confirmation'
       if (action === 'prepare') {
         if (session.phase === 'completing') return '/store/checkout?error=uncertain'
         // Editing invalidates the previous review even if validation or preparation fails.
         session.phase = 'open'
+        delete session.reviewed
         await saveSession(token, session)
         const input = {...checkoutInput(form), ...(buyer && {email:buyer.customer.email})}
         const invalid = invalidFields(input)
         if (invalid.length) return `/store/checkout?invalid=${invalid.join(',')}`
         const cart = await getSessionCart(session, access)
+        if (cart.currency_code !== currency) return '/store/checkout?error=payment'
         if (!await available(cart, access)) return '/store/cart?error=unavailable'
         const address: Address = { first_name: input.first_name, last_name: input.last_name, address_1: input.address_1, city: input.city, postal_code: input.postal_code, country_code: 'ph' }
         const prepared = await prepareCart(session.cartId, input.email, address, access)
-        if (!paymentMatches(prepared)) return '/store/checkout?error=payment'
+        if (!paymentMatches(prepared, currency)) return '/store/checkout?error=payment'
+        session.reviewed = { currency, total: prepared.total }
         session.phase = 'ready'
         await saveSession(token, session)
         return '/store/checkout?review=1'
@@ -64,17 +68,19 @@ export async function POST(request: NextRequest) {
       if (session.phase === 'ready') {
         const cart = await getSessionCart(session, access)
         if (!await available(cart, access)) { session.phase = 'open'; await saveSession(token, session); return '/store/cart?error=unavailable' }
-        if (!paymentMatches(cart)) { session.phase = 'open'; await saveSession(token, session); return '/store/checkout?error=payment' }
+        if (!paymentMatches(cart, currency) || session.reviewed?.currency !== currency || session.reviewed.total !== cart.total) { session.phase = 'open'; await saveSession(token, session); return '/store/checkout?error=payment' }
         // Persist before the network call: a lost response must never unlock cart mutation.
         session.phase = 'completing'
         await saveSession(token, session)
       }
+      if (session.reviewed && session.reviewed.currency !== currency) return '/store/checkout?error=uncertain'
       try {
-        const order = await completeCart(session.cartId, access)
+        const order = await completeCart(session.cartId, session.reviewed?.currency ?? currency, access)
         if (!order) {
           if (alreadyUncertain || access) return '/store/checkout?error=uncertain'
           session.phase = 'open'; await saveSession(token, session); return '/store/checkout?error=declined'
         }
+        if (session.reviewed && order.total !== session.reviewed.total) return '/store/checkout?error=uncertain'
         session.phase = 'complete'
         session.order = order
         await saveSession(token, session)

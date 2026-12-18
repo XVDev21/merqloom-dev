@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { buyerAuth, buyerRoutes, socialConnections } from './auth0'
 import { readSession } from '../session'
 import { getSessionCart } from '../buyer-session'
-import { money } from '../cart-native'
+import { isStoreCurrency, money } from '../cart-native'
 import { CartThumbnail } from '../product-image'
 import view from '../transaction.module.css'
 import styles from './account.module.css'
@@ -26,13 +26,15 @@ async function CartSummary() {
   if (!result) return <p role="alert">Your cart could not be loaded. Return to your cart to try again.</p>
   if (!result.cart) return <p>{result.message}</p>
   const {cart} = result
+  const currency = cart.currency_code
+  if (!isStoreCurrency(currency)) return <p role="alert">Cart amounts are unavailable until the currency is confirmed.</p>
   return <>
       <ul className={view.receiptLines}>{cart.items.map(item => <li key={item.id}>
         <CartThumbnail sku={item.variant_sku}/>
         <span><strong>{item.title}</strong><small>{item.variant_title} · Qty {item.quantity}</small></span>
-        <b>{money(item.total)}</b>
+        <b>{money(item.total, currency)}</b>
       </li>)}</ul>
-      <dl className={view.totals}><div><dt>Item subtotal</dt><dd>{money(cart.item_subtotal)}</dd></div></dl>
+      <dl className={view.totals}><div><dt>Item subtotal</dt><dd>{money(cart.item_subtotal, currency)}</dd></div></dl>
   </>
 }
 

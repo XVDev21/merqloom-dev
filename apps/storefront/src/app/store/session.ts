@@ -4,7 +4,10 @@ import { randomBytes } from 'node:crypto'
 import { cookies } from 'next/headers'
 import Redis from 'ioredis'
 
+export type StoreCurrency = 'php' | 'usd'
+
 export type OrderSummary = {
+  currency: StoreCurrency
   displayId: number
   items: { title: string; variant: string; quantity: number; total: number }[]
   itemSubtotal: number
@@ -17,7 +20,8 @@ export type Session = {
   cartId?: string
   supplierBuyerId?: string
   phase: 'open' | 'ready' | 'completing' | 'complete'
-  order?: OrderSummary
+  reviewed?: { currency: StoreCurrency; total: number }
+  order?: Omit<OrderSummary, 'currency'> & { currency?: StoreCurrency }
 }
 
 const cookieName = 'merqloom_session'
