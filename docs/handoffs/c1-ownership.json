@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "fixtures": {
+    "issuer": "https://buyer.example.test/",
+    "otherIssuer": "https://other.example.test/",
+    "buyerA": "synthetic-subject-a",
+    "buyerB": "synthetic-subject-b",
+    "sharedContact": "synthetic@example.test",
+    "store": "synthetic-store",
+    "channel": "synthetic-channel",
+    "guestCart": "synthetic-guest-cart"
+  },
+  "cases": [
+    {"id":"issuer-subject","actor":"buyerA","event":"trusted callback twice","expect":"one binding and one native customer"},
+    {"id":"issuer-mismatch","actor":"buyerA","event":"same subject from another issuer","expect":"deny with no mapping or cart write"},
+    {"id":"claim-mismatch","actor":"buyerA","event":"invalid audience, purpose, expiry, state or nonce","expect":"deny without revealing identity existence"},
+    {"id":"same-email","actor":"buyerB","event":"same verified contact as buyer A","expect":"no customer linking, cart access or role access by email"},
+    {"id":"transfer-once","actor":"buyerA","event":"verified guest proof in original browser","expect":"one adopted native cart with matching variant, quantity, currency and reviewed totals"},
+    {"id":"duplicate-transfer","actor":"buyerA","event":"parallel callback and retry for the same intent","expect":"one mutation and stable native cart identity"},
+    {"id":"lost-transfer-response","actor":"buyerA","event":"native commit then process interruption before session rotation","expect":"recover original binding and cart from durable intent, no duplicate mutation"},
+    {"id":"ambiguous-write","actor":"buyerA","event":"native result cannot be attributed to the saved intent","expect":"preserve cart and fence pending reconciliation"},
+    {"id":"active-cart-conflict","actor":"buyerA","event":"guest cart and distinct owned active cart","expect":"preserve both, no merge, replacement or item copy"},
+    {"id":"native-owner-conflict","actor":"buyerB","event":"cart already owned by buyer A","expect":"neutral denial and unchanged ownership"},
+    {"id":"wrong-scope","actor":"buyerA","event":"candidate cart belongs to another channel, store or unsupported currency","expect":"deny before transfer"},
+    {"id":"changed-terms","actor":"buyerA","event":"native refresh changes price or stock","expect":"no checkout from the old review and no synthetic total"},
+    {"id":"completion-fence","actor":"buyerA","event":"adopt a completing or completed cart","expect":"no ownership mutation and existing receipt recovery preserved"},
+    {"id":"cancel","actor":"buyerA","event":"cancel Auth0 flow before adoption","expect":"same guest cart, lines and quantity, no binding or transfer from cancellation"},
+    {"id":"shared-device-logout","actor":"buyerB","event":"sign in on buyer A browser after A logs out","expect":"no A cart, order or stale session access"},
+    {"id":"shared-device-expiry","actor":"buyerB","event":"sign in after buyer A session expires","expect":"no A cart or receipt; fresh session required"},
+    {"id":"revocation","actor":"buyerA","event":"revoke mapping during adoption or reuse a previous session","expect":"no further private access or new transfer; reconcile any native write already in flight"},
+    {"id":"guest-proof-replay","actor":"buyerB","event":"replay buyer A proof or present cart ID without its guest session","expect":"neutral denial and zero native writes"},
+    {"id":"native-bypass","actor":"buyerB","event":"attempt uncoordinated supported native cart transfer","expect":"deny before mutation at the approved API and ingress boundaries"},
+    {"id":"merchant-isolation","actor":"buyerA","event":"same contact as an applicant or invited Admin","expect":"buyer sessions cannot access applicant or native Admin; merchant sessions cannot read buyer data"}
+  ]
+}
