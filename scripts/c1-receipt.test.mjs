@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -7,23 +8,60 @@ import test from 'node:test'
 import pg from '../apps/storefront/node_modules/pg/lib/index.js'
 import Redis from '../apps/storefront/node_modules/ioredis/built/index.js'
 
+const loopback = '127.0.0.1'
+
+async function listen(server, port = 0) {
+  server.listen(port, loopback)
+  await once(server, 'listening')
+  return server.address().port
+}
+
+async function reservePort(port) {
+  const probe = createServer()
+  const reserved = await listen(probe, port)
+  await new Promise((resolve, reject) => probe.close(error => error ? reject(error) : resolve()))
+  return reserved
+}
+
+test('occupied test endpoint is rejected without sending a request', async () => {
+  let requests = 0
+  const sentinel = createServer((_request, response) => {
+    requests++
+    response.writeHead(200).end()
+  })
+  const port = await listen(sentinel)
+  try {
+    await assert.rejects(reservePort(port), { code: 'EADDRINUSE' })
+    assert.equal(requests, 0)
+  } finally {
+    sentinel.close()
+  }
+})
+
 test('PH storefront preserves native USD receipt through response loss and currency mismatch', { timeout: 180_000 }, async () => {
   assert.equal(process.env.MERQLOOM_C1_RECEIPT_DISPOSABLE, 'yes')
   const backend = new URL(process.env.MERQLOOM_C1_BACKEND)
   assert.equal(backend.origin, 'http://mq-c1-s1b-api:9000')
   const db = new pg.Client({ connectionString: process.env.DATABASE_URL })
-  const redis = new Redis(process.env.MERQLOOM_REDIS_URL)
+  const redisUrl = process.env.MERQLOOM_REDIS_URL
+  assert.equal(redisUrl, 'redis://mq-c1-s1b-redis:6379')
+  const redis = new Redis(redisUrl, { lazyConnect: true, maxRetriesPerRequest: 0, retryStrategy: () => null })
   let server
   let next
   try {
     await db.connect()
     const { rows: [target] } = await db.query("select current_database() as name, current_setting('merqloom.c1_receipt_disposable', true) as disposable")
     assert.deepEqual(target, { name: 'mq_c1_s1b_usd', disposable: 'enabled' })
+    assert.equal(await redis.get('merqloom:c1-s1b:disposable'), 'enabled')
     const { rows: [key] } = await db.query("select token from api_key where type='publishable' and deleted_at is null and revoked_at is null")
     const nativeHeaders = { 'x-publishable-api-key': key.token }
     const products = await (await fetch(new URL('/store/products?fields=handle,variants.id', backend), { headers: nativeHeaders })).json()
     const variant = currency => products.products.find(product => product.handle === 'receipt-fixture-' + currency).variants[0].id
     let completion = 0
+    let accountCurrency
+    const nonce = randomBytes(12).toString('hex')
+    let reachedPrivateProxy = false
+    const sessionSecret = randomBytes(32).toString('hex')
     server = createServer(async (request, response) => {
       try {
         const body = []
@@ -34,6 +72,14 @@ test('PH storefront preserves native USD receipt through response loss and curre
           method: request.method, headers, ...(body.length && { body: Buffer.concat(body) }),
         })
         const raw = await upstream.text()
+        const url = new URL(request.url, backend)
+        if (url.pathname === '/store/products' && url.searchParams.get('q') === nonce) reachedPrivateProxy = true
+        if (accountCurrency && request.method === 'GET' && /^\/store\/carts\/[^/]+$/.test(url.pathname) && upstream.ok) {
+          const account = JSON.parse(raw)
+          account.cart.currency_code = accountCurrency
+          response.writeHead(200, { 'content-type': 'application/json' })
+          return response.end(JSON.stringify(account))
+        }
         const matchesCompletion = request.method === 'POST' && /^\/store\/carts\/[^/]+\/complete$/.test(request.url)
         if (matchesCompletion && upstream.ok) {
           completion++
@@ -51,33 +97,40 @@ test('PH storefront preserves native USD receipt through response loss and curre
         response.writeHead(502).end()
       }
     })
-    server.listen(0, '127.0.0.1')
-    await once(server, 'listening')
-    const origin = 'http://127.0.0.1:18000'
-    next = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-H', '0.0.0.0', '-p', '18000'], {
+    const proxyPort = await listen(server)
+    const port = await reservePort()
+    const origin = 'http://' + loopback + ':' + port
+    next = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-H', loopback, '-p', String(port)], {
       cwd: 'apps/storefront', stdio: 'ignore',
-      env: { ...process.env, MEDUSA_BACKEND_URL: 'http://127.0.0.1:' + server.address().port, MEDUSA_PUBLISHABLE_KEY: key.token,
+      env: { ...process.env, MEDUSA_BACKEND_URL: 'http://' + loopback + ':' + proxyPort, MEDUSA_PUBLISHABLE_KEY: key.token,
+        APP_BASE_URL: origin, AUTH0_DOMAIN: 'fixture.example.test', AUTH0_CLIENT_ID: 'synthetic-client',
+        AUTH0_CLIENT_SECRET: 'synthetic-client-secret', AUTH0_SECRET: sessionSecret,
         MERQLOOM_LOOPBACK_HTTP: 'true', MERQLOOM_BOOTSTRAP_PROFILE: 'commercial',
         MERQLOOM_CHECKOUT_MODE: 'simulation', MERQLOOM_TEST_DISPOSABLE: 'yes' },
     })
     let ready = false
     for (let attempt = 0; attempt < 80; attempt++) {
-      ready = (await fetch(origin + '/store', { signal: AbortSignal.timeout(3000) }).catch(() => null))?.ok
+      if (next.exitCode !== null || next.signalCode !== null) break
+      const response = await fetch(origin + '/store?q=' + nonce, { signal: AbortSignal.timeout(3000) }).catch(() => null)
+      await response?.arrayBuffer()
+      ready = response?.ok && reachedPrivateProxy && next.exitCode === null && next.signalCode === null
       if (ready) break
-      if (next.exitCode !== null) break
       await delay(250)
     }
-    assert.ok(ready, 'production storefront started')
+    assert.ok(ready, 'spawned storefront must reach its private proxy before any write')
     const get = async (path, cookie) => {
       const response = await fetch(origin + path, { headers: cookie ? { cookie } : {} })
       assert.equal(response.status, 200)
-      return (await response.text()).replaceAll(/<!--.*?-->/g, '')
+      return (await response.text()).replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>|<!--.*?-->/g, '')
     }
-    const post = (path, fields, cookie) => fetch(origin + path, {
-      method: 'POST', redirect: 'manual',
-      headers: { origin, 'content-type': 'application/x-www-form-urlencoded', ...(cookie && { cookie }) },
-      body: new URLSearchParams(fields),
-    })
+    const post = (path, fields, cookie) => {
+      assert.ok(ready && next.exitCode === null && next.signalCode === null)
+      return fetch(origin + path, {
+        method: 'POST', redirect: 'manual',
+        headers: { origin, 'content-type': 'application/x-www-form-urlencoded', ...(cookie && { cookie }) },
+        body: new URLSearchParams(fields),
+      })
+    }
     const checkout = (fields, cookie) => post('/store/checkout/action', fields, cookie)
     assert.match(await get('/store'), /USD\s12\.34/)
     assert.match(await get('/store/receipt-fixture-usd'), /USD\s12\.34/)
@@ -88,6 +141,19 @@ test('PH storefront preserves native USD receipt through response loss and curre
     const cookie = added.headers.get('set-cookie')?.split(';')[0]
     assert.ok(cookie, 'USD cart created')
     assert.match(await get('/store/cart', cookie), /USD\s24\.68/)
+    const { encrypt } = await import('../apps/storefront/node_modules/@auth0/nextjs-auth0/dist/server/cookies.js')
+    const now = Math.floor(Date.now() / 1000)
+    const accountSession = await encrypt({ user: { sub: 'fixture-buyer' }, internal: { sid: 'fixture-session', createdAt: now } }, sessionSecret, now + 60)
+    const accountCookie = cookie + '; merqloom_store_account=' + accountSession
+    const account = () => get('/store/account', accountCookie)
+    assert.equal((await account()).match(/USD\s24\.68/g)?.length, 2)
+    accountCurrency = 'php'
+    assert.equal((await account()).match(/PHP\s24\.68/g)?.length, 2)
+    accountCurrency = 'unknown'
+    const unavailable = await account()
+    assert.match(unavailable, /Cart amounts are unavailable/)
+    assert.doesNotMatch(unavailable, /24\.68/)
+    accountCurrency = undefined
     const prepared = await checkout({ action: 'prepare', email: 'receipt@example.test', first_name: 'Fixture', last_name: 'Buyer',
       address_1: '1 Sample Road', city: 'Makati', postal_code: '1200' }, cookie)
     assert.match(prepared.headers.get('location'), /review=1/)

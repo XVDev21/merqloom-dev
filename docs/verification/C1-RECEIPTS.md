@@ -23,3 +23,11 @@ The accepted base selected PHP independently for catalog and cart, rendered all 
 ## Reproduction
 
 Use isolated PostgreSQL and Redis with an unpublished network and one migrator. Provision the commercial profile in a database named `mq_c1_s1b_usd` for this fixture. On that confirmed disposable database set `merqloom.c1_receipt_disposable` to `enabled`, and set `MERQLOOM_C1_RECEIPT_DISPOSABLE=yes` on the fixture and runner. Execute `pnpm --dir apps/backend exec medusa exec ./src/scripts/c1-receipt-test.ts` once before starting the private backend. Build the storefront and run `node --test scripts/c1-receipt.test.mjs` inside its unpublished runner with `MERQLOOM_C1_BACKEND=http://mq-c1-s1b-api:9000`, the same disposable database, Redis and shared synthetic completion secret. The test starts Next with the disposable simulation settings. Discard only the verified isolated resources after the run.
+
+## PR #61 review corrections
+
+The account summary now formats each line and subtotal in the validated native currency. An isolated signed synthetic session exercised the actual account route with USD, PHP and unsupported currency responses. Both amounts matched the supplied USD and PHP currencies. The unsupported response displayed the currency message and withheld both amounts. Auth0 provider calls were unnecessary.
+
+The runner binds a fresh loopback port and accepts readiness only after the live child returns a successful response and forwards the unique catalog request through its private proxy. The inert occupied-port sentinel returned zero requests before the ownership check rejected the port. Before the test runs, seed the marker `merqloom:c1-s1b:disposable` with the value `enabled` in the verified Redis container at the private network alias `redis://mq-c1-s1b-redis:6379`. The runner checks the exact Redis target and marker and the PostgreSQL target and marker before allowing cart POSTs.
+
+Final storefront typecheck and production build passed. Both focused tests passed, including the native USD retry and reservation checks.
