@@ -237,3 +237,7 @@ The public Store now accepts a same-origin cart submission from localhost and en
 ### Commercial planning · 17 December 2026
 
 Xyrel approved C0 with the Philippines as the first market, default USD for commercial amounts and future international extension. Astra recorded [the dependency plan and decisions](COMMERCIAL_PILOT.md), [commercial architecture](../decisions/ADR-008-commercial-pilot.md) and [the Sol audit and Claude qualification](../verification/C0-READINESS.md). The accepted PHP demonstrations remain separate. Owner review stays on the existing preview until a controlled rollout. C1 is planned.
+
+## 18 December 2026 · C1 development
+
+C0 merged in #58 at f5e3c93. Xyrel authorized development with Claude on standby. Astra opened [Entry v1](../handoffs/C1-ENTRY.md) for Sol review. Provisioning follows contract acceptance. No preview or provider changes.

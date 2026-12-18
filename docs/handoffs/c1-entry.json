@@ -1,0 +1,17 @@
+[
+  {"version": 1, "audience": "buyer", "state": "signed-out", "action": "/store/account/sign-in"},
+  {"version": 1, "audience": "buyer", "state": "ready", "action": "/store/account"},
+  {"version": 1, "audience": "buyer", "state": "denied", "action": "/store/cart"},
+  {"version": 1, "audience": "buyer", "state": "expired", "action": "/store/account/sign-in"},
+  {"version": 1, "audience": "buyer", "state": "cancelled", "action": "/store/cart"},
+  {"version": 1, "audience": "buyer", "state": "unavailable", "action": "/store/account"},
+  {"version": 1, "audience": "buyer", "state": "retry", "action": "/store/account"},
+  {"version": 1, "audience": "merchant", "state": "signed-out", "action": "/sign-in"},
+  {"version": 1, "audience": "merchant", "state": "waiting", "action": "/onboarding"},
+  {"version": 1, "audience": "merchant", "state": "assigned", "action": "/onboarding"},
+  {"version": 1, "audience": "merchant", "state": "denied", "action": "/start"},
+  {"version": 1, "audience": "merchant", "state": "expired", "action": "/sign-in"},
+  {"version": 1, "audience": "merchant", "state": "cancelled", "action": "/start"},
+  {"version": 1, "audience": "merchant", "state": "unavailable", "action": "/onboarding"},
+  {"version": 1, "audience": "merchant", "state": "retry", "action": "/onboarding"}
+]
