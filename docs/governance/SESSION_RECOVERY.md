@@ -21,5 +21,5 @@ Inspect the common directory's merqloom-handoffs records, relevant PR history, h
 
 - Codex unavailable and Claude available — Opus reconciles lead authority. Sonnet continues only released work within qualification.
 - Claude unavailable — Astra reconciles outstanding Claude work and routes implementation to Sol where qualified.
-- Both return — the recorded acting lead stays in control until explicit handback. Summarize changes, failed checks and next owner before resuming.
+- Both return — the recorded acting lead stays in control until explicit handback. The acting lead records the handback to Astra after confirming conflicting work stopped. If the acting lead is unavailable, Xyrel can explicitly authorize handback after that same check. Summarize changes, failed checks and next owner before resuming.
 - Both unavailable or no independent reviewer — retain work and wait. No unattended merge or automatic provider switch.
