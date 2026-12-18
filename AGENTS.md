@@ -1,5 +1,9 @@
 # Merqloom development
 
+## Continuity · 19 December 2026
+
+Read [session recovery](docs/governance/SESSION_RECOVERY.md), [roles](docs/governance/AGENT_ROLES.md) and [active work](docs/governance/ACTIVE_WORK.md) before taking over. The roles below describe normal operation. During recorded succession only, acting Opus assumes Astra’s scoped leadership and authorized merge responsibilities. Preserve independent acceptance and all owner gates. Update Xyrel before each handoff.
+
 Consult adaptive-code-verification for every task, including read-only research and documentation. Respect read-only scope, coordinate applicable Superpowers workflows, and report executed evidence. Use commerce-conversion-strategy for buyer decisions and claims, design-taste-frontend for composition, and design-motion-principles for interaction feedback. Use playwright-cli for browser journeys. Read the installed manuals before applying them.
 
 Astra owns product direction, architecture, creative direction, task release, technical and visual acceptance, and authorized merges. Sol implements released work, verifies the exact pushed head and leaves PRs open for Astra. Terra takes bounded assignments from Astra when needed. Astra assigns one writer per task in its reserved worktree. The shared checkout at `/home/vonspc/merqloom-dev` is reserved for owner review on accepted main. Start each READY task at the verified main commit containing its published handoff. Astra reviews the submitted revision and its Foundation and Compose checks and records acceptance. Sol independently reviews substantial Astra-authored implementation before acceptance. Earlier approvals remain historical records.

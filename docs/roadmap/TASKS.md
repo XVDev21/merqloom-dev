@@ -1,6 +1,6 @@
 # Task ledger
 
-Updated 2026-12-18, Asia/Manila. M0 foundation tasks are accepted. Each M0 entry references the common publication record in docs/verification/M0_ACCEPTANCE.md. Each task requires tests, a verified remote SHA and review. Git states are independent of implementation states.
+Updated 2026-12-19, Asia/Manila. M0 foundation tasks are accepted. Each M0 entry references the common publication record in docs/verification/M0_ACCEPTANCE.md. Each task requires tests, a verified remote SHA and review. Git states are independent of implementation states.
 
 ## Commercial release · 17 December 2026
 
@@ -9,7 +9,7 @@ The [C0–C7 pilot plan](COMMERCIAL_PILOT.md) extends the original MQ identifier
 | Stage | Status | Dependencies and exit |
 | --- | --- | --- |
 | C0 | ACCEPTED | #58 merged at f5e3c93 after independent review and four successful checks. |
-| C1 | IN_PROGRESS | Entry v1 contract first, then Sol bootstrap. Prove clean PH/USD install, demo compatibility, mapped buyer and merchant isolation. |
+| C1 | IN_PROGRESS | Isolated bootstrap and receipts accepted through #61, binding through #63. [Transfer review and succession](../governance/ACTIVE_WORK.md) pending product acceptance. Prove clean PH/USD install, demo compatibility, mapped buyer and merchant isolation. |
 | C2 | PLANNED | C1 and SetupView v1. Authorized publication and rollback. |
 | C3 | PLANNED | Contract/copy drafts after C0. C2, staffed offer and claims proof before publication. |
 | C4 | PLANNED | C1, C2 prices, O3/O6. Verified USD payment/refund and separate notification evidence. |
