@@ -1,6 +1,6 @@
 import { MathBN, MedusaError } from '@medusajs/framework/utils'
 import {
-  addToCartWorkflow, completeCartWorkflow, createCartWorkflow, transferCartCustomerWorkflow, updateCartWorkflow, updateLineItemInCartWorkflow,
+  addShippingMethodToCartWorkflow, addToCartWorkflow, completeCartWorkflow, createCartWorkflow, transferCartCustomerWorkflow, updateCartWorkflow, updateLineItemInCartWorkflow,
 } from '@medusajs/medusa/core-flows'
 import { database } from '../../modules/supplier/import-audit'
 import { supplierRoutingProofEnabled } from '../../modules/supplier/routing-proof-target'
@@ -8,6 +8,8 @@ import {
   isProofChannel, proofChannelName, proofSupplier, validateSupplierProofCart, type RoutingLine,
 } from '../../modules/supplier/routing-proof'
 import { assertProofOwnership, operationConflict } from '../../modules/supplier/proof-ownership'
+
+import { admitNativeTransfer, guardTransferCartMutation, transferProofRequested } from '../../modules/buyer-ownership/service'
 
 type CartLine = RoutingLine & { id: string }
 const proofEnabled = supplierRoutingProofEnabled()
@@ -18,11 +20,18 @@ if (proofEnabled) {
     await validateSupplierProofCart(container, cart.sales_channel_id, cart.items ?? [])
   })
 
+}
+
+if (proofEnabled || transferProofRequested()) {
   addToCartWorkflow.hooks.validate(async ({ cart, input }, { container }) => {
+    await guardTransferCartMutation(container, cart.id)
+    if (!proofEnabled) return
     await validateSupplierProofCart(container, cart.sales_channel_id, [...(cart.items ?? []), ...(input.items ?? [])])
   })
 
   updateLineItemInCartWorkflow.hooks.validate(async ({ cart, input }, { container }) => {
+    await guardTransferCartMutation(container, cart.id)
+    if (!proofEnabled) return
     const lines = ((cart.items ?? []) as CartLine[]).map(line => line.id === input.item_id
       ? { ...line, quantity: input.update.quantity ?? line.quantity }
       : line).filter(line => !MathBN.eq(line.quantity, 0))
@@ -30,6 +39,12 @@ if (proofEnabled) {
   })
 
   updateCartWorkflow.hooks.validate(async ({ cart, input }, { container }) => {
+    await guardTransferCartMutation(container, cart.id)
+    if (transferProofRequested() && ((input.customer_id && input.customer_id !== cart.customer_id) ||
+      (input.sales_channel_id && input.sales_channel_id !== cart.sales_channel_id))) {
+      throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'Cart transfer unavailable.')
+    }
+    if (!proofEnabled) return
     if (input.customer_id && input.customer_id !== cart.customer_id && await isProofChannel(database(container), cart.sales_channel_id)) {
       throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'Supplier proof cart ownership cannot change.')
     }
@@ -41,6 +56,8 @@ if (proofEnabled) {
   })
 
   transferCartCustomerWorkflow.hooks.validate(async ({ cart, input }, { container }) => {
+    await admitNativeTransfer(container, cart.id, input.customer_id, input.additional_data?.c1_buyer_transfer)
+    if (!proofEnabled) return
     if (cart.customer_id === input.customer_id) return
     const db = database(container)
     const row = await db('cart').where({ id: cart.id }).whereNull('deleted_at').first('sales_channel_id')
@@ -50,7 +67,14 @@ if (proofEnabled) {
   })
 }
 
+if (transferProofRequested()) {
+  addShippingMethodToCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
+    await guardTransferCartMutation(container, cart.id)
+  })
+}
+
 completeCartWorkflow.hooks.validate(async ({ cart, input }, { container }) => {
+  await guardTransferCartMutation(container, input.id)
   // The direct route's trusted channel claim must match Medusa's locked cart snapshot.
   if ('merqloom_sales_channel_id' in input && input.merqloom_sales_channel_id !== cart.sales_channel_id) {
     throw new MedusaError(MedusaError.Types.NOT_FOUND, 'Checkout unavailable.')
