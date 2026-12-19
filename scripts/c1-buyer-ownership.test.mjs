@@ -1,9 +1,11 @@
 // Entry panel render check, and the unpublished synthetic issuer used by c1-buyer-ownership-browser.js.
 //   node --test scripts/c1-buyer-ownership.test.mjs            (needs the storefront dependencies)
 //   node scripts/c1-buyer-ownership.test.mjs issuer <key.pem> <cert.pem>   (internal network only)
+//   node scripts/c1-buyer-ownership.test.mjs hold <backend-url>   (loopback proxy on 9100 that can lose one completion)
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { createServer as createPlainServer } from 'node:http'
 import { createServer } from 'node:https'
 import { createRequire } from 'node:module'
 import test from 'node:test'
@@ -37,6 +39,22 @@ function serveIssuer(key, cert) {
   }).listen(443, '0.0.0.0')
 }
 
+// After POST /__hold the next cart completion never reaches the backend, so its outcome stays uncertain.
+function serveHold(backend) {
+  let armed = false
+  createPlainServer(async (request, response) => {
+    if (request.url === '/__hold') { armed = true; return response.writeHead(204).end() }
+    if (armed && request.method === 'POST' && /\/complete$/.test(request.url)) { armed = false; return response.writeHead(503).end() }
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const { host, connection, 'content-length': _length, ...headers } = request.headers
+    const answer = await fetch(new URL(request.url, backend), { method: request.method, headers, redirect: 'manual',
+      body: chunks.length ? Buffer.concat(chunks) : undefined })
+    const type = answer.headers.get('content-type')
+    response.writeHead(answer.status, type ? { 'content-type': type } : {}).end(Buffer.from(await answer.arrayBuffer()))
+  }).listen(9100, '127.0.0.1')
+}
+
 function loadPanel() {
   const storefront = new URL('../apps/storefront/', import.meta.url)
   const load = createRequire(new URL('package.json', storefront))
@@ -62,6 +80,7 @@ function loadPanel() {
 }
 
 if (process.argv[2] === 'issuer') serveIssuer(process.argv[3], process.argv[4])
+else if (process.argv[2] === 'hold') serveHold(process.argv[3])
 else test('entry panel renders only allowlisted buyer views', () => {
   const { entryView, render, h } = loadPanel()
   const links = html => [...html.matchAll(/<a [^>]*href="([^"]*)"/g)].map(match => match[1])

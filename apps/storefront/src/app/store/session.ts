@@ -34,6 +34,8 @@ export type BuyerLink = {
   state: 'linked' | 'adopted' | 'conflict' | 'denied'
   // Set once the cart is known to belong to the account. It stays read-only whatever later attempts answer.
   adopted?: boolean
+  // The native customer this subject resolved to, for checking who owns the cart.
+  customerId?: string
   // Kept so that a later sign-in can repeat the same transfer intent after a lost response.
   transfer?: { cartId: string; intent: string; reference: string }
 }

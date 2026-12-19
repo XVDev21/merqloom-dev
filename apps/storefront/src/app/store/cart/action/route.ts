@@ -113,6 +113,7 @@ export async function POST(request: NextRequest) {
     return redirect(request, result.busy ? '/store/cart?error=busy' : result.value)
   } catch (error) {
     if (error instanceof StoreFailure && error.status === 401) return redirect(request, signInPath('/store/cart'))
+    if (error instanceof StoreFailure && error.status === 403) return redirect(request, '/store/cart?error=account')
     if (error instanceof StoreFailure && error.status === 404) return redirect(request, '/store/cart?error=expired')
     if (error instanceof StoreFailure && error.status >= 400 && error.status < 500) return redirect(request, '/store/cart?error=unavailable')
     return redirect(request, '/store/cart?error=service')

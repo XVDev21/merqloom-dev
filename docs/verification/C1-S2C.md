@@ -17,23 +17,36 @@ The checkout session token is replaced after every verified login. Query paramet
 backend. The issuer must equal `https://$AUTH0_DOMAIN/`. If any is missing, the account behaves as before.
 `compose.yaml` does not pass these, so the normal local stack and any deployment leave the flow off.
 
+## Account-owned carts
+
+The cart, checkout and cart-action routes never show an owned cart's contents, because the buyer sign-in cookie does not
+reach them. Only the account page does, after a current Auth0 session with the linked subject, an unrevoked sign-in, a
+fresh binding resolve returning the same customer, and native ownership of the cart. Any doubt, including a timeout,
+disconnects the cart from this browser and shows the denied view. Nothing is deleted in the store. The same check runs
+after a sign-in that did not end in adoption.
+
 ## Shared-device isolation
 
 - Logout or expiry of a signed-in browser session drops the whole store session, cart and receipt. A `completing` order
-  is the exception and keeps its existing recovery rules. Nothing is deleted in the store.
+  is the exception and keeps its existing recovery rules, so until another buyer signs in, anyone at that browser can check
+  its status and see the receipt. Nothing is deleted in the store.
 - Logout records the sign-in as revoked, so a replayed account cookie shows the signed-out view.
 - Sign-out after a conflict disconnects the guest cart from this browser.
 - Another buyer signing in on a linked session starts empty.
+- Another buyer also never takes over an uncertain (`completing`) order, linked or not. Its record stays on the server
+  so it can still complete, but this browser no longer holds its cookie. A guest who signs in while their own order is
+  uncertain is treated the same way, because the server cannot tell the two apart.
 - A browser that never signed in keeps its guest cart when the logout route is opened.
 
 ## Limits
 
-- **An adopted cart is read-only in the storefront.** The backend freezes intent carts and there is no owner
+- **An adopted cart is read-only in the storefront, and shown only on the account page.** The backend freezes intent carts and there is no owner
   authorization yet. Next backend scope: owner-authorized change and checkout of adopted carts.
 - With the backend transfer proof on, guest line removal is blocked for every cart by the existing backend guard.
-- The ready view still says "Your items are saved in this browser" above the account notice (entry-panel copy, unchanged).
-- Sign-in while another cart request holds the session lock leaves that session unlinked and unchanged.
-- A lost transfer response can leave cart controls visible until the next sign-in; the backend still refuses changes.
+- Sign-in while another request holds the session lock leaves your own or a guest session unlinked, unrotated and
+  unchanged. Another buyer's linked or uncertain session is instead replaced with a fresh one.
+- After a lost transfer response the cart page recognises the owned cart from native ownership; nothing retries the transfer.
+- An owned cart disconnected by a failed check is not reconnected by a later sign-in.
 - Not tested: a live Auth0 tenant, screen readers, a transport failure between storefront and backend (simulated by
   clearing the recorded outcome).
 
@@ -56,6 +69,9 @@ backend. The issuer must equal `https://$AUTH0_DOMAIN/`. If any is missing, the 
 | `expired` (after `adopt`) | set the session's `account.expiresAt` to the past |
 | `receipt-left` (after `receipt`) | store a synthetic completed order in that session |
 | `pending-left` (after `pending`) | set that guest session's phase to `completing` |
+| `revoked-quiet` (after `adopt`) | set `revoked_at` for `<run>\|c`, with and without the `recover` fixture first |
+| `handover-a` | backend transfer proof off; run `node scripts/c1-buyer-ownership.test.mjs hold <backend-url>` beside the storefront, point `MEDUSA_BACKEND_URL` at port 9100, then `POST /__hold` |
+| `handover-b` (after `handover-a`) | nothing, or with `&locked=1` hold the uncertain session's `:lock` key for 30 seconds |
 
 `guest-logout` needs no fixture and runs on its own.
 

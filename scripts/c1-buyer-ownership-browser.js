@@ -3,12 +3,14 @@
 // Choose a phase with the URL, then run:
 //   playwright-cli goto 'http://127.0.0.1:28000/store?phase=bind'
 //   playwright-cli run-code --filename=scripts/c1-buyer-ownership-browser.js
-// Phases, in order, with a fixture step between them: bind, main, adopt, recover, adopted-revoked, adopt, expired, receipt, receipt-left,
+// Phases, in order, with a fixture step between them: bind, main, adopt, recover, adopted-revoked, adopt, revoked-quiet, adopt, expired, receipt, receipt-left,
 // pending, pending-left, revoked. guest-logout runs on its own.
+// handover-a then handover-b need the backend transfer proof off.
 async page => {
   const base = new URL(page.url()).origin
   const phase = new URL(page.url()).searchParams.get('phase')
   const run = new URL(page.url()).searchParams.get('run') ?? 'r1'
+  const locked = new URL(page.url()).searchParams.get('locked') === '1'
   const check = (value, message) => { if (!value) throw new Error(message) }
   const errors = []
   const account = base + '/store/account', cartPage = base + '/store/cart'
@@ -52,6 +54,10 @@ async page => {
     await surface.getByRole('button', { name: `Add ${finish} to cart` }).click()
     await surface.waitForURL(url => url.pathname === '/store/cart')
     await surface.getByText(finish, { exact: true }).waitFor()
+  }
+  const noContents = async surface => {
+    check(!/Walnut|Natural|PHP|Qty|Quantity/.test(await text(surface)), 'Cart contents are visible at ' + surface.url())
+    check(await main(surface).locator('button, input, form').count() === 0, 'Cart controls are visible at ' + surface.url())
   }
   const emptyCart = async surface => {
     await surface.goto(cartPage)
@@ -154,7 +160,7 @@ async page => {
     const adopted = await sessionToken(page.context())
     check(before && adopted && before !== adopted, 'The browser session was not rotated')
     await render(page, 'adopted')
-    await tabs(page, ['← Back to cart', 'View cart', 'Sign out'])
+    await tabs(page, ['← Back to cart', 'Sign out'])
     const stale = await page.context().browser().newContext()
     try {
       await stale.addCookies([{ name: 'merqloom_session', value: before, url: base }])
@@ -163,7 +169,7 @@ async page => {
     } finally { await stale.close() }
     await page.goto(cartPage)
     await page.getByText(/Checkout from your account is not available yet/).waitFor()
-    check(await main(page).locator('button, input, form').count() === 0, 'An adopted cart still has controls')
+    await noContents(page)
     check(await main(page).locator('a[href="/store/checkout"]').count() === 0, 'An adopted cart still offers checkout')
     const frozen = await text(page)
     await render(page, 'adopted-cart')
@@ -242,6 +248,10 @@ async page => {
     await addCart(page, 'Walnut')
     await signIn(page, 'c')
     await page.getByText(/Your cart is saved to your account/).waitFor()
+    // A current, valid owner keeps seeing the cart, read-only.
+    await page.reload()
+    await page.getByText('Walnut · Qty 1').waitFor()
+    check(await main(page).locator('button, input, form').count() === 0, 'The owned cart has controls')
   } else if (phase === 'guest-logout') {
     // A link to the logout route must not discard the cart of a guest who never signed in.
     await page.context().clearCookies()
@@ -249,6 +259,40 @@ async page => {
     await page.goto(base + '/store/account/auth/logout')
     await page.goto(cartPage)
     await page.getByText('Walnut', { exact: true }).waitFor()
+  } else if (phase === 'handover-a') {
+    // Run with the backend transfer proof off and the fixture armed to lose the next completion.
+    await page.context().clearCookies()
+    await signIn(page, 'h')
+    await addCart(page, 'Walnut')
+    await page.goto(base + '/store/checkout')
+    for (const [label, value] of [['Email', 'handover@example.test'], ['First name', 'Fixture'], ['Last name', 'Buyer'],
+      ['Street address', '1 Sample Road'], ['City', 'Makati'], ['Postal code', '1200']]) await page.getByLabel(label).fill(value)
+    await page.getByRole('button', { name: 'Review order' }).click()
+    await page.getByRole('button', { name: 'Place test order' }).click()
+    await heading(page, 'Check your order')
+    await signOut(page)
+  } else if (phase === 'handover-b') {
+    // Buyer B on the same device. With &locked=1 the fixture holds the earlier session's lock.
+    const earlier = await sessionToken(page.context())
+    check(earlier, 'The uncertain order was not kept after sign-out')
+    await signIn(page, 'i')
+    check(await sessionToken(page.context()) !== earlier, 'Buyer B kept the earlier session')
+    await emptyCart(page)
+    await page.goto(base + '/store/confirmation')
+    await heading(page, 'No confirmed order in this session')
+    await page.goto(base + '/store/checkout')
+    check(new URL(page.url()).pathname === '/store/cart', 'Buyer B reached the earlier checkout')
+    await signOut(page)
+    if (locked) await page.waitForTimeout(31000)
+    // The earlier record is untouched and its order still completes.
+    const other = await page.context().browser().newContext()
+    try {
+      await other.addCookies([{ name: 'merqloom_session', value: earlier, url: base }])
+      const surface = await other.newPage()
+      await surface.goto(base + '/store/checkout')
+      await surface.getByRole('button', { name: 'Check simulated order status' }).click()
+      await heading(surface, 'Test order confirmed')
+    } finally { await other.close() }
   } else if (phase === 'recover') {
     // The fixture dropped the adoption result, as a lost response would. The same intent is repeated.
     await signIn(page, 'c')
@@ -258,8 +302,17 @@ async page => {
     await signIn(page, 'c')
     await heading(page, 'This account view is not available')
     check(!/Walnut|PHP/.test(await text(page)), 'Denied shows cart data')
+    await noContents(page)
+    await emptyCart(page)
+  } else if (phase === 'revoked-quiet') {
+    // The fixture revoked the binding after adoption. Nobody signs in again.
     await page.goto(cartPage)
-    check(await main(page).locator('button, input, form').count() === 0, 'The adopted cart regained controls')
+    await page.locator('main h1').waitFor()
+    await noContents(page)
+    await page.goto(account)
+    await heading(page, 'This account view is not available')
+    await noContents(page)
+    await emptyCart(page)
   } else if (phase === 'expired') {
     // The fixture moved this browser session's sign-in expiry into the past.
     await page.goto(account)
@@ -287,13 +340,20 @@ async page => {
     await page.context().clearCookies()
     await addCart(page, 'Walnut')
   } else if (phase === 'pending-left') {
-    // The fixture marked this guest session's completion as uncertain.
+    // The fixture marked this guest session's completion as uncertain. Whoever signs in does not inherit it.
+    const guest = await sessionToken(page.context())
     await signIn(page, 'e')
+    check(await sessionToken(page.context()) !== guest, 'The uncertain session was carried into the sign-in')
+    await emptyCart(page)
     await signOut(page)
-    await page.goto(base + '/store/cart')
-    await heading(page, 'Order status pending')
-    await page.goto(base + '/store/checkout')
-    await heading(page, 'Check your order')
+    // Its record is left as it was.
+    const other = await page.context().browser().newContext()
+    try {
+      await other.addCookies([{ name: 'merqloom_session', value: guest, url: base }])
+      const surface = await other.newPage()
+      await surface.goto(cartPage)
+      await heading(surface, 'Order status pending')
+    } finally { await other.close() }
   } else if (phase === 'revoked') {
     // The fixture revoked buyer A's binding.
     await page.context().clearCookies()

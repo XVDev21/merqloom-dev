@@ -1,9 +1,9 @@
 import Link from 'next/link'
 import { buyerAuth, buyerRoutes, socialConnections } from './auth0'
-import { buyerRevoke, buyerRevoked, buyerSubject, ownershipEnabled } from './ownership'
+import { buyerRevoke, buyerRevoked, buyerSubject, ownedCart, ownershipEnabled } from './ownership'
 import { readSession, saveSession } from '../session'
 import { getSessionCart } from '../buyer-session'
-import { isStoreCurrency, money } from '../cart-native'
+import { isStoreCurrency, money, type Cart } from '../cart-native'
 import { CartThumbnail } from '../product-image'
 import view from '../transaction.module.css'
 import styles from './account.module.css'
@@ -23,8 +23,9 @@ async function readCartSummary() {
     return {cart}
 }
 
-async function CartSummary() {
-  const result = await readCartSummary().catch(() => null)
+async function CartSummary({ owned }: { owned?: Cart }) {
+  // An account-owned cart is passed in only after its ownership check.
+  const result = owned ? { cart: owned, message: undefined } : await readCartSummary().catch(() => null)
   if (!result) return <p role="alert">Your cart could not be loaded. Return to your cart to try again.</p>
   if (!result.cart) return <p>{result.message}</p>
   const {cart} = result
@@ -44,6 +45,7 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
   const auth = buyerAuth()
   let session = auth && await auth.getSession()
   let state: EntryState | undefined
+  let owned: Cart | undefined
   if (ownershipEnabled()) {
     if (session && await buyerRevoked(session.internal.sid)) session = null
     const {token, session:store} = await readSession()
@@ -57,7 +59,15 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
     } else if (session) {
       // Only the buyer this browser session was linked to sees what it recorded.
       if (link && link.subject !== buyerSubject(session.user.sub)) state = 'denied'
-      else if (link && link.state !== 'linked') state = link.state === 'adopted' ? 'ready' : link.state
+      else if (link) {
+        const checked = token && store ? await ownedCart(token, store, { sub: session.user.sub, email: session.user.email,
+          sid: session.internal.sid, createdAt: session.internal.createdAt }) : null
+        if (checked === 'refused') state = 'denied'
+        else {
+          owned = checked?.cart
+          if (link.state !== 'linked') state = link.state === 'adopted' ? 'ready' : link.state
+        }
+      }
     } else if (token && store && link && store.phase !== 'completing') {
       // The sign-in is gone but this session still belongs to it.
       state = 'expired'
@@ -71,9 +81,9 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
   const adopted = state === 'ready'
   if (session) return <EntryPanel view={entryView('ready')} email={session.user.email}
     notice={adopted ? 'Your cart is saved to your account. Prices were checked again, so review it before you continue.' : undefined}>
-    <CartSummary/>
+    <CartSummary owned={owned}/>
     <p>Review only. No order or payment has been submitted.</p>
-    <Link className={view.action} href="/store/cart">{adopted ? 'View cart' : 'Edit cart'}</Link>
+    {!owned && <Link className={view.action} href="/store/cart">Edit cart</Link>}
     <a className={styles.secondary} href={buyerRoutes.logout}>Sign out</a>
   </EntryPanel>
   return <EntryPanel view={entryView(auth ? 'signed-out' : 'unavailable')}

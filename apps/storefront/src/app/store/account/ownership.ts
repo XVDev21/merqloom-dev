@@ -2,7 +2,7 @@ import 'server-only'
 
 import { createHash, createHmac } from 'node:crypto'
 import type { NextRequest, NextResponse } from 'next/server'
-import { getCart } from '../cart-native'
+import { getCart, type Cart } from '../cart-native'
 import {
   newToken, saveSession, sessionCookie, sessionCookieOptions, sessionKey, sessionRedis, withSessionLock,
   type BuyerLink, type Session,
@@ -35,11 +35,48 @@ async function call(config: NonNullable<ReturnType<typeof settings>>, route: 'se
   })
 }
 
+// The customer this verified subject is bound to right now, or null on any doubt.
+async function resolve(config: NonNullable<ReturnType<typeof settings>>, buyer: VerifiedBuyer) {
+  try {
+    const response = await call(config, 'session', { sub: buyer.sub, purpose: 'resolve', session: newToken(), email: buyer.email })
+    const body = response.ok ? await response.json() as { customerId?: unknown } : null
+    return typeof body?.customerId === 'string' ? body.customerId : null
+  } catch { return null }
+}
+
+function disconnect(session: Session) {
+  delete session.cartId
+  delete session.reviewed
+  if (session.account) {
+    delete session.account.adopted
+    delete session.account.transfer
+  }
+  session.phase = 'open'
+}
+
+// Whether this session's cart belongs to the account, and if so whether this buyer may see it now.
+// An owned cart that cannot be verified is disconnected from the browser. Nothing is deleted in the store.
+export async function ownedCart(token: string, session: Session, buyer: VerifiedBuyer): Promise<{ cart: Cart } | 'refused' | null> {
+  const link = session.account
+  if (!link || !session.cartId || !['open', 'ready'].includes(session.phase)) return null
+  const cart = await getCart(session.cartId).catch(() => null)
+  const owned = link.adopted || Boolean(link.customerId && cart?.customer?.id === link.customerId)
+  if (!owned) return null
+  const config = settings()
+  const allowed = config && cart && link.subject === hash(buyer.sub) && !await buyerRevoked(buyer.sid) &&
+    await resolve(config, buyer) === link.customerId && cart.customer?.id === link.customerId
+  if (allowed) return { cart }
+  disconnect(session)
+  await saveSession(token, session)
+  return 'refused'
+}
+
 // One signed attempt. A lost or unrecognised answer is left for the buyer's next sign-in.
 async function adopt(config: NonNullable<ReturnType<typeof settings>>, token: string, session: Session, buyer: VerifiedBuyer) {
   const link = session.account!
-  const resolved = await call(config, 'session', { sub: buyer.sub, purpose: 'resolve', session: newToken(), email: buyer.email })
-  if (!resolved.ok) return 'denied'
+  const customerId = await resolve(config, buyer)
+  if (!customerId) return 'denied'
+  link.customerId = customerId
   if (!session.cartId || session.supplierBuyerId || !['open', 'ready'].includes(session.phase)) return 'linked'
   const cart = await getCart(session.cartId) as Awaited<ReturnType<typeof getCart>> & { region_id?: string }
   if (cart.completed_at || !cart.items?.length) return 'linked'
@@ -68,30 +105,41 @@ export async function buyerSignedIn(request: NextRequest, response: NextResponse
   const config = settings()
   if (!config) return
   const old = request.cookies.get(sessionCookie)?.value
+  const subject = hash(buyer.sub)
+  const link = (previous?: BuyerLink): BuyerLink => ({ subject, expiresAt: buyer.createdAt + lifetime, state: 'linked',
+    adopted: previous?.adopted, customerId: previous?.customerId, transfer: previous?.transfer })
   const rotate = async () => {
     let session = await stored(old) ?? { phase: 'open' } as Session
-    const subject = hash(buyer.sub)
-    // Another buyer, or an expired sign-in, leaves nothing behind for this one.
-    if (session.account && session.phase !== 'completing' &&
-      (session.account.subject !== subject || session.account.expiresAt <= Date.now() / 1000)) session = { phase: 'open' }
-    delete session.entry
     const previous = session.account?.subject === subject ? session.account : undefined
-    const link: BuyerLink = { subject, expiresAt: buyer.createdAt + lifetime, state: 'linked',
-      adopted: previous?.adopted, transfer: previous?.transfer }
-    session.account = link
+    // Another buyer's uncertain order stays where it is. This buyer does not take it over.
+    const leave = session.phase === 'completing' && !previous
+    // Another buyer, or an expired sign-in, leaves nothing behind for this one.
+    if (leave || (session.phase !== 'completing' && session.account &&
+      (!previous || previous.expiresAt <= Date.now() / 1000))) session = { phase: 'open' }
+    delete session.entry
+    const next = link(session.account && previous)
+    session.account = next
     const token = newToken()
     try {
-      link.state = await adopt(config, old && await stored(old) ? old : token, session, buyer)
+      next.state = await adopt(config, old && !leave && await stored(old) ? old : token, session, buyer)
     } catch {
-      link.state = 'denied'
+      next.state = 'denied'
     }
-    if (link.state === 'adopted') link.adopted = true
+    if (next.state === 'adopted') next.adopted = true
+    // A refused attempt must not keep an owned cart connected without a current check.
     await saveSession(token, session)
-    if (old) await sessionRedis().del(sessionKey(old))
+    if (next.state !== 'adopted') await ownedCart(token, session, buyer)
+    if (old && !leave) await sessionRedis().del(sessionKey(old))
     publish(response, token)
   }
-  if (old && await stored(old)) await withSessionLock(old, rotate)
-  else await rotate()
+  const held = await stored(old)
+  if (!old || !held) return rotate()
+  if (!(await withSessionLock(old, rotate)).busy) return
+  // A request is in flight on the earlier session. Never leave it in another buyer's browser.
+  if (held.account?.subject === subject || (!held.account && held.phase !== 'completing')) return
+  const token = newToken()
+  await saveSession(token, { phase: 'open', account: link() })
+  publish(response, token)
 }
 
 // Logout revokes this sign-in and disconnects the browser's cart and receipt. Nothing is deleted in the store.

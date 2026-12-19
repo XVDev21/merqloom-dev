@@ -41,12 +41,12 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
   if (current.session?.phase === 'completing') return <div className={styles.message}><h1>Order status pending</h1><p>Keep this cart while we check your simulated order.</p><Link href="/store/checkout">Check order status</Link></div>
   let cart
   try { cart = current.session?.cartId ? await getSessionCart(current.session, buyer?.access) : undefined } catch (error) {
+    if (error instanceof StoreFailure && error.status === 403) return <div className={styles.message}><h1>Saved to your account</h1><p>This cart is saved to your account. Checkout from your account is not available yet.</p><Link href="/store/account">Go to your account</Link></div>
     if (error instanceof StoreFailure && error.status === 404) return <div className={styles.message}><h1>Cart unavailable</h1><p>This cart has expired or is no longer available.</p><Reset /></div>
     return <div className={styles.message}><h1>Cart temporarily unavailable</h1><p>Please try again.</p><a href="/store/cart">Retry cart</a></div>
   }
   if (current.expired || cart?.completed_at) return <div className={styles.message}><h1>Cart unavailable</h1><p>This cart has expired or is no longer available.</p><Reset /></div>
   const currency = cart?.currency_code
-  const adopted = Boolean(current.session?.account?.adopted)
   if (cart && !isStoreCurrency(currency)) return <div className={styles.message}><h1>Cart currency unavailable</h1><a href="/store/cart">Retry cart</a></div>
   return <section className={view.journey}>
     {search.error && messages[search.error] && <p className={styles.error} role="alert">{messages[search.error]}</p>}
@@ -60,18 +60,17 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
         <ul className={view.cartLines}>{cart.items.map(item => <li key={item.id}>
           <CartThumbnail sku={item.variant_sku} />
           <div className={view.lineBody}><div className={view.lineHeading}><div><h2>{item.title}</h2><p>{item.variant_title}</p></div><strong>{money(item.total, currency)}</strong></div>
-          {adopted ? <p>Quantity {item.quantity}</p> : <div className={styles.lineActions}>
+          <div className={styles.lineActions}>
             <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="update" /><input type="hidden" name="line_id" value={item.id} /><label>Quantity <input type="number" name="quantity" min="1" step="1" defaultValue={item.quantity} required /></label><PendingButton pending="Updating…">Update</PendingButton></form>
             <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="remove" /><input type="hidden" name="line_id" value={item.id} /><PendingButton pending="Removing…">Remove<span className={view.srOnly}> {item.title} {item.variant_title}</span></PendingButton></form>
-          </div>}
+          </div>
           </div>
         </li>)}</ul>
         <aside className={view.paper}>
           <h2>{simulation ? 'Order summary' : 'Cart summary'}</h2>
           {simulation ? <OrderTotals currency={currency} items={cart.item_subtotal} shipping={cart.shipping_methods?.length ? cart.shipping_total : 'Calculated at checkout'} tax={cart.tax_total} total={cart.total} /> : <dl className={view.totals}><div><dt>Item subtotal</dt><dd>{money(cart.item_subtotal, currency)}</dd></div></dl>}
-          <Link className={view.action} href={simulation && !adopted ? '/store/checkout' : '/store/account'}>{simulation && !adopted ? 'Continue to checkout' : 'Continue to your account'}</Link>
-          {adopted ? <p>This cart is saved to your account. Checkout from your account is not available yet.</p>
-            : !simulation && <p>Sign in or create an account to review this cart. No payment is taken.</p>}
+          <Link className={view.action} href={simulation ? '/store/checkout' : '/store/account'}>{simulation ? 'Continue to checkout' : 'Continue to your account'}</Link>
+          {!simulation && <p>Sign in or create an account to review this cart. No payment is taken.</p>}
         </aside>
       </div>
       <Link className={view.back} href="/store">Continue browsing</Link>

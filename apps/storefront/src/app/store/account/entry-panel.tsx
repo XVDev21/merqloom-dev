@@ -26,7 +26,7 @@ export function entryView(state: EntryState): EntryView {
 
 const copy: Record<EntryState, { title: string; lead?: string; heading: string; text?: string }> = {
   'signed-out': { title: 'Continue with your account', lead: 'Sign in or create an account to review the items in your cart.', heading: 'Sign in or sign up' },
-  ready: { title: 'Your cart summary', lead: 'Your items are saved in this browser.', heading: 'Items in this cart' },
+  ready: { title: 'Your cart summary', lead: 'Review the items in your cart.', heading: 'Items in this cart' },
   denied: { title: 'Your account', heading: 'This account view is not available', text: 'Return to your cart to continue.' },
   expired: { title: 'Your account', heading: 'Your sign-in expired', text: 'Sign in again to continue.' },
   cancelled: { title: 'Your account', heading: 'Sign-in was cancelled', text: 'You can return to your cart.' },
