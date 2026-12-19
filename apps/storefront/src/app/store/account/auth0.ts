@@ -1,6 +1,8 @@
 import 'server-only'
 import { Auth0Client } from '@auth0/nextjs-auth0/server'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { NextRequest, NextResponse } from 'next/server'
+import { buyerCancelled, buyerSignedIn, buyerSignedOut, type VerifiedBuyer } from './ownership'
 
 export const accountPath = '/store/account'
 const authPath = accountPath + '/auth'
@@ -11,6 +13,8 @@ export const buyerRoutes = {
 }
 const privateHeaders = { 'Cache-Control': 'private, no-store' }
 let client: Auth0Client | undefined
+// Carries the SDK's verified callback result back to the request that holds the browser's cookies.
+const callback = new AsyncLocalStorage<{ buyer?: VerifiedBuyer; cancelled?: boolean }>()
 
 function appOrigin() {
   const value = process.env.APP_BASE_URL
@@ -44,7 +48,13 @@ export function buyerAuth() {
       authorizationParameters:{scope:'openid profile email'},
       session:{rolling:false, absoluteDuration:3600, cookie:{name:'merqloom_store_account', path:accountPath, secure:base.protocol === 'https:'}},
       transactionCookie:{prefix:'merqloom_store_tx_', path:authPath, secure:base.protocol === 'https:'},
-      onCallback:async error => NextResponse.redirect(new URL(error ? accountPath+'?error=auth' : accountPath, base), 303),
+      onCallback:async (error, _context, session) => {
+        const result = callback.getStore()
+        if (result && !error && session) result.buyer = { sub:session.user.sub, email:session.user.email,
+          sid:session.internal?.sid ?? '', createdAt:session.internal?.createdAt ?? Math.floor(Date.now() / 1000) }
+        if (result && (error?.cause as { code?: string } | undefined)?.code === 'access_denied') result.cancelled = true
+        return NextResponse.redirect(new URL(error ? accountPath+'?error=auth' : accountPath, base), 303)
+      },
     })
   } catch {
     return null
@@ -84,13 +94,20 @@ export async function handleBuyerAuth(request:NextRequest) {
     url.searchParams.set('returnTo', new URL(accountPath, base).href)
   }
   try {
-    const response = await auth.middleware(new NextRequest(url, {headers:request.headers}))
+    const signedOut = path === buyerRoutes.logout ? (await auth.getSession(request))?.internal.sid : undefined
+    const result: { buyer?: VerifiedBuyer; cancelled?: boolean } = {}
+    const response = await callback.run(result, () => auth.middleware(new NextRequest(url, {headers:request.headers})))
     if (response.status >= 400) {
       const recovery = recover(base)
       for (const cookie of response.cookies.getAll()) recovery.cookies.set(cookie)
       return recovery
     }
     response.headers.set('Cache-Control', privateHeaders['Cache-Control'])
+    if (path === buyerRoutes.logout) await buyerSignedOut(request, response, signedOut)
+    if (result.buyer) await buyerSignedIn(request, response, result.buyer)
+    if (result.cancelled && await buyerCancelled(request, response)) {
+      response.headers.set('Location', new URL(accountPath, base).href)
+    }
     return response
   } catch {
     return recover(base)

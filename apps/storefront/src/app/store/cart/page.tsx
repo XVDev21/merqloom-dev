@@ -22,6 +22,7 @@ const messages: Record<string, string> = {
   invalid: 'That cart change could not be applied. Please try again.',
   busy: 'A cart change is already in progress. Please wait and try again.',
   service: 'Your cart is temporarily unavailable. Please try again.',
+  account: 'This cart is saved to your account and cannot be changed here yet.',
 }
 function Reset() {
   return <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="reset" /><PendingButton>Start a new cart</PendingButton></form>
@@ -40,6 +41,7 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
   if (current.session?.phase === 'completing') return <div className={styles.message}><h1>Order status pending</h1><p>Keep this cart while we check your simulated order.</p><Link href="/store/checkout">Check order status</Link></div>
   let cart
   try { cart = current.session?.cartId ? await getSessionCart(current.session, buyer?.access) : undefined } catch (error) {
+    if (error instanceof StoreFailure && error.status === 403) return <div className={styles.message}><h1>Saved to your account</h1><p>This cart is saved to your account. Checkout from your account is not available yet.</p><Link href="/store/account">Go to your account</Link></div>
     if (error instanceof StoreFailure && error.status === 404) return <div className={styles.message}><h1>Cart unavailable</h1><p>This cart has expired or is no longer available.</p><Reset /></div>
     return <div className={styles.message}><h1>Cart temporarily unavailable</h1><p>Please try again.</p><a href="/store/cart">Retry cart</a></div>
   }

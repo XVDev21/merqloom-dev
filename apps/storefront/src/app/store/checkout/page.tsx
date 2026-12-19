@@ -29,6 +29,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   let current: Awaited<ReturnType<typeof readSession>>
   try { current = await readSession() } catch { return <div className={styles.message}><h1>Checkout temporarily unavailable</h1><p>Please try again.</p><a href="/store/checkout">Retry checkout</a></div> }
   if (!current.session?.cartId) redirect(current.expired ? '/store/cart?error=expired' : '/store/cart')
+  if (current.session.account?.adopted) redirect('/store/account')
   let buyer
   try { buyer = await buyerForCart(current.session) } catch (error) {
     if (error instanceof StoreFailure && error.status === 401) redirect(signInPath('/store/checkout'))
@@ -39,6 +40,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   const statusPending = <div className={styles.message}><h1>Order status pending</h1><p>Keep this cart while we check whether the simulated order was placed.</p><form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Checking…" autoFocus={Boolean(buyer)}>Check simulated order status</PendingButton></form></div>
   let cart
   try { cart = await getSessionCart(current.session, buyer?.access) } catch (error) {
+    if (error instanceof StoreFailure && error.status === 403) redirect('/store/account')
     if (error instanceof StoreFailure && error.status === 404 && current.session.phase !== 'completing') redirect('/store/cart?error=expired')
     if (locked) return statusPending
     return <div className={styles.message}><h1>Checkout temporarily unavailable</h1><p>Keep this cart and try again.</p><a href="/store/checkout">Retry checkout</a></div>
