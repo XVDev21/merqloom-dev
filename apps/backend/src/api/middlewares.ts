@@ -9,6 +9,9 @@ import { orderUnavailable, privateOrderResponse } from './store/orders/access'
 
 const buyerOrderListPath = /^\/store\/orders\/?$/i
 const buyerOrderPath = /^\/store\/orders(?:\/[^/]+(?:\/transfer\/[^/]+)?)?\/?$/i
+import { guardTransferCartMutation, transferProofRequested } from '../modules/buyer-ownership/service'
+
+const buyerTransferPath = /^\/internal\/buyer\/transfer\/?$/i
 const buyerBindingPath = /^\/internal\/buyer\/session\/?$/i
 const activationPath = /^\/merchant\/applicant\/activation\/?$/i
 
@@ -49,6 +52,22 @@ const nativeErrorHandler = errorHandler()
 
 export default defineMiddlewares({
   routes: [
+    { matcher: '/internal/buyer/transfer', method:['POST'], bodyParser:{sizeLimit:'1kb'} },
+    ...(transferProofRequested() ? [
+      { matcher: '/store/carts/:id/line-items/:line_id', method:['DELETE' as const],
+        middlewares: [(_req: MedusaRequest, res: MedusaResponse) => checkoutUnavailable(res)] },
+      { matcher: '/store/carts/:id/complete', method:['POST' as const],
+        middlewares: [async (req: MedusaRequest, _res: MedusaResponse, next: MedusaNextFunction) => {
+          try { await guardTransferCartMutation(req.scope, req.params.id); next() }
+          catch (error) { next(error) }
+        }] },
+      { matcher: '/store/carts/:id/promotions', method:['POST' as const, 'DELETE' as const],
+        middlewares: [(_req: MedusaRequest, res: MedusaResponse) => checkoutUnavailable(res)] },
+      ...['/store/payment-collections', '/store/payment-collections/:id/payment-sessions', '/store/carts/:id/taxes'].map(matcher => ({
+        matcher, method:['POST' as const],
+        middlewares: [(_req: MedusaRequest, res: MedusaResponse) => checkoutUnavailable(res)],
+      })),
+    ] : []),
     { matcher: '/internal/buyer/session', method:['POST'], bodyParser:{sizeLimit:'1kb'} },
     { matcher: '/auth/:actor/:provider{/*rest}', middlewares:[allowAuthMethod] },
     { matcher: '/merchant/applicant', method:['POST'], middlewares:[
@@ -80,6 +99,11 @@ export default defineMiddlewares({
   ],
   errorHandler: (error: unknown, req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
     if (req.originalUrl.startsWith('/store/')) attachDiagnostic(req, res)
+    if (buyerTransferPath.test(req.path)) {
+      res.setHeader('Cache-Control','private, no-store')
+      res.status(404).json({code:'BUYER_TRANSFER_UNAVAILABLE'})
+      return
+    }
     if (buyerBindingPath.test(req.path)) {
       const { statusCode } = getHttpResponseFromError(error)
       res.setHeader('Cache-Control','private, no-store')
