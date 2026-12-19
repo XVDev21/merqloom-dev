@@ -4,7 +4,7 @@
 //   playwright-cli goto 'http://127.0.0.1:28000/store?phase=bind'
 //   playwright-cli run-code --filename=scripts/c1-buyer-ownership-browser.js
 // Phases, in order, with a fixture step between them: bind, main, adopt, recover, adopted-revoked, adopt, expired, receipt, receipt-left,
-// pending, pending-left, revoked.
+// pending, pending-left, revoked. guest-logout runs on its own.
 async page => {
   const base = new URL(page.url()).origin
   const phase = new URL(page.url()).searchParams.get('phase')
@@ -242,6 +242,13 @@ async page => {
     await addCart(page, 'Walnut')
     await signIn(page, 'c')
     await page.getByText(/Your cart is saved to your account/).waitFor()
+  } else if (phase === 'guest-logout') {
+    // A link to the logout route must not discard the cart of a guest who never signed in.
+    await page.context().clearCookies()
+    await addCart(page, 'Walnut')
+    await page.goto(base + '/store/account/auth/logout')
+    await page.goto(cartPage)
+    await page.getByText('Walnut', { exact: true }).waitFor()
   } else if (phase === 'recover') {
     // The fixture dropped the adoption result, as a lost response would. The same intent is repeated.
     await signIn(page, 'c')

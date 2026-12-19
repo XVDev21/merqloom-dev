@@ -24,6 +24,7 @@ backend. The issuer must equal `https://$AUTH0_DOMAIN/`. If any is missing, the 
 - Logout records the sign-in as revoked, so a replayed account cookie shows the signed-out view.
 - Sign-out after a conflict disconnects the guest cart from this browser.
 - Another buyer signing in on a linked session starts empty.
+- A browser that never signed in keeps its guest cart when the logout route is opened.
 
 ## Limits
 
@@ -55,3 +56,14 @@ backend. The issuer must equal `https://$AUTH0_DOMAIN/`. If any is missing, the 
 | `expired` (after `adopt`) | set the session's `account.expiresAt` to the past |
 | `receipt-left` (after `receipt`) | store a synthetic completed order in that session |
 | `pending-left` (after `pending`) | set that guest session's phase to `completing` |
+
+`guest-logout` needs no fixture and runs on its own.
+
+## Checks run on 19 December 2026
+
+- Render check 1/1; storefront `tsc`, production build and lint (0 errors, 1 existing warning).
+- Browser phases all pass against the synthetic issuer: five widths in light and dark, keyboard focus, no JavaScript.
+- With the flow off: catalog, cart-checkout and no-JS smokes and the mq106 Compose smoke pass.
+- Fresh disposable databases: ownership suite 1 pass; transfer matrix 27 pass, 0 fail (each skips the other mode's test).
+- Backend `tsc` and `medusa build` pass. No backend file changed.
+- Adaptive verification: the requested check passes; its `pnpm` checks are blocked because `pnpm` is not on the host.

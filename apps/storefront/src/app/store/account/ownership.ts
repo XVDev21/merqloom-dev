@@ -100,7 +100,8 @@ export async function buyerSignedOut(request: NextRequest, response: NextRespons
   if (sid) await buyerRevoke(sid)
   const token = request.cookies.get(sessionCookie)?.value
   const session = await stored(token)
-  if (!token || !session || session.phase === 'completing') return
+  // A browser that never signed in keeps its guest cart, so a link to this route cannot discard it.
+  if (!token || !session || session.phase === 'completing' || !(sid || session.account)) return
   await sessionRedis().del(sessionKey(token))
   response.cookies.delete(sessionCookie)
 }
