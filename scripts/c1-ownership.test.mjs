@@ -348,15 +348,16 @@ test('transfer survives interruption, revocation and refresh failure', { timeout
     await query(`create trigger c1_hold before update on ${table} for each row execute function c1_hold()`)
     return table
   }
-  const blocked = async () => (await query(`select pid from pg_stat_activity
-    where datname=current_database() and wait_event_type='Lock' and wait_event='advisory'`)).map(row => row.pid)
-  const reached = async () => {
+  const blocked = async (event = 'advisory') => (await query(`select pid from pg_stat_activity
+    where datname=current_database() and wait_event_type='Lock' and wait_event=$1`, [event])).map(row => row.pid)
+  const waiting = async event => {
     for (let attempt = 0; attempt < 200; attempt++) {
-      if ((await blocked()).length) return
+      if ((await blocked(event)).length) return
       await delay(50)
     }
     assert.fail('hold was not reached')
   }
+  const reached = () => waiting('advisory')
   const unhold = async () => {
     await locker.query('select pg_advisory_unlock_all()')
     for (const table of ['guest_transfer_intent', 'cart', 'cart_line_item']) {
@@ -562,6 +563,42 @@ test('transfer survives interruption, revocation and refresh failure', { timeout
         assert.deepEqual(await state(context), after)
       })
     }
+
+    await scenario('a capability rotated during a stalled admission is not admitted', async context => {
+      // Pause the claim as it inserts, then queue a table lock that stops admission at its stock read,
+      // which is after it has read the intent and before it updates it.
+      await locker.query('select pg_advisory_lock($1)', [barrier])
+      await query(`create or replace function c1_hold() returns trigger language plpgsql as $$
+        begin if new.cart_id = '${context.cart}' then perform pg_advisory_xact_lock(${barrier}); end if; return new; end $$`)
+      await query('create trigger c1_hold before insert on guest_transfer_intent for each row execute function c1_hold()')
+      const blocker = new Client({ connectionString: process.env.DATABASE_URL })
+      await blocker.connect()
+      try {
+        const reply = context.transfer()
+        await reached()
+        await blocker.query('begin')
+        const locked = blocker.query('lock table inventory_level in access exclusive mode')
+        await waiting('relation')
+        await locker.query('select pg_advisory_unlock_all()')
+        await locked
+        await waiting('relation')
+        // The same change a later claim makes when it rotates an unadmitted capability.
+        await query('update guest_transfer_intent set execution_digest=$1 where cart_id=$2',
+          [createHash('sha256').update(ref()).digest('hex'), context.cart])
+        await blocker.query('commit')
+        await denied(await reply)
+      } finally {
+        await blocker.end()
+      }
+      const stale = await state(context)
+      assert.equal(stale.intent.admitted_at, null)
+      assert.equal(stale.intent.unresolved_reason, null)
+      assert.equal(stale.writes, 0)
+      assert.equal(events(context.cart), 0)
+      await unhold()
+      await adopted(await context.transfer())
+      assert.equal((await state(context)).writes, 1)
+    })
 
     await scenario('refresh failure during transfer is compensated and unresolved', async context => {
       await failRefresh(context.cart)

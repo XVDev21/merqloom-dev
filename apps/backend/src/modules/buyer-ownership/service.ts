@@ -151,7 +151,9 @@ export async function admitNativeTransfer(container: MedusaContainer, id: string
   const lines = await cartLines(db, id)
   if (hash(JSON.stringify(lines)) !== intent.line_digest) unavailable()
   await checkStock(db, intent.channel_id, lines)
-  const admitted = await db('guest_transfer_intent').where({ id: intent.id }).whereNull('admitted_at').whereNull('unresolved_at')
+  // The digest is checked again here: a claim may have rotated it since this run read the intent.
+  const admitted = await db('guest_transfer_intent').where({ id: intent.id, execution_digest: hash(capability) })
+    .whereNull('admitted_at').whereNull('unresolved_at')
     .where('expires_at', '>', db.fn.now())
     .whereExists(live(db, 'buyer_binding').where({ id: intent.binding_id, customer_id: customer }).whereNull('revoked_at').select('id'))
     .update({ admitted_at: db.fn.now() })
@@ -210,11 +212,12 @@ async function nativeTerms(container: MedusaContainer, proof: Transfer) {
   type Line = { id: string; variant_id: string; quantity: number; unit_price: number; is_tax_inclusive: boolean; subtotal: number; total: number }
   const items = ((cart?.items ?? []) as unknown as Line[]).sort((a, b) => a.id.localeCompare(b.id))
   if (!items.length || cart.currency_code !== proof.currency) return null
-  const { data: variants } = await query.graph({
+  const { data } = await query.graph({
     entity: 'variants', filters: { id: items.map(item => item.variant_id) },
     fields: ['id', 'calculated_price.calculated_amount'],
     context: { calculated_price: QueryContext({ currency_code: proof.currency, region_id: proof.region }) },
   })
+  const variants = data as unknown as { id: string; calculated_price?: { calculated_amount?: number | null } | null }[]
   let total = MathBN.convert(0)
   for (const item of items) {
     const price = variants.find(variant => variant.id === item.variant_id)?.calculated_price?.calculated_amount
