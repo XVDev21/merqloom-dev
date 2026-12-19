@@ -29,6 +29,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   let current: Awaited<ReturnType<typeof readSession>>
   try { current = await readSession() } catch { return <div className={styles.message}><h1>Checkout temporarily unavailable</h1><p>Please try again.</p><a href="/store/checkout">Retry checkout</a></div> }
   if (!current.session?.cartId) redirect(current.expired ? '/store/cart?error=expired' : '/store/cart')
+  if (current.session.account?.adopted) redirect('/store/account')
   let buyer
   try { buyer = await buyerForCart(current.session) } catch (error) {
     if (error instanceof StoreFailure && error.status === 401) redirect(signInPath('/store/checkout'))

@@ -1,12 +1,13 @@
 import Link from 'next/link'
 import { buyerAuth, buyerRoutes, socialConnections } from './auth0'
-import { readSession } from '../session'
+import { buyerRevoke, buyerRevoked, buyerSubject, ownershipEnabled } from './ownership'
+import { readSession, saveSession } from '../session'
 import { getSessionCart } from '../buyer-session'
 import { isStoreCurrency, money } from '../cart-native'
 import { CartThumbnail } from '../product-image'
 import view from '../transaction.module.css'
 import styles from './account.module.css'
-import EntryPanel, { entryView } from './entry-panel'
+import EntryPanel, { entryView, type EntryState } from './entry-panel'
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title:'Buyer account | Merqloom Store', robots:{index:false, follow:false} }
@@ -41,13 +42,38 @@ async function CartSummary() {
 
 export default async function AccountPage({searchParams}:{searchParams:Promise<{error?:string}>}) {
   const auth = buyerAuth()
-  const session = auth && await auth.getSession()
+  let session = auth && await auth.getSession()
+  let state: EntryState | undefined
+  if (ownershipEnabled()) {
+    if (session && await buyerRevoked(session.internal.sid)) session = null
+    const {token, session:store} = await readSession()
+    const link = store?.account
+    if (token && store?.entry) {
+      // A one-time view. An expired link also ends the sign-in that created it.
+      state = store.entry
+      if (state === 'expired' && session) await buyerRevoke(session.internal.sid)
+      delete store.entry
+      await saveSession(token, store)
+    } else if (session) {
+      // Only the buyer this browser session was linked to sees what it recorded.
+      if (link && link.subject !== buyerSubject(session.user.sub)) state = 'denied'
+      else if (link && link.state !== 'linked') state = link.state === 'adopted' ? 'ready' : link.state
+    } else if (token && store && link && store.phase !== 'completing') {
+      // The sign-in is gone but this session still belongs to it.
+      state = 'expired'
+      await saveSession(token, {phase:'open'})
+    }
+    if (state === 'expired' || state === 'cancelled') return <EntryPanel view={entryView(state)}/>
+    if (session && (state === 'conflict' || state === 'denied')) return <EntryPanel view={entryView(state)} email={session.user.email} signedIn/>
+  }
   const connections = socialConnections()
   const {error} = await searchParams
-  if (session) return <EntryPanel view={entryView('ready')} email={session.user.email}>
+  const adopted = state === 'ready'
+  if (session) return <EntryPanel view={entryView('ready')} email={session.user.email}
+    notice={adopted ? 'Your cart is saved to your account. Prices were checked again, so review it before you continue.' : undefined}>
     <CartSummary/>
     <p>Review only. No order or payment has been submitted.</p>
-    <Link className={view.action} href="/store/cart">Edit cart</Link>
+    <Link className={view.action} href="/store/cart">{adopted ? 'View cart' : 'Edit cart'}</Link>
     <a className={styles.secondary} href={buyerRoutes.logout}>Sign out</a>
   </EntryPanel>
   return <EntryPanel view={entryView(auth ? 'signed-out' : 'unavailable')}

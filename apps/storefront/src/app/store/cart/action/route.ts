@@ -29,6 +29,8 @@ export async function POST(request: NextRequest) {
         if (session) await buyerForCart(session)
         if (session?.phase === 'completing') return '/store/checkout?error=uncertain'
         await clearSession(token)
+        // The browser stays linked to its signed-in buyer, so expiry still covers the next cart.
+        if (session?.account) await createSession({ subject: session.account.subject, expiresAt: session.account.expiresAt, state: 'linked' })
         return '/store/cart?notice=reset'
       })
       return redirect(request, reset.busy ? '/store/cart?error=busy' : reset.value)
@@ -52,6 +54,8 @@ export async function POST(request: NextRequest) {
       let buyer = await buyerForCart(session)
       if (session.phase === 'completing') return '/store/checkout?error=uncertain'
       if (session.phase === 'complete') return '/store/confirmation'
+      // An adopted cart belongs to the account and cannot be changed from the storefront yet.
+      if (session.account?.adopted && session.cartId) return '/store/cart?error=account'
       const product = action === 'add' ? await getProduct(handle) : undefined
       const variant = product?.variants?.find(item => item.id === variantId)
       const supplier = isSupplierProofProduct(product)

@@ -32,7 +32,7 @@ const copy: Record<EntryState, { title: string; lead?: string; heading: string; 
   cancelled: { title: 'Your account', heading: 'Sign-in was cancelled', text: 'You can return to your cart.' },
   unavailable: { title: 'Continue with your account', lead: 'Sign in or create an account to review the items in your cart.', heading: 'Sign in or sign up', text: 'Account sign-in is temporarily unavailable. Your cart stays in this browser.' },
   retry: { title: 'Your account', heading: 'Your account did not load', text: 'Try loading it again.' },
-  conflict: { title: 'Your guest cart is still here', heading: 'Your account already has an open cart', text: 'Nothing was merged or replaced. The items in this browser are still in your guest cart.' },
+  conflict: { title: 'Your guest cart is still here', heading: 'Your account already has an open cart', text: 'Nothing was merged or replaced. The items in this browser are still in your guest cart. Signing out disconnects this guest cart from this browser.' },
 }
 
 function allowed(value: EntryView) {
@@ -40,8 +40,8 @@ function allowed(value: EntryView) {
 }
 
 // Children are the existing controls of the signed-out, ready and unavailable views.
-export default function EntryPanel({ view, email, notice, children }: {
-  view: EntryView; email?: string; notice?: string; children?: React.ReactNode
+export default function EntryPanel({ view, email, notice, signedIn: hasSession, children }: {
+  view: EntryView; email?: string; notice?: string; signedIn?: boolean; children?: React.ReactNode
 }) {
   // Anything outside the allowlist gets the neutral view and none of the caller's content.
   const valid = allowed(view)
@@ -67,6 +67,8 @@ export default function EntryPanel({ view, email, notice, children }: {
           <a className={styles.secondary} href={buyerRoutes.logout}>Sign out</a>
         </div> : state === 'denied' || state === 'cancelled' ? <div className={panel.actions}>
           <a className={layout.action} href={action}>Return to cart</a>
+          {/* A signed-in buyer on a shared device must be able to leave a denied view. */}
+          {valid && state === 'denied' && hasSession && <a className={styles.secondary} href={buyerRoutes.logout}>Sign out</a>}
         </div> : state === 'expired' ? <div className={panel.actions}>
           <a className={layout.action} href={action}>Sign in again</a>
         </div> : state === 'retry' ? <form className={panel.actions} action={action} method="get">

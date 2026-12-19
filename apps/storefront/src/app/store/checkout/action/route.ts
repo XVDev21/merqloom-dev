@@ -39,6 +39,7 @@ export async function POST(request: NextRequest) {
     const result = await withSessionLock(token, async () => {
       const { session } = await readSession()
       if (!session?.cartId) return '/store/cart?error=expired'
+      if (session.account?.adopted) return '/store/account'
       const buyer = await buyerForCart(session)
       const access = buyer?.access
       const currency = checkoutCurrency(access)

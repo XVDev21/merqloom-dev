@@ -1,0 +1,307 @@
+// Buyer ownership journeys against the disposable proof described in docs/verification/C1-S2C.md.
+// The issuer is unpublished, so this spec answers the two browser redirects to it itself.
+// Choose a phase with the URL, then run:
+//   playwright-cli goto 'http://127.0.0.1:28000/store?phase=bind'
+//   playwright-cli run-code --filename=scripts/c1-buyer-ownership-browser.js
+// Phases, in order, with a fixture step between them: bind, main, adopt, recover, adopted-revoked, adopt, expired, receipt, receipt-left,
+// pending, pending-left, revoked.
+async page => {
+  const base = new URL(page.url()).origin
+  const phase = new URL(page.url()).searchParams.get('phase')
+  const run = new URL(page.url()).searchParams.get('run') ?? 'r1'
+  const check = (value, message) => { if (!value) throw new Error(message) }
+  const errors = []
+  const account = base + '/store/account', cartPage = base + '/store/cart'
+  let identity = null
+
+  const wire = async context => {
+    context.on('weberror', error => errors.push(String(error.error())))
+    await context.route(url => url.pathname === '/store/account/auth/login', async route => {
+      const response = await route.fetch({ maxRedirects: 0 })
+      const authorize = new URL(response.headers().location)
+      check(authorize.origin === 'https://buyer.example.test', 'Login must go to the synthetic issuer')
+      const back = new URL(authorize.searchParams.get('redirect_uri'))
+      back.searchParams.set('state', authorize.searchParams.get('state'))
+      if (identity) back.searchParams.set('code', btoa(JSON.stringify({ sub: run + '|' + identity,
+        email: `${run}-${identity}@example.test`, nonce: authorize.searchParams.get('nonce') })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_'))
+      else back.searchParams.set('error', 'access_denied')
+      await route.fulfill({ response, status: 302, headers: { ...response.headers(), location: back.href } })
+    })
+    await context.route(url => url.pathname === '/store/account/auth/logout', async route => {
+      const response = await route.fetch({ maxRedirects: 0 })
+      const issuer = new URL(response.headers().location)
+      const back = issuer.searchParams.get('post_logout_redirect_uri') ?? issuer.searchParams.get('returnTo')
+      await route.fulfill({ response, status: 302, headers: { ...response.headers(), location: back } })
+    })
+  }
+  const signIn = async (surface, who) => {
+    identity = who
+    await surface.goto(base + '/store/account/auth/login')
+    await surface.waitForURL(url => url.pathname === '/store/account')
+    await surface.getByRole('heading', { level: 1 }).waitFor()
+  }
+  const signOut = async surface => {
+    await surface.goto(account)
+    await surface.getByRole('link', { name: 'Sign out' }).click()
+    await surface.waitForURL(url => url.pathname === '/store/account')
+    await surface.getByRole('link', { name: 'Sign in' }).waitFor()
+  }
+  const addCart = async (surface, finish) => {
+    await surface.goto(base + '/store/desk-tray')
+    await surface.getByRole('link', { name: finish }).click()
+    await surface.getByRole('button', { name: `Add ${finish} to cart` }).click()
+    await surface.waitForURL(url => url.pathname === '/store/cart')
+    await surface.getByText(finish, { exact: true }).waitFor()
+  }
+  const emptyCart = async surface => {
+    await surface.goto(cartPage)
+    await surface.getByRole('heading', { name: 'Your cart is empty' }).waitFor()
+  }
+  // A token the server discarded reads as an expired cart, never as anyone's items.
+  const discardedCart = async surface => {
+    await surface.goto(cartPage)
+    await surface.getByRole('heading', { name: 'Cart unavailable' }).waitFor()
+    check(!/Walnut|Natural|PHP/.test(await surface.locator('main').innerText()), 'A discarded token shows cart data')
+  }
+  const heading = (surface, name) => surface.getByRole('heading', { name }).waitFor()
+  const main = surface => surface.locator('main')
+  const text = surface => main(surface).innerText()
+  const sessionToken = async context => (await context.cookies()).find(cookie => cookie.name === 'merqloom_session')?.value
+
+  const render = async (surface, name) => {
+    for (const width of [320, 390, 768, 1280, 1440]) {
+      await surface.setViewportSize({ width, height: 900 })
+      check(await surface.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: overflow at ${width}`)
+      await surface.screenshot({ path: `.playwright-cli/s2c-${name}-${width}.png`, fullPage: true })
+    }
+    await surface.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+    for (const width of [390, 1280]) {
+      await surface.setViewportSize({ width, height: 900 })
+      await surface.screenshot({ path: `.playwright-cli/s2c-${name}-dark-${width}.png`, fullPage: true })
+    }
+    await surface.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+  }
+  const tabs = async (surface, names) => {
+    await main(surface).getByRole('link', { name: names[0], exact: true }).focus()
+    for (const name of names.slice(1)) {
+      await surface.keyboard.press('Tab')
+      const focused = await surface.evaluate(() => {
+        const css = getComputedStyle(document.activeElement)
+        return { text: document.activeElement.innerText.trim(), visible: css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) >= 2 }
+      })
+      check(focused.text === name && focused.visible, `Keyboard: expected visible focus on ${name}, got ${focused.text}`)
+    }
+  }
+  const noScript = async (verify) => {
+    const context = await page.context().browser().newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } })
+    try {
+      await wire(context)
+      await context.addCookies(await page.context().cookies())
+      await verify(await context.newPage(), context)
+    } finally { await context.close() }
+  }
+  // A forged, same-origin form post carrying this browser's cookies.
+  const forge = async (route, form) => {
+    const response = await page.request.post(base + route, { form, headers: { origin: base }, maxRedirects: 0 })
+    return { status: response.status(), location: response.headers().location ?? '' }
+  }
+  const conflictView = async surface => {
+    await surface.goto(account)
+    await heading(surface, 'Your account already has an open cart')
+    const links = await main(surface).locator('a').evaluateAll(all => all.map(a => a.getAttribute('href')))
+    check(JSON.stringify(links) === '["/store/cart","/store/account/auth/logout"]', 'Conflict offers exactly its two links: ' + links)
+    check(await main(surface).locator('button, input, form').count() === 0, 'Conflict has another control')
+    const shown = await text(surface)
+    check(/Nothing was merged or replaced/.test(shown) && /Signing out disconnects this guest cart/.test(shown), 'Conflict copy is incomplete')
+    check(!/PHP|USD|cart_|Walnut|Natural|Desk tray/.test(shown), 'Conflict shows cart data')
+    for (const query of ['?state=ready', '?next=https://evil.example/', '?state=denied&redirect=/store/checkout']) {
+      await surface.goto(account + query)
+      await heading(surface, 'Your account already has an open cart')
+      check(await text(surface) === shown && new URL(surface.url()).origin === base, 'A forged query changed the view: ' + query)
+    }
+  }
+
+  await wire(page.context())
+  page.on('pageerror', error => errors.push(String(error)))
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1280, height: 900 })
+
+  if (phase === 'bind') {
+    await page.context().clearCookies()
+    await signIn(page, 'empty')
+    await heading(page, 'Items in this cart')
+    await signOut(page)
+  } else if (phase === 'main') {
+    await page.context().clearCookies()
+    // Cancel before adoption leaves the guest cart as it was.
+    await addCart(page, 'Walnut')
+    await page.goto(cartPage)
+    const guest = await text(page)
+    await signIn(page, null)
+    await heading(page, 'Sign-in was cancelled')
+    await render(page, 'cancelled')
+    await page.goto(account)
+    await heading(page, 'Sign in or sign up')
+    await page.goto(cartPage)
+    check(await text(page) === guest, 'Cancel changed the guest cart')
+
+    // Adopt once, rotate the browser session and freeze the cart in the storefront.
+    const before = await sessionToken(page.context())
+    await signIn(page, 'a')
+    await heading(page, 'Items in this cart')
+    await page.getByText(/Your cart is saved to your account/).waitFor()
+    await page.getByText('Walnut · Qty 1').waitFor()
+    const adopted = await sessionToken(page.context())
+    check(before && adopted && before !== adopted, 'The browser session was not rotated')
+    await render(page, 'adopted')
+    await tabs(page, ['← Back to cart', 'View cart', 'Sign out'])
+    const stale = await page.context().browser().newContext()
+    try {
+      await stale.addCookies([{ name: 'merqloom_session', value: before, url: base }])
+      const other = await stale.newPage()
+      await discardedCart(other)
+    } finally { await stale.close() }
+    await page.goto(cartPage)
+    await page.getByText(/Checkout from your account is not available yet/).waitFor()
+    check(await main(page).locator('button, input, form').count() === 0, 'An adopted cart still has controls')
+    check(await main(page).locator('a[href="/store/checkout"]').count() === 0, 'An adopted cart still offers checkout')
+    const frozen = await text(page)
+    await render(page, 'adopted-cart')
+    const variant = 'variant_forged'
+    for (const form of [{ action: 'add', handle: 'desk-tray', variant_id: variant, quantity: '1' },
+      { action: 'update', line_id: 'line_forged', quantity: '5' }, { action: 'remove', line_id: 'line_forged' }]) {
+      const result = await forge('/store/cart/action', form)
+      check(result.location.includes('/store/cart?error=account'), 'A forged cart post was not refused: ' + result.location)
+    }
+    for (const action of ['prepare', 'complete']) {
+      const result = await forge('/store/checkout/action', { action })
+      check(new URL(result.location, base).pathname === '/store/account', 'A forged checkout post was not refused: ' + result.location)
+    }
+    await page.goto(base + '/store/checkout')
+    check(new URL(page.url()).pathname === '/store/account', 'Checkout is open for an adopted cart')
+    await page.goto(cartPage)
+    check(await text(page) === frozen, 'A forged post changed the adopted cart')
+    // A second sign-in repeats the same intent without a second adoption.
+    await signIn(page, 'a')
+    await page.getByText(/Your cart is saved to your account/).waitFor()
+
+    // Sign-out revokes the sign-in and disconnects the cart. A replayed cookie jar gets nothing.
+    const jar = await page.context().cookies()
+    await signOut(page)
+    await emptyCart(page)
+    const replay = await page.context().browser().newContext()
+    try {
+      await replay.addCookies(jar)
+      const other = await replay.newPage()
+      await discardedCart(other)
+      await other.goto(account)
+      await heading(other, 'Sign in or sign up')
+      check(!/example\.test|Walnut/.test(await text(other)), 'A replayed cookie jar saw the earlier buyer')
+    } finally { await replay.close() }
+
+    // Buyer B on the same device starts empty.
+    await signIn(page, 'b')
+    await page.getByText('Your cart is empty.').waitFor()
+    check(!new RegExp(`${run}-a@|Walnut`).test(await text(page)), 'Buyer B saw buyer A')
+    await signOut(page)
+
+    for (const [who, finish] of [['a', 'Natural'], ['empty', 'Walnut']]) {
+      await addCart(page, finish)
+      const kept = await text(page)
+      await signIn(page, who)
+      await conflictView(page)
+      await render(page, 'conflict-' + (who === 'a' ? 'filled' : 'empty'))
+      await page.goto(account)
+      await tabs(page, ['Return to this cart', 'Sign out'])
+      await noScript(async other => {
+        await conflictView(other)
+        await other.goto(account)
+        await tabs(other, ['Return to this cart', 'Sign out'])
+      })
+      await page.goto(cartPage)
+      check((await text(page)).includes(finish) && await main(page).getByRole('button', { name: 'Update' }).count() === 1,
+        'The guest cart is not usable after a conflict')
+      check(kept.includes(finish), 'fixture')
+      await signOut(page)
+      await emptyCart(page)
+    }
+
+    // No JavaScript: the whole adoption journey.
+    await noScript(async (other, context) => {
+      await context.clearCookies()
+      await addCart(other, 'Natural')
+      await signIn(other, 'plain')
+      await other.getByText(/Your cart is saved to your account/).waitFor()
+      await other.goto(cartPage)
+      check(await main(other).locator('button').count() === 0, 'No-JS adopted cart has controls')
+      await signOut(other)
+      await emptyCart(other)
+    })
+  } else if (phase === 'adopt') {
+    await page.context().clearCookies()
+    await addCart(page, 'Walnut')
+    await signIn(page, 'c')
+    await page.getByText(/Your cart is saved to your account/).waitFor()
+  } else if (phase === 'recover') {
+    // The fixture dropped the adoption result, as a lost response would. The same intent is repeated.
+    await signIn(page, 'c')
+    await page.getByText(/Your cart is saved to your account/).waitFor()
+  } else if (phase === 'adopted-revoked') {
+    // The fixture revoked this buyer's binding after adoption.
+    await signIn(page, 'c')
+    await heading(page, 'This account view is not available')
+    check(!/Walnut|PHP/.test(await text(page)), 'Denied shows cart data')
+    await page.goto(cartPage)
+    check(await main(page).locator('button, input, form').count() === 0, 'The adopted cart regained controls')
+  } else if (phase === 'expired') {
+    // The fixture moved this browser session's sign-in expiry into the past.
+    await page.goto(account)
+    await heading(page, 'Your sign-in expired')
+    await render(page, 'expired')
+    await emptyCart(page)
+    await page.goto(account)
+    await heading(page, 'Sign in or sign up')
+    await signIn(page, 'b')
+    check(!new RegExp(`${run}-c@|Walnut`).test(await text(page)), 'Buyer B saw the expired buyer')
+    await signOut(page)
+  } else if (phase === 'receipt') {
+    await page.context().clearCookies()
+    await signIn(page, 'd')
+  } else if (phase === 'receipt-left') {
+    // The fixture stored a synthetic completed order in D's browser session.
+    await page.goto(base + '/store/confirmation')
+    await heading(page, 'Test order confirmed')
+    await signOut(page)
+    await signIn(page, 'b')
+    await page.goto(base + '/store/confirmation')
+    await heading(page, 'No confirmed order in this session')
+    await signOut(page)
+  } else if (phase === 'pending') {
+    await page.context().clearCookies()
+    await addCart(page, 'Walnut')
+  } else if (phase === 'pending-left') {
+    // The fixture marked this guest session's completion as uncertain.
+    await signIn(page, 'e')
+    await signOut(page)
+    await page.goto(base + '/store/cart')
+    await heading(page, 'Order status pending')
+    await page.goto(base + '/store/checkout')
+    await heading(page, 'Check your order')
+  } else if (phase === 'revoked') {
+    // The fixture revoked buyer A's binding.
+    await page.context().clearCookies()
+    await addCart(page, 'Walnut')
+    await signIn(page, 'a')
+    await heading(page, 'This account view is not available')
+    check(!/Walnut|PHP/.test(await text(page)), 'Denied shows cart data')
+    await render(page, 'denied')
+    await tabs(page, ['Return to cart', 'Sign out'])
+    await main(page).getByRole('link', { name: 'Sign out' }).click()
+    await heading(page, 'Sign in or sign up')
+    await emptyCart(page)
+  } else check(false, 'Unknown phase')
+
+  await page.context().unrouteAll({ behavior: 'wait' })
+  check(!errors.length, 'Page errors: ' + errors.join(' | '))
+  return `phase ${phase} passed`
+}
