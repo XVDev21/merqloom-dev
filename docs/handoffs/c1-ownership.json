@@ -20,6 +20,8 @@
     {"id":"lost-transfer-response","actor":"buyerA","event":"native commit then process interruption before session rotation","expect":"recover original binding and cart from durable intent, no duplicate mutation"},
     {"id":"ambiguous-write","actor":"buyerA","event":"native result cannot be attributed to the saved intent","expect":"preserve cart and fence pending reconciliation"},
     {"id":"active-cart-conflict","actor":"buyerA","event":"guest cart and distinct owned active cart","expect":"preserve both, no merge, replacement or item copy"},
+    {"id":"conflict-signal","actor":"buyerA","event":"valid guest proof while the mapped customer has another open cart, including an empty one","expect":"distinct private conflict outcome with no cart data, no intent and no native write; every other denial stays neutral"},
+    {"id":"conflict-view","actor":"buyerA","event":"open, reload, forge by URL, use without JavaScript, then sign out and sign in as buyer B","expect":"server-held state only, two keyboard-reachable actions, no transfer on reload, no account cart data and nothing shown to buyer B"},
     {"id":"native-owner-conflict","actor":"buyerB","event":"cart already owned by buyer A","expect":"neutral denial and unchanged ownership"},
     {"id":"wrong-scope","actor":"buyerA","event":"candidate cart belongs to another channel, store or unsupported currency","expect":"deny before transfer"},
     {"id":"changed-terms","actor":"buyerA","event":"native refresh changes price or stock","expect":"no checkout from the old review and no synthetic total"},
