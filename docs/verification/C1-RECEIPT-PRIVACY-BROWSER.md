@@ -54,9 +54,11 @@ Tests at `7f970f383454c7e7b6731b009060cd3afffeffe8`, same method. The table abov
 On the candidate the expiry case passes with the sign-in cookie left alive, so both earlier findings are resolved.
 Orders were never duplicated and linked records survived.
 
-Ownership journeys on the candidate: all pass except `expired`, which still waits for "Your cart is empty". The cart now
-shows "Cart unavailable" with "Start a new cart" after expiry, and adding an item from a product page works directly.
-The committed assertion is unchanged; a temporary copy expecting the new heading passed the rest of that phase.
+Ownership journeys on the candidate all pass. Review decided that an expired cart keeps "Cart unavailable", distinct
+from an empty one, so only the `expired` phase changed: it checks that heading, the expiry explanation, "Start a new
+cart" and no prior buyer data, a direct add from a product page in a copy of the browser, that reset reaches an empty
+guest cart, and that buyer B sees nothing. That phase was rerun on `05d7cb5` and passes; the other phases are from the
+run above, with the same application code. On `8e55079` the cart would read as empty; the changed phase was not run there.
 
 ## Limits
 

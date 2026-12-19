@@ -320,7 +320,23 @@ async page => {
     await page.goto(account)
     await heading(page, 'Your sign-in expired')
     await render(page, 'expired')
-    await emptyCart(page)
+    // An expired cart says so. It is not the same as a genuinely empty cart, and it shows nothing of the buyer.
+    await discardedCart(page)
+    await page.getByText('This cart has expired or is no longer available.').waitFor()
+    await page.getByRole('button', { name: 'Start a new cart' }).waitFor()
+    check(!await page.getByRole('heading', { name: 'Your cart is empty' }).count(), 'An expired cart reads as empty')
+    check(!new RegExp(`${run}-c@`).test(await text(page)), 'The expired cart names the buyer')
+    // Adding from a product page works straight away, without a reset. Tried in a copy of this browser.
+    const direct = await page.context().browser().newContext()
+    try {
+      await direct.addCookies((await page.context().cookies()).filter(cookie => cookie.name === 'merqloom_session'))
+      const surface = await direct.newPage()
+      await addCart(surface, 'Natural')
+      check(!new URL(surface.url()).searchParams.has('error'), 'A direct add was refused after expiry')
+      check(!/Walnut/.test(await surface.locator('main').innerText()), 'The new cart carries the expired item')
+    } finally { await direct.close() }
+    await page.getByRole('button', { name: 'Start a new cart' }).click()
+    await page.getByRole('heading', { name: 'Your cart is empty' }).waitFor()
     await page.goto(account)
     await heading(page, 'Sign in or sign up')
     await signIn(page, 'b')
