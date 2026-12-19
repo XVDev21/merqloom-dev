@@ -6,11 +6,11 @@ Snapshot only. Recheck remote state and the latest [handoff](HANDOFF_PROTOCOL.md
 | --- | --- | --- |
 | C1-S1a and S1b | [Bootstrap](../verification/C1-BOOTSTRAP.md) #60 and [receipt proof](../verification/C1-RECEIPTS.md) #61 accepted in isolation | Retain PHP and USD regression coverage |
 | C1-S2a and S2b1 | [Contract](../handoffs/C1-BUYER-OWNERSHIP.md) #62 and [private binding](../verification/C1-BINDING.md) #63 accepted, default off | No live customer activation |
-| C1-S2b2 | [PR #64](https://github.com/XVDev21/merqloom-dev/pull/64) held at 2803133be770fb39b75c5b884c48a1ad0397a417, base 2e9e9bfd937bf70be5a456d8c30bf3d36df189b9 | Sol retains feat/c1-cart-transfer at ~/merqloom-c1-s2b2. No new writer. Astra and Opus reviewed |
-| C1-S2c / C1-U | Pending transfer acceptance and conflict-state contract | Astra owns contract. Sonnet prepared a read-only test matrix |
+| C1-S2b2 | [PR #64](https://github.com/XVDev21/merqloom-dev/pull/64) accepted by acting lead Opus and merged at 5559226d566d91c72b47ad0fb63319d2f9399d1b with Xyrel's approval. Head e3c35cee111a1946e3559f8efd4a0f6ed4857c2d. [Disposable proof](../verification/C1-TRANSFER.md), default off | No public activation. Its recorded limits stay open |
+| C1-S2c / C1-U | Next. Gated on the [conflict-state contract](../handoffs/C1-ENTRY.md) v1.1 and a direct release | Sol holds the producer signal and S2c. C1-U writer named at release |
 
-All four checks on the held revision passed (50412162556, 50412169406, 50412162511, 50412169836). They do not establish recovery between the native owner update and price refresh. The implementation can confirm an admitted owner without evidence that repricing finished. Existing interruption coverage stops later at finalization. This is a source-review finding pending a runtime regression.
+Xyrel made Opus acting lead on 19 December while Astra was out of quota. The window runs until about 12:35 local, when Astra resumes and acknowledges the handoff records.
 
-Before acceptance require a test interrupting refresh after owner mutation, a verified completion or explicitly unresolved outcome, no second transfer, competing buyer denial, and revocation during the hold. Preserve orders and cart contents. Test claim and admission interruptions separately. No public activation. Check for a new head before re-review.
+Opus independently reran the transfer interruption matrix on head e3c35ce: 20 of 20 scenarios passed, as did the original suite on a fresh database. Opus did not rerun the upgrade, combined supplier or default-off profiles or the safeguard mutants; those rest on the author's runs and hosted checks. Hosted CI does not run the matrix.
 
-Sonnet found [Entry v1](../handoffs/C1-ENTRY.md) lacks a distinct conflict state and permitted action for two active carts. Preserve both and block implicit replacement. Resolve that contract before authorizing the buyer interface. See the [task ledger](../roadmap/TASKS.md).
+[Entry v1.1](../handoffs/C1-ENTRY.md) defines the conflict state Sonnet found missing. Preserve both carts and block implicit replacement. Its two open decisions need Xyrel. See the [task ledger](../roadmap/TASKS.md).

@@ -9,7 +9,7 @@ The [C0–C7 pilot plan](COMMERCIAL_PILOT.md) extends the original MQ identifier
 | Stage | Status | Dependencies and exit |
 | --- | --- | --- |
 | C0 | ACCEPTED | #58 merged at f5e3c93 after independent review and four successful checks. |
-| C1 | IN_PROGRESS | Isolated bootstrap and receipts accepted through #61, binding through #63. [Transfer review and succession](../governance/ACTIVE_WORK.md) pending product acceptance. Prove clean PH/USD install, demo compatibility, mapped buyer and merchant isolation. |
+| C1 | IN_PROGRESS | Isolated bootstrap and receipts accepted through #61, binding through #63. Disposable cart transfer C1-S2b2 accepted and merged at 5559226 (#64). Next C1-S2c and C1-U, gated on the [conflict-state contract](../handoffs/C1-ENTRY.md); see [active work](../governance/ACTIVE_WORK.md). Prove clean PH/USD install, demo compatibility, mapped buyer and merchant isolation. |
 | C2 | PLANNED | C1 and SetupView v1. Authorized publication and rollback. |
 | C3 | PLANNED | Contract/copy drafts after C0. C2, staffed offer and claims proof before publication. |
 | C4 | PLANNED | C1, C2 prices, O3/O6. Verified USD payment/refund and separate notification evidence. |
