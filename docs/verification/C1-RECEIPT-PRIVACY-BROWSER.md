@@ -17,6 +17,10 @@ The stack is the one in [C1-S2C.md](C1-S2C.md), with these differences:
 `node scripts/c1-buyer-ownership.test.mjs fixture expire`. `fixture records` (needs `FIXTURE_DB`) prints surviving
 records and native order counts without identities or contents.
 
+The expiry case uses one buyer, order and browser state per first route (cart, checkout, account, confirmation before and
+after completion, and cart then account), because the first visit clears the server link. The sign-in cookie is left
+alive on purpose, and a fresh guest must be able to add to the cart afterwards.
+
 ## Results, 19 December 2026
 
 Base `8e55079f4e8ffe4835873f4850d9e72274a4db9e`. Candidate `3516866cae923759ffdd126b74ca01b7df8574c7`

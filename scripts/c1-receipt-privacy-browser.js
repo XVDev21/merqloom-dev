@@ -3,7 +3,7 @@
 //   playwright-cli goto 'http://127.0.0.1:8000/store?case=<case>&run=<unique>'
 //   playwright-cli run-code --filename=scripts/c1-receipt-privacy-browser.js
 // Cases: control-guest, control-recovery, logout, expiry-arm then expiry-probe, late-logout.
-// The privacy cases report every leak they find, then fail.
+// The privacy cases report every leak they find, then fail. Expiry also requires that a fresh guest can add to the cart.
 async page => {
   const base = new URL(page.url()).origin
   const scenario = new URL(page.url()).searchParams.get('case')
@@ -74,12 +74,13 @@ async page => {
 
   // Anything of the departed buyer's order: items, amounts, status, controls over it, receipt or identity.
   const private_ = /Walnut|PHP\s|Order status pending|Check your order|Check simulated order status|Order placed|View confirmation|Test order confirmed|Receipt #|Order #|private@example\.test/
-  const look = async (surface, who) => {
-    for (const route of ['/store/cart', '/store/checkout', '/store/confirmation', '/store/account']) {
+  const everyRoute = ['/store/cart', '/store/checkout', '/store/confirmation', '/store/account']
+  const look = async (surface, who, routes = everyRoute) => {
+    for (const route of routes) {
       await surface.goto(base + route)
       await surface.locator('main h1').waitFor()
       const shown = await text(surface)
-      const found = shown.match(private_)?.[0] ?? (shown.includes(`${run}-h@`) ? 'buyer A identity' : null)
+      const found = shown.match(private_)?.[0] ?? (new RegExp(`${run}-h\\d*@`).test(shown) ? 'buyer A identity' : null)
       if (found) leaks.push(`${who} ${route}: ${found}`)
     }
   }
@@ -107,6 +108,26 @@ async page => {
     await inContext(jar, 'replayed cookies', forge)
     await forge(page, 'anonymous')
   }
+  // Someone with no sign-in must be able to start a new cart straight away, without a reset.
+  const freshGuest = async (surface, who) => {
+    await surface.goto(base + '/store/desk-tray')
+    await surface.getByRole('link', { name: 'Natural' }).click()
+    await surface.getByRole('button', { name: 'Add Natural to cart' }).click()
+    await surface.waitForURL(url => url.pathname === '/store/cart' || url.pathname === '/store/checkout')
+    await surface.locator('main h1').waitFor()
+    const url = new URL(surface.url())
+    if (url.pathname !== '/store/cart' || url.searchParams.has('error') || !(await surface.getByText('Natural', { exact: true }).count())) {
+      leaks.push(`${who}: fresh guest add refused (${url.pathname}${url.search})`)
+    }
+  }
+  const expiryStates = [
+    { name: 'cart first', routes: ['/store/cart'] },
+    { name: 'checkout first', routes: ['/store/checkout'] },
+    { name: 'account first', routes: ['/store/account'] },
+    { name: 'confirmation first', routes: ['/store/confirmation'] },
+    { name: 'confirmation of a receipt first', routes: ['/store/confirmation'], completed: true },
+    { name: 'cart then account', routes: ['/store/cart', '/store/account'] },
+  ]
   const report = () => {
     check(!leaks.length, `${leaks.length} leaks\n` + leaks.join('\n'))
   }
@@ -144,15 +165,41 @@ async page => {
     await afterDeparture(jar)
     report()
   } else if (scenario === 'expiry-arm') {
-    await page.context().clearCookies()
-    await signIn(page, 'h')
-    await reachUncertain(page)
+    // Every first route gets its own buyer, order and browser, saved before anything can clear the server link.
+    const states = []
+    for (const [index, state] of expiryStates.entries()) {
+      await inContext([], '', async surface => {
+        await signIn(surface, 'h' + index)
+        await reachUncertain(surface)
+        if (state.completed) {
+          await surface.getByRole('button', { name: 'Check simulated order status' }).click()
+          await heading(surface, 'Test order confirmed')
+        }
+        states.push({ ...state, jar: await surface.context().cookies() })
+      })
+    }
+    await page.evaluate(([key, value]) => localStorage.setItem(key, value), ['p1-expiry-' + run, JSON.stringify(states)])
   } else if (scenario === 'expiry-probe') {
-    // The fixture moved the buyer link's expiry into the past.
-    const jar = await page.context().cookies()
-    await look(page, 'expired browser')
-    await page.context().clearCookies({ name: 'merqloom_store_account' })
-    await afterDeparture(jar)
+    // The fixture moved every buyer link's expiry into the past. The sign-in cookies are deliberately left alive.
+    const states = JSON.parse(await page.evaluate(key => localStorage.getItem(key), 'p1-expiry-' + run) ?? '[]')
+    check(states.length === expiryStates.length, 'Run expiry-arm first')
+    for (const { name, routes, jar } of states) {
+      await inContext(jar, name, async surface => {
+        await look(surface, `${name}: expired browser`, routes)
+        await surface.context().clearCookies({ name: 'merqloom_store_account' })
+        await look(surface, `${name}: anonymous afterwards`)
+        await freshGuest(surface, name)
+      })
+      await inContext(jar, `${name}: replayed cookies`, look)
+    }
+    await inContext(states[0].jar, '', async surface => {
+      await surface.context().clearCookies({ name: 'merqloom_store_account' })
+      await signIn(surface, 'i')
+      await look(surface, 'buyer B')
+      await signOut(surface)
+      await forge(surface, 'anonymous')
+    })
+    await inContext(states[1].jar, 'replayed cookies', forge)
     report()
   } else if (scenario === 'late-logout') {
     // Completion is still in flight, holding the session lock, when the buyer signs out in another tab.
