@@ -7,7 +7,7 @@ import OrderTotals from '../order-totals'
 import ReceiptLines from '../receipt-lines'
 import view from '../transaction.module.css'
 import PendingButton from '../pending-button'
-import { readSession } from '../session'
+import { browserSessionActive, readSession } from '../session'
 import styles from '../store.module.css'
 import { isSimulationCheckout } from '../checkout-mode'
 import CheckoutForm from './checkout-form'
@@ -38,13 +38,16 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   if (current.session.phase === 'complete') redirect('/store/confirmation')
   const locked = current.session.phase === 'completing'
   const statusPending = <div className={styles.message}><h1>Order status pending</h1><p>Keep this cart while we check whether the simulated order was placed.</p><form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Checking…" autoFocus={Boolean(buyer)}>Check simulated order status</PendingButton></form></div>
+  const ended = () => current.session?.account && current.token ? browserSessionActive(current.token).then(active => !active) : false
   let cart
   try { cart = await getSessionCart(current.session, buyer?.access) } catch (error) {
     if (error instanceof StoreFailure && error.status === 403) redirect('/store/account')
     if (error instanceof StoreFailure && error.status === 404 && current.session.phase !== 'completing') redirect('/store/cart?error=expired')
+    if (await ended()) redirect('/store/cart?error=expired')
     if (locked) return statusPending
     return <div className={styles.message}><h1>Checkout temporarily unavailable</h1><p>Keep this cart and try again.</p><a href="/store/checkout">Retry checkout</a></div>
   }
+  if (await ended()) redirect('/store/cart?error=expired')
   const invalid = (search.invalid ?? '').split(',').filter((name): name is CheckoutField => checkoutFields.includes(name as CheckoutField))
   const items = cart.items ?? []
   if (!items.length && !locked) redirect('/store/cart')

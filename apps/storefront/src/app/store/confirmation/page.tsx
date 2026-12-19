@@ -4,7 +4,7 @@ import OrderTotals from '../order-totals'
 import ReceiptLines from '../receipt-lines'
 import view from '../transaction.module.css'
 import PendingButton from '../pending-button'
-import { readSession } from '../session'
+import { browserSessionActive, readSession } from '../session'
 import { buyerForCart, signInPath } from '../buyer-session'
 import { isStoreCurrency, StoreFailure } from '../cart-native'
 import styles from '../store.module.css'
@@ -19,6 +19,9 @@ export default async function Confirmation() {
   try { if (current.session) await buyerForCart(current.session) } catch (error) {
     if (error instanceof StoreFailure && error.status === 401) return <div className={styles.message}><h1>Sign in to view your receipt</h1><p>Use the same account you placed the order with.</p><Link href={signInPath('/store/confirmation')}>Sign in</Link></div>
     return <div className={styles.message}><h1>Confirmation temporarily unavailable</h1><a href="/store/confirmation">Retry confirmation</a></div>
+  }
+  if (current.session?.account && current.token && !await browserSessionActive(current.token)) {
+    return <div className={styles.message}><h1>No confirmed order in this session</h1><Link href="/store/cart">Go to cart</Link></div>
   }
   const currency = order.currency === undefined && process.env.MERQLOOM_LEGACY_PHP_RECEIPTS === 'verified-demo' &&
     process.env.MERQLOOM_BOOTSTRAP_PROFILE === undefined ? 'php' : order.currency

@@ -26,10 +26,15 @@ export type Session = {
   account?: BuyerLink
   // A one-time account view for the next visit, after the session it described is gone.
   entry?: 'cancelled' | 'expired'
+  priorExpiry?: AccountExpiry
 }
+
+type AccountExpiry = { token: string; subject: string; signIn?: string }
+type BrowserSession = { session?: Session; expired: boolean; detached?: boolean; expiredAccount?: AccountExpiry }
 export type BuyerLink = {
   subject: string
   expiresAt: number
+  signIn?: string
   // The outcome of the latest sign-in attempt. It decides the account view only.
   state: 'linked' | 'adopted' | 'conflict' | 'denied'
   // Set once the cart is known to belong to the account. It stays read-only whatever later attempts answer.
@@ -55,20 +60,52 @@ export function sessionRedis() {
 }
 export const sessionKey = (token: string) => `merqloom:checkout:session:${token}`
 
-export async function readSession() {
-  const token = (await cookies()).get(sessionCookie)?.value
-  if (!token) return { token: undefined, session: undefined, expired: false }
-  if (!/^[a-f0-9]{64}$/.test(token)) return { token: undefined, session: undefined, expired: true }
-  const data = await sessionRedis().get(sessionKey(token))
-  return { token, session: data ? await current(token, JSON.parse(data) as Session) : undefined, expired: !data }
+const detachedKey = (token: string) => `${sessionKey(token)}:detached`
+export const validSessionToken = (token: string | undefined): token is string => Boolean(token && /^[a-f0-9]{64}$/.test(token))
+
+export async function disconnectSession(token: string) {
+  // A separate marker survives writes from a request already completing the native order.
+  await sessionRedis().set(detachedKey(token), '1', 'EX', ttl)
 }
 
-// An expired buyer sign-in takes its cart and receipt with it. An uncertain order stays recoverable.
-async function current(token: string, session: Session): Promise<Session> {
-  if (!session.account || session.account.expiresAt > Date.now() / 1000 || session.phase === 'completing') return session
-  const emptied: Session = { phase: 'open', entry: 'expired' }
-  await saveSession(token, emptied)
-  return emptied
+export const revokedBuyerKey = (signIn: string) => `merqloom:buyer:revoked:${signIn}`
+
+export async function takeExpiryNotice(expiry: AccountExpiry) {
+  return await sessionRedis().set(detachedKey(expiry.token) + ':seen', '1', 'EX', ttl, 'NX') === 'OK'
+}
+
+export async function browserSession(token: string | undefined): Promise<BrowserSession> {
+  if (!validSessionToken(token)) return { expired: Boolean(token) }
+  const [data, detached] = await sessionRedis().mget(sessionKey(token), detachedKey(token))
+  if (detached) return {
+    expired: true, detached: true,
+    ...(detached.startsWith('{') && { expiredAccount: JSON.parse(detached) as AccountExpiry }),
+  }
+  if (!data) return { expired: true }
+  const session = JSON.parse(data) as Session
+  const account = session.account
+  if (account && !(account.expiresAt > Date.now() / 1000)) {
+    const expiry = { token, subject: account.subject, signIn: account.signIn }
+    const redis = sessionRedis()
+    const saved = await redis.set(detachedKey(token), JSON.stringify(expiry), 'EX', ttl, 'NX')
+    if (account.signIn) await redis.set(revokedBuyerKey(account.signIn), '1', 'EX', 3600)
+    return { expired: true, detached: true, ...(saved && { expiredAccount: expiry }) }
+  }
+  if (account?.signIn && await sessionRedis().exists(revokedBuyerKey(account.signIn))) {
+    await disconnectSession(token)
+    return { expired: true, detached: true }
+  }
+  return { session, expired: false, expiredAccount: session.priorExpiry }
+}
+
+export async function readSession() {
+  const token = (await cookies()).get(sessionCookie)?.value
+  const result = await browserSession(token)
+  return { ...result, token: result.expired ? undefined : token }
+}
+
+export async function browserSessionActive(token: string) {
+  return !(await browserSession(token)).expired
 }
 
 export const newToken = () => randomBytes(32).toString('hex')
@@ -77,16 +114,19 @@ export const sessionCookieOptions = () => ({
   path: '/', maxAge: ttl,
 })
 
-export async function createSession(account?: BuyerLink) {
+export async function createSession(account?: BuyerLink, priorExpiry?: AccountExpiry) {
   const token = newToken()
-  const session: Session = { phase: 'open', ...(account && { account }) }
+  const session: Session = { phase: 'open', ...(account && { account }), ...(priorExpiry && { priorExpiry }) }
   await saveSession(token, session)
   ;(await cookies()).set(sessionCookie, token, sessionCookieOptions())
   return { token, session }
 }
 
 export async function saveSession(token: string, session: Session) {
-  await sessionRedis().set(sessionKey(token), JSON.stringify(session), 'EX', ttl)
+  await sessionRedis().eval(
+    "redis.call('set', KEYS[1], ARGV[1], 'EX', ARGV[2]); redis.call('expire', KEYS[2], ARGV[2])",
+    2, sessionKey(token), detachedKey(token), JSON.stringify(session), ttl,
+  )
 }
 
 export async function clearSession(token?: string) {
