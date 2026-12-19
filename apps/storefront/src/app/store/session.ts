@@ -30,6 +30,7 @@ export type Session = {
 export type BuyerLink = {
   subject: string
   expiresAt: number
+  signIn?: string
   // The outcome of the latest sign-in attempt. It decides the account view only.
   state: 'linked' | 'adopted' | 'conflict' | 'denied'
   // Set once the cart is known to belong to the account. It stays read-only whatever later attempts answer.
@@ -55,20 +56,38 @@ export function sessionRedis() {
 }
 export const sessionKey = (token: string) => `merqloom:checkout:session:${token}`
 
-export async function readSession() {
-  const token = (await cookies()).get(sessionCookie)?.value
-  if (!token) return { token: undefined, session: undefined, expired: false }
-  if (!/^[a-f0-9]{64}$/.test(token)) return { token: undefined, session: undefined, expired: true }
-  const data = await sessionRedis().get(sessionKey(token))
-  return { token, session: data ? await current(token, JSON.parse(data) as Session) : undefined, expired: !data }
+const detachedKey = (token: string) => `${sessionKey(token)}:detached`
+export const validSessionToken = (token: string | undefined): token is string => Boolean(token && /^[a-f0-9]{64}$/.test(token))
+
+export async function disconnectSession(token: string) {
+  // A separate marker survives writes from a request already completing the native order.
+  await sessionRedis().set(detachedKey(token), '1', 'EX', ttl)
 }
 
-// An expired buyer sign-in takes its cart and receipt with it. An uncertain order stays recoverable.
-async function current(token: string, session: Session): Promise<Session> {
-  if (!session.account || session.account.expiresAt > Date.now() / 1000 || session.phase === 'completing') return session
-  const emptied: Session = { phase: 'open', entry: 'expired' }
-  await saveSession(token, emptied)
-  return emptied
+export const revokedBuyerKey = (signIn: string) => `merqloom:buyer:revoked:${signIn}`
+
+export async function browserSession(token: string | undefined): Promise<{ session: Session | undefined; expired: boolean }> {
+  if (!validSessionToken(token)) return { session: undefined, expired: Boolean(token) }
+  const [data, detached] = await sessionRedis().mget(sessionKey(token), detachedKey(token))
+  if (detached || !data) return { session: undefined, expired: true }
+  const session = JSON.parse(data) as Session
+  if (session.account && (!(session.account.expiresAt > Date.now() / 1000) ||
+    (session.account.signIn && await sessionRedis().exists(revokedBuyerKey(session.account.signIn))))) {
+    await disconnectSession(token)
+    return { session: { phase: 'open', entry: 'expired' } satisfies Session, expired: true }
+  }
+  return { session, expired: false }
+}
+
+export async function readSession() {
+  const token = (await cookies()).get(sessionCookie)?.value
+  if (!validSessionToken(token)) return { token: undefined, session: undefined, expired: Boolean(token) }
+  const result = await browserSession(token)
+  return { ...result, token: result.expired ? undefined : token }
+}
+
+export async function browserSessionActive(token: string) {
+  return !(await browserSession(token)).expired
 }
 
 export const newToken = () => randomBytes(32).toString('hex')
@@ -86,7 +105,10 @@ export async function createSession(account?: BuyerLink) {
 }
 
 export async function saveSession(token: string, session: Session) {
-  await sessionRedis().set(sessionKey(token), JSON.stringify(session), 'EX', ttl)
+  await sessionRedis().eval(
+    "redis.call('set', KEYS[1], ARGV[1], 'EX', ARGV[2]); redis.call('expire', KEYS[2], ARGV[2])",
+    2, sessionKey(token), detachedKey(token), JSON.stringify(session), ttl,
+  )
 }
 
 export async function clearSession(token?: string) {

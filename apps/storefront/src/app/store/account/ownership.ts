@@ -4,14 +4,14 @@ import { createHash, createHmac } from 'node:crypto'
 import type { NextRequest, NextResponse } from 'next/server'
 import { getCart, type Cart } from '../cart-native'
 import {
-  newToken, saveSession, sessionCookie, sessionCookieOptions, sessionKey, sessionRedis, withSessionLock,
+  browserSession, browserSessionActive, disconnectSession, newToken, revokedBuyerKey, saveSession, sessionCookie, sessionCookieOptions, sessionRedis, validSessionToken, withSessionLock,
   type BuyerLink, type Session,
 } from '../session'
 
 export type VerifiedBuyer = { sub: string; email?: string; sid: string; createdAt: number }
 
 const lifetime = 3600
-const revokedKey = (sid: string) => `merqloom:buyer:revoked:${hash(sid)}`
+const revokedKey = (sid: string) => revokedBuyerKey(hash(sid))
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 export const buyerSubject = hash
 
@@ -65,7 +65,7 @@ export async function ownedCart(token: string, session: Session, buyer: Verified
   const config = settings()
   const allowed = config && cart && link.subject === hash(buyer.sub) && !await buyerRevoked(buyer.sid) &&
     await resolve(config, buyer) === link.customerId && cart.customer?.id === link.customerId
-  if (allowed) return { cart }
+  if (allowed && await browserSessionActive(token)) return { cart }
   disconnect(session)
   await saveSession(token, session)
   return 'refused'
@@ -92,9 +92,8 @@ async function adopt(config: NonNullable<ReturnType<typeof settings>>, token: st
 }
 
 async function stored(token: string | undefined) {
-  if (!token || !/^[a-f0-9]{64}$/.test(token)) return undefined
-  const data = await sessionRedis().get(sessionKey(token))
-  return data ? JSON.parse(data) as Session : undefined
+  const existing = await browserSession(token)
+  return existing.expired ? undefined : existing.session
 }
 function publish(response: NextResponse, token: string) {
   response.cookies.set(sessionCookie, token, sessionCookieOptions())
@@ -103,13 +102,14 @@ function publish(response: NextResponse, token: string) {
 // Runs after the SDK verified the login: link this browser session, adopt its guest cart, then rotate its token.
 export async function buyerSignedIn(request: NextRequest, response: NextResponse, buyer: VerifiedBuyer) {
   const config = settings()
-  if (!config) return
+  if (!config || !buyer.sid || await buyerRevoked(buyer.sid)) return
   const old = request.cookies.get(sessionCookie)?.value
   const subject = hash(buyer.sub)
-  const link = (previous?: BuyerLink): BuyerLink => ({ subject, expiresAt: buyer.createdAt + lifetime, state: 'linked',
+  const link = (previous?: BuyerLink): BuyerLink => ({ subject, expiresAt: buyer.createdAt + lifetime, signIn: hash(buyer.sid), state: 'linked',
     adopted: previous?.adopted, customerId: previous?.customerId, transfer: previous?.transfer })
   const rotate = async () => {
-    let session = await stored(old) ?? { phase: 'open' } as Session
+    const source = await stored(old)
+    let session = source ?? { phase: 'open' } as Session
     const previous = session.account?.subject === subject ? session.account : undefined
     // Another buyer's uncertain order stays where it is. This buyer does not take it over.
     const leave = session.phase === 'completing' && !previous
@@ -127,9 +127,14 @@ export async function buyerSignedIn(request: NextRequest, response: NextResponse
     }
     if (next.state === 'adopted') next.adopted = true
     // A refused attempt must not keep an owned cart connected without a current check.
+    if (await buyerRevoked(buyer.sid) || (old && source?.account && !await browserSessionActive(old))) return
     await saveSession(token, session)
     if (next.state !== 'adopted') await ownedCart(token, session, buyer)
-    if (old && !leave) await sessionRedis().del(sessionKey(old))
+    if (old && source && (!leave || source.account)) await disconnectSession(old)
+    if (await buyerRevoked(buyer.sid)) {
+      await disconnectSession(token)
+      return
+    }
     publish(response, token)
   }
   const held = await stored(old)
@@ -138,20 +143,21 @@ export async function buyerSignedIn(request: NextRequest, response: NextResponse
   // A request is in flight on the earlier session. Never leave it in another buyer's browser.
   if (held.account?.subject === subject || (!held.account && held.phase !== 'completing')) return
   const token = newToken()
+  if (held.account) await disconnectSession(old)
   await saveSession(token, { phase: 'open', account: link() })
   publish(response, token)
 }
 
 // Logout revokes this sign-in and disconnects the browser's cart and receipt. Nothing is deleted in the store.
-export async function buyerSignedOut(request: NextRequest, response: NextResponse, sid: string | undefined) {
+export async function buyerSignedOut(request: NextRequest, sid: string | undefined) {
   if (!settings()) return
-  if (sid) await buyerRevoke(sid)
   const token = request.cookies.get(sessionCookie)?.value
   const session = await stored(token)
+  if (sid) await buyerRevoke(sid)
   // A browser that never signed in keeps its guest cart, so a link to this route cannot discard it.
-  if (!token || !session || session.phase === 'completing' || !(sid || session.account)) return
-  await sessionRedis().del(sessionKey(token))
-  response.cookies.delete(sessionCookie)
+  if (!validSessionToken(token) || !session?.account) return
+  await disconnectSession(token)
+  return true
 }
 
 // The SDK session is a self-contained cookie, so ending it early needs a server-side record.

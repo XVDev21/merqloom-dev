@@ -3,7 +3,7 @@ import { getProduct, isSupplierProofProduct } from '../../catalog'
 import { buyerForCart, getSessionCart, signInPath } from '../../buyer-session'
 import { checkoutCurrency, completeCart, prepareCart, StoreFailure, supplierAvailable, type Address, type BuyerAccess, type Cart } from '../../cart-native'
 import { redirectForm, sameOrigin } from '../../form-security'
-import { readSession, saveSession, withSessionLock, type StoreCurrency } from '../../session'
+import { browserSessionActive, readSession, saveSession, withSessionLock, type StoreCurrency } from '../../session'
 import { isSimulationCheckout } from '../../checkout-mode'
 import { checkoutInput, invalidFields } from '../validation'
 
@@ -74,6 +74,7 @@ export async function POST(request: NextRequest) {
         session.phase = 'completing'
         await saveSession(token, session)
       }
+      if (session.account && !await browserSessionActive(token)) return '/store/cart?error=expired'
       if (session.reviewed && session.reviewed.currency !== currency) return '/store/checkout?error=uncertain'
       try {
         const order = await completeCart(session.cartId, session.reviewed?.currency ?? currency, access)
@@ -96,6 +97,7 @@ export async function POST(request: NextRequest) {
         return '/store/checkout?error=uncertain'
       }
     })
+    if (current.session.account && !await browserSessionActive(token)) return redirect('/store/cart?error=expired')
     return redirect(result.busy ? '/store/checkout?error=busy' : result.value)
   } catch (error) {
     if (error instanceof StoreFailure && error.status === 401) return redirect(signInPath('/store/checkout'))
