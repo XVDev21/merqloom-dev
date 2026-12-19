@@ -21,6 +21,7 @@ export async function POST(request: NextRequest) {
     if (action === 'reset') {
       if (!current.token || !current.session) {
         await clearSession(current.token)
+        if (current.expiredAccount) await createSession(undefined, current.expiredAccount)
         return redirect(request, '/store/cart?notice=reset')
       }
       const token = current.token
@@ -32,12 +33,13 @@ export async function POST(request: NextRequest) {
         await clearSession(token)
         // The browser stays linked to its signed-in buyer, so expiry still covers the next cart.
         if (session?.account) await createSession({ subject: session.account.subject, expiresAt: session.account.expiresAt, signIn: session.account.signIn, state: 'linked' })
+        else if (session?.priorExpiry) await createSession(undefined, session.priorExpiry)
         return '/store/cart?notice=reset'
       })
       return redirect(request, reset.busy ? '/store/cart?error=busy' : reset.value)
     }
     if (!['add', 'update', 'remove'].includes(String(action))) return redirect(request, '/store/cart?error=invalid')
-    if (current.expired) return redirect(request, '/store/cart?error=expired')
+    if (current.expired && !(current.detached && action === 'add')) return redirect(request, '/store/cart?error=expired')
     if (!current.session && action !== 'add') return redirect(request, '/store/cart?error=expired')
 
     const quantity = action === 'remove' ? null : safeQuantity(form.get('quantity'))
@@ -47,7 +49,7 @@ export async function POST(request: NextRequest) {
     if (action === 'add' && (!/^[a-z0-9-]{1,128}$/.test(handle) || !/^variant_[A-Za-z0-9]{1,100}$/.test(variantId))) {
       return redirect(request, '/store/cart?error=unavailable')
     }
-    if (!current.session) current = { ...await createSession(), expired: false }
+    if (!current.session) current = { ...await createSession(undefined, current.expiredAccount), expired: false }
     const token = current.token!
     const result = await withSessionLock(token, async () => {
       const { session } = await readSession()

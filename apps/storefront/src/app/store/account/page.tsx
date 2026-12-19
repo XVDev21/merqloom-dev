@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { buyerAuth, buyerRoutes, socialConnections } from './auth0'
-import { buyerRevoke, buyerRevoked, buyerSubject, ownedCart, ownershipEnabled } from './ownership'
+import { buyerAccountExpired, buyerRevoke, buyerRevoked, buyerSubject, ownedCart, ownershipEnabled } from './ownership'
 import { disconnectSession, readSession, saveSession } from '../session'
 import { getSessionCart } from '../buyer-session'
 import { isStoreCurrency, money, type Cart } from '../cart-native'
@@ -47,8 +47,11 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
   let state: EntryState | undefined
   let owned: Cart | undefined
   if (ownershipEnabled()) {
+    const browser = await readSession()
+    const notice = await buyerAccountExpired(browser, session ? { sub: session.user.sub, sid: session.internal.sid } : undefined)
     if (session && await buyerRevoked(session.internal.sid)) session = null
-    const {token, session:store} = await readSession()
+    if (notice) return <EntryPanel view={entryView('expired')}/>
+    const {token, session:store} = browser
     const link = store?.account
     if (store?.entry) {
       // A one-time view. An expired link also ends the sign-in that created it.

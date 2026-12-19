@@ -9,7 +9,11 @@ async function sessionFixture() {
   const redis = {
     get: async key => values.get(key) ?? null,
     mget: async (...keys) => keys.map(key => values.get(key) ?? null),
-    set: async (key, value) => { values.set(key, value); return 'OK' },
+    set: async (key, value, ...options) => {
+      if (options.includes('NX') && values.has(key)) return null
+      values.set(key, value)
+      return 'OK'
+    },
     del: async key => Number(values.delete(key)),
     exists: async key => Number(values.has(key)),
     eval: async (_script, _count, key, marker, value) => {
@@ -21,7 +25,7 @@ async function sessionFixture() {
   globalThis[name] = { redis, token }
   const source = await readFile(new URL('../apps/storefront/src/app/store/session.ts', import.meta.url), 'utf8')
   const executable = source.replace("import 'server-only'", '')
-    .replace("import { cookies } from 'next/headers'", `const cookies = async () => ({get: () => ({value:globalThis.${name}.token})})`)
+    .replace("import { cookies } from 'next/headers'", `const cookies = async () => ({get: () => ({value:globalThis.${name}.token}),set: (_key, value) => { globalThis.${name}.token = value }})`)
     .replace("import Redis from 'ioredis'", `const Redis = class { constructor() { return globalThis.${name}.redis } }`)
     .replace('  if (!process.env.MERQLOOM_REDIS_URL)', '  if (false)').replace('    client.on(', '    client.on?.(')
   delete globalThis.merqloomRedis
@@ -81,4 +85,40 @@ test('logout tombstone excludes late completion and keeps never-signed-in guest 
   else await ownership.buyerSignedOut(guestCookie, undefined)
   for (const name of Object.keys(settings)) delete process.env[name]
   assert.equal((await store.readSession()).session?.cartId, 'cart_guest_fixture')
+})
+
+test('cart-first expiry leaves one account notice, blocks SDK replay, and permits a fresh guest token', async () => {
+  const { store, ownership, token } = await sessionFixture()
+  const sid = 'fixture-sdk-session'
+  const subject = ownership.buyerSubject('fixture-buyer')
+  await store.saveSession(token, { ...pending(1), account: { subject, expiresAt: 1, state: 'linked' } })
+  assert.equal((await store.readSession()).session?.cartId, undefined)
+  const accountRead = await store.readSession()
+  assert.equal(accountRead.detached, true)
+  assert.equal(await ownership.buyerAccountExpired(accountRead, { sub: 'fixture-buyer', sid }), true)
+  assert.equal(await ownership.buyerRevoked(sid), true)
+  assert.equal(await ownership.buyerAccountExpired(await store.readSession(), { sub: 'fixture-buyer', sid }), false)
+  assert.equal((await store.readSession()).session?.cartId, undefined)
+  const guest = await store.createSession(undefined, accountRead.expiredAccount)
+  assert.notEqual(guest.token, token)
+  assert.equal((await store.readSession()).session?.phase, 'open')
+  assert.equal((await store.readSession()).session?.cartId, undefined)
+  assert.equal((await store.browserSession(token)).session?.cartId, undefined)
+})
+
+test('guest replacement carries the expiry notice and does not revoke buyer B', async () => {
+  const { store, ownership, token } = await sessionFixture()
+  const subject = ownership.buyerSubject('buyer-a')
+  await store.saveSession(token, { ...pending(1), account: { subject, expiresAt: 1, state: 'linked' } })
+  const expired = await store.readSession()
+  assert.equal(expired.detached, true)
+  const newCartSession = await store.createSession(undefined, expired.expiredAccount)
+  await store.saveSession(newCartSession.token, { ...newCartSession.session, cartId: 'cart_new_guest' })
+  const current = await store.readSession()
+  assert.equal(current.session?.cartId, 'cart_new_guest')
+  assert.equal(await ownership.buyerAccountExpired(current, { sub: 'buyer-b', sid: 'sid-b' }), true)
+  assert.equal(await ownership.buyerRevoked('sid-b'), false)
+  assert.equal(await ownership.buyerAccountExpired(await store.readSession(), { sub: 'buyer-a', sid: 'sid-a' }), false)
+  assert.equal(await ownership.buyerRevoked('sid-a'), true)
+  assert.equal((await store.browserSession(token)).session?.cartId, undefined)
 })

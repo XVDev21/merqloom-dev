@@ -4,7 +4,7 @@ import { createHash, createHmac } from 'node:crypto'
 import type { NextRequest, NextResponse } from 'next/server'
 import { getCart, type Cart } from '../cart-native'
 import {
-  browserSession, browserSessionActive, disconnectSession, newToken, revokedBuyerKey, saveSession, sessionCookie, sessionCookieOptions, sessionRedis, validSessionToken, withSessionLock,
+  browserSession, browserSessionActive, disconnectSession, newToken, revokedBuyerKey, saveSession, sessionCookie, sessionCookieOptions, sessionRedis, takeExpiryNotice, validSessionToken, withSessionLock,
   type BuyerLink, type Session,
 } from '../session'
 
@@ -117,6 +117,7 @@ export async function buyerSignedIn(request: NextRequest, response: NextResponse
     if (leave || (session.phase !== 'completing' && session.account &&
       (!previous || previous.expiresAt <= Date.now() / 1000))) session = { phase: 'open' }
     delete session.entry
+    delete session.priorExpiry
     const next = link(session.account && previous)
     session.account = next
     const token = newToken()
@@ -167,6 +168,17 @@ export async function buyerRevoke(sid: string) {
 
 export async function buyerRevoked(sid: string) {
   return Boolean(await sessionRedis().exists(revokedKey(sid)))
+}
+
+export async function buyerAccountExpired(
+  browser: Awaited<ReturnType<typeof browserSession>>,
+  buyer?: Pick<VerifiedBuyer, 'sub' | 'sid'>,
+) {
+  const expiry = browser.expiredAccount
+  if (!expiry) return false
+  if (buyer?.sid && expiry.subject === buyerSubject(buyer.sub) &&
+    (!expiry.signIn || expiry.signIn === hash(buyer.sid))) await buyerRevoke(buyer.sid)
+  return takeExpiryNotice(expiry)
 }
 
 // A cancelled sign-in changes no cart. It only leaves a one-time view behind.
