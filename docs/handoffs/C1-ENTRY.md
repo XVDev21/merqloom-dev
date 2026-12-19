@@ -56,12 +56,12 @@ Render the view on the server from state bound to the verified buyer and browser
 
 Acceptance adds `conflict-signal` and `conflict-view` in [ownership cases](c1-ownership.json). `active-cart-conflict` still governs preservation.
 
-### Open decisions
+### Decided by Xyrel, 19 December 2026
 
-These need Xyrel through the current lead. Until then the stated default holds.
+Recorded in the [decision register](../governance/DECISION_REGISTER.md).
 
-- **Empty or old account carts.** Default: any open one blocks adoption. A buyer can stay blocked on every sign-in because v1.1 has no way to view or release that cart.
-- **Guest cart after sign-out from a conflict.** Default: disconnect it from the browser session without deleting it, so the next person on a shared device does not receive it. The earlier buyer also loses browser access to it.
+- **Empty or old account carts.** Any open account cart, including an empty one, blocks guest adoption. A buyer can stay blocked on every sign-in because v1.1 has no way to view or release that cart.
+- **Guest cart after sign-out from a conflict.** Disconnect it from the browser session without deleting it, so the next person on a shared device does not receive it. The earlier buyer also loses browser access to it.
 
 ## C1-S1a · clean bootstrap
 
