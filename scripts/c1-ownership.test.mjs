@@ -226,7 +226,7 @@ test('private buyer binding handles identity, replay, concurrency and recovery',
       assert.deepEqual((await query('select id,quantity from cart_line_item where cart_id=$1 and deleted_at is null', [cart.id]))[0], line)
       assert.equal((await query('select count(*)::int from cart_payment_collection where cart_id=$1', [cart.id]))[0].count, 0)
       const conflictingCart = await makeCart()
-      assert.equal((await claim(winner, { cart: conflictingCart.id, intent: ref() })).status, 404)
+      assert.equal((await claim(winner, { cart: conflictingCart.id, intent: ref() })).status, 409)
       await query('update buyer_binding set revoked_at=now() where customer_id=$1', [record.customer_id])
       assert.equal((await claim(winner, { intent: record.id })).status, 404)
     }
@@ -633,6 +633,102 @@ test('transfer survives interruption, revocation and refresh failure', { timeout
       await denied(await context.transfer())
       await unresolved(context, 'terms-mismatch')
     })
+
+    // An account cart is a guest cart from the native API that the fixture then assigns to the buyer.
+    const accountCart = async (buyer, items = 1) => {
+      const response = await post('/store/carts', { 'x-publishable-api-key': publishable.token },
+        { region_id: region.id, ...(items && { items: [{ variant_id: variant.id, quantity: items }] }) })
+      assert.equal(response.status, 200)
+      const id = (await response.json()).cart.id
+      await query('update cart set customer_id=$1 where id=$2', [buyer.id, id])
+      return id
+    }
+    // Every row a transfer could touch, for the candidate and the account carts.
+    const persisted = async context => ({
+      intents: await query('select * from guest_transfer_intent where binding_id in (select id from buyer_binding where customer_id=any($1)) order by id',
+        [[context.buyer.id, context.other.id]]),
+      carts: await query('select * from cart where id=$1 or customer_id=any($2) order by id', [context.cart, [context.buyer.id, context.other.id]]),
+      lines: await query(`select l.* from cart_line_item l join cart c on c.id=l.cart_id
+        where c.id=$1 or c.customer_id=any($2) order by l.id`, [context.cart, [context.buyer.id, context.other.id]]),
+    })
+    const conflicted = async response => {
+      assert.equal(response.status, 409)
+      assert.equal(response.headers.get('cache-control'), 'private, no-store')
+      assert.equal(await response.text(), '{"code":"BUYER_CART_CONFLICT"}')
+    }
+    const unchanged = async (context, run) => {
+      const before = await persisted(context)
+      await run()
+      await delay(200)
+      assert.deepEqual(await persisted(context), before)
+      assert.equal(events(context.cart), 0)
+    }
+
+    for (const [kind, items] of [['an empty', 0], ['a filled', 1]]) {
+      await scenario('conflict signal with ' + kind + ' account cart writes nothing', async context => {
+        const owned = await accountCart(context.buyer, items)
+        const nonce = ref()
+        await unchanged(context, async () => {
+          await conflicted(await context.transfer({ nonce }))
+          await denied(await context.transfer({ nonce }))
+          await conflicted(await context.transfer())
+        })
+        assert.equal((await state(context)).intent, undefined)
+        // A deleted cart, or one in another sales channel, is not an open account cart here.
+        await query(items ? "update cart set sales_channel_id='sc_elsewhere' where id=$1"
+          : 'update cart set deleted_at=now() where id=$1', [owned])
+        await adopted(await context.transfer())
+        assert.equal((await state(context)).writes, 1)
+      })
+    }
+
+    await scenario('other denials stay neutral while a conflict exists', async context => {
+      const owned = await accountCart(context.buyer)
+      await accountCart(context.buyer)
+      await accountCart(context.other)
+      const otherRegionCurrency = region.currency_code === 'php' ? 'usd' : 'php'
+      await unchanged(context, async () => {
+        for (const changes of [
+          { sub: context.buyer.sub + '-unbound' }, { currency: otherRegionCurrency }, { region: 'reg_different' },
+          { channel: 'sc_different' }, { store: 'store_different' }, { exp: 0 }, { cart: 'cart_different' },
+          // The buyer's own account cart, and a cart that belongs to another account.
+          { cart: owned, intent: ref() }, { sub: context.other.sub, cart: owned, intent: ref() },
+        ]) await denied(await context.transfer(changes))
+        await query('update cart set completed_at=now() where id=$1', [context.cart])
+        await denied(await context.transfer())
+        await query('update cart set completed_at=null where id=$1', [context.cart])
+        await revoke(context)
+        await denied(await context.transfer())
+        await query('update buyer_binding set revoked_at=null where customer_id=$1', [context.buyer.id])
+      })
+    })
+
+    await scenario('a claimed intent reports conflict without rotating, and stays neutral when its lines changed', async context => {
+      await crashAt(context, 'claim')
+      await accountCart(context.buyer)
+      await accountCart(context.other)
+      await unchanged(context, async () => {
+        await conflicted(await context.transfer())
+        await denied(await context.transfer({ sub: context.other.sub }))
+      })
+      await query('update cart_line_item set quantity=3 where cart_id=$1', [context.cart])
+      await unchanged(context, async () => denied(await context.transfer()))
+    })
+
+    for (const [point, after] of [['admit', 'unresolved'], ['owner', 'completed']]) {
+      await scenario('an intent admitted at ' + point + ' never reports conflict', async context => {
+        await crashAt(context, point)
+        await accountCart(context.buyer)
+        const response = await context.transfer()
+        if (after === 'completed') {
+          await adopted(response)
+          await adopted(await context.transfer())
+        } else await denied(response)
+        if (after === 'unresolved') await denied(await context.transfer())
+        const current = await state(context)
+        assert.ok(after === 'completed' ? current.intent.completed_at : current.intent.unresolved_at)
+      })
+    }
 
     assert.ok(probed().includes('lock in-memory'), 'the in-memory lock provider served the proof')
   } finally {

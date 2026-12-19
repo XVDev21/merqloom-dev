@@ -232,7 +232,8 @@ async function nativeTerms(container: MedusaContainer, proof: Transfer) {
 
 // transfer: run the native transfer. refresh: the owner is written but no refresh was recorded.
 // finalize: the refresh is recorded. replay: already completed. deny: a reason was just persisted.
-type Claim = { action: 'transfer' | 'refresh' | 'finalize' | 'replay' | 'deny'; customerId: string; capability?: string }
+// conflict: the buyer already has another open cart, and nothing is written for the candidate.
+type Claim = { action: 'transfer' | 'refresh' | 'finalize' | 'replay' | 'deny' | 'conflict'; customerId: string; capability?: string }
 
 const claimGuestTransfer = createStep('claim-guest-transfer', async (proof: Transfer, { container }) => {
   const db = await transferDatabase(container)
@@ -289,8 +290,14 @@ const claimGuestTransfer = createStep('claim-guest-transfer', async (proof: Tran
     const foreignOwner = cart.customer_id &&
       !await live(trx, 'customer').where({ id: cart.customer_id, has_account: false }).first('id')
     if (existing && foreignOwner) return deny(owned ? 'owner-unadmitted' : 'owner-conflict')
-    if (foreignOwner || await live(trx, 'cart').where({ customer_id: customerId, sales_channel_id: proof.channel })
-      .whereNull('completed_at').first('id')) unavailable()
+    // This also covers a candidate the buyer already owns, so only a guest cart can reach the conflict.
+    if (foreignOwner) unavailable()
+    if (await live(trx, 'cart').where({ customer_id: customerId, sales_channel_id: proof.channel })
+      .whereNull('completed_at').first('id')) {
+      // A claimed candidate whose lines changed stays neutral.
+      if (existing && changed(existing.line_digest)) unavailable()
+      return { action: 'conflict', customerId }
+    }
     if (existing && changed(existing.line_digest)) return deny('cart-changed')
     await checkStock(trx, proof.channel, lines)
     const capability = randomBytes(32).toString('hex')
@@ -340,12 +347,15 @@ const recordTransferRefresh = createStep('record-transfer-refresh', async (proof
 
 const adopted = { state: 'adopted' as const, requiresReview: true }
 const refused = { state: 'unavailable' as const }
+const conflicted = { state: 'conflict' as const }
+type Outcome = typeof adopted | typeof refused | typeof conflicted
 
 const confirmGuestTransfer = createStep('confirm-guest-transfer', async (
   { proof, claim }: { proof: Transfer; claim: Claim }, { container },
-) => {
+): Promise<StepResponse<Outcome>> => {
   const db = await transferDatabase(container)
   const expired = () => proof.exp <= Math.floor(Date.now() / 1000)
+  if (claim.action === 'conflict') return new StepResponse(expired() ? refused : conflicted)
   const intent = await live(db, 'guest_transfer_intent').where({ id: proof.intent, cart_id: proof.cart }).first()
   if (claim.action === 'deny' || !intent || intent.unresolved_at || expired()) return new StepResponse(refused)
   if (claim.action === 'replay') {
