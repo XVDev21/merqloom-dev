@@ -41,22 +41,25 @@ visitor saw the confirmation. Orders were never duplicated, and records survived
 The first version of the in-flight case awaited the click and therefore logged out after completion. Its single leak was
 a false positive and is not counted. The case now proves the completion was held.
 
-## Findings on the candidate
+## Retest on `05d7cb5661f90865daafe3ec17dc499953ddf6ff`
 
-1. **Expiry case, 2 hits: buyer A's email on `/store/account`.** No order data. The fixture expires only the server link
-   while the SDK cookie stays valid; if another store page is visited first the link is dropped and the account page
-   then shows the still-signed-in identity. In real use both end one hour after sign-in, so this state should not arise.
-   A supplementary run that removes the account cookie together with the link had no leaks. The committed case is
-   unchanged and stays red on this point until the reviewer decides.
-2. **After expiry the buyer cannot add to the cart.** The cart shows "Cart unavailable", and both add attempts returned
-   `?error=expired`, until "Start a new cart". On base the same journey starts an empty cart. The `expired` phase of
-   `c1-buyer-ownership-browser.js` fails on this (waits for "Your cart is empty").
+Tests at `7f970f383454c7e7b6731b009060cd3afffeffe8`, same method. The table above is the first candidate, `3516866`.
 
-The other ownership phases pass on the candidate, including both handover variants. The `handover` phases no longer
-expect the signed-out buyer's cookie to survive or to recover the order.
+| Case | Base `8e55079` | Candidate `05d7cb5` |
+|---|---|---|
+| Guest control, uninterrupted recovery | pass | pass |
+| Logout, late completion | red (5 and 6 leaks) | pass |
+| Per-route expiry with a fresh guest add | **38 leaks** | pass |
+
+On the candidate the expiry case passes with the sign-in cookie left alive, so both earlier findings are resolved.
+Orders were never duplicated and linked records survived.
+
+Ownership journeys on the candidate: all pass except `expired`, which still waits for "Your cart is empty". The cart now
+shows "Cart unavailable" with "Start a new cart" after expiry, and adding an item from a product page works directly.
+The committed assertion is unchanged; a temporary copy expecting the new heading passed the rest of that phase.
 
 ## Limits
 
-No expiry while a completion is in flight; no real SDK expiry (the server link is edited); no screen reader, no-JS or
+The base expiry figure comes from the per-route version of the case. No expiry while a completion is in flight; no real SDK expiry (the server link is edited); no screen reader, no-JS or
 width pass for these cases; hosted CI does not run these specs. The privacy cases stop probing an order once a page
 has discarded it, so later probes in the same run can pass trivially.
