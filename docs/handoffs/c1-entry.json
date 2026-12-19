@@ -6,6 +6,7 @@
   {"version": 1, "audience": "buyer", "state": "cancelled", "action": "/store/cart"},
   {"version": 1, "audience": "buyer", "state": "unavailable", "action": "/store/account"},
   {"version": 1, "audience": "buyer", "state": "retry", "action": "/store/account"},
+  {"version": 1, "audience": "buyer", "state": "conflict", "action": "/store/cart"},
   {"version": 1, "audience": "merchant", "state": "signed-out", "action": "/sign-in"},
   {"version": 1, "audience": "merchant", "state": "waiting", "action": "/onboarding"},
   {"version": 1, "audience": "merchant", "state": "assigned", "action": "/onboarding"},
