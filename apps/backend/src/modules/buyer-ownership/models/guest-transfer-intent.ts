@@ -15,4 +15,8 @@ export const GuestTransferIntent = model.define('guest_transfer_intent', {
   expires_at: model.dateTime(),
   admitted_at: model.dateTime().nullable(),
   completed_at: model.dateTime().nullable(),
+  refreshed_at: model.dateTime().nullable(),
+  terms_digest: model.text().nullable(),
+  unresolved_at: model.dateTime().nullable(),
+  unresolved_reason: model.text().nullable(),
 })

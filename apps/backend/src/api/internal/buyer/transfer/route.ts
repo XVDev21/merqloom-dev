@@ -46,7 +46,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!identity) return deny()
   try {
     const { result } = await adoptGuestCartWorkflow(req.scope).run({ input: identity })
-    return res.json(result)
+    return result.state === 'adopted' ? res.json(result) : deny()
   } catch {
     return deny()
   }

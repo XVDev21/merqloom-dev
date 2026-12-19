@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { createHmac, createHash, randomBytes } from 'node:crypto'
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
 import { createRequire } from 'node:module'
+import os from 'node:os'
+import nodePath from 'node:path'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { completionProof, completionProofHeader } from './checkout-completion-test-helper.mjs'
@@ -11,7 +15,9 @@ const origin = 'http://127.0.0.1:9000'
 const issuer = 'https://buyer.example.test/'
 const path = '/internal/buyer/session'
 
-test('private buyer binding handles identity, replay, concurrency and recovery', { timeout: 60_000 }, async () => {
+const matrix = process.env.C1_TRANSFER_INTERRUPTION === 'matrix'
+
+test('private buyer binding handles identity, replay, concurrency and recovery', { timeout: 60_000, skip: matrix }, async () => {
   assert.equal(process.env.MERQLOOM_C1_BINDING_PROOF, 'yes')
   assert.equal(process.env.DATABASE_URL, process.env.MERQLOOM_C1_BINDING_DATABASE_URL)
   assert.equal(process.env.MERQLOOM_C1_BINDING_ISSUER, issuer)
@@ -71,86 +77,6 @@ test('private buyer binding handles identity, replay, concurrency and recovery',
       assert.equal(response.status, 404)
       assert.deepEqual((await query('select count(*)::int from guest_transfer_intent'))[0], before)
       console.log('C1_INCOMPATIBLE_PROFILES_REJECTED')
-      return
-    }
-    const interruption = process.env.C1_TRANSFER_INTERRUPTION
-    if (interruption) {
-      assert.equal(process.env.MERQLOOM_C1_CART_TRANSFER_PROOF, 'yes')
-      assert.ok(['hold', 'recover'].includes(interruption))
-      const fixtureId = process.env.C1_TRANSFER_CASE
-      assert.match(fixtureId ?? '', /^[a-f0-9]$/)
-      const intent = fixtureId.repeat(64)
-      const fixedSession = 'd'.repeat(64)
-      const left = 'interrupt-left-' + fixtureId
-      const right = 'interrupt-right-' + fixtureId
-      const transfer = (cart, region, currency, subject = left) => request('/internal/buyer/transfer',
-        make('unused', { sub: subject, purpose: 'transfer', cart, region, currency, session: fixedSession, intent, email: undefined }))
-      let cart
-      let region
-      if (interruption === 'hold') {
-        await resolved(await send(make('unused', { sub: left, email: left + '@example.test' })))
-        await resolved(await send(make('unused', { sub: right, email: right + '@example.test' })))
-        const [keyRow] = await query("select token from api_key where type='publishable' and deleted_at is null and revoked_at is null")
-        const [selectedRegion] = await query("select id,currency_code from region where deleted_at is null")
-        region = selectedRegion
-        const [variant] = await query("select id from product_variant where sku='MQ-DIRECT-TRAY' and deleted_at is null")
-        const response = await fetch(origin+'/store/carts', { method: 'POST',
-          headers: { 'x-publishable-api-key': keyRow.token, 'content-type': 'application/json' },
-          body: JSON.stringify({ region_id: region.id, items: [{ variant_id: variant.id, quantity: 1 }] }) })
-        assert.equal(response.status, 200)
-        cart = (await response.json()).cart.id
-        await query(`create function c1_transfer_pause() returns trigger language plpgsql as $$
-          begin
-            if new.id = repeat('${fixtureId}',64) and old.completed_at is null and new.completed_at is not null then
-              perform pg_advisory_xact_lock(612180002);
-            end if;
-            return new;
-          end $$`)
-        await query(`create trigger c1_transfer_pause before update on guest_transfer_intent
-          for each row execute function c1_transfer_pause()`)
-        const first = transfer(cart, region.id, region.currency_code).catch(() => null)
-        let reached = false
-        for (let attempt = 0; attempt < 80; attempt++) {
-          const [state] = await query(`select c.customer_id=t.customer_id as written, t.completed_at
-            from guest_transfer_intent t join cart c on c.id=t.cart_id where t.id=$1 and t.admitted_at is not null`, [intent])
-          if (state?.written && !state.completed_at) { reached = true; break }
-          await delay(50)
-        }
-        assert.ok(reached)
-        const late = await fetch(origin + '/store/carts/' + cart + '/line-items', {
-          method: 'POST', headers: { 'content-type': 'application/json', 'x-publishable-api-key': keyRow.token },
-          body: JSON.stringify({ variant_id: variant.id, quantity: 1 }),
-        })
-        assert.ok(late.status >= 400)
-        assert.equal((await query('select quantity::int from cart_line_item where cart_id=$1 and deleted_at is null', [cart]))[0].quantity, 1)
-        console.log('C1_LATE_MUTATION_FENCED')
-        await first
-        assert.fail('worker should be interrupted before reply')
-      }
-      const [pending] = await query(`select t.*, c.customer_id as owner from guest_transfer_intent t
-        join cart c on c.id=t.cart_id where t.id=$1`, [intent])
-      assert.ok(pending.admitted_at)
-      assert.equal(pending.completed_at, null)
-      assert.equal(pending.customer_id, pending.owner)
-      const [keyRow] = await query("select token from api_key where type='publishable' and deleted_at is null and revoked_at is null")
-      const blocked = await fetch(origin + '/store/carts/' + pending.cart_id + '/complete', {
-        method: 'POST', body: '{}', headers: {
-          'content-type': 'application/json', 'x-publishable-api-key': keyRow.token,
-          [completionProofHeader]: completionProof(process.env.MERQLOOM_CHECKOUT_SECRET, pending.cart_id, keyRow.token),
-        },
-      })
-      assert.equal(blocked.status, 404)
-      assert.equal((await query('select count(*)::int from order_cart where cart_id=$1', [pending.cart_id]))[0].count, 0)
-      await query('drop trigger c1_transfer_pause on guest_transfer_intent')
-      await query('drop function c1_transfer_pause()')
-      assert.equal((await transfer(pending.cart_id, pending.region_id, pending.currency, right)).status, 404)
-      const recovered = await transfer(pending.cart_id, pending.region_id, pending.currency)
-      assert.equal(recovered.status, 200)
-      assert.deepEqual(await recovered.json(), { state: 'adopted', requiresReview: true })
-      const [saved] = await query('select customer_id,completed_at from guest_transfer_intent where id=$1', [intent])
-      assert.equal(saved.customer_id, pending.owner)
-      assert.ok(saved.completed_at)
-      console.log('C1_WORKER_INTERRUPTION_RECOVERED')
       return
     }
     const before = await counts()
@@ -306,4 +232,381 @@ test('private buyer binding handles identity, replay, concurrency and recovery',
     }
     assert.equal((await query('select count(*)::int from "order"'))[0].count, 0)
   } finally { await db.end() }
+})
+
+// Preloaded into the proof server only: records released events and confirms the active lock provider.
+const serverProbe = `
+const fs = require('node:fs')
+const { createRequire } = require('node:module')
+const app = createRequire(process.cwd() + '/package.json')
+const from = (entry, name, file) => {
+  const inner = createRequire(app.resolve(entry)).resolve(name)
+  const loaded = require(require('node:path').join(require('node:path').dirname(inner), file))
+  return loaded.default || Object.values(loaded)[0]
+}
+const log = line => fs.appendFileSync(process.env.C1_PROBE_LOG, line + '\\n')
+const Bus = from('@medusajs/medusa/event-bus-local', '@medusajs/event-bus-local', 'services/event-bus-local.js')
+const release = Bus.prototype.releaseGroupedEvents
+Bus.prototype.releaseGroupedEvents = async function (group) {
+  for (const event of this.groupedEventsMap_.get(group) || []) log(event.name + ' ' + event.data?.id)
+  return release.call(this, group)
+}
+const Lock = from('@medusajs/medusa/locking', '@medusajs/locking', 'providers/in-memory.js')
+const acquire = Lock.prototype.acquire
+Lock.prototype.acquire = async function (...input) {
+  log('lock in-memory')
+  return acquire.apply(this, input)
+}
+`
+
+// Each hold is a BEFORE UPDATE trigger that waits on an advisory lock owned by the test.
+const holds = {
+  claim: ['guest_transfer_intent', cart => `new.cart_id = '${cart}' and old.admitted_at is null and new.admitted_at is not null`],
+  admit: ['cart', cart => `new.id = '${cart}' and new.customer_id is distinct from old.customer_id`],
+  owner: ['cart_line_item', cart => `new.cart_id = '${cart}'`],
+  refreshed: ['guest_transfer_intent', cart => `new.cart_id = '${cart}' and old.refreshed_at is null and new.refreshed_at is not null`],
+  finalize: ['guest_transfer_intent', cart => `new.cart_id = '${cart}' and old.completed_at is null and new.completed_at is not null`],
+}
+const barrier = 612190001
+
+test('transfer survives interruption, revocation and refresh failure', { timeout: 420_000, skip: !matrix }, async t => {
+  assert.equal(process.env.MERQLOOM_C1_CART_TRANSFER_PROOF, 'yes')
+  assert.equal(process.env.DATABASE_URL, process.env.MERQLOOM_C1_BINDING_DATABASE_URL)
+  const db = new Client({ connectionString: process.env.DATABASE_URL })
+  const locker = new Client({ connectionString: process.env.DATABASE_URL })
+  await db.connect()
+  await locker.connect()
+  const query = async (sql, fields) => (await db.query(sql, fields)).rows
+  const [database] = await query("select current_database() as name, current_setting('merqloom.c1_buyer_binding',true) as proof")
+  assert.match(database.name, /^c1_buyer_binding_(fresh|upgrade)$/)
+  assert.equal(database.proof, 'enabled')
+
+  const work = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'c1-matrix-'))
+  const probeFile = nodePath.join(work, 'probe.cjs')
+  const probeLog = nodePath.join(work, 'probe.log')
+  fs.writeFileSync(probeFile, serverProbe)
+  fs.writeFileSync(probeLog, '')
+  const probed = () => fs.readFileSync(probeLog, 'utf8').split('\n')
+  const events = cart => probed().filter(line => line === 'cart.customer_transferred ' + cart).length
+
+  let server
+  const healthy = () => fetch(origin + '/health').then(response => response.ok, () => false)
+  const stop = async () => {
+    if (!server) return
+    const exited = new Promise(resolve => server.once('exit', resolve))
+    if (server.exitCode === null && server.signalCode === null) { server.kill('SIGKILL'); await exited }
+    server = undefined
+  }
+  const start = async () => {
+    await stop()
+    assert.equal(await healthy(), false, 'no other backend may serve the proof port')
+    server = spawn(process.execPath, ['--require', probeFile, 'node_modules/@medusajs/cli/cli.js', 'start', '--host', '127.0.0.1', '--port', '9000'], {
+      cwd: nodePath.resolve('apps/backend'), env: { ...process.env, C1_PROBE_LOG: probeLog }, stdio: 'ignore',
+    })
+    for (let attempt = 0; attempt < 600; attempt++) {
+      if (await healthy()) return
+      assert.equal(server.exitCode, null, 'backend exited during start')
+      await delay(100)
+    }
+    assert.fail('backend did not become ready')
+  }
+
+  const key = Buffer.from(process.env.MERQLOOM_C1_BINDING_SECRET, 'hex')
+  const ref = () => randomBytes(32).toString('hex')
+  const seed = randomBytes(6).toString('hex')
+  const sign = claims => {
+    const payload = 'v1.' + Buffer.from(JSON.stringify({ iss: issuer, aud: 'merqloom:buyer', nonce: ref(),
+      exp: Math.floor(Date.now() / 1000) + 55, ...claims })).toString('base64url')
+    return 'Merqloom-Buyer ' + payload + '.' + createHmac('sha256', key).update(payload).digest('hex')
+  }
+  const post = (route, headers, body) => fetch(origin + route, { method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(40_000) })
+
+  const [store] = await query('select id,default_sales_channel_id from store where deleted_at is null')
+  const [region] = await query('select id,currency_code from region where deleted_at is null')
+  const [publishable] = await query("select token from api_key where type='publishable' and deleted_at is null and revoked_at is null")
+  const [variant] = await query("select id from product_variant where sku='MQ-DIRECT-TRAY' and deleted_at is null")
+  const [price] = await query(`select p.id, p.amount, p.raw_amount from price p
+    join product_variant_price_set s on s.price_set_id=p.price_set_id
+    where s.variant_id=$1 and p.currency_code=$2 and p.deleted_at is null`, [variant.id, region.currency_code])
+  const moved = Number(price.amount) + 25
+  const setPrice = (amount, raw) => query('update price set amount=$1, raw_amount=$2 where id=$3', [amount, raw, price.id])
+  const movePrice = amount => setPrice(amount, { value: String(amount), precision: 20 })
+
+  await query('create table if not exists c1_owner_audit (cart_id text, customer_id text)')
+  await query(`create or replace function c1_owner_audit() returns trigger language plpgsql as $$
+    begin insert into c1_owner_audit values (new.id, new.customer_id); return new; end $$`)
+  await query('drop trigger if exists c1_owner_audit on cart')
+  await query(`create trigger c1_owner_audit after update on cart for each row
+    when (new.customer_id is distinct from old.customer_id) execute function c1_owner_audit()`)
+
+  const hold = async (point, cart) => {
+    const [table, condition] = holds[point]
+    await locker.query('select pg_advisory_lock($1)', [barrier])
+    await query(`create or replace function c1_hold() returns trigger language plpgsql as $$
+      begin if ${condition(cart)} then perform pg_advisory_xact_lock(${barrier}); end if; return new; end $$`)
+    await query(`create trigger c1_hold before update on ${table} for each row execute function c1_hold()`)
+    return table
+  }
+  const blocked = async () => (await query(`select pid from pg_stat_activity
+    where datname=current_database() and wait_event_type='Lock' and wait_event='advisory'`)).map(row => row.pid)
+  const reached = async () => {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      if ((await blocked()).length) return
+      await delay(50)
+    }
+    assert.fail('hold was not reached')
+  }
+  const unhold = async () => {
+    await locker.query('select pg_advisory_unlock_all()')
+    for (const table of ['guest_transfer_intent', 'cart', 'cart_line_item']) {
+      await query(`drop trigger if exists c1_hold on ${table}`)
+      await query(`drop trigger if exists c1_fail on ${table}`)
+    }
+  }
+  // Kill the worker while the barrier is held, then end its statement so nothing commits afterwards.
+  const interrupt = async () => {
+    await stop()
+    for (const pid of await blocked()) await query('select pg_terminate_backend($1)', [pid])
+    for (let attempt = 0; attempt < 100 && (await blocked()).length; attempt++) await delay(50)
+    await unhold()
+  }
+  const failRefresh = async cart => {
+    await query(`create or replace function c1_fail() returns trigger language plpgsql as $$
+      begin if new.cart_id = '${cart}' then raise exception 'synthetic refresh failure'; end if; return new; end $$`)
+    await query('create trigger c1_fail before update on cart_line_item for each row execute function c1_fail()')
+  }
+
+  let number = 0
+  const prepare = async () => {
+    await movePrice(Number(price.amount))
+    const buyers = []
+    for (const side of ['left', 'right']) {
+      const sub = seed + '|' + side + ++number
+      const response = await post('/internal/buyer/session', { authorization: sign({ sub, purpose: 'resolve',
+        store: store.id, channel: store.default_sales_channel_id, session: ref(), email: sub.replace('|', '-') + '@example.test' }) }, {})
+      assert.equal(response.status, 200)
+      buyers.push({ sub, id: (await response.json()).customerId })
+    }
+    const response = await post('/store/carts', { 'x-publishable-api-key': publishable.token },
+      { region_id: region.id, items: [{ variant_id: variant.id, quantity: 2 }] })
+    assert.equal(response.status, 200)
+    const cart = (await response.json()).cart.id
+    await movePrice(moved)
+    const session = ref()
+    const intent = ref()
+    const context = { cart, buyer: buyers[0], other: buyers[1], session, intent }
+    context.transfer = (changes = {}) => post('/internal/buyer/transfer', { authorization: sign({
+      sub: buyers[0].sub, purpose: 'transfer', store: store.id, channel: store.default_sales_channel_id, session, intent,
+      cart, region: region.id, currency: region.currency_code, ...changes }) }, {})
+    context.lineIds = await lineIds(cart)
+    return context
+  }
+  const lineIds = async cart => (await query('select id from cart_line_item where cart_id=$1 and deleted_at is null order by id', [cart])).map(row => row.id)
+  const state = async context => {
+    const [intent] = await query('select * from guest_transfer_intent where cart_id=$1', [context.cart])
+    const [cart] = await query('select customer_id from cart where id=$1', [context.cart])
+    const lines = await query('select quantity::int as quantity, unit_price::float as price from cart_line_item where cart_id=$1 and deleted_at is null', [context.cart])
+    const [writes] = await query('select count(*)::int from c1_owner_audit where cart_id=$1 and customer_id=$2', [context.cart, context.buyer.id])
+    return { intent, owner: cart.customer_id, owned: cart.customer_id === context.buyer.id, lines, writes: writes.count }
+  }
+  const adopted = async response => {
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), { state: 'adopted', requiresReview: true })
+  }
+  const denied = async response => {
+    assert.equal(response.status, 404)
+    assert.deepEqual(await response.json(), { code: 'BUYER_TRANSFER_UNAVAILABLE' })
+  }
+  const unresolved = async (context, reason) => {
+    const { intent } = await state(context)
+    assert.equal(intent.unresolved_reason, reason)
+    assert.ok(intent.unresolved_at)
+    assert.equal(intent.completed_at, null)
+  }
+  const revoke = context => query('update buyer_binding set revoked_at=now() where customer_id=$1', [context.buyer.id])
+
+  // Cart edits, completion, the other buyer and another browser stay shut out, without touching the intent.
+  const fenced = async context => {
+    const before = await state(context)
+    const headers = { 'x-publishable-api-key': publishable.token }
+    const late = await post('/store/carts/' + context.cart + '/line-items', headers, { variant_id: variant.id, quantity: 1 })
+    assert.ok(late.status >= 400 && late.status < 500)
+    const complete = await post('/store/carts/' + context.cart + '/complete', { ...headers,
+      [completionProofHeader]: completionProof(process.env.MERQLOOM_CHECKOUT_SECRET, context.cart, publishable.token) }, {})
+    assert.equal(complete.status, 404)
+    assert.equal((await query('select count(*)::int from order_cart where cart_id=$1', [context.cart]))[0].count, 0)
+    await denied(await context.transfer({ sub: context.other.sub }))
+    await denied(await context.transfer({ session: ref() }))
+    assert.deepEqual(await state(context), before)
+  }
+  const refreshedTerms = current => assert.deepEqual(current.lines, [{ quantity: 2, price: moved }])
+
+  const scenario = (name, run) => t.test(name, async () => {
+    try {
+      await start()
+      await run(await prepare())
+    } finally {
+      await stop()
+      await unhold()
+      await movePrice(Number(price.amount)).catch(() => {})
+      await setPrice(price.amount, price.raw_amount)
+    }
+  })
+
+  // Starts a transfer and freezes it at the point.
+  const freeze = async (context, point) => {
+    await hold(point, context.cart)
+    context.reply = context.transfer().catch(() => null)
+    await reached()
+  }
+  const crashAt = async (context, point) => {
+    await freeze(context, point)
+    await interrupt()
+    await context.reply
+    await start()
+  }
+
+  const expected = {
+    claim: { before: { admitted: false, owned: false, refreshed: false } },
+    admit: { before: { admitted: true, owned: false, refreshed: false }, reason: 'owner-unconfirmed' },
+    owner: { before: { admitted: true, owned: true, refreshed: false } },
+    refreshed: { before: { admitted: true, owned: true, refreshed: false } },
+    finalize: { before: { admitted: true, owned: true, refreshed: true } },
+  }
+  try {
+    for (const [point, outcome] of Object.entries(expected)) {
+      await scenario('worker killed at ' + point, async context => {
+        await crashAt(context, point)
+        const stopped = await state(context)
+        assert.deepEqual({ admitted: Boolean(stopped.intent.admitted_at), owned: stopped.owned,
+          refreshed: Boolean(stopped.intent.refreshed_at) }, outcome.before)
+        assert.equal(stopped.intent.completed_at, null)
+        await fenced(context)
+        if (outcome.reason) {
+          await denied(await context.transfer())
+          await unresolved(context, outcome.reason)
+          await denied(await context.transfer())
+          assert.equal((await state(context)).writes, 0)
+        } else {
+          await adopted(await context.transfer())
+          const done = await state(context)
+          refreshedTerms(done)
+          assert.ok(done.intent.completed_at && done.intent.refreshed_at && done.intent.terms_digest)
+          assert.equal(done.owned, true)
+          assert.equal(done.writes, 1)
+          if (point === 'claim') assert.notEqual(done.intent.execution_digest, stopped.intent.execution_digest)
+          await adopted(await context.transfer())
+          assert.deepEqual(await state(context), done)
+        }
+        assert.deepEqual(await lineIds(context.cart), context.lineIds)
+        await delay(200)
+        // A killed worker never released its grouped event, and recovery does not invent one.
+        assert.equal(events(context.cart), point === 'claim' ? 1 : 0)
+        await fenced(context)
+      })
+    }
+
+    await scenario('lost response after completion replays without effects', async context => {
+      await adopted(await context.transfer())
+      await delay(200)
+      const done = await state(context)
+      assert.equal(events(context.cart), 1)
+      await start()
+      await adopted(await context.transfer())
+      await delay(200)
+      assert.deepEqual(await state(context), done)
+      assert.equal(events(context.cart), 1)
+      await fenced(context)
+      await revoke(context)
+      await denied(await context.transfer())
+      assert.deepEqual(await state(context), done)
+    })
+
+    for (const point of ['claim', 'admit', 'owner', 'refreshed']) {
+      await scenario('buyer revoked while the live worker is held at ' + point, async context => {
+        await freeze(context, point)
+        await revoke(context)
+        await unhold()
+        await denied(await context.reply)
+        await unresolved(context, 'revoked')
+        const stopped = await state(context)
+        assert.ok(stopped.writes <= 1)
+        await start()
+        await denied(await context.transfer())
+        assert.deepEqual(await state(context), stopped)
+      })
+    }
+
+    await scenario('revocation during finalization is ordered after it', async context => {
+      await freeze(context, 'finalize')
+      await locker.query("set lock_timeout='500ms'")
+      await assert.rejects(locker.query('update buyer_binding set revoked_at=now() where customer_id=$1', [context.buyer.id]))
+      await locker.query('set lock_timeout=0')
+      await unhold()
+      await adopted(await context.reply)
+      await revoke(context)
+      await denied(await context.transfer())
+    })
+
+    for (const point of ['claim', 'admit', 'owner', 'refreshed', 'finalize']) {
+      await scenario('buyer revoked after the worker dies at ' + point, async context => {
+        await crashAt(context, point)
+        const stopped = await state(context)
+        await revoke(context)
+        await denied(await context.transfer())
+        await unresolved(context, 'revoked')
+        const after = await state(context)
+        assert.deepEqual([after.owner, after.lines, after.writes], [stopped.owner, stopped.lines, stopped.writes])
+        await denied(await context.transfer())
+        assert.deepEqual(await state(context), after)
+      })
+    }
+
+    await scenario('refresh failure during transfer is compensated and unresolved', async context => {
+      await failRefresh(context.cart)
+      await denied(await context.transfer())
+      await unhold()
+      await unresolved(context, 'native-transfer-failed')
+      const stopped = await state(context)
+      assert.equal(stopped.owned, false, 'the native workflow reverts its own owner write')
+      assert.equal(events(context.cart), 0)
+      await start()
+      await denied(await context.transfer())
+      assert.deepEqual(await state(context), stopped)
+      await fenced(context)
+    })
+
+    await scenario('refresh failure during recovery stays owned and unresolved', async context => {
+      await crashAt(context, 'owner')
+      await failRefresh(context.cart)
+      await denied(await context.transfer())
+      await unhold()
+      await unresolved(context, 'refresh-failed')
+      const stopped = await state(context)
+      assert.equal(stopped.owned, true)
+      await denied(await context.transfer())
+      assert.deepEqual(await state(context), stopped)
+      await fenced(context)
+    })
+
+    await scenario('terms that moved after the refresh evidence are not published', async context => {
+      await crashAt(context, 'finalize')
+      await movePrice(moved + 25)
+      await denied(await context.transfer())
+      await unresolved(context, 'terms-mismatch')
+    })
+
+    assert.ok(probed().includes('lock in-memory'), 'the in-memory lock provider served the proof')
+  } finally {
+    await stop()
+    await unhold()
+    await query('drop trigger if exists c1_owner_audit on cart')
+    await query('drop function if exists c1_owner_audit()')
+    await query('drop table if exists c1_owner_audit')
+    await query('drop function if exists c1_hold()')
+    await query('drop function if exists c1_fail()')
+    await locker.end()
+    await db.end()
+  }
 })
