@@ -1,0 +1,2 @@
+.actions { display:flex; flex-wrap:wrap; gap:.7rem; margin-top:1.3rem; }
+@media(max-width:480px) { .actions { display:grid; } }

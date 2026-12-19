@@ -6,6 +6,7 @@ import { isStoreCurrency, money } from '../cart-native'
 import { CartThumbnail } from '../product-image'
 import view from '../transaction.module.css'
 import styles from './account.module.css'
+import EntryPanel, { entryView } from './entry-panel'
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title:'Buyer account | Merqloom Store', robots:{index:false, follow:false} }
@@ -43,38 +44,23 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
   const session = auth && await auth.getSession()
   const connections = socialConnections()
   const {error} = await searchParams
-  return <section className={view.journey}>
-    <Link href="/store/cart" className={view.returnLink}>← Back to cart</Link>
-    <div className={styles.panel}>
-      <div className={styles.intro}>
-        <p>Buyer account</p>
-        <h1>{session ? 'Your cart summary' : 'Continue with your account'}</h1>
-        {session ? <p>Signed in{session.user.email ? ' as '+session.user.email : ''}. Your items are saved in this browser.</p>
-          : <p>Sign in or create an account to review the items in your cart.</p>}
-      </div>
-      <div className={styles.body}>
-        {session ? <>
-          <h2>Items in this cart</h2><CartSummary/>
-          <p>Review only. No order or payment has been submitted.</p>
-          <Link className={view.action} href="/store/cart">Edit cart</Link>
-          <a className={styles.secondary} href={buyerRoutes.logout}>Sign out</a>
-        </> : <>
-          <h2>Sign in or sign up</h2>
-          {(error === 'auth' || !auth) && <p role="status">{auth
-            ? 'Sign-in could not be completed. Try again or return to your cart.'
-            : 'Account sign-in is temporarily unavailable. Your cart stays in this browser.'}</p>}
-          {auth ? <div className={styles.actions}>
-            <a className={view.action} href={buyerRoutes.login}>Sign in</a>
-            <a className={styles.secondary} href={buyerRoutes.login+'?mode=signup'}>Create an account</a>
-          </div> : <div className={styles.actions}><button disabled>Sign in</button><button disabled>Create an account</button></div>}
-          <div className={styles.social}>{(['google','apple'] as const).map(provider => {
-            const label = 'Continue with ' + (provider === 'google' ? 'Google' : 'Apple')
-            return auth && connections[provider]
-              ? <a key={provider} href={buyerRoutes.login+'?provider='+provider}>{label}</a>
-              : <button disabled key={provider}>{label} <small>Unavailable</small></button>
-          })}</div>
-        </>}
-      </div>
-    </div>
-  </section>
+  if (session) return <EntryPanel view={entryView('ready')} email={session.user.email}>
+    <CartSummary/>
+    <p>Review only. No order or payment has been submitted.</p>
+    <Link className={view.action} href="/store/cart">Edit cart</Link>
+    <a className={styles.secondary} href={buyerRoutes.logout}>Sign out</a>
+  </EntryPanel>
+  return <EntryPanel view={entryView(auth ? 'signed-out' : 'unavailable')}
+    notice={auth && error === 'auth' ? 'Sign-in could not be completed. Try again or return to your cart.' : undefined}>
+    {auth ? <div className={styles.actions}>
+      <a className={view.action} href={buyerRoutes.login}>Sign in</a>
+      <a className={styles.secondary} href={buyerRoutes.login+'?mode=signup'}>Create an account</a>
+    </div> : <div className={styles.actions}><button disabled>Sign in</button><button disabled>Create an account</button></div>}
+    <div className={styles.social}>{(['google','apple'] as const).map(provider => {
+      const label = 'Continue with ' + (provider === 'google' ? 'Google' : 'Apple')
+      return auth && connections[provider]
+        ? <a key={provider} href={buyerRoutes.login+'?provider='+provider}>{label}</a>
+        : <button disabled key={provider}>{label} <small>Unavailable</small></button>
+    })}</div>
+  </EntryPanel>
 }
