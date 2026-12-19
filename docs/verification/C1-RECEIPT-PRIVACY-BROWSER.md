@@ -1,0 +1,58 @@
+# C1-P1-T · receipt privacy browser journeys
+
+Disposable synthetic data only. No live provider, no published port, both Docker networks internal.
+
+## Setup
+
+The stack is the one in [C1-S2C.md](C1-S2C.md), with these differences:
+
+- Backend: binding proof on, **cart transfer proof off** (the transfer guard blocks direct completion).
+- Storefront: the S2c variables, `APP_BASE_URL=http://127.0.0.1:8000`, `MEDUSA_BACKEND_URL=http://127.0.0.1:9100`, with
+  `node scripts/c1-buyer-ownership.test.mjs hold http://backend:9000` beside it.
+- The browser runs in its own container sharing the storefront's network namespace (Chromium plus
+  `@playwright/cli` 0.1.24), so the storefront stays on loopback and nothing is published.
+- Synthetic stock is raised to 500; the seeded quantity runs out after six test orders.
+
+`scripts/c1-receipt-privacy-browser.js`, one case per run. Between `expiry-arm` and `expiry-probe`:
+`node scripts/c1-buyer-ownership.test.mjs fixture expire`. `fixture records` (needs `FIXTURE_DB`) prints surviving
+records and native order counts without identities or contents.
+
+## Results, 19 December 2026
+
+Base `8e55079f4e8ffe4835873f4850d9e72274a4db9e`. Candidate `3516866cae923759ffdd126b74ca01b7df8574c7`
+(PR #72), from `git archive` with only the three reserved test files overlaid.
+
+| Case | Base | Candidate |
+|---|---|---|
+| Never-signed-in guest recovers, including through the logout route | pass | pass |
+| Signed-in buyer who stays signed in recovers | pass | pass |
+| Logout during an uncertain order | **5 leaks** | pass |
+| Expiry during an uncertain order | **8 leaks** | **2 leaks** (below) |
+| Logout while completion is in flight | **6 leaks** | pass |
+
+Base leaks: anonymous and replayed cookies saw the pending status on the cart and the items on checkout; a forged
+completion post from a replayed jar produced a receipt; after late completion the departing tab and a later anonymous
+visitor saw the confirmation. Orders were never duplicated, and records survived on the candidate.
+
+The first version of the in-flight case awaited the click and therefore logged out after completion. Its single leak was
+a false positive and is not counted. The case now proves the completion was held.
+
+## Findings on the candidate
+
+1. **Expiry case, 2 hits: buyer A's email on `/store/account`.** No order data. The fixture expires only the server link
+   while the SDK cookie stays valid; if another store page is visited first the link is dropped and the account page
+   then shows the still-signed-in identity. In real use both end one hour after sign-in, so this state should not arise.
+   A supplementary run that removes the account cookie together with the link had no leaks. The committed case is
+   unchanged and stays red on this point until the reviewer decides.
+2. **After expiry the buyer cannot add to the cart.** The cart shows "Cart unavailable", and both add attempts returned
+   `?error=expired`, until "Start a new cart". On base the same journey starts an empty cart. The `expired` phase of
+   `c1-buyer-ownership-browser.js` fails on this (waits for "Your cart is empty").
+
+The other ownership phases pass on the candidate, including both handover variants. The `handover` phases no longer
+expect the signed-out buyer's cookie to survive or to recover the order.
+
+## Limits
+
+No expiry while a completion is in flight; no real SDK expiry (the server link is edited); no screen reader, no-JS or
+width pass for these cases; hosted CI does not run these specs. The privacy cases stop probing an order once a page
+has discarded it, so later probes in the same run can pass trivially.
