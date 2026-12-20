@@ -36,7 +36,8 @@ This is the producer.
   - **Inventory:** managed, with no backorder.
   - **Location:** an active location linked to the channel, checked independently of inventory levels.
   - **Availability:** one linked location covers every component for one unit after reservations, never pooled across locations.
-  - **Shipping:** configuration only, by the contract's precedence.
+  - **Shipping:** configuration only, by the contract's precedence. An option qualifies only if it is flat, has a PH country zone, and carries exactly one `eq` rule each for `enabled_in_store` true and `is_return` false, with no other condition. Only a qualifying option is judged on currency (USD present gives done, absent gives SHIPPING_PRICE_NOT_USD, conditional only gives unknown). Flag rules are evaluated with their operator (`eq`, `ne`, `in`, `nin`) against the store context: a certain failure excludes the option as disabled or return, and any other operator or extra condition is unknown. Price links are indexed per option, and each option is classified once.
+  - **Kit completeness:** an active variant-inventory link to a missing or deleted inventory item, or an invalid `required_quantity`, returns 503. A required component is never silently dropped.
 - **Candidates.** They are narrowed predicate by predicate, and the predicate that removes the last candidate is reported. One variant's price is never combined with another's inventory.
 - **Consistency.** The contract's consistency rules are enforced before responding. A contradiction becomes 503.
 
@@ -54,7 +55,20 @@ This is the only change to that file, for setup only.
 
 ## Verification
 
-All verification ran at HEAD `3025e74`, using one run of `node scripts/c2-setup-runner.mjs`.
+The first proof ran at `3025e74`. After Astra's and Sonnet's review of #86, the final proof ran at `2c74313`, with a red run before it at `def0394`, which has the new tests and the old producer. Each is one run of `node scripts/c2-setup-runner.mjs`. The results below are from the final run.
+
+### Review fixes, red then green
+
+| Regression scenario | Red at `def0394` (old producer) | Green at `2c74313` |
+| --- | --- | --- |
+| A PH province-only flat option without USD is unverified, not "missing USD" | fail: SHIPPING_PRICE_NOT_USD | pass |
+| A subnational option outranks a qualifying option without USD | fail: SHIPPING_PRICE_NOT_USD | pass |
+| Disabled and return options are excluded whatever the operator (`ne`, `in`, `nin`) | fail: SHIPPING_UNVERIFIED | pass |
+| An active kit link to a deleted inventory item is 503, never a pass | fail: assigned view returned | pass |
+| Extra or non-explicit option conditions cannot be verified | pass (already held) | pass |
+| A positive option outranks unverifiable and non-USD options | pass (already held) | pass |
+
+In the red run every earlier subtest still passed (30 pass, 5 fail counting the parent test, 1 skipped).
 
 ### How the runner works
 
@@ -74,10 +88,10 @@ The first launch refused with `EEXIST` on the lock because a peer still held it.
 | Backend lint, typecheck, build | Lint: 0 errors. Its 5 warnings are in existing fixture scripts `mq203a-routing-fixture.ts`, `ux003-catalog-test.ts` and `ux003-demo-catalog.ts`, none changed here. Typecheck and build passed. |
 | Proof flag unset | 2/2. GET and HEAD, with and without a token, give an empty 404 with `private, no-store`. Activation is unaffected (401). The target-refusal test also passes. |
 | Flag set, database marker absent, `PGOPTIONS` claiming the marker | 2/2. Still an empty 404: the session spoof is not accepted. |
-| Marker set by the runner, flag set | 29 pass, 0 fail, 1 skipped (the closed probe, by design). The 27 subtests are listed below. |
+| Marker set by the runner, flag set | 35 pass, 0 fail, 1 skipped (the closed probe, by design). The 33 subtests are the 27 below plus the 6 review regressions above. |
 | Cleanup | `Disposable worker termination and cleanup verified.` Lock removed; 0 `c2` containers afterwards. |
 
-### The 27 subtests
+### The original 27 subtests
 
 All passed.
 
@@ -139,7 +153,8 @@ Each assigned body is compared with the live activation revision substituted; th
   - The revocation race revokes the activation row with SQL, because the native CLI's own boot would wait on the held table. The native CLI revoke is proven separately, without the lock.
   - All of these touch only the disposable database.
 - **Shipping is configuration only.** Coverage cannot be proven without a cart. Pickup fulfillment sets are not treated as delivery.
-- **Calculated price.** The native calculated price is read through the pricing module's own connection, outside the read-only snapshot. Assignment and revision are rechecked after all reads; there is no cross-module transactional claim.
+- **Incomplete kit simulated with SQL.** The kit regression soft-deletes an inventory item with SQL while its link stays active. I did not establish whether native Admin deletion can produce that state.
+- **Calculated price.** The native calculated price is read through the pricing module's own connection, outside the read-only snapshot. Assignment and revision are rechecked after all reads; there is no cross-module transactional claim. That call also runs while the read transaction holds a pooled connection, so heavy concurrency could exhaust the pool (Sonnet's review note). This is acceptable at proof scope and would need moving outside the transaction before wider use.
 - **No red run on the base.** The base has no setup route, so the suite was not run there. The negatives above are the regression evidence, and Sonnet's decoder (#85) is reviewed separately.
 - **Run count and CI.** One run. Hosted CI does not run this suite. There is no browser or Next integration here; Astra's C2-I owns that.
 
