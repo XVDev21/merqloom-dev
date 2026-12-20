@@ -26,6 +26,7 @@ function harness(t, setup, activation = shop, enabled = true) {
     assert.equal(options.cache,'no-store')
     assert.equal(options.redirect,'error')
     assert.equal(options.headers.authorization,'Bearer synthetic')
+    if (url.pathname.endsWith('/setup') && setup === null) throw new TypeError('offline')
     return url.pathname.endsWith('/activation') ? Response.json(activation) : setup
   })
   const prior = process.env
@@ -61,7 +62,7 @@ for(const [label,response] of Object.entries({
   missing:new Response(null,{status:404}), transient:new Response(null,{status:503}),
   contradictory:Response.json({...empty,steps:empty.steps.map(s=>s.id==='identity'?{...s,state:'done',reason:null}:s)}),
 })) test('retry without a checklist on '+label,async t=>{
-  await assert.rejects(harness(t,response).readActivation(),/Setup unavailable/)
+  assert.deepEqual(await harness(t,response).readActivation(),{status:'setup-failed'})
 })
 
 test('activation cannot supply its own checklist when disabled',async t=>{
@@ -81,4 +82,13 @@ test('editing still honors revoked activation',async t=>{
   const {readActivation,calls}=harness(t,Response.json(empty),actor)
   assert.deepEqual(await readActivation('edit'),actor)
   assert.deepEqual(calls,['/merchant/applicant/activation'])
+})
+
+test('unreadable setup body discards saved name and assignment details',async t=>{
+  const {readActivation}=harness(t,new Response('invalid JSON'),{...shop,name:'Private shop'})
+  assert.deepEqual(await readActivation(),{status:'setup-failed'})
+})
+test('transport failure after assignment preserves only the recovery state',async t=>{
+  const {readActivation}=harness(t,null)
+  assert.deepEqual(await readActivation(),{status:'setup-failed'})
 })

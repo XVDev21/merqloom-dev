@@ -33,9 +33,11 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
   const showWorkspace = hasOverview && !editing
   const admin = showWorkspace ? adminOrigin() : null
   const signedIn = activation && 'email' in activation
+  const setupFailed = activation?.status === 'setup-failed'
+  const showRail = signedIn || setupFailed || activation === undefined
 
   return <div className={styles.activation}>
-    {signedIn && <aside className={styles.rail} aria-label="Merchant workspace">
+    {showRail && <aside className={styles.rail} aria-label="Merchant workspace">
       <p className={styles.railLabel}>Workspace</p>
       {hasOverview && editing
         ? <Link className={styles.railItem} href="/onboarding" prefetch={false}>Overview</Link>
@@ -45,10 +47,11 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
     <section className={styles.panel} aria-labelledby="activation-title">
       <p className={styles.eyebrow}>{showWorkspace ? 'Merchant workspace' : shop ? 'Shop setup' : 'Store assignment'}</p>
       {query.error === 'logout' && <p role="alert">Sign-out could not be completed. Try again.</p>}
-      {activation === undefined ? <>
+      {activation === undefined || setupFailed ? <>
         <h1 id="activation-title">Setup is temporarily unavailable.</h1>
         <p>Check again to resume your progress.</p>
         <Refresh>Try again</Refresh>
+        {setupFailed && <Link href="/onboarding?edit=1" prefetch={false}>Edit shop name</Link>}
       </> : activation.status === 'expired' ? <>
         <h1 id="activation-title">Your session expired.</h1>
         <p>Sign in again to pick up where you left off.</p>
