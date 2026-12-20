@@ -21,14 +21,16 @@ Before any connection:
 - `MERQLOOM_C1_BINDING_PROOF` and `MERQLOOM_C1_CART_TRANSFER_PROOF` must both be `yes`.
 - `DATABASE_URL` must equal `MERQLOOM_C1_BINDING_DATABASE_URL`, using the `postgres:` scheme.
 - The database name must be `c1_buyer_binding_fresh` or `c1_buyer_binding_upgrade`.
-- The host must be a single-label internal service alias. Loopback, IP addresses, domain names and `?host=` overrides are refused.
+- No `PG*` environment variable may be set, because libpq-style variables such as `PGOPTIONS` or `PGHOST` act behind the URL.
+- The URL query must be exactly `?sslmode=disable`, or empty. Any other, extra or duplicate option is refused, including `options=`, `host=` and limit overrides. Fragments and percent-encoded database names are refused. The URL must name a user and a port.
+- The host must be a single-label internal service alias. Loopback, IP addresses and domain names are refused.
 - A proof store id must be given to scope the audit.
 - The `pg` driver is loaded only after all of these pass.
 
 After connecting, and before any domain read:
 - It opens a `repeatable read read only` transaction.
 - `current_database()` must equal the validated name.
-- `merqloom.c1_buyer_binding` must be `enabled`.
+- `merqloom.c1_buyer_binding = enabled` must be stored on the database itself: a `pg_db_role_setting` row for this database with `setrole = 0`. `current_setting()` alone is not enough, because a client can set the same value for its session (Sonnet's cross-review reproduced that).
 - `transaction_read_only` must be `on`.
 
 Bounds: connection 5 s, statement 5 s, lock 1 s, idle-in-transaction 10 s. Everything runs as five aggregate queries, then the transaction is rolled back.
@@ -48,12 +50,13 @@ The audit scopes to intents of the proof store that are not soft-deleted. Intent
 | `intents` | total, unresolved, completed, admitted_open, claimed_open, open_expired, completed_and_unresolved |
 | `unresolvedByReason` | revoked, native-transfer-failed, refresh-failed, owner-unconfirmed, owner-unadmitted, owner-conflict, cart-changed, terms-mismatch, other |
 | `completedNativeOwner` | matches_bound_customer, cart_missing, owner_none, owner_guest_account_original_unknown, owner_other_registered, owner_customer_unknown |
-| `binding.completed` / `binding.open` | live_matching, missing, revoked, owner_changed |
+| `binding.completed` / `binding.open` | live_matching (same store, same customer, not revoked), missing, revoked, owner_changed, store_mismatch |
 
-`needsAttention` is the sum of these:
+`attentionSignals` is the sum of the following. It is a count of signals, not of intents, because one intent can appear in more than one bucket:
 - unresolved intents
 - every unexpected completed owner
 - missing, revoked or changed bindings on completed intents
+- bindings from another store, on completed or open intents
 - expired open claims
 - completed-and-unresolved rows
 
