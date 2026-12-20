@@ -37,12 +37,14 @@ async page => {
     await surface.waitForURL('**/onboarding')
   }
   const open = async (surface, path = '/onboarding') => { await surface.goto(base + path); await surface.locator('main h1').waitFor() }
-  // Elements of main past the right edge; `rail` selects the workspace side rail or everything else.
-  const beyond = (surface, rail) => surface.evaluate(rail => [...document.querySelectorAll('main *')]
-    .filter(el => el.checkVisibility() && el.getBoundingClientRect().right > document.documentElement.clientWidth + 1)
-    .filter(el => rail === undefined || !!el.closest('aside[aria-label="Merchant workspace"]') === rail)
-    .slice(0, 3).map(el => `${el.tagName.toLowerCase()}:${Math.round(el.getBoundingClientRect().right)}`), rail)
-  const known = []
+  // Visible header and page elements past the right edge, or any horizontal page scroll.
+  const beyond = surface => surface.evaluate(() => {
+    const width = document.documentElement.clientWidth
+    const wide = [...document.querySelectorAll('header *, main *')]
+      .filter(el => el.checkVisibility() && el.getBoundingClientRect().right > width + 1)
+      .slice(0, 4).map(el => `${el.tagName.toLowerCase()}:${Math.round(el.getBoundingClientRect().right)}`)
+    return wide.length || document.documentElement.scrollWidth <= width ? wide : ['page scrolls sideways']
+  })
   const lowContrast = surface => surface.evaluate(() => {
     const channels = color => color.match(/[\d.]+/g).map(Number)
     const luminance = color => channels(color).slice(0, 3).map(v => v / 255)
@@ -166,16 +168,23 @@ async page => {
       const motion = await page.getByRole('link', { name: 'Open Products' }).evaluate(el => getComputedStyle(el).transitionDuration)
       expect(parseFloat(motion) <= .001, 'reduced motion: action still animates ' + motion)
 
-      // 200% text, judged inside the page content. The shared header and the side rail's Sign out button predate C2
-      // and have no writer in this release: the rail is reported with the result, anything else fails.
+      // 200% text: header, side rail and page content fit, and so does the open Appearance menu.
       for (const width of [320, 390, 768, 1280]) {
         await page.setViewportSize({ width, height: 900 })
         await open(page)
         await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
-        const wide = await beyond(page, false)
+        const wide = await beyond(page)
         if (wide.length) find(`200% text ${width}: overflow ${wide.join(' ')}`)
-        const rail = await beyond(page, true)
-        if (rail.length) known.push(`side rail overflows at 200% text ${width} (${rail.join(' ')})`)
+        await page.locator('header summary').click()
+        const menu = await page.getByRole('group', { name: 'Appearance' }).evaluate(el => {
+          const box = el.getBoundingClientRect()
+          const inner = [...el.querySelectorAll('button')].every(button => button.getBoundingClientRect().right <= box.right + 1)
+          return { fits: el.checkVisibility() && box.left >= -1 && box.right <= document.documentElement.clientWidth + 1 && inner,
+            box: `${Math.round(box.left)}..${Math.round(box.right)}` }
+        })
+        if (!menu.fits) find(`200% text ${width}: open Appearance menu does not fit (${menu.box})`)
+        if (width === 320) await shot('text-200-320-appearance')
+        await page.keyboard.press('Escape')
         if (width === 390) await shot('text-200-390')
       }
 
@@ -314,5 +323,5 @@ async page => {
   page.off('pageerror', onError)
   if (pageErrors.length) find('page errors: ' + pageErrors.slice(0, 3).join(' | '))
   if (findings.length) throw new Error(`${phase}: ${findings.length} findings\n` + findings.slice(0, 25).join('\n'))
-  return `${phase} passed` + (known.length ? '; KNOWN DEFECT: ' + known.join(', ') : '')
+  return `${phase} passed`
 }
