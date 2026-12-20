@@ -38,8 +38,8 @@ Exit codes:
    - exit status 0
    - the parent test reported ok
    - no failing scenario
-   - exactly `--expect` passing scenarios (default 26)
-9. **Cleanup, always.** It removes only resources carrying this run's label (containers with their anonymous volumes, the network, any labelled volumes). It then lists again and reports `cleanup=verified` or `INCOMPLETE`. Cleanup gets its own budget even after a timeout. SIGINT and SIGTERM trigger the same cleanup. The dependency image is kept as a build cache.
+   - exactly `--expect` passing scenarios (default 26). Skipped or TODO subtests count as neither.
+9. **Cleanup, always.** Each run also carries a random `merqloom.c1-matrix-run=<id>` label. Cleanup removes only resources with that run label (containers with their anonymous volumes, the network, any labelled volumes), so a second run in the same namespace can never remove the first one's resources. It then lists again and reports `cleanup=verified` or `INCOMPLETE`. Cleanup gets its own budget even after a timeout. Image build, database, migration and matrix steps run asynchronously, so SIGINT and SIGTERM stop the active step and trigger the same cleanup (exit 130). The dependency image is kept as a build cache.
 
 ## Options
 
@@ -61,14 +61,22 @@ All of these ran on the C1-P2-O worktree at base 8e55079, with Docker Desktop on
 | Injected failure | `--fail-after services` | FAIL, exit 1, `cleanup verified`, 0 labelled containers or networks |
 | Time bound | `--timeout 60` | stopped at 60 s during the matrix, FAIL, cleanup verified (repeated after giving cleanup its own budget) |
 | Count bound | `--expect 27` | FAIL `passed=26 expected=27`, exit 1, cleanup verified |
-| Full pass | no options | `PASS passed=26 expected=26 failed=0 cleanup=verified`, about 163 s |
+| Full pass | no options | `PASS passed=26 expected=26 failed=0 cleanup=verified`, about 160 s (heads 57e083e and e732195) |
+| SIGTERM | `kill -TERM` 45 s into the run | `received SIGTERM; cleaning up`, cleanup verified, exit 130 |
+| Second run | the runner started again in the same namespace while a run was active | refused before any write; the first run went on to PASS |
+| Tally | a TAP sample with `# SKIP` and `# TODO` subtests | counted as neither pass nor fail |
+
+After Sonnet's cross-review of 57e083e, three things were fixed in e732195:
+- signal handlers could not run during synchronous child processes
+- cleanup used the shared namespace label
+- skipped subtests were counted as passes
 
 ## Limits
 
 - The runner tests committed HEAD, not uncommitted edits. It does not run the original binding suite, or the upgrade, combined-profile or default-off profiles from C1-TRANSFER.
 - Docker resources are the only thing it cleans. A temp log directory is left for inspection.
 - The time limit ends Docker CLI calls. A test process still running inside the runner stops when its container is removed during cleanup.
-- Signal handling depends on the Docker CLI child also receiving the terminal's SIGINT.
+- Short Docker and git calls (preflight, listing, copy) are still synchronous, so a signal waits for them, which takes seconds.
 - The dependency image (about 2.4 GB) stays as a cache. Remove it with `docker image rm $(docker image ls -q --filter label=merqloom.c1-matrix=deps)`.
 - Hosted CI does not run this script. Adding it to CI is a separate, owner-gated change.
 - Runtime is about 3 minutes, plus the one-time image build. It assumes Docker Hub access for `postgres:16-alpine` and `redis:7-alpine` on the first run.
