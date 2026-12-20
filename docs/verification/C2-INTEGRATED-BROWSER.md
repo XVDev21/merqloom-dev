@@ -6,13 +6,13 @@ This is disposable readiness evidence only. It is not a commercial sign-off, pub
 
 ## Accepted run
 
-One run of Opus's guarded runner (run 6), recorded in `C2-INTEGRATED-API.md` on the C2-I-S branch (#88):
+One run of Opus's guarded runner (run 7), recorded in `C2-INTEGRATED-API.md` on the C2-I-S branch (#88):
 
 | Input | Revision |
 | --- | --- |
-| Harness | `564797a` |
-| App (#87) | `04a9fd65c0586b733349b459835bc9a1e360aa87` |
-| Browser spec | `12feaa87faf33a851f17528409d65127ecde6556` |
+| Harness | `191e736` |
+| App (#87) | `648574fe9565edd4379742a728ab83fec8cc2209` |
+| Browser spec | `3dadb8fc22c0942586da60d917ff456d7988711d` |
 
 All eight phases passed with no findings, the HTTP suite passed, and the runner reported verified cleanup. Real Next production and Medusa with Admin ran on an internal network; Chromium drove `/onboarding` in one persistent session. I did not rerun it.
 
@@ -20,7 +20,7 @@ All eight phases passed with no findings, the HTTP suite passed, and the runner 
 | --- | --- |
 | register | Account creation through `/start`; waiting page without shop data |
 | onboard | Unnamed checklist before the name form. First name and a stale second save without JavaScript. Reload. Two-browser edit conflict with input kept and retry. System, Light and Dark against both system schemes at 320, 390, 768, 1280 and 1440, text contrast 4.5:1. Reduced motion. 200% text at 320, 390, 768 and 1280 including header, rail and the open Appearance menu. Keyboard order with visible focus. No-JavaScript disclosure and refresh. Separate Admin sign-in, then Products and Inventory. Sign-out, Back, and sign-in again |
-| setup-down | Real backend 503: retry page without checklist. `?edit=1` still edits the name, including a stale no-JavaScript save |
+| setup-down | Real backend 503: retry page without checklist or shop data. An independently signed-in browser sees Sign out and Edit shop name, fits at 200% text on 320 and 390, follows the link, signs out, and cannot reopen the page or see the name with Back. The other browser stays signed in and `?edit=1` edits the name, including a stale no-JavaScript save |
 | recovered | Checklist returns |
 | setup-malformed | Version 2 body: same fail-closed checks as setup-down |
 | expired | Expired page without shop data; sign-in restores the checklist |
@@ -38,15 +38,17 @@ How each phase is prepared is in the C2-I-S record.
 | 3 | onboard failed | 200% text at 320: side rail Sign out overflowed |
 | 4 | passed, with the rail reported as a known defect | Astra then fixed the rail; the spec made it a failure again |
 | 5 | onboard failed | 200% text at 320: header wordmark overflowed. Astra fixed it and narrowed small-screen padding |
-| 6 | passed | |
+| 6 | passed | Superseded: the retry page had no Sign out or route to the name editor when only the setup read failed. Astra changed the page and the spec gained that journey |
+| 7 | passed | |
 
 ## Captures
 
-In [c2-integrated-browser](c2-integrated-browser/), from run 6. All data is synthetic. The applicant email is covered in `waiting.png` and `revoked.png`.
+In [c2-integrated-browser](c2-integrated-browser/), from run 7. All data is synthetic. The applicant email is covered in `waiting.png` and `revoked.png`.
 
 ## Limitations and open points
 
-- When only the setup read fails, the retry page has no side rail, so it offers neither Sign out nor a route to the name editor. The same page already appeared for activation failures; a setup failure now reaches it too. This matters on a shared device and is Astra's decision. The journey does not assert either control there.
+- When the activation read itself fails, the retry page offers Sign out and no edit link. The C2-I-S HTTP suite covers that case; this journey does not.
+- At 200% text on a 320 wide screen the large retry heading also breaks inside words.
 - At 200% text on a 320 wide screen a long shop name breaks inside a word. Nothing overflows.
 - The small-screen padding change also applies at normal text size and with the proof off.
 - Chromium only. "Appearance" was exercised through the stored control and the emulated system scheme.
