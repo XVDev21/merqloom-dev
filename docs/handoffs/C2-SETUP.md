@@ -34,11 +34,34 @@ Every assigned response contains each step once in this order. Each has id, stat
 | preview | Unavailable in v1. | PREVIEW_UNAVAILABLE |
 | publish | Unavailable in v1. | PUBLISH_UNAVAILABLE |
 
-Use unknown for SHIPPING_UNVERIFIED and POLICY_UNVERIFIED. Other failed checks are blocked except preview and publish. Missing products or region do not erase a saved name. Product creation may proceed independently of region. DRAFT_ONLY includes no published variants. Never instruct a merchant to publish just to pass a check. When the channel cannot be verified, return unavailable without counts.
+Use unknown for SHIPPING_UNVERIFIED and POLICY_UNVERIFIED. Other failed checks are blocked except preview and publish. Missing products or region do not erase a saved name. Product creation may proceed independently of region. DRAFT_ONLY includes no published variants. Never instruct a merchant to publish just to pass a check. If the default channel cannot be verified, return 503 SETUP_UNAVAILABLE without counts. A configuration failure must never be presented as loss of assignment.
+
+## Combining the two reads
+
+1. Do not load setup for a visitor whose activation is not assigned. Keep the existing sign-in, expired, waiting and unavailable paths. Never show previously loaded details after session expiry.
+2. The only error bodies are HTTP 401 `{"code":"APPLICANT_UNAUTHORIZED"}` and HTTP 503 `{"code":"SETUP_UNAVAILABLE"}`. Neither includes version. Map 401 to expired sign-in. A 503, wrong version, extra or missing keys, inconsistent step order or malformed value means retry without a checklist. Do not interpret a transport failure as revocation.
+3. When activation was assigned but setup is waiting or unavailable, the restrictive state wins. Suppress the prior name, counts and Admin links. On revision mismatch offer a fresh read of both sources, with no checklist. Do not overwrite unsaved name edits on a retry. Only the authenticated activation form handles save conflicts.
+4. The JSON examples are named bodies. unauthorized and serviceFailure exercise 401 and 503 respectively. All other examples use 200.
 
 ## Checklist and recovery
 
 Keep the native assigned store, private draft and draft revision distinct. Leave the current waiting, expired, edit, conflict and sign-out flows intact. Show the first unfinished actionable check prominently, with plain-language guidance and a way to inspect other checks. Explain what requires operator assistance. Do not display internal reason codes. For example, if the USD variant has no stock, say “Add stock for the variant you priced in USD.” The shop name draft is saved privately. Native product publication may expose products to buyers.
+
+Select the earliest actionable step in checklist order. Keep every unresolved step visible, including prerequisites. Use this ownership map.
+
+| Reasons | Who acts and what to show |
+| --- | --- |
+| NAME_REQUIRED | Merchant edits the private name using the existing form. |
+| PRODUCT_REQUIRED, PRICE_MISSING_USD | Merchant opens Products to create a draft or review the variant’s USD price. |
+| SOURCE_NOT_DIRECT | Merchant verifies the stock source in Products. Explain that direct inventory requires confirmed merchant stock. Ask the operator to confirm the metadata when unsure. Never advise relabeling supplier inventory or construct a product-specific URL. |
+| STOCK_UNMANAGED, STOCK_BACKORDER | Merchant reviews inventory tracking and backorder settings on the variant in Products. |
+| STOCK_NONE | Merchant checks available stock in Inventory. |
+| REGION_NOT_PH_USD, STOCK_NO_LOCATION, SHIPPING_NONE_PH, SHIPPING_PRICE_NOT_USD | Operator checks the PH region, channel links or delivery setup. Give the merchant a description of what to request. No unapproved support address or operator controls. |
+| DRAFT_ONLY | Informational. “Your draft is saved. We check prices on published variants. Publishing can make a product visible to buyers.” No publish action. |
+| PRICE_REQUIRED, STOCK_REQUIRED | Point back to the prerequisite. Do not add a second task. |
+| SHIPPING_UNVERIFIED, POLICY_UNVERIFIED, PREVIEW_UNAVAILABLE, PUBLISH_UNAVAILABLE | Explain what cannot yet be verified or performed. No action button. |
+
+If no merchant action remains, summarize the first operator dependency or show “No shop tasks for you right now. Publication is unavailable.” Never label this state ready to sell. Refresh remains available.
 
 Use the existing validated Admin origin and separately authenticated destinations only. Candidate paths are /app/products, /app/inventory and /app/settings/locations. Verify each destination before linking. No credential transfer, guessed links, fake controls or publication buttons. On transient failure show a retry with no stale results. On unknown or malformed responses fail closed. Preserve local edits during revision conflicts. The existing activation write is the only name-save path.
 
