@@ -1,0 +1,54 @@
+/* Merchant readiness. Colour, radius and motion come from the sage palette and global tokens. */
+.setup { display: grid; gap: clamp(1.5rem, 4vw, 2.5rem); min-width: 0; overflow-wrap: anywhere; }
+.setup h2 { font: 500 clamp(1.5rem, 3vw, 2rem)/1.15 Georgia, serif; letter-spacing: -.02em; margin: 0 0 .6rem; }
+.setup h3 { font-size: 1rem; font-weight: 750; margin: 0; }
+.setup p { margin: 0 0 .5rem; max-width: 46rem; }
+.next { background: var(--brand-mist); border-radius: var(--radius-frame); padding: clamp(min(1.1rem, 4vw), 4vw, 2rem); }
+.setup .action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  column-gap: .4em;
+  min-height: 46px;
+  margin-block: .5rem;
+  padding: .65rem min(1rem, 3vw);
+  border-radius: var(--radius-control);
+  background: var(--brand-forest);
+  color: var(--surface);
+  font-weight: 750;
+  text-decoration: none;
+}
+.setup .action:hover { background: var(--brand-emerald); }
+.setup .action:active { background: var(--ink); }
+.setup .note { color: var(--muted-text); font-size: .9rem; }
+.next .note { color: var(--ink); }
+.counts { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: 1rem 0; }
+.counts div { display: grid; }
+.counts dt { color: var(--muted-text); font-size: .875rem; }
+.counts dd { margin: 0; font: 500 1.75rem/1.2 Georgia, serif; }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.list .row { background: var(--ivory); border: 0; border-radius: var(--radius-control); padding: .85rem min(1rem, 3vw); }
+.rowHead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .25rem 1rem; }
+.setup .row p { margin: .25rem 0 0; color: var(--muted-text); }
+.status { font-size: .875rem; font-weight: 750; }
+.complete { margin-top: .75rem; }
+.complete summary { min-height: 46px; display: flex; align-items: center; cursor: pointer; font-weight: 750; gap: .5rem; }
+.complete summary::before { content: "+"; font-weight: 750; width: 1em; }
+.complete[open] summary::before { content: "−"; }
+.complete summary { list-style: none; }
+.complete summary::-webkit-details-marker { display: none; }
+.complete .list { margin-top: .5rem; }
+.setup .refresh { margin: 0; justify-items: start; }
+.setup :focus-visible { outline: 3px solid var(--action); outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .setup .action { transition: background-color var(--motion-quick) var(--motion-ease); }
+}
+/* Refresh stays secondary to the one next action, inside the workspace panel's button styles too. */
+.setup .refresh button, .setup .refresh button:not(:disabled):hover, .setup .refresh button:not(:disabled):active {
+  background: transparent;
+  color: var(--action);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+  padding-inline: .25rem;
+}
