@@ -1,4 +1,5 @@
 import 'server-only'
+import { parseSetupView, type SetupView } from './onboarding/setup-view'
 import { randomBytes } from 'node:crypto'
 import { cookies } from 'next/headers'
 import { sessionRedis } from '../store/session'
@@ -9,7 +10,7 @@ const valid = (value?: string): value is string => !!value && /^[a-f0-9]{64}$/.t
 const ttl = 1800
 type Applicant = { id:string; email:string }
 type AssignedShop = { status:'assigned'; email:string; storeName:string; name:string | null; revision:number }
-type Activation = AssignedShop | { status:'waiting' | 'unavailable'; email:string }
+type Activation = (AssignedShop & { setup?: Extract<SetupView,{status:'assigned'}> }) | { status:'waiting' | 'unavailable'; email:string }
 const activationPath = '/merchant/applicant/activation'
 
 async function request(path:string, method:string, token?:string, body?:object) {
@@ -41,13 +42,34 @@ export async function readApplicant() {
   return session.status === 'active' ? authenticatedApplicant(session.token) : null
 }
 
-export async function readActivation():Promise<Activation | {status:'signed-out' | 'expired'}> {
+export function setupProofEnabled() {
+  return process.env.MERQLOOM_BOOTSTRAP_PROFILE === 'commercial' && process.env.MERQLOOM_C2_SETUP_PROOF === 'yes'
+}
+
+export async function readActivation(mode:'overview' | 'edit' = 'overview'):Promise<Activation | {status:'signed-out' | 'expired' | 'setup-failed'}> {
   const session = await applicantSession()
   if (session.status !== 'active') return session
   const response = await request(activationPath,'GET',session.token)
   if ([401,403].includes(response.status)) return {status:'expired'}
   if (!response.ok) throw new Error('Activation unavailable')
-  return response.json()
+  const activation:Activation = await response.json()
+  if ('setup' in activation) throw new Error('Unexpected activation payload')
+  // Editing depends on live activation alone, including no-JS validation and conflict returns.
+  if (activation.status !== 'assigned' || mode === 'edit' || !setupProofEnabled()) return activation
+
+  // Use the same verified session for both reads. Discard earlier details if access changed.
+  // A failed readiness read must not remove the exit or carry any private data into recovery.
+  const retry = {status:'setup-failed' as const}
+  const responseSetup = await request('/merchant/applicant/setup','GET',session.token).catch(()=>null)
+  if (responseSetup?.status === 401) return {status:'expired'}
+  if (responseSetup?.status !== 200) return retry
+  const setup = parseSetupView(await responseSetup.json().catch(()=>null))
+  if (!setup) return retry
+  if (setup.status !== 'assigned') return {status:setup.status,email:activation.email}
+  if (setup.revision !== activation.revision || (setup.steps[0].state === 'done') !== !!activation.name) {
+    return retry
+  }
+  return {...activation,setup}
 }
 
 export async function saveActivation(name:string, revision:number) {

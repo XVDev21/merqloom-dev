@@ -1,21 +1,22 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { readActivation } from '../session'
+import { readActivation, setupProofEnabled } from '../session'
 import { signOutApplicant } from '../actions'
 import PendingButton from '../../store/pending-button'
+import SetupPanel from './setup-panel'
 import ShopNameForm from './name-form'
 import styles from '../merchant.module.css'
 
 export const metadata = {title:'Merchant workspace | Merqloom',robots:{index:false,follow:false}}
 
-function adminProducts() {
+function adminOrigin() {
   const local = process.env.MERQLOOM_LOOPBACK_HTTP === 'true'
   const configured = process.env.MERQLOOM_MERCHANT_ADMIN_ORIGIN ?? (local ? 'http://127.0.0.1:19000' : '')
   const origin = URL.parse(configured)
   if (!origin || origin.href !== origin.origin + '/') return null
   if (origin.protocol !== 'https:' &&
       !(local && origin.protocol === 'http:' && ['127.0.0.1','localhost','[::1]'].includes(origin.hostname))) return null
-  return new URL('/app/products',origin).href
+  return origin.origin
 }
 
 function Refresh({children}:{children:React.ReactNode}) {
@@ -23,17 +24,22 @@ function Refresh({children}:{children:React.ReactNode}) {
 }
 
 export default async function Onboarding({searchParams}:{searchParams:Promise<{error?:string;edit?:string}>}) {
-  const [activation,query] = await Promise.all([readActivation().catch(()=>undefined),searchParams])
+  const query = await searchParams
+  const editing = query.edit === '1'
+  const activation = await readActivation(editing ? 'edit' : 'overview').catch(()=>undefined)
   if (activation?.status === 'signed-out') redirect('/sign-in')
   const shop = activation?.status === 'assigned' ? activation : null
-  const showWorkspace = !!shop?.name && query.edit !== '1'
-  const admin = showWorkspace ? adminProducts() : null
+  const hasOverview = !!shop && (!!shop.name || setupProofEnabled())
+  const showWorkspace = hasOverview && !editing
+  const admin = showWorkspace ? adminOrigin() : null
   const signedIn = activation && 'email' in activation
+  const setupFailed = activation?.status === 'setup-failed'
+  const showRail = signedIn || setupFailed || activation === undefined
 
   return <div className={styles.activation}>
-    {signedIn && <aside className={styles.rail} aria-label="Merchant workspace">
+    {showRail && <aside className={styles.rail} aria-label="Merchant workspace">
       <p className={styles.railLabel}>Workspace</p>
-      {shop?.name && !showWorkspace
+      {hasOverview && editing
         ? <Link className={styles.railItem} href="/onboarding" prefetch={false}>Overview</Link>
         : <span className={styles.railItem} aria-current="page">{showWorkspace ? 'Overview' : 'Shop setup'}</span>}
       <form action={signOutApplicant} className={styles.signOut}><PendingButton pending="Signing out…">Sign out</PendingButton></form>
@@ -41,31 +47,34 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
     <section className={styles.panel} aria-labelledby="activation-title">
       <p className={styles.eyebrow}>{showWorkspace ? 'Merchant workspace' : shop ? 'Shop setup' : 'Store assignment'}</p>
       {query.error === 'logout' && <p role="alert">Sign-out could not be completed. Try again.</p>}
-      {activation === undefined ? <>
+      {activation === undefined || setupFailed ? <>
         <h1 id="activation-title">Setup is temporarily unavailable.</h1>
         <p>Check again to resume your progress.</p>
         <Refresh>Try again</Refresh>
+        {setupFailed && <Link href="/onboarding?edit=1" prefetch={false}>Edit shop name</Link>}
       </> : activation.status === 'expired' ? <>
         <h1 id="activation-title">Your session expired.</h1>
         <p>Sign in again to pick up where you left off.</p>
         <Link className={styles.primary} href="/sign-in">Sign in</Link>
       </> : shop ? showWorkspace ? <>
-        <h1 id="activation-title">{shop.name}</h1>
-        <p>Your shop name is saved. Open Products to review items, finishes and stock.</p>
-        {admin ? <>
-          <a className={styles.primary} href={admin} aria-describedby="product-access">Manage products <span aria-hidden="true">↗</span></a>
-          <p className={styles.linkNote} id="product-access">Products opens in Admin and requires your authorized Admin sign-in.</p>
-        </> : <p role="status">Your operator needs to configure access to Admin before you can open Products here.</p>}
+        <h1 id="activation-title">{shop.name ?? 'Set up your shop'}</h1>
+        {shop.setup ? <SetupPanel view={shop.setup} adminOrigin={admin} /> : <>
+          <p>Your shop name is saved. Open Products to review items, finishes and stock.</p>
+          {admin ? <>
+            <a className={styles.primary} href={new URL('/app/products',admin).href} aria-describedby="product-access">Manage products <span aria-hidden="true">↗</span></a>
+            <p className={styles.linkNote} id="product-access">Products opens in Admin and requires your authorized Admin sign-in.</p>
+          </> : <p role="status">Your operator needs to configure access to Admin before you can open Products here.</p>}
+        </>}
         <div className={styles.details}>
           <strong>Shop details</strong>
           <span>Assigned store <strong>{shop.storeName}</strong></span>
-          <Link href="/onboarding?edit=1" prefetch={false}>Edit shop name</Link>
+          {shop.name && <Link href="/onboarding?edit=1" prefetch={false}>Edit shop name</Link>}
         </div>
       </> : <>
         <h1 id="activation-title">{shop.name ? 'Edit your shop name.' : 'Name your shop.'}</h1>
         <p>Choose the name you’ll see in your workspace. Save it to continue to product management.</p>
         <p className={styles.assigned}>Assigned store <strong>{shop.storeName}</strong></p>
-        <ShopNameForm name={shop.name} revision={shop.revision} />
+        <ShopNameForm name={shop.name} revision={shop.revision} editing={editing && setupProofEnabled()} />
       </> : <>
         <h1 id="activation-title">{activation.status === 'waiting' ? 'Your account is ready.' : 'Shop access is unavailable.'}</h1>
         <p>{activation.status === 'waiting'
