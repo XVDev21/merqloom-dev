@@ -228,12 +228,17 @@ test('SetupView v1 against real native fixtures and every canonical response', {
     }
     const options = []
     const removeOptions = async () => { while (options.length) await admin(`/admin/shipping-options/${options.pop()}`, undefined, 'DELETE') }
-    const scenario = async (name, build) => {
+    const scenario = async (name, build, fixture = name) => {
       await t.test(name, async () => {
         let restore
         try {
           restore = await build()
-          await expectBody(a.token, name, { revision:await revision() })
+          if (fixture === 'serviceFailure') {
+            const response = await setup(a.token)
+            assert.equal(response.status, 503, response.text)
+            assert.deepStrictEqual(response.json, contract.serviceFailure)
+            assert.equal((await setup(a.token, 'HEAD')).status, 503)
+          } else await expectBody(a.token, fixture, { revision:await revision() })
         } finally { await restore?.(); await removeOptions(); await clear() }
       })
     }
@@ -375,6 +380,54 @@ test('SetupView v1 against real native fixtures and every canonical response', {
       options.push(await option(mainZone, { prices:[{ currency_code:'usd', amount:5,
         rules:[{ attribute:'item_total', operator:'gte', value:100 }] }] }))
     })
+
+    // Classifier regressions: currency is judged only for an otherwise qualifying option, and flag operators count.
+    await scenario('a PH province flat option without USD is unverified, not missing USD', async () => {
+      await eligible()
+      options.push(await option(metro, { prices:[{ currency_code:'php', amount:250 }] }))
+    }, 'unverifiedShipping')
+    await scenario('a subnational option outranks a qualifying option without USD', async () => {
+      await eligible()
+      options.push(await option(mainZone, { prices:[{ currency_code:'php', amount:250 }] }))
+      options.push(await option(metro, { prices:[{ currency_code:'php', amount:250 }] }))
+    }, 'unverifiedShipping')
+    await scenario('disabled and return options are excluded whatever the operator', async () => {
+      await product({ status:'draft' }); await eligible()
+      for (const rules of [
+        [{ attribute:'enabled_in_store', value:'true', operator:'ne' }, { attribute:'is_return', value:'false', operator:'eq' }],
+        [{ attribute:'enabled_in_store', value:'true', operator:'eq' }, { attribute:'is_return', value:'false', operator:'ne' }],
+        [{ attribute:'enabled_in_store', value:['false'], operator:'in' }, { attribute:'is_return', value:'false', operator:'eq' }],
+        [{ attribute:'enabled_in_store', value:'true', operator:'eq' }, { attribute:'is_return', value:['false'], operator:'nin' }],
+      ]) options.push(await option(mainZone, { rules }))
+    }, 'noDelivery')
+    await scenario('extra or non-explicit option conditions cannot be verified', async () => {
+      await eligible()
+      options.push(await option(mainZone, { rules:[{ attribute:'enabled_in_store', value:'true', operator:'eq' },
+        { attribute:'is_return', value:'false', operator:'eq' }, { attribute:'item_total', value:'100', operator:'gte' }] }))
+      options.push(await option(mainZone, { rules:[{ attribute:'enabled_in_store', value:['true'], operator:'in' },
+        { attribute:'is_return', value:'false', operator:'eq' }], prices:[{ currency_code:'php', amount:250 }] }))
+      options.push(await option(mainZone, { rules:[{ attribute:'is_return', value:'false', operator:'eq' }] }))
+    }, 'unverifiedShipping')
+    await scenario('a positive option outranks unverifiable and non-USD options', async () => {
+      await product({ status:'draft' }); await eligible()
+      options.push(await option(metro))
+      options.push(await option(mainZone, { prices:[{ currency_code:'php', amount:250 }] }))
+      options.push(await option(mainZone))
+    }, 'catalogConfigured')
+    await scenario('an active kit link to a deleted inventory item is unavailable, never a pass', async () => {
+      const kit = []
+      for (const sku of ['frame', 'glass']) {
+        const { inventory_item } = await admin('/admin/inventory-items', { sku:'c2-' + sku + '-' + randomUUID().slice(0, 8), title:sku })
+        kit.push(inventory_item.id)
+        await stock(inventory_item.id, main.id, 10)
+      }
+      await product({ variants:[{ title:'Kit', prices:[{ currency_code:'usd', amount:30 }], manage_inventory:true, allow_backorder:false,
+        inventory_items:kit.map(inventory_item_id => ({ inventory_item_id, required_quantity:1 })) }] })
+      options.push(await option(mainZone))
+      // Simulates an incomplete relation on the disposable database: the link stays active, the item does not.
+      await query('update inventory_item set deleted_at=now() where id=$1', [kit[1]])
+      return () => query('update inventory_item set deleted_at=null where id=$1', [kit[1]])
+    }, 'serviceFailure')
 
     // The configured catalog stays for the remaining checks.
     await product({ status:'draft' })
