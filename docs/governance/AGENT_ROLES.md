@@ -7,7 +7,7 @@ Xyrel authorized cross-platform continuity. This supersedes the Claude standby a
 | Architecture, design direction, dispatch, acceptance and authorized merges | Astra | Opus as recorded acting lead |
 | Commerce, API and persistence | Opus, from 20 December 2026 | Sol (reserve). Sonnet only within a recorded scoped backend qualification |
 | Released UI and browser specs | Sonnet | Sol or Astra with independent review |
-| Independent review | Opus or Sol for Astra, Astra for Sol and Sonnet | Qualified non-author. Hold if none available |
+| Independent review | Opus or Sol for Astra. Astra for Opus, Sonnet and Sol, with an Opus–Sonnet cross-review of each other's heads | Qualified non-author. Hold if none available |
 | Commercial terms, provider access, production and budget | Xyrel | No delegate |
 
 ## Update · 20 December 2026

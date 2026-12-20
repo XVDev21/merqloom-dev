@@ -267,7 +267,7 @@ Astra merged #71–#77 at 8382419 with Xyrel's approval:
 - Opus's one-command transfer matrix runner (#74) and read-only transfer audit (#76)
 - Sonnet's in-flight (#75) and quiet (#77) expiry journeys
 
-Opus and Sonnet cross-reviewed each other's heads, and corrections were applied before merge. Each reviewed head had four successful hosted checks. Post-merge checks on 8382419 are pending in this record.
+Opus and Sonnet cross-reviewed each other's heads, and corrections were applied before merge. Each reviewed head had four successful hosted checks. Post-merge Foundation and Compose on 8382419 succeeded.
 
 The disposable evidence for each slice is linked from [active work](../governance/ACTIVE_WORK.md). Hosted CI does not run those suites.
 

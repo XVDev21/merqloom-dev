@@ -38,7 +38,7 @@ No automatic product release. Main is `83824192be6d2efb4162971647aa1595e9e645e2`
 - In C1-P2 and C1-P3, Opus wrote #74 and #76 and Sonnet wrote #75 and #77. Each cross-reviewed the other's head.
 - Astra reviewed independently. Corrections from Sonnet and Astra were applied to #74 and #76 before merge. Xyrel approved the merges.
 - Each PR's reviewed head had four successful hosted checks.
-- Post-merge Foundation and Compose runs on 8382419 were in progress when this record was written. Treat them as pending until they are confirmed.
+- Post-merge Foundation and Compose runs on 8382419 succeeded (Astra reports 14 of 14 post-merge checks for the series).
 - Hosted CI does not run the C1 transfer matrix, the audit fixtures or the C1 browser specs. Their evidence is the disposable runs in each linked document.
 
 ## Open before C1 closure
@@ -49,11 +49,11 @@ C1 is isolated proof work. Nothing here is a C1 commercial sign-off.
 2. **Unresolved transfers.** Under D1–D3, C1 only detects them, in disposable databases. A pilot operator has no signal for an unresolved, revoked or owner-conflicted transfer. The reverted-owner-after-completion case (lock release failure) is detected only by a synthetic fixture and is not fixed. Single-instance locking, and changed customer-group or quantity prices, remain unverified.
 3. **Production activation of buyer binding.** The binding and transfer migrations run only on the marked disposable `c1_buyer_binding_*` databases, behind proof flags. No released path enables buyer ownership in a deployment database.
 4. **Commercial USD at the storefront.** In `apps/storefront/src/app/store/cart-native.ts`, `checkoutCurrency` returns USD only when all of these hold:
-   - the buyer is signed out
-   - checkout is in simulation
+   - the purchase is not a supplier-proof purchase (`access` is the supplier-proof buyer access from `buyerForCart`, which exists only when `session.supplierBuyerId` is set; it is not sign-in)
+   - checkout is in simulation, which `checkout-mode.ts` allows only with `MERQLOOM_CHECKOUT_MODE=simulation` and a disposable flag
    - `MERQLOOM_BOOTSTRAP_PROFILE` is `commercial`
 
-   Otherwise it returns PHP. A USD-only commercial install therefore cannot reach buyer Add, or account checkout, outside disposable simulation (Sonnet's C1-RECORD journey check; confirmed in source at 8382419).
+   Otherwise it returns PHP. A USD-only commercial install therefore cannot reach buyer Add, or supplier-proof checkout, outside disposable simulation. Signed-in account buyers of direct products get USD only inside that simulation. Found in Sonnet's C1-RECORD journey check and confirmed in source at 8382419.
 5. **Combined verification.** Rerun the combined PH/USD install, PHP compatibility, merchant and buyer isolation, entry browser and restart cases on one common base. Make the repeatable C1 checks part of hosted verification. A populated-cart check on a real approved tenant needs scope confirmation.
 6. **Checkout of adopted carts.** Owner-authorized cart edits and checkout need a separate backend release. The public journey stays at the signed-in cart.
 
