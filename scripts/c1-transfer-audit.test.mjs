@@ -35,6 +35,14 @@ test('target validation accepts only a disposable internal proof database', () =
     ['IPv6 loopback', url('postgres://c1:pw@[::1]:5432/c1_buyer_binding_fresh')],
     ['domain name', url('postgres://c1:pw@db.example.com:5432/c1_buyer_binding_fresh')],
     ['host override', url('postgres://c1:pw@postgres:5432/c1_buyer_binding_fresh?host=/var/run/postgresql')],
+    ['extra option', url('postgres://c1:pw@postgres:5432/c1_buyer_binding_fresh?sslmode=disable&options=-c%20x%3Dy')],
+    ['duplicate sslmode', url('postgres://c1:pw@postgres:5432/c1_buyer_binding_fresh?sslmode=disable&sslmode=disable')],
+    ['other sslmode', url('postgres://c1:pw@postgres:5432/c1_buyer_binding_fresh?sslmode=require')],
+    ['empty option', url('postgres://c1:pw@postgres:5432/c1_buyer_binding_fresh?')],
+    ['fragment', url('postgres://c1:pw@postgres:5432/c1_buyer_binding_fresh#x')],
+    ['no port', url('postgres://c1:pw@postgres/c1_buyer_binding_fresh')],
+    ['no user', url('postgres://postgres:5432/c1_buyer_binding_fresh')],
+    ['encoded name', url('postgres://c1:pw@postgres:5432/c1_buyer_binding%5Ffresh')],
     ['not postgres', url('mysql://c1:pw@postgres:3306/c1_buyer_binding_fresh')],
     ['no store', { ...good, MERQLOOM_C1_BINDING_STORE: undefined }],
     ['odd store', { ...good, MERQLOOM_C1_BINDING_STORE: "x' or 1=1" }],
@@ -42,6 +50,25 @@ test('target validation accepts only a disposable internal proof database', () =
   for (const [name, env, inContainer = true] of refused) {
     assert.throws(() => validateTarget(env, { inContainer }), Refusal, name)
   }
+})
+
+// The fixture writer proves its own live target before any domain query or setup.
+async function verifyFreshWriter(query) {
+  const [actual] = await query("select current_database() as name, current_setting('merqloom.c1_buyer_binding', true) as marker")
+  assert.equal(actual?.name, 'c1_buyer_binding_fresh', 'the fixture writer is not on the fresh proof database')
+  assert.equal(actual?.marker, 'enabled', 'the fixture writer database lacks the disposable marker')
+}
+
+test('the fixture writer guard is inert on a wrong or unmarked target', async () => {
+  for (const row of [{ name: 'medusa', marker: 'enabled' }, { name: 'c1_buyer_binding_upgrade', marker: 'enabled' },
+    { name: 'c1_buyer_binding_fresh', marker: null }, undefined]) {
+    const issued = []
+    const query = async sql => { issued.push(sql); return row ? [row] : [] }
+    await assert.rejects(verifyFreshWriter(query), assert.AssertionError)
+    assert.equal(issued.length, 1, 'no query may follow a refused target check')
+    assert.doesNotMatch(issued[0], /insert|update|delete|create|drop|alter/i)
+  }
+  await verifyFreshWriter(async () => [{ name: 'c1_buyer_binding_fresh', marker: 'enabled' }])
 })
 
 test('the command refuses a wrong target before loading the driver or connecting', async () => {
@@ -58,6 +85,8 @@ test('fixtures: buckets, controls, refusals and unchanged state', { skip: !fixtu
   const writer = new Client({ connectionString: target.url })
   await writer.connect()
   const sql = async (text, fields) => (await writer.query(text, fields)).rows
+  // Not a subtest: a refusal here fails the whole parent before any domain read or fixture write.
+  try { await verifyFreshWriter(sql) } catch (error) { await writer.end(); throw error }
   const id = prefix => `${prefix}_${randomBytes(6).toString('hex')}`
   const [store] = await sql('select id, default_sales_channel_id as channel from store limit 1')
   const [region] = await sql('select id from region limit 1')
@@ -85,7 +114,7 @@ test('fixtures: buckets, controls, refusals and unchanged state', { skip: !fixtu
   const intent = async (scope, shape = {}) => {
     const bound = await customer(true)
     const bindingOwner = shape.bindingOwner === 'other' ? await customer(true) : bound
-    const bindingId = await binding(scope, bindingOwner, shape)
+    const bindingId = await binding(shape.bindingStore === 'foreign' ? id('sto_c1foreign') : scope, bindingOwner, shape)
     const owner = shape.owner === undefined ? bound : shape.owner === 'guest' ? await customer(false)
       : shape.owner === 'registered' ? await customer(true) : shape.owner === 'deleted' ? await customer(true, true) : shape.owner
     const cartId = await cart(owner, shape.cartDeleted)
@@ -105,8 +134,8 @@ test('fixtures: buckets, controls, refusals and unchanged state', { skip: !fixtu
     unresolvedByReason: Object.fromEntries([...reasons, 'other'].map(reason => [reason, 0])),
     completedNativeOwner: { matches_bound_customer: 0, cart_missing: 0, owner_none: 0, owner_guest_account_original_unknown: 0,
       owner_other_registered: 0, owner_customer_unknown: 0 },
-    binding: { completed: { live_matching: 0, missing: 0, revoked: 0, owner_changed: 0 },
-      open: { live_matching: 0, missing: 0, revoked: 0, owner_changed: 0 } },
+    binding: { completed: { live_matching: 0, missing: 0, revoked: 0, owner_changed: 0, store_mismatch: 0 },
+      open: { live_matching: 0, missing: 0, revoked: 0, owner_changed: 0, store_mismatch: 0 } },
   })
   const expect = (changes, attention) => {
     const expected = zero()
@@ -150,25 +179,37 @@ test('fixtures: buckets, controls, refusals and unchanged state', { skip: !fixtu
       await client.end()
     })
 
-    await t.test('a proof-named database without the marker is refused before domain reads', async () => {
-      const admin = new Client({ connectionString: target.url.replace(/\/c1_buyer_binding_fresh/, '/postgres') })
-      await admin.connect()
-      try {
-        const [{ n }] = (await admin.query("select count(*)::int as n from pg_database where datname = 'c1_buyer_binding_upgrade'")).rows
-        assert.equal(n, 0, 'the fixture must create the unmarked database itself')
-        await admin.query('create database c1_buyer_binding_upgrade')
-        const unmarked = target.url.replace('c1_buyer_binding_fresh', 'c1_buyer_binding_upgrade')
-        await assert.rejects(openReadOnly({ ...target, url: unmarked, name: 'c1_buyer_binding_upgrade' }),
+    // The unmarked database is created only if absent and never dropped or reused: the runner's container
+    // disposal removes it. A collision or failed creation leaves the existing database untouched.
+    const admin = new Client({ connectionString: target.url.replace(/\/c1_buyer_binding_fresh\?/, '/postgres?') })
+    await admin.connect()
+    const unmarkedName = 'c1_buyer_binding_upgrade'
+    const unmarked = target.url.replace('/c1_buyer_binding_fresh?', `/${unmarkedName}?`)
+    assert.ok(unmarked !== target.url && admin.connectionParameters.database === 'postgres', 'fixture URLs did not derive')
+    const oid = async () => (await admin.query('select oid::text as oid from pg_database where datname = $1', [unmarkedName])).rows[0]?.oid
+    const createUnmarked = async () => {
+      if (await oid()) throw new Refusal('the unmarked fixture database already exists; refusing to adopt it')
+      await admin.query(`create database ${unmarkedName}`)
+    }
+    try {
+      await t.test('a proof-named database without the marker is refused before domain reads', async () => {
+        await createUnmarked()
+        await assert.rejects(openReadOnly({ ...target, url: unmarked, name: unmarkedName }),
           error => error instanceof Refusal && /marker/.test(error.message))
         // A URL that names one allowed database is never accepted for another.
         await assert.rejects(openReadOnly({ ...target, url: unmarked, name: 'c1_buyer_binding_fresh' }),
           error => error instanceof Refusal && /validated/.test(error.message))
-      } finally {
-        await admin.query('drop database if exists c1_buyer_binding_upgrade')
-        await admin.end()
-      }
-      assert.ok(databases.includes(target.name))
-    })
+      })
+      await t.test('a colliding database is refused and preserved, never dropped or adopted', async () => {
+        const before = await oid()
+        assert.ok(before, 'the previous subtest created the database')
+        await assert.rejects(createUnmarked(), Refusal)
+        await assert.rejects(admin.query(`create database ${unmarkedName}`), { code: '42P04' })
+        assert.equal(await oid(), before, 'the existing database was replaced')
+      })
+    } finally {
+      await admin.end()
+    }
 
     await t.test('an empty scope is clean', () => check('empty', async () => {}, expect({}, 0)))
     await t.test('control: completed intent owned by the bound customer', () => check('completed control', scope => intent(scope, { completed: true }),
@@ -198,6 +239,7 @@ test('fixtures: buckets, controls, refusals and unchanged state', { skip: !fixtu
     }
 
     const bindings = [
+      ['store_mismatch', { bindingStore: 'foreign' }],
       ['revoked', { revoked: true }],
       ['missing', { deleted: true }],
       ['owner_changed', { bindingOwner: 'other' }],
@@ -205,8 +247,10 @@ test('fixtures: buckets, controls, refusals and unchanged state', { skip: !fixtu
     for (const [bucket, shape] of bindings) {
       await t.test(`completed with binding ${bucket}`, () => check(`completed binding ${bucket}`, scope => intent(scope, { completed: true, ...shape }),
         expect({ 'intents.total': 1, 'intents.completed': 1, 'completedNativeOwner.matches_bound_customer': 1, [`binding.completed.${bucket}`]: 1 }, 1)))
-      await t.test(`open claim with binding ${bucket} is reported, not counted as attention`, () => check(`open binding ${bucket}`,
-        scope => intent(scope, shape), expect({ 'intents.total': 1, 'intents.claimed_open': 1, [`binding.open.${bucket}`]: 1 }, 0)))
+      // A binding from another store is never expected, so it needs attention even on an open claim.
+      const openAttention = bucket === 'store_mismatch' ? 1 : 0
+      await t.test(`open claim with binding ${bucket}`, () => check(`open binding ${bucket}`,
+        scope => intent(scope, shape), expect({ 'intents.total': 1, 'intents.claimed_open': 1, [`binding.open.${bucket}`]: 1 }, openAttention)))
     }
 
     await t.test('expired open claim', () => check('expired', scope => intent(scope, { expired: true }),

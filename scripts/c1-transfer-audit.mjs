@@ -30,12 +30,17 @@ export function validateTarget(env = process.env, { inContainer = fs.existsSync(
   let url
   try { url = new URL(raw) } catch { refuse('the database URL does not parse') }
   if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:') refuse('the database URL is not postgres')
-  const name = decodeURIComponent(url.pathname.slice(1))
+  const name = url.pathname.slice(1)
   if (!databases.includes(name)) refuse('the database is not a C1 disposable proof database')
+  if (url.hash) refuse('the database URL has a fragment')
+  // Only one connection option is accepted, once: sslmode=disable on the internal network.
+  if (!['', '?sslmode=disable'].includes(url.search) || (raw.includes('?') && url.search === '')) {
+    refuse('the database URL may carry only sslmode=disable')
+  }
+  if (!url.username || !url.port || !/^\d{2,5}$/.test(url.port)) refuse('the database URL must name a user and port')
   // A single-label service alias on the container's internal network; never loopback, an IP or a domain name.
   const host = url.hostname
   if (!/^[a-z][a-z0-9-]{0,62}$/.test(host) || host === 'localhost') refuse('the database host is not an internal service alias')
-  if (url.searchParams.get('host')) refuse('the database URL overrides its host')
   const store = env.C1_AUDIT_STORE ?? env.MERQLOOM_C1_BINDING_STORE
   if (!store || !/^[A-Za-z0-9_]{1,64}$/.test(store)) refuse('a proof store id is required to scope the audit')
   return { url: raw, name, store }
@@ -74,7 +79,7 @@ const reasonCase = `case when unresolved_reason = any($2::text[]) then unresolve
 
 const scoped = `
   with i as (
-    select g.*, b.id as b_id, b.deleted_at as b_deleted, b.revoked_at as b_revoked, b.customer_id as b_customer,
+    select g.*, b.id as b_id, b.deleted_at as b_deleted, b.revoked_at as b_revoked, b.customer_id as b_customer, b.store_id as b_store,
       c.id as c_id, c.deleted_at as c_deleted, c.customer_id as c_owner, cu.id as cu_id, cu.has_account as cu_account
     from guest_transfer_intent g
     left join buyer_binding b on b.id = g.binding_id
@@ -117,10 +122,12 @@ export async function audit(client, target) {
     const where = phase === 'completed' ? 'completed_at is not null and unresolved_at is null' : 'completed_at is null and unresolved_at is null'
     const [row] = await q(`${scoped}
       select
-        count(*) filter (where b_id is not null and b_deleted is null and b_revoked is null and b_customer = customer_id)::int as live_matching,
+        count(*) filter (where b_id is not null and b_deleted is null and b_revoked is null and b_customer = customer_id
+          and b_store = store_id)::int as live_matching,
         count(*) filter (where b_id is null or b_deleted is not null)::int as missing,
         count(*) filter (where b_deleted is null and b_revoked is not null)::int as revoked,
-        count(*) filter (where b_deleted is null and b_revoked is null and b_customer is distinct from customer_id)::int as owner_changed
+        count(*) filter (where b_deleted is null and b_revoked is null and b_customer is distinct from customer_id)::int as owner_changed,
+        count(*) filter (where b_deleted is null and b_store is distinct from store_id)::int as store_mismatch
       from i where ${where}`, [target.store])
     binding[phase] = row
   }
@@ -128,7 +135,7 @@ export async function audit(client, target) {
 
   const attention = owner.cart_missing + owner.owner_none + owner.owner_guest_account_original_unknown +
     owner.owner_other_registered + owner.owner_customer_unknown + binding.completed.missing + binding.completed.revoked +
-    binding.completed.owner_changed + state.open_expired + state.completed_and_unresolved
+    binding.completed.owner_changed + binding.completed.store_mismatch + binding.open.store_mismatch + state.open_expired + state.completed_and_unresolved
   return {
     audit: 'c1-transfer-audit', version: 1, readOnly: true, database: target.name,
     intents: state, unresolvedByReason: byReason, completedNativeOwner: owner, binding,
