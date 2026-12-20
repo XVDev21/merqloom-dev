@@ -1,0 +1,490 @@
+// C2-I-S: the integrated setup checklist through the real Next production server and the real Medusa backend.
+// Runs only inside the worker that scripts/c2-integration-runner.mjs starts on a disposable internal network.
+// One file, three roles:
+//   C2_I_ROLE=proxy   pass-through test proxy between the storefront and the backend (counts and rewrites setup reads)
+//   C2_I_ROLE=prep    one named preparation step for the browser journey (C2_I_STEP)
+//   otherwise         the HTTP suite; C2_I_STAGE=on | off | revoke selects the stage, unset only runs the guard
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer, request as httpRequest } from 'node:http'
+import { createRequire } from 'node:module'
+import test from 'node:test'
+
+export const ports = { storefront:8000, backend:19000, proxy:19100, control:19101 }
+const backend = `http://127.0.0.1:${ports.backend}`
+const storefront = `http://127.0.0.1:${ports.storefront}`
+const control = `http://127.0.0.1:${ports.control}`
+const setupPath = '/merchant/applicant/setup'
+const applicantLogin = '/auth/merchant_applicant/merchant-emailpass'
+const statePath = '/tmp/c2-integration-state.json'
+// The browser journey's synthetic identities, agreed with Sonnet's scripts/merchant-setup-integrated-browser.js.
+export const journey = { applicant:'merchant@c2.example.test', operator:'admin@c2.example.test', operatorPassword:'c2-synthetic-admin-pass' }
+
+// The proof database and its database-level marker, never a session setting.
+export function integrationTarget(env) {
+  const url = URL.parse(env.DATABASE_URL ?? '')
+  return !!url && url.pathname === '/mq_c2_setup' && ['postgres', '127.0.0.1'].includes(url.hostname) &&
+    env.MERQLOOM_BOOTSTRAP_PROFILE === 'commercial' && env.C2_I_WORKER === 'yes'
+}
+const markerSql = `select current_database() as name, exists (select 1 from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase
+  where d.datname = current_database() and s.setrole = 0 and 'merqloom.c2_setup=enabled' = any(s.setconfig)) as marked`
+
+const require = createRequire(new URL('../apps/storefront/package.json', import.meta.url))
+const database = async () => {
+  const { Client } = require('pg')
+  const db = new Client({ connectionString:process.env.DATABASE_URL })
+  await db.connect()
+  const [target] = (await db.query(markerSql)).rows
+  if (target.name !== 'mq_c2_setup' || !target.marked) { await db.end(); throw new Error('Unmarked database') }
+  return db
+}
+const redis = () => {
+  const Redis = require('ioredis')
+  return new Redis(process.env.MERQLOOM_REDIS_URL, { maxRetriesPerRequest:1 })
+}
+
+async function call(origin, path, { token, body, method = body === undefined ? 'GET' : 'POST', cookie } = {}) {
+  const response = await fetch(origin + path, {
+    method, redirect:'manual', cache:'no-store',
+    headers:{ ...(token && { authorization:'Bearer ' + token }), ...(cookie && { cookie }), ...(body && { 'content-type':'application/json' }) },
+    ...(body && { body:JSON.stringify(body) }),
+  })
+  const text = await response.text()
+  let json
+  try { json = JSON.parse(text) } catch {}
+  return { status:response.status, headers:response.headers, text, json }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Proxy role. The storefront's MEDUSA_BACKEND_URL points here; every request passes through unchanged unless the
+// suite selects a rewrite for the setup read. It never runs in the application and is gone with the worker.
+const rewrites = {
+  pass:null,
+  status401:() => ({ status:401, body:{ code:'APPLICANT_UNAUTHORIZED' } }),
+  status404:() => ({ status:404, raw:'' }),
+  status503:() => ({ status:503, body:{ code:'SETUP_UNAVAILABLE' } }),
+  status500:() => ({ status:500, raw:'' }),
+  malformed:() => ({ status:200, raw:'{"version":1,"status":' }),
+  version2:view => ({ status:200, body:{ ...view, version:2 } }),
+  extraKey:view => ({ status:200, body:{ ...view, storeName:'Leaked' } }),
+  missingKey:view => { const { counts, ...rest } = view; return { status:200, body:rest } },
+  wrongOrder:view => ({ status:200, body:{ ...view, steps:[view.steps[1], view.steps[0], ...view.steps.slice(2)] } }),
+  revision:view => ({ status:200, body:{ ...view, revision:view.revision + 1 } }),
+  contradiction:view => ({ status:200, body:{ ...view, steps:view.steps.map(step => step.id === 'publish' ? { ...step, state:'done', reason:null } : step) } }),
+  unavailable:() => ({ status:200, body:{ version:1, status:'unavailable' } }),
+  waiting:() => ({ status:200, body:{ version:1, status:'waiting' } }),
+  // Setup passes through; the activation read itself fails.
+  activation503:null,
+}
+
+function serveProxy() {
+  let mode = 'pass'
+  let setupCalls = 0
+  const seen = []
+  createServer((req, res) => {
+    const isSetup = new URL(req.url, backend).pathname === setupPath
+    const failActivation = mode === 'activation503' && new URL(req.url, backend).pathname === '/merchant/applicant/activation'
+    if (isSetup) setupCalls++
+    const upstream = httpRequest({ host:'127.0.0.1', port:ports.backend, path:req.url, method:req.method, headers:req.headers }, answer => {
+      const chunks = []
+      answer.on('data', chunk => chunks.push(chunk))
+      answer.on('end', () => {
+        const raw = Buffer.concat(chunks)
+        if (isSetup) seen.push({ status:answer.statusCode, cacheControl:answer.headers['cache-control'] ?? null })
+        const rewrite = failActivation ? () => ({ status:503, raw:'' }) : isSetup && rewrites[mode]
+        if (!rewrite) { res.writeHead(answer.statusCode, answer.headers); return res.end(raw) }
+        let view = null
+        try { view = JSON.parse(raw.toString()) } catch {}
+        const out = rewrite(view)
+        const body = out.raw ?? JSON.stringify(out.body)
+        res.writeHead(out.status, { 'content-type':'application/json', 'cache-control':'private, no-store', 'content-length':Buffer.byteLength(body) })
+        res.end(body)
+      })
+    })
+    upstream.on('error', () => { res.writeHead(502); res.end() })
+    req.pipe(upstream)
+  }).listen(ports.proxy, '127.0.0.1')
+  createServer((req, res) => {
+    const url = new URL(req.url, control)
+    if (req.method === 'POST' && url.pathname === '/mode' && Object.hasOwn(rewrites, url.searchParams.get('name'))) mode = url.searchParams.get('name')
+    else if (req.method === 'POST' && url.pathname === '/reset') { setupCalls = 0; seen.length = 0 }
+    else if (!(req.method === 'GET' && url.pathname === '/state')) { res.writeHead(404); return res.end() }
+    res.writeHead(200, { 'content-type':'application/json' })
+    res.end(JSON.stringify({ mode, setupCalls, seen:seen.slice(-20) }))
+  }).listen(ports.control, '127.0.0.1')
+}
+
+const proxy = {
+  mode:async name => { assert.equal((await call(control, '/mode?name=' + name, { method:'POST' })).json.mode, name) },
+  reset:() => call(control, '/reset', { method:'POST' }),
+  state:async () => (await call(control, '/state')).json,
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Shared native helpers, through the supported APIs and the native operator CLI.
+async function natives(db) {
+  const query = async (text, values) => (await db.query(text, values)).rows
+  const [store] = await query('select id from store where deleted_at is null order by created_at limit 1')
+  const operate = (action, applicantId, ownerId) => {
+    try {
+      execFileSync('pnpm', ['--dir', 'apps/backend', 'exec', 'medusa', 'exec', './src/scripts/merchant-activation.ts'], {
+        env:{ ...process.env, MERQLOOM_ACTIVATION_ACTION:action, MERQLOOM_ACTIVATION_APPLICANT_ID:applicantId,
+          MERQLOOM_ACTIVATION_STORE_ID:store.id, MERQLOOM_ACTIVATION_OWNER_ID:ownerId }, stdio:'ignore', timeout:180_000,
+      })
+      return true
+    } catch { return false }
+  }
+  const ownerOf = async email => (await query('select id from "user" where email=$1 and deleted_at is null', [email]))[0]?.id
+  return { query, store, operate, ownerOf }
+}
+
+async function registerApplicant(email, password) {
+  const registered = await call(backend, applicantLogin + '/register', { body:{ email, password } })
+  assert.equal(registered.status, 200, 'applicant registration')
+  const created = await call(backend, '/merchant/applicant', { body:{}, token:registered.json.token })
+  assert.equal(created.status, 200, 'applicant record')
+  const login = await call(backend, applicantLogin, { body:{ email, password } })
+  assert.equal(login.status, 200, 'applicant login')
+  return { id:created.json.applicant.id, token:login.json.token, email }
+}
+
+// A storefront session exactly as enterApplicant writes it: a random id cookie naming a Redis key holding the token.
+async function session(client, token) {
+  const id = randomBytes(32).toString('hex')
+  await client.set('merqloom:applicant:session:' + id, token, 'EX', 1800)
+  return { id, cookie:'merqloom_applicant=' + id }
+}
+
+// One direct USD kit with two components stocked at a location linked to the store's channel. Returns the second
+// component's inventory item, which a caller soft-deletes (link left active) to make the native read answer 503.
+async function seedKit(query, token, suffix) {
+  const admin = async (path, body) => {
+    const response = await call(backend, path, { token, body })
+    assert.ok(response.status >= 200 && response.status < 300, `${path} -> ${response.status} ${response.text.slice(0, 200)}`)
+    return response.json
+  }
+  const [store] = await query('select default_sales_channel_id as channel from store where deleted_at is null order by created_at limit 1')
+  const { stock_location:location } = await admin('/admin/stock-locations', { name:'C2-I location ' + suffix })
+  await admin(`/admin/stock-locations/${location.id}/sales-channels`, { add:[store.channel] })
+  const items = []
+  for (const part of ['frame', 'glass']) {
+    const { inventory_item } = await admin('/admin/inventory-items', { sku:`c2i-${suffix}-${part}`, title:part })
+    await admin(`/admin/inventory-items/${inventory_item.id}/location-levels`, { location_id:location.id, stocked_quantity:5 })
+    items.push(inventory_item.id)
+  }
+  const [profile] = await query("select id from shipping_profile where type='default' and deleted_at is null")
+  await admin('/admin/products', { title:'C2-I kit ' + suffix, status:'published', metadata:{ source:'direct' }, shipping_profile_id:profile.id,
+    sales_channels:[{ id:store.channel }], options:[{ title:'Size', values:['One'] }],
+    variants:[{ title:'Kit', options:{ Size:'One' }, prices:[{ currency_code:'usd', amount:30 }], manage_inventory:true, allow_backorder:false,
+      inventory_items:items.map(inventory_item_id => ({ inventory_item_id, required_quantity:1 })) }] })
+  return items[1]
+}
+const breakKit = async (query, item) => {
+  await query('update inventory_item set deleted_at=now() where id=$1', [item])
+  assert.equal((await query('select count(*)::int as n from product_variant_inventory_item where inventory_item_id=$1 and deleted_at is null', [item]))[0].n, 1,
+    'the component link stays active')
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Prep role: the runner's preparation before each browser phase (agreed interface with Sonnet).
+async function prep(step) {
+  const db = await database()
+  try {
+    const { query, operate, ownerOf } = await natives(db)
+    const applicantId = async () => (await query(`select a.id from merchant_applicant a join auth_identity i on i.app_metadata->>'merchant_applicant_id' = a.id
+      join provider_identity p on p.auth_identity_id = i.id where p.entity_id = $1 and a.deleted_at is null`, [journey.applicant]))[0]?.id
+    const operatorToken = async () => (await call(backend, '/auth/user/emailpass', { body:{ email:journey.operator, password:journey.operatorPassword } })).json.token
+    if (step === 'operator') {
+      const { createOperator } = await import('./native-admin-test-helper.mjs')
+      await createOperator(db, backend, journey.operator, journey.operatorPassword)
+    } else if (step === 'assign' || step === 'revoke') {
+      const id = await applicantId()
+      assert.ok(id, 'the journey applicant registered through /start')
+      assert.ok(operate(step, id, await ownerOf(journey.operator)), 'native operator ' + step)
+    } else if (step === 'kit') {
+      const item = await seedKit(query, await operatorToken(), 'journey')
+      writeFileSync('/tmp/c2-integration-kit', item)
+      await breakKit(query, item)
+    } else if (step === 'restore') {
+      await query('update inventory_item set deleted_at=null where id=$1', [readFileSync('/tmp/c2-integration-kit', 'utf8')])
+    } else if (step === 'expire') {
+      const client = redis()
+      try {
+        const keys = await client.keys('merqloom:applicant:session:*')
+        assert.ok(keys.length > 0, 'a live applicant session to expire')
+        await client.del(...keys)
+      } finally { client.disconnect() }
+    } else throw new Error('Unknown preparation step')
+  } finally { await db.end() }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// HTTP suite.
+const page = async (cookie, path = '/onboarding') => {
+  const response = await call(storefront, path, { cookie })
+  // React separates adjacent text and expressions with empty comments; compare the visible text.
+  return { ...response, html:response.text.replaceAll('<!-- -->', '') }
+}
+const has = (html, text) => html.includes(text)
+const checklist = html => has(html, 'Shop checks') || has(html, 'Next step:') || has(html, 'Draft products')
+const privateNoStore = headers => {
+  const value = headers.get('cache-control') ?? ''
+  return /\bprivate\b/.test(value) && /\bno-store\b/.test(value)
+}
+const adminLinks = html => (html.match(/href="http:\/\/127\.0\.0\.1:19000[^"]*"/g) ?? [])
+// The recovery controls: the workspace rail with Sign out, and the name editor link.
+const signOut = html => {
+  const rail = html.match(/<aside[^>]*aria-label="Merchant workspace"[\s\S]*?<\/aside>/)?.[0] ?? ''
+  return /<form[\s\S]*<button[\s\S]*Sign out[\s\S]*<\/button>[\s\S]*<\/form>/.test(rail)
+}
+const editLink = html => has(html, 'href="/onboarding?edit=1"')
+const nameInput = html => /<input[^>]*name="name"/.test(html)
+
+test('runs only against the marked disposable proof database inside the worker', () => {
+  assert.equal(integrationTarget({}), false)
+  assert.equal(integrationTarget({ DATABASE_URL:'postgres://u:p@postgres:5432/medusa', MERQLOOM_BOOTSTRAP_PROFILE:'commercial', C2_I_WORKER:'yes' }), false)
+  assert.equal(integrationTarget({ DATABASE_URL:'postgres://u:p@db.example.com:5432/mq_c2_setup', MERQLOOM_BOOTSTRAP_PROFILE:'commercial', C2_I_WORKER:'yes' }), false)
+  assert.equal(integrationTarget({ DATABASE_URL:'postgres://u:p@postgres:5432/mq_c2_setup', MERQLOOM_BOOTSTRAP_PROFILE:'commercial' }), false)
+  assert.equal(integrationTarget({ DATABASE_URL:'postgres://u:p@postgres:5432/mq_c2_setup', MERQLOOM_BOOTSTRAP_PROFILE:'commercial', C2_I_WORKER:'yes' }), true)
+})
+
+const stage = process.env.C2_I_STAGE
+const role = process.env.C2_I_ROLE
+
+if (role === 'proxy') {
+  if (!integrationTarget(process.env)) throw new Error('Refusing: not the disposable proof worker')
+  serveProxy()
+} else if (role === 'prep') {
+  if (!integrationTarget(process.env)) throw new Error('Refusing: not the disposable proof worker')
+  await prep(process.env.C2_I_STEP)
+} else if (stage) {
+  if (!integrationTarget(process.env)) throw new Error('Refusing: not the disposable proof worker')
+  test(`integrated onboarding, stage ${stage}`, { timeout:900_000 }, async t => {
+    const db = await database()
+    const client = redis()
+    t.after(async () => { client.disconnect(); await db.end() })
+    const { query, operate, ownerOf } = await natives(db)
+    const saved = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : null
+    const calls = async action => {
+      const before = (await proxy.state()).setupCalls
+      const result = await action()
+      return { result, calls:(await proxy.state()).setupCalls - before }
+    }
+
+    if (stage === 'on') {
+      assert.equal(saved, null, 'the on stage starts from a fresh state')
+      await proxy.mode('pass')
+      const ownerEmail = `c2i-owner-${randomBytes(4).toString('hex')}@example.test`
+      const { createOperator } = await import('./native-admin-test-helper.mjs')
+      const operatorToken = await createOperator(db, backend, ownerEmail, randomBytes(20).toString('hex'))
+      const owner = await ownerOf(ownerEmail)
+      const a = await registerApplicant(`c2i-a-${randomBytes(4).toString('hex')}@example.test`, randomBytes(20).toString('hex'))
+      const b = await registerApplicant(`c2i-b-${randomBytes(4).toString('hex')}@example.test`, randomBytes(20).toString('hex'))
+      const sa = await session(client, a.token)
+      const [{ name:storeName }] = await query('select name from store where deleted_at is null order by created_at limit 1')
+      const sb = await session(client, b.token)
+
+      await t.test('signed-out and waiting visitors never load setup', async () => {
+        const out = await calls(() => page(undefined))
+        assert.equal(out.result.status, 307)
+        assert.match(out.result.headers.get('location') ?? '', /\/sign-in$/)
+        const waiting = await calls(() => page(sb.cookie))
+        assert.equal(waiting.result.status, 200)
+        assert.ok(has(waiting.result.html, 'Your account is ready.'))
+        assert.ok(!checklist(waiting.result.html))
+        assert.ok(privateNoStore(waiting.result.headers), 'private, no-store on the page')
+        assert.equal(out.calls + waiting.calls, 0, 'no setup read before assignment')
+      })
+
+      assert.ok(operate('assign', a.id, owner), 'native operator assigns applicant A')
+      assert.equal(operate('assign', b.id, owner), false, 'B cannot claim the assigned Store')
+
+      await t.test('enabled: the unnamed assigned shop shows the checklist before the name form', async () => {
+        await proxy.reset()
+        const shown = await calls(() => page(sa.cookie))
+        assert.equal(shown.result.status, 200)
+        assert.ok(privateNoStore(shown.result.headers), 'private, no-store on the page')
+        assert.ok(has(shown.result.html, 'Set up your shop'))
+        assert.ok(has(shown.result.html, 'Shop checks') && has(shown.result.html, 'Next step: Shop name'))
+        assert.ok(!nameInput(shown.result.html), 'no name form before ?edit=1')
+        assert.ok(has(shown.result.html, 'href="/onboarding?edit=1"'), 'the name step links to the existing form')
+        assert.equal(shown.calls, 1, 'exactly one setup read per render')
+        const { seen } = await proxy.state()
+        assert.deepEqual(seen.map(item => [item.status, item.cacheControl]), [[200, 'private, no-store']])
+        const edit = await calls(() => page(sa.cookie, '/onboarding?edit=1'))
+        assert.ok(nameInput(edit.result.html), 'the existing form on ?edit=1')
+        assert.ok(!checklist(edit.result.html), 'no checklist on the edit page')
+        assert.equal(edit.calls, 0, 'editing uses live activation alone')
+      })
+
+      await t.test('enabled: after saving the name the next step is Products in the validated Admin origin', async () => {
+        const save = await call(backend, '/merchant/applicant/activation', { token:a.token, body:{ name:'C2-I Hearth', revision:0 } })
+        assert.equal(save.status, 200)
+        const { html } = await page(sa.cookie)
+        assert.ok(has(html, 'C2-I Hearth') && has(html, 'Next step: Products'))
+        assert.deepEqual([...new Set(adminLinks(html))], ['href="http://127.0.0.1:19000/app/products"'])
+        assert.ok(has(html, 'Edit shop name'))
+      })
+
+      await t.test('no stale cross-user response', async () => {
+        for (let index = 0; index < 3; index++) {
+          assert.ok(has((await page(sa.cookie)).html, 'C2-I Hearth'))
+          const other = (await page(sb.cookie)).html
+          assert.ok(has(other, 'Your account is ready.') && !has(other, 'C2-I Hearth') && !checklist(other))
+        }
+      })
+
+      await t.test('every unexpected setup answer fails closed, with retry and no checklist or shop details', async () => {
+        for (const mode of ['status404', 'status503', 'status500', 'malformed', 'version2', 'extraKey', 'missingKey', 'wrongOrder', 'revision', 'contradiction']) {
+          await proxy.mode(mode)
+          const { status, html, headers } = await page(sa.cookie)
+          assert.equal(status, 200, mode)
+          assert.ok(privateNoStore(headers), mode + ': private, no-store')
+          assert.ok(has(html, 'Setup is temporarily unavailable.') && has(html, 'Try again'), mode + ': retry')
+          assert.ok(!checklist(html) && !has(html, 'C2-I Hearth') && adminLinks(html).length === 0, mode + ': no stale details')
+          assert.ok(!has(html, 'Leaked'), mode)
+          assert.ok(signOut(html), mode + ': Sign out stays available')
+          assert.ok(editLink(html) && has(html, 'Edit shop name'), mode + ': the name editor stays reachable after a good activation read')
+          for (const detail of [a.email, storeName, 'Signed in as', 'Assigned store', 'Draft products']) assert.ok(!has(html, detail), `${mode}: no ${detail}`)
+        }
+        await proxy.mode('activation503')
+        const down = await calls(() => page(sa.cookie))
+        assert.ok(has(down.result.html, 'Setup is temporarily unavailable.') && has(down.result.html, 'Try again'), 'activation failure: retry')
+        assert.ok(signOut(down.result.html), 'activation failure: Sign out stays available')
+        assert.ok(!editLink(down.result.html), 'activation failure: no name editor without a good activation read')
+        for (const detail of [a.email, storeName, 'C2-I Hearth', 'Signed in as', 'Assigned store']) assert.ok(!has(down.result.html, detail), `activation failure: no ${detail}`)
+        assert.equal(down.calls, 0, 'activation failure: no setup read')
+        await proxy.mode('status401')
+        const expired = (await page(sa.cookie)).html
+        assert.ok(has(expired, 'Your session expired.') && !has(expired, 'C2-I Hearth') && !checklist(expired), '401 maps to expiry')
+        for (const [mode, heading] of [['unavailable', 'Shop access is unavailable.'], ['waiting', 'Your account is ready.']]) {
+          await proxy.mode(mode)
+          const html = (await page(sa.cookie)).html
+          assert.ok(has(html, heading), mode + ': the restrictive state wins')
+          assert.ok(!has(html, 'C2-I Hearth') && !checklist(html) && adminLinks(html).length === 0, mode + ': name, counts and Admin links suppressed')
+        }
+        await proxy.mode('pass')
+        assert.ok(has((await page(sa.cookie)).html, 'Next step: Products'), 'recovers on the next read')
+      })
+
+      await t.test('during any setup outage the name stays editable from live activation, with no setup read', async () => {
+        for (const mode of ['status503', 'status404', 'malformed', 'revision', 'unavailable']) {
+          await proxy.mode(mode)
+          const edit = await calls(() => page(sa.cookie, '/onboarding?edit=1'))
+          assert.ok(nameInput(edit.result.html) && has(edit.result.html, 'value="C2-I Hearth"'), mode + ': the edit form with the saved name')
+          assert.ok(!checklist(edit.result.html) && !has(edit.result.html, 'Setup is temporarily unavailable.'), mode)
+          assert.ok(privateNoStore(edit.result.headers), mode + ': private, no-store')
+          assert.equal(edit.calls, 0, mode + ': no setup read')
+        }
+        await proxy.mode('pass')
+      })
+
+      await t.test('a real backend 503 after a good read shows no stale checklist', async () => {
+        assert.ok(has((await page(sa.cookie)).html, 'Shop checks'))
+        // An incomplete kit relation on the disposable database makes the native read answer 503.
+        const item = await seedKit(query, operatorToken, 'http')
+        assert.ok(has((await page(sa.cookie)).html, 'Shop checks'), 'the complete kit reads normally')
+        await breakKit(query, item)
+        try {
+          await proxy.reset()
+          const { html } = await page(sa.cookie)
+          assert.deepEqual((await proxy.state()).seen.map(entry => entry.status), [503], 'the backend itself answered 503')
+          assert.ok(has(html, 'Setup is temporarily unavailable.') && !checklist(html) && !has(html, 'C2-I Hearth'))
+          const edit = await calls(() => page(sa.cookie, '/onboarding?edit=1'))
+          assert.ok(nameInput(edit.result.html) && edit.calls === 0, 'the real outage leaves the name editable without a setup read')
+        } finally { await query('update inventory_item set deleted_at=null where id=$1', [item]) }
+        assert.ok(has((await page(sa.cookie)).html, 'Shop checks'))
+      })
+
+      await t.test('expiry and wrong actors never load setup or show shop details', async () => {
+        const customer = await call(backend, '/auth/customer/emailpass/register', { body:{ email:`c2i-c-${randomBytes(4).toString('hex')}@example.test`, password:randomBytes(20).toString('hex') } })
+        const cases = [
+          ['malformed cookie', 'merqloom_applicant=not-a-session'],
+          ['missing key', 'merqloom_applicant=' + randomBytes(32).toString('hex')],
+          ['operator token', (await session(client, operatorToken)).cookie],
+          ['customer token', (await session(client, customer.json.token)).cookie],
+          ['garbage token', (await session(client, 'not-a-token')).cookie],
+        ]
+        for (const [name, cookie] of cases) {
+          const out = await calls(() => page(cookie))
+          assert.ok(has(out.result.html, 'Your session expired.'), name)
+          assert.ok(!has(out.result.html, 'C2-I Hearth') && !checklist(out.result.html), name + ': no shop details')
+          assert.equal(out.calls, 0, name + ': no setup read')
+        }
+        const short = await session(client, a.token)
+        assert.ok(has((await page(short.cookie)).html, 'Shop checks'))
+        await client.del('merqloom:applicant:session:' + short.id)
+        const gone = await calls(() => page(short.cookie))
+        assert.ok(has(gone.result.html, 'Your session expired.') && !checklist(gone.result.html) && gone.calls === 0, 'expired session')
+      })
+
+      await t.test('rendering the checklist writes nothing', async () => {
+        const tables = (await query("select table_name from information_schema.tables where table_schema='public' and table_type='BASE TABLE' order by 1"))
+          .map(row => row.table_name)
+        const fingerprint = async () => {
+          const result = {}
+          for (const table of tables) {
+            result[table] = (await query(`select count(*)::int as n, md5(coalesce(string_agg(md5(t::text), '' order by md5(t::text)), '')) as h from "${table}" t`))[0]
+          }
+          return result
+        }
+        const writes = async () => {
+          await new Promise(resolve => setTimeout(resolve, 12_000))
+          await query('select pg_stat_clear_snapshot()')
+          return (await query('select coalesce(sum(n_tup_ins + n_tup_upd + n_tup_del), 0)::bigint::text as n from pg_stat_user_tables'))[0].n
+        }
+        const before = await fingerprint()
+        const counted = await writes()
+        await proxy.reset()
+        for (let index = 0; index < 10; index++) {
+          assert.ok(has((await page(sa.cookie)).html, 'Shop checks'))
+          assert.ok(has((await page(sb.cookie)).html, 'Your account is ready.'))
+        }
+        assert.equal((await proxy.state()).setupCalls, 10)
+        assert.equal(await writes(), counted, 'no rows inserted, updated or deleted while rendering')
+        assert.deepStrictEqual(await fingerprint(), before)
+      })
+
+      writeFileSync(statePath, JSON.stringify({ a, b, owner, cookies:{ a:sa.cookie, b:sb.cookie } }), { mode:0o600 })
+    }
+
+    if (stage === 'off') {
+      assert.ok(saved, 'the off stage follows the on stage')
+      await t.test('default off: the existing onboarding, and the storefront never calls setup', async () => {
+        await proxy.mode('status503')
+        await proxy.reset()
+        const named = await page(saved.cookies.a)
+        assert.ok(has(named.html, 'C2-I Hearth') && has(named.html, 'Manage products'), 'the existing workspace')
+        assert.ok(!checklist(named.html) && !has(named.html, 'Setup is temporarily unavailable.'))
+        const edit = await page(saved.cookies.a, '/onboarding?edit=1')
+        assert.ok(nameInput(edit.html) && !checklist(edit.html), 'the existing edit form')
+        const waiting = await page(saved.cookies.b)
+        assert.ok(has(waiting.html, 'Your account is ready.'))
+        assert.equal((await proxy.state()).setupCalls, 0, 'no setup read with the storefront flag unset')
+        await proxy.mode('pass')
+      })
+    }
+
+    if (stage === 'revoke') {
+      assert.ok(saved, 'the revoke stage follows the on stage')
+      await proxy.mode('pass')
+      await t.test('native revocation: unavailable, without stale name, counts or Admin links', async () => {
+        assert.ok(has((await page(saved.cookies.a)).html, 'Shop checks'), 'checklist before revocation')
+        assert.ok(operate('revoke', saved.a.id, saved.owner), 'native operator revokes')
+        const out = await calls(() => page(saved.cookies.a))
+        assert.ok(has(out.result.html, 'Shop access is unavailable.'))
+        assert.ok(!has(out.result.html, 'C2-I Hearth') && !checklist(out.result.html) && adminLinks(out.result.html).length === 0)
+        assert.equal(out.calls, 0, 'activation reports the revocation before any setup read')
+        const edit = await calls(() => page(saved.cookies.a, '/onboarding?edit=1'))
+        assert.ok(has(edit.result.html, 'Shop access is unavailable.'), 'editing honors revocation')
+        assert.ok(!nameInput(edit.result.html) && !has(edit.result.html, 'C2-I Hearth') && edit.calls === 0, 'no edit form or setup read after revocation')
+        assert.ok(operate('revoke', saved.a.id, saved.owner), 'a repeat stays revoked')
+        assert.ok(has((await page(saved.cookies.a)).html, 'Shop access is unavailable.'))
+      })
+    }
+  })
+} else {
+  test('integrated stages', { skip:'Run only by scripts/c2-integration-runner.mjs in its disposable worker' }, () => {})
+}
