@@ -1,6 +1,6 @@
 # Merqloom development
 
-## Continuity · 19 December 2026
+## Continuity · 19–20 December 2026
 
 Read [session recovery](docs/governance/SESSION_RECOVERY.md), [roles](docs/governance/AGENT_ROLES.md) and [active work](docs/governance/ACTIVE_WORK.md) before taking over. The roles below describe normal operation. During recorded succession only, acting Opus assumes Astra’s scoped leadership and authorized merge responsibilities. Preserve independent acceptance and all owner gates. Update Xyrel before each handoff.
 
@@ -19,7 +19,10 @@ For public-facing work and future frontend handoffs, follow the [public experien
 Read the [C0 plan and decision register](docs/roadmap/COMMERCIAL_PILOT.md), [commercial contract](docs/decisions/ADR-008-commercial-pilot.md) and [canonical ledger](docs/roadmap/TASKS.md) before accepting an assignment. These rules govern subsequent pilot work. Historical demo approvals stay scoped to the demo.
 
 - Keep the shared checkout on accepted main for owner review. Use a clean, separate Git worktree and branch per implementation task at its verified handoff SHA. Check the remote base, branch availability, worktrees and local changes first. Preserve other writers' work.
-- Astra owns contracts, fixtures, route integration, design, task release, acceptance and authorized merges. Sol implements commerce and independently reviews Astra changes. Qualified Claude Sonnet implements assigned UI or tests. Claude Opus provides independent read-only review except during a recorded [acting lead assignment](docs/governance/AGENT_ROLES.md). Each model requires individual recorded clearance. Terra is available for bounded assignments.
+- Astra owns contracts, fixtures, route integration, design, task release, acceptance and authorized merges.
+- From 20 December 2026, with Xyrel's approval, Claude Opus is the primary backend engineer and conditional successor (see the [roles](docs/governance/AGENT_ROLES.md)). Qualified Claude Sonnet is the primary frontend and browser engineer.
+- Sol is reserve and may independently review. Opus and Sonnet cross-review each other's heads, and Astra reviews independently.
+- Each model requires individual recorded clearance. Terra is available for bounded assignments. Earlier assignments, in which Sol implemented commerce and Opus reviewed read-only, remain historical records.
 - Before concurrent edits, publish one writer, named reviewer, base, branch, worktree, exact paths, dependency, contract version, tests, stop conditions and rollback per task. Reserve shared routes, public types, global styles, manifests, lockfile, migrations, CI and shared tests individually. A model switch grants no extra authority. For a collision or changed contract pause affected edits, report it to Astra and rebase on the newly accepted contract.
 - Isolate Compose projects, networks, volumes, ports, databases, Redis and synthetic env files. Existing compose.yaml binds fixed ports. Use unpublished test endpoints or approved CI. Stagger large builds. Never reuse retained secrets or store data for practice.
 - Submit open PRs with the actual SHA, scope, checks, screenshots when relevant, limitations and next owner. Merge contract first, producer next, then verified consumer and integration. Recheck combined behavior. Remove a temporary worktree only after verified merge and clean status.

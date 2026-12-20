@@ -1,6 +1,14 @@
-# Active work · 19 December 2026
+# Active work · 20 December 2026
 
-Snapshot only. Recheck remote state and the latest [handoff](HANDOFF_PROTOCOL.md) before acting. Astra leads. Opus is standby lead. Xyrel authorized continuity and Claude onboarding. No automatic product release.
+Snapshot only. Recheck remote state and the latest [handoff](HANDOFF_PROTOCOL.md) before acting.
+
+Roles, as Xyrel approved on 20 December 2026 ([roles](AGENT_ROLES.md), [decisions](DECISION_REGISTER.md)):
+- Astra orchestrates, reviews and accepts.
+- Opus is the primary backend engineer and the conditional successor.
+- Sonnet is the primary frontend and browser engineer.
+- Sol is reserve.
+
+No automatic product release. Main is `83824192be6d2efb4162971647aa1595e9e645e2`, which includes #71–#77.
 
 | Scope | Disposition | Next owner |
 | --- | --- | --- |
@@ -11,20 +19,54 @@ Snapshot only. Recheck remote state and the latest [handoff](HANDOFF_PROTOCOL.md
 | C1 conflict signal | #68 at 3d30850 implements the scoped private 409 response | No merging or implicit replacement |
 | C1-U | #69 at d9e067c adds the [eight buyer entry states](../verification/C1-ENTRY-UI.md) | Preserve the allowlist and sign-out behavior |
 | C1-S2c | #70 at 8e55079 adds the [storefront ownership proof](../verification/C1-S2C.md) | Default off. Adopted carts are read-only and visible only in the owner account after verification |
+| Handback record | #71, head a974da5, merged at 4700e0e | Historical reconciliation of the 19 December handback |
+| C1-P1-S receipt fence | #72, head 05d7cb5, merged at d1f30c5. [Private receipt exclusion](../verification/C1-RECEIPT-PRIVACY.md) on logout, expiry and buyer replacement | No reattachment or automatic reconciliation |
+| C1-P1-T browser journeys | #73, head abbdaab, merged at 298a127. [Receipt privacy browser journeys](../verification/C1-RECEIPT-PRIVACY-BROWSER.md) | Disposable only, not in hosted CI |
+| C1-P2-O matrix runner | #74, head 78c5c78, merged at 3934ce4. [One-command runner](../verification/C1-MATRIX-RUNNER.md): 26/26 with verified cleanup | Local only, not in hosted CI |
+| C1-P2-T in-flight expiry | #75, head 0205a48, merged at 542b6f5. [Expiry with page visits during a held completion](../verification/C1-EXPIRY-INFLIGHT.md): base red, #72 green on each first route | One run per route |
+| C1-P3-A transfer audit | #76, head 4a8f4fe, merged at fc01a07. [Read-only disposable audit](../verification/C1-TRANSFER-AUDIT.md), detection only (D1–D3) | No repair, retry or pilot database access |
+| C1-P3-T quiet expiry | #77, head 29814cf, merged at 8382419. [Expiry with nothing touching the browser](../verification/C1-QUIET-EXPIRY.md): base refused the next guest add, #72 passed twice | Not in hosted CI |
+| C2 preparation | Read-only proposals only (C2-PRE-S, C2-PRE-U), in local handoff checkpoints | No C2 implementation release |
 
-## Handback and evidence
+## Evidence
 
-Xyrel authorized Opus to lead while Codex was unavailable and approved each merge. Sonnet wrote the scoped changes and Opus reviewed them. Astra acknowledged the 19 December handback at main `8e55079f4e8ffe4835873f4850d9e72274a4db9e`. Opus and Sonnet are on standby. No new implementation assignment or rollout.
+**19 December handback.** Xyrel authorized Opus to lead while Codex was unavailable, and approved each merge. Sonnet wrote the scoped changes and Opus reviewed them. Astra acknowledged the handback at `8e55079`. The handback evidence (matrix reruns on #64 and #68, the PHP and USD smoke, the #70 browser phases) is recorded in [S2c verification](../verification/C1-S2C.md) and the [progress log](../roadmap/PROGRESS.md).
 
-Opus independently reran the disposable transfer matrix on #64 (20/20) and #68 (26/26). The PHP and USD smoke record was taken on 5559226. Sonnet reported 17 browser phases and 27 matrix scenarios on the #70 correction. The two privacy regressions cover a different buyer signing in during pending completion and a revoked buyer reading adopted cart data. The separate #69 browser script was not rerun after the final change.
-
-Astra verified the six merges and their four hosted checks each, both post-merge jobs for #70, the privacy guard source and the allowlisted panel render test (1/1). The browser and interruption results above come from the handback. Hosted CI does not run those C1 suites.
+**C1-P1 to P3 (19–20 December).**
+- Astra released each slice and wrote #71.
+- In C1-P1, Sol wrote #72 and Sonnet wrote #73, and Opus gave an independent read-only review (C1-P1-R and the follow-up).
+- In C1-P2 and C1-P3, Opus wrote #74 and #76 and Sonnet wrote #75 and #77. Each cross-reviewed the other's head.
+- Astra reviewed independently. Corrections from Sonnet and Astra were applied to #74 and #76 before merge. Xyrel approved the merges.
+- Each PR's reviewed head had four successful hosted checks.
+- Post-merge Foundation and Compose runs on 8382419 were in progress when this record was written. Treat them as pending until they are confirmed.
+- Hosted CI does not run the C1 transfer matrix, the audit fixtures or the C1 browser specs. Their evidence is the disposable runs in each linked document.
 
 ## Open before C1 closure
 
-1. Protect pending guest receipts after sign-out on shared devices. Another signed-in buyer starts empty, but someone on the same browser before another login can still see a completing guest order. Cover lock contention during login and recovery after disconnection.
-2. Reconcile unresolved transfers and mismatches between a completed intent and a reverted owner. Check lock release failure, single-instance locking, and changed customer-group or quantity prices before enabling mutations.
-3. Rerun the combined PH/USD install, PHP compatibility, merchant and buyer isolation, entry browser and restart cases on a common base. Make repeatable C1 checks part of hosted verification.
-4. Owner-authorized cart edits and checkout need a separate backend release. Keep the public endpoint at the signed-in cart and the live provider and deployment gates closed.
+C1 is isolated proof work. Nothing here is a C1 commercial sign-off.
+
+1. **Receipt privacy after disconnection.** #72 fences detached pending receipts on logout, expiry and buyer replacement. No reattachment or recovery path exists for a disconnected owner. Lock contention during login is not separately proven.
+2. **Unresolved transfers.** Under D1–D3, C1 only detects them, in disposable databases. A pilot operator has no signal for an unresolved, revoked or owner-conflicted transfer. The reverted-owner-after-completion case (lock release failure) is detected only by a synthetic fixture and is not fixed. Single-instance locking, and changed customer-group or quantity prices, remain unverified.
+3. **Production activation of buyer binding.** The binding and transfer migrations run only on the marked disposable `c1_buyer_binding_*` databases, behind proof flags. No released path enables buyer ownership in a deployment database.
+4. **Commercial USD at the storefront.** In `apps/storefront/src/app/store/cart-native.ts`, `checkoutCurrency` returns USD only when all of these hold:
+   - the buyer is signed out
+   - checkout is in simulation
+   - `MERQLOOM_BOOTSTRAP_PROFILE` is `commercial`
+
+   Otherwise it returns PHP. A USD-only commercial install therefore cannot reach buyer Add, or account checkout, outside disposable simulation (Sonnet's C1-RECORD journey check; confirmed in source at 8382419).
+5. **Combined verification.** Rerun the combined PH/USD install, PHP compatibility, merchant and buyer isolation, entry browser and restart cases on one common base. Make the repeatable C1 checks part of hosted verification. A populated-cart check on a real approved tenant needs scope confirmation.
+6. **Checkout of adopted carts.** Owner-authorized cart edits and checkout need a separate backend release. The public journey stays at the signed-in cart.
+
+## Pilot gates (separate from C1 closure)
+
+These stay closed until Xyrel decides on each:
+- live identities and providers
+- staging or production deployment
+- payment (C4)
+- supplier dispatch (C5)
+- O5 business, tax, privacy, delivery and returns content
+- any trading
+
+C2 publication and preview also need decisions on the policy content source, whether a draft product counts, and a presentation revision model. These are listed in the C2-PRE checkpoints.
 
 See the [task ledger](../roadmap/TASKS.md).
