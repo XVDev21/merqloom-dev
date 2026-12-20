@@ -77,7 +77,40 @@ The suite renders server HTML through the real storefront. Sessions are created 
 
 ## Evidence
 
-Pending the combined run. Exact inputs, results and cleanup will be recorded here.
+### Accepted candidate: run 6
+
+Command: `node scripts/c2-integration-runner.mjs --app 04a9fd65c0586b733349b459835bc9a1e360aa87 --browser 12feaa87faf33a851f17528409d65127ecde6556`, at harness `564797a82fe79e380e8ad48bb011f99ad1b0e2f9`. Exit 0.
+
+**Exact overlaid inputs (blob hashes):**
+
+| Blob | File | Candidate |
+| --- | --- | --- |
+| `0bf629e` | `apps/storefront/src/app/(merchant)/merchant.module.css` | app |
+| `688219d` | `onboarding/name-form.tsx` | app |
+| `de2b107` | `onboarding/page.tsx` | app |
+| `6d6ebe4` | `session.ts` | app |
+| `b84dd61` | `scripts/merchant-setup-read.test.mjs` | app |
+| `a7b5072` | `scripts/merchant-setup-integrated-browser.js` | browser |
+
+**Results:**
+
+| Step | Result |
+| --- | --- |
+| Prepare | Migrations, preflight and marker. Storefront lint 0 errors and 1 warning (`setState` in an effect, in a file C2-I does not change). Typecheck passes. `merchant-setup-panel.test.mjs` 8/8 and `merchant-setup-read.test.mjs` 14/14. Backend build with Admin passes (its lint step shows 5 warnings in older files). Storefront `next build` passes. |
+| HTTP suite | The guard passes in every stage. on: 9/9 subtests. off: 1/1. revoke: 1/1. |
+| Browser journey (Sonnet's spec) | All 8 phases pass, with no findings and no known defects: register, onboard, setup-down, recovered, setup-malformed, expired, off, revoked. Captures were copied to `.git/merqloom-handoffs/c2-i-captures-f48e52e5aa6dfb2d/` for Sonnet's redaction. |
+| Cleanup | Containers, network and images removed and verified. Lock released. |
+
+### Earlier runs (same harness design)
+
+| Run | Inputs | Outcome |
+| --- | --- | --- |
+| 1 | harness `cd0f9ec`, app `8f2962f`, browser `5411773` | Failed on a harness bug: React's `<!-- -->` text separators. Fixed in `b9889bc`. |
+| 2 | harness `b9889bc`, same candidates | HTTP suite passes. Browser onboard failed on a non-exact selector in the spec, fixed in `ec95c89`. |
+| 3 | browser `ec95c89` | HTTP suite passes. Onboard found a real overflow at 320 px with 200% text (the rail's Sign out). Meanwhile, Opus's review found that `?edit=1` depended on the setup read; Astra fixed it in `a79094b`. |
+| 4 | harness `800c855`, app `a79094b`, browser `6a2cdb9` | Exit 0. All stages and phases pass, but the rail overflow was reported as a known defect. |
+| 5 | harness `564797a`, app `ac1cb60`, browser `12feaa8` | Rail fixed. The header wordmark overflowed at 320 px with 200% text (365 px). Fixed in `04a9fd6`. |
+| 6 | as above | Clean pass. |
 
 ## Limits
 
