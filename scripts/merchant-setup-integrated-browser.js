@@ -18,7 +18,7 @@ async page => {
   const expect = (value, message) => { if (!value) find(message) }
 
   const text = surface => surface.locator('main').innerText()
-  const heading = (surface, name) => surface.getByRole('heading', { name })
+  const heading = (surface, name) => surface.getByRole('heading', { name, exact: true })
   const shown = async (surface, name) => {
     try { await heading(surface, name).waitFor({ timeout: 15000 }); return true } catch { return false }
   }
@@ -33,7 +33,7 @@ async page => {
     await surface.goto(base + '/sign-in')
     await surface.getByLabel('Email address').fill(applicant.email)
     await surface.getByLabel('Password').fill(applicant.password)
-    await surface.getByRole('button', { name: 'Sign in' }).click()
+    await surface.getByRole('button', { name: 'Sign in', exact: true }).click()
     await surface.waitForURL('**/onboarding')
   }
   const open = async (surface, path = '/onboarding') => { await surface.goto(base + path); await surface.locator('main h1').waitFor() }
@@ -88,7 +88,7 @@ async page => {
       // Unnamed, assigned: the checklist comes before the name form.
       expect(await shown(page, 'Next step: Shop name'), 'unnamed: next step is not the shop name')
       expect(await checklist(page), 'unnamed: checklist missing')
-      expect(!await page.getByLabel('Shop name').count(), 'unnamed: name form shown before asking to edit')
+      expect(!await page.getByRole('textbox', { name: 'Shop name', exact: true }).count(), 'unnamed: name form shown before asking to edit')
       await shot('unnamed')
       expect(await page.getByRole('link', { name: 'Name your shop' }).getAttribute('href') === '/onboarding?edit=1', 'unnamed: action target')
 
@@ -99,15 +99,15 @@ async page => {
         const one = await first.newPage(), two = await stale.newPage()
         await open(one, '/onboarding?edit=1')
         await open(two, '/onboarding?edit=1')
-        await one.getByLabel('Shop name').fill(shop)
+        await one.getByRole('textbox', { name: 'Shop name', exact: true }).fill(shop)
         await one.getByRole('button', { name: 'Save and continue' }).click()
         await one.waitForURL(url => url.pathname === '/onboarding' && !url.search)
         expect(await shown(one, 'Next step: Products'), 'no JS first name: checklist did not move to Products')
-        await two.getByLabel('Shop name').fill(shop + ' Late')
+        await two.getByRole('textbox', { name: 'Shop name', exact: true }).fill(shop + ' Late')
         await two.getByRole('button', { name: 'Save and continue' }).click()
         await two.locator('main [role=alert]').waitFor()
         expect((await two.locator('main [role=alert]').innerText()).includes(shop), 'no JS conflict: saved name not named')
-        expect(await two.getByLabel('Shop name').inputValue() === shop + ' Late', 'no JS conflict: typed name lost')
+        expect(await two.getByRole('textbox', { name: 'Shop name', exact: true }).inputValue() === shop + ' Late', 'no JS conflict: typed name lost')
         expect(new URL(two.url()).search === '?edit=1', 'no JS conflict: left the edit page')
       } finally { await first.close(); await stale.close() }
       await open(page)
@@ -124,14 +124,14 @@ async page => {
         await signIn(second)
         await open(second, '/onboarding?edit=1')
         await open(page, '/onboarding?edit=1')
-        await page.getByLabel('Shop name').fill(shop + ' North')
+        await page.getByRole('textbox', { name: 'Shop name', exact: true }).fill(shop + ' North')
         await page.getByRole('button', { name: 'Save shop name' }).click()
         await page.waitForURL(url => !url.search)
-        await second.getByLabel('Shop name').fill(shop + ' South')
+        await second.getByRole('textbox', { name: 'Shop name', exact: true }).fill(shop + ' South')
         await second.getByRole('button', { name: 'Save shop name' }).click()
         await second.locator('main [role=alert]').waitFor()
         expect((await second.locator('main [role=alert]').innerText()).includes(shop + ' North'), 'conflict: saved name not named')
-        expect(await second.getByLabel('Shop name').inputValue() === shop + ' South', 'conflict: typed name lost')
+        expect(await second.getByRole('textbox', { name: 'Shop name', exact: true }).inputValue() === shop + ' South', 'conflict: typed name lost')
         await second.getByRole('button', { name: 'Save shop name' }).click()
         await second.waitForURL(url => !url.search)
         await open(page)
@@ -262,7 +262,7 @@ async page => {
       await noShopData(page, 'revoked')
       await open(page, '/onboarding?edit=1')
       await noShopData(page, 'revoked edit')
-      expect(!await page.getByLabel('Shop name').count(), 'revoked: name form shown')
+      expect(!await page.getByRole('textbox', { name: 'Shop name', exact: true }).count(), 'revoked: name form shown')
       await shot('revoked')
     },
 
