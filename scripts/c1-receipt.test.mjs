@@ -2,13 +2,77 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
+import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { stripTypeScriptTypes } from 'node:module'
 import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
-import pg from '../apps/storefront/node_modules/pg/lib/index.js'
-import Redis from '../apps/storefront/node_modules/ioredis/built/index.js'
 
 const loopback = '127.0.0.1'
+// Loaded only by the disposable stack tests, so the lightweight cases need no installed dependencies.
+const drivers = async () => ({
+  pg: (await import('../apps/storefront/node_modules/pg/lib/index.js')).default,
+  Redis: (await import('../apps/storefront/node_modules/ioredis/built/index.js')).default,
+})
+
+// The actual storefront currency rules, loaded without Next or a backend.
+async function currencyRules() {
+  const source = path => readFile(new URL('../apps/storefront/src/app/store/' + path, import.meta.url), 'utf8')
+  const load = code => import('data:text/javascript;base64,' + Buffer.from(stripTypeScriptTypes(code, { mode: 'transform' }) + '\n// ' + Math.random()).toString('base64'))
+  const mode = 'data:text/javascript;base64,' + Buffer.from(stripTypeScriptTypes((await source('checkout-mode.ts')).replace("import 'server-only'", ''))).toString('base64')
+  const code = (await source('cart-native.ts')).replace("import 'server-only'", '').replace("from './checkout-mode'", 'from ' + JSON.stringify(mode))
+  assert.ok(code.includes(mode), 'cart-native.ts must import its checkout mode from ./checkout-mode')
+  return load(code)
+}
+
+const modeVariables = ['MERQLOOM_BOOTSTRAP_PROFILE', 'MERQLOOM_CHECKOUT_MODE', 'MERQLOOM_TEST_DISPOSABLE', 'MERQLOOM_MQ203A_DISPOSABLE']
+async function withEnvironment(values, run) {
+  const saved = Object.fromEntries(modeVariables.map(name => [name, process.env[name]]))
+  for (const name of modeVariables) {
+    if (values[name] === undefined) delete process.env[name]
+    else process.env[name] = values[name]
+  }
+  try { return await run() } finally {
+    for (const name of modeVariables) {
+      if (saved[name] === undefined) delete process.env[name]
+      else process.env[name] = saved[name]
+    }
+  }
+}
+
+test('direct commercial account mode selects USD only with its explicit disposable profile', async () => {
+  const { checkoutCurrency } = await currencyRules()
+  const supplier = { publishableKey: 'pk_fixture', buyerToken: 'token' }
+  const commercial = { MERQLOOM_BOOTSTRAP_PROFILE: 'commercial' }
+  const cases = [
+    ['account proof', { ...commercial, MERQLOOM_CHECKOUT_MODE: 'account', MERQLOOM_TEST_DISPOSABLE: 'yes' }, undefined, 'usd'],
+    ['simulation, test disposable', { ...commercial, MERQLOOM_CHECKOUT_MODE: 'simulation', MERQLOOM_TEST_DISPOSABLE: 'yes' }, undefined, 'usd'],
+    ['simulation, MQ-203a disposable', { ...commercial, MERQLOOM_CHECKOUT_MODE: 'simulation', MERQLOOM_MQ203A_DISPOSABLE: 'yes' }, undefined, 'usd'],
+    ['account without disposable', { ...commercial, MERQLOOM_CHECKOUT_MODE: 'account' }, undefined, 'php'],
+    ['account with only the MQ-203a marker', { ...commercial, MERQLOOM_CHECKOUT_MODE: 'account', MERQLOOM_MQ203A_DISPOSABLE: 'yes' }, undefined, 'php'],
+    ['account with a non-exact marker', { ...commercial, MERQLOOM_CHECKOUT_MODE: 'account', MERQLOOM_TEST_DISPOSABLE: 'true' }, undefined, 'php'],
+    ['no mode', { ...commercial, MERQLOOM_TEST_DISPOSABLE: 'yes' }, undefined, 'php'],
+    ['other mode', { ...commercial, MERQLOOM_CHECKOUT_MODE: 'live', MERQLOOM_TEST_DISPOSABLE: 'yes' }, undefined, 'php'],
+    ['simulation without disposable', { ...commercial, MERQLOOM_CHECKOUT_MODE: 'simulation' }, undefined, 'php'],
+    ['demo profile in account proof', { MERQLOOM_BOOTSTRAP_PROFILE: 'demo', MERQLOOM_CHECKOUT_MODE: 'account', MERQLOOM_TEST_DISPOSABLE: 'yes' }, undefined, 'php'],
+    ['no profile in account proof', { MERQLOOM_CHECKOUT_MODE: 'account', MERQLOOM_TEST_DISPOSABLE: 'yes' }, undefined, 'php'],
+    ['supplier proof in account proof', { ...commercial, MERQLOOM_CHECKOUT_MODE: 'account', MERQLOOM_TEST_DISPOSABLE: 'yes' }, supplier, 'php'],
+    ['supplier proof in simulation', { ...commercial, MERQLOOM_CHECKOUT_MODE: 'simulation', MERQLOOM_TEST_DISPOSABLE: 'yes' }, supplier, 'php'],
+  ]
+  for (const [name, values, access, expected] of cases) {
+    assert.equal(await withEnvironment(values, () => checkoutCurrency(access)), expected, name)
+  }
+})
+
+test('the PH region must be the single native match for the currency', async () => {
+  const { selectPhilippineRegion } = await currencyRules()
+  const region = (id, currency, countries) => ({ id, currency_code: currency, countries: countries.map(iso_2 => ({ iso_2 })) })
+  assert.equal(selectPhilippineRegion([region('reg_usd', 'usd', ['ph']), region('reg_php', 'php', ['ph'])], 'usd').id, 'reg_usd')
+  assert.throws(() => selectPhilippineRegion([region('reg_php', 'php', ['ph'])], 'usd'), /Philippine region unavailable/)
+  assert.throws(() => selectPhilippineRegion([region('reg_us', 'usd', ['us'])], 'usd'), /Philippine region unavailable/)
+  assert.throws(() => selectPhilippineRegion([region('reg_a', 'usd', ['ph']), region('reg_b', 'usd', ['ph', 'sg'])], 'usd'), /Philippine region unavailable/)
+  assert.throws(() => selectPhilippineRegion([], 'usd'), /Philippine region unavailable/)
+})
 
 async function listen(server, port = 0) {
   server.listen(port, loopback)
@@ -38,7 +102,10 @@ test('occupied test endpoint is rejected without sending a request', async () =>
   }
 })
 
-test('PH storefront preserves native USD receipt through response loss and currency mismatch', { timeout: 180_000 }, async () => {
+// Starts the production storefront against the verified disposable C1-S1b stack, behind a private proxy.
+// `simulation` runs the accepted receipt scenario below; `account` hands the ready stack to a scenario instead.
+async function receiptStack(checkoutMode, scenario) {
+  const { pg, Redis } = await drivers()
   assert.equal(process.env.MERQLOOM_C1_RECEIPT_DISPOSABLE, 'yes')
   const backend = new URL(process.env.MERQLOOM_C1_BACKEND)
   assert.equal(backend.origin, 'http://mq-c1-s1b-api:9000')
@@ -106,7 +173,7 @@ test('PH storefront preserves native USD receipt through response loss and curre
         APP_BASE_URL: origin, AUTH0_DOMAIN: 'fixture.example.test', AUTH0_CLIENT_ID: 'synthetic-client',
         AUTH0_CLIENT_SECRET: 'synthetic-client-secret', AUTH0_SECRET: sessionSecret,
         MERQLOOM_LOOPBACK_HTTP: 'true', MERQLOOM_BOOTSTRAP_PROFILE: 'commercial',
-        MERQLOOM_CHECKOUT_MODE: 'simulation', MERQLOOM_TEST_DISPOSABLE: 'yes' },
+        MERQLOOM_CHECKOUT_MODE: checkoutMode, MERQLOOM_TEST_DISPOSABLE: 'yes' },
     })
     let ready = false
     for (let attempt = 0; attempt < 80; attempt++) {
@@ -132,6 +199,7 @@ test('PH storefront preserves native USD receipt through response loss and curre
       })
     }
     const checkout = (fields, cookie) => post('/store/checkout/action', fields, cookie)
+    if (scenario) return await scenario({ get, post, checkout, origin, db, redis, variant, sessionSecret })
     assert.match(await get('/store'), /USD\s12\.34/)
     assert.match(await get('/store/receipt-fixture-usd'), /USD\s12\.34/)
     assert.doesNotMatch(await get('/store/receipt-fixture-php'), /(?:USD|PHP)\s450/)
@@ -197,4 +265,70 @@ test('PH storefront preserves native USD receipt through response loss and curre
     redis.disconnect()
     await db.end()
   }
-})
+}
+
+test('PH storefront preserves native USD receipt through response loss and currency mismatch', { timeout: 180_000 },
+  () => receiptStack('simulation'))
+
+test('direct commercial account mode prices, adds and totals native USD without checkout writes', { timeout: 180_000 },
+  () => receiptStack('account', async ({ get, post, checkout, origin, db, redis, variant, sessionSecret }) => {
+    const count = async () => (await db.query(`select
+      (select count(*)::int from "order") as orders, (select count(*)::int from payment) as payments,
+      (select count(*)::int from payment_collection) as collections, (select count(*)::int from cart_payment_collection) as cart_collections,
+      (select count(*)::int from reservation_item) as reservations`)).rows[0]
+    const before = await count()
+    assert.match(await get('/store'), /USD\s12\.34/)
+    assert.doesNotMatch(await get('/store'), /PHP\s/)
+    assert.match(await get('/store/receipt-fixture-usd'), /USD\s12\.34/)
+    assert.doesNotMatch(await get('/store/receipt-fixture-php'), /(?:USD|PHP)\s450/)
+    const add = (currency, quantity, cookie) => post('/store/cart/action',
+      { action: 'add', handle: 'receipt-fixture-' + currency, variant_id: variant(currency), quantity }, cookie)
+    assert.match((await add('php', '1')).headers.get('location'), /error=/, 'a PHP-only variant cannot be sold')
+    const added = await add('usd', '2')
+    assert.match(added.headers.get('location'), /\/store\/cart\?notice=updated$/)
+    const cookie = added.headers.get('set-cookie')?.split(';')[0]
+    assert.ok(cookie, 'USD cart created')
+    assert.match(await get('/store/cart', cookie), /USD\s24\.68/)
+    const sessionKey = 'merqloom:checkout:session:' + cookie.split('=')[1]
+    const { cartId } = JSON.parse(await redis.get(sessionKey))
+    const { rows: [cart] } = await db.query(`select c.currency_code, r.currency_code as region_currency,
+      (select array_agg(country.iso_2) from region_country country where country.region_id = r.id) as countries
+      from cart c join region r on r.id = c.region_id where c.id = $1`, [cartId])
+    assert.deepEqual({ ...cart, countries: [...cart.countries].sort() }, { currency_code: 'usd', region_currency: 'usd', countries: ['ph'] })
+    const line = async () => (await db.query('select id, quantity, unit_price::numeric as unit from cart_line_item where cart_id = $1 and deleted_at is null', [cartId])).rows
+    const [first] = await line()
+    assert.equal(Number(first.quantity), 2)
+    assert.equal(Number(first.unit), 12.34)
+    assert.match((await post('/store/cart/action', { action: 'update', line_id: first.id, quantity: '3' }, cookie)).headers.get('location'), /notice=updated$/)
+    assert.match(await get('/store/cart', cookie), /USD\s37\.02/)
+    assert.equal(Number((await line())[0].quantity), 3)
+    assert.match((await add('usd', '1', cookie)).headers.get('location'), /notice=updated$/)
+    assert.equal(Number((await line())[0].quantity), 4, 'the same variant line keeps its quantity')
+    assert.match(await get('/store/cart', cookie), /USD\s49\.36/)
+
+    const { encrypt } = await import('../apps/storefront/node_modules/@auth0/nextjs-auth0/dist/server/cookies.js')
+    const now = Math.floor(Date.now() / 1000)
+    const accountSession = await encrypt({ user: { sub: 'fixture-buyer' }, internal: { sid: 'fixture-session', createdAt: now } }, sessionSecret, now + 60)
+    const accountPage = await get('/store/account', cookie + '; merqloom_store_account=' + accountSession)
+    assert.equal(accountPage.match(/USD\s49\.36/g)?.length, 2, 'line and subtotal in native USD on the account summary')
+    assert.doesNotMatch(accountPage, /PHP\s/)
+
+    // Medusa gives a cart in a single-country region a country-only address at creation, so compare snapshots.
+    const cartRow = async () => (await db.query(`select c.completed_at, c.email, c.updated_at, c.shipping_address_id,
+      a.address_1, a.first_name, a.country_code from cart c left join cart_address a on a.id = c.shipping_address_id where c.id = $1`, [cartId])).rows[0]
+    const beforeCheckout = await cartRow()
+    assert.deepEqual({ ...beforeCheckout, updated_at: undefined, shipping_address_id: undefined },
+      { completed_at: null, email: null, updated_at: undefined, shipping_address_id: undefined, address_1: null, first_name: null, country_code: 'ph' })
+    const page = await fetch(origin + '/store/checkout', { redirect: 'manual', headers: { cookie } })
+    assert.ok([303, 307, 308].includes(page.status), 'checkout page redirects')
+    assert.equal(new URL(page.headers.get('location'), origin).pathname, '/store/account')
+    for (const fields of [{ action: 'prepare', email: 'receipt@example.test', first_name: 'Fixture', last_name: 'Buyer',
+      address_1: '1 Sample Road', city: 'Makati', postal_code: '1200' }, { action: 'complete' }]) {
+      const response = await checkout(fields, cookie)
+      assert.equal(new URL(response.headers.get('location'), origin).pathname, '/store/account', fields.action + ' redirects to account')
+    }
+    assert.deepEqual(await cartRow(), beforeCheckout, 'checkout wrote nothing to the cart or its address')
+    assert.equal((await db.query('select count(*)::int as n from order_cart where cart_id = $1', [cartId])).rows[0].n, 0)
+    assert.deepEqual(await count(), before, 'no order, payment, collection or reservation was created')
+    assert.equal(JSON.parse(await redis.get(sessionKey)).phase, 'open')
+  }))
