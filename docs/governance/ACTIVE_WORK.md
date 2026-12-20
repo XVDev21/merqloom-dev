@@ -8,7 +8,7 @@ Roles, as Xyrel approved on 20 December 2026 ([roles](AGENT_ROLES.md), [decision
 - Sonnet is the primary frontend and browser engineer.
 - Sol is reserve.
 
-No automatic product release. Main is `83824192be6d2efb4162971647aa1595e9e645e2`, which includes #71–#77.
+No automatic product release. The reviewed C2 release base is `dab09fce85eda7da0021503918cf9e171ef070c2`, including #71–#83.
 
 | Scope | Disposition | Next owner |
 | --- | --- | --- |
@@ -26,7 +26,23 @@ No automatic product release. Main is `83824192be6d2efb4162971647aa1595e9e645e2`
 | C1-P2-T in-flight expiry | #75, head 0205a48, merged at 542b6f5. [Expiry with page visits during a held completion](../verification/C1-EXPIRY-INFLIGHT.md): base red, #72 green on each first route | One run per route |
 | C1-P3-A transfer audit | #76, head 4a8f4fe, merged at fc01a07. [Read-only disposable audit](../verification/C1-TRANSFER-AUDIT.md), detection only (D1–D3) | No repair, retry or pilot database access |
 | C1-P3-T quiet expiry | #77, head 29814cf, merged at 8382419. [Expiry with nothing touching the browser](../verification/C1-QUIET-EXPIRY.md): base refused the next guest add, #72 passed twice | Not in hosted CI |
-| C2 preparation | Read-only proposals only (C2-PRE-S, C2-PRE-U), in local handoff checkpoints | No C2 implementation release |
+| C1-P4 | #79 and #80 merged. [USD account mode](../verification/C1-ACCOUNT-USD.md) and [browser regression](../verification/C1-ACCOUNT-USD-BROWSER.md) | Disposable direct carts only |
+| C1 combined verification | [Backend](../verification/C1-INTEGRATED-BACKEND.md) #82 and [browser](../verification/C1-INTEGRATED-BROWSER.md) #83 at common test base bf852c3 | Accepted for isolated readiness work only |
+| C2-S1 | Opus owns the private [SetupView v1](../handoffs/C2-SETUP.md) GET and HEAD route, Medusa reads and guarded runner | Released on feat/c2-setup-view |
+| C2-U1 | Sonnet owns the isolated checklist, decoder and browser tests against [22 responses](../handoffs/C2-SETUP.json) | Released on feat/c2-setup-panel |
+| C2-I | Astra owns the authenticated onboarding page and session integration | Wait for both candidate reviews |
+
+## C2 readiness release
+
+Xyrel approved the two implementation assignments on 20 December. The common base is `dab09fce85eda7da0021503918cf9e171ef070c2`. Opus continues in the original `~/merqloom-c2-setup-opus` worktree and Sonnet uses `~/merqloom-c2-setup-sonnet`. Exact path reservations are in the shared clone’s Git common directory under `merqloom-handoffs/20261220T0815Z-C2-READY.md`. Preserve the shared checkout on accepted main. The engineers share one heavy build slot. Sonnet can develop the component against fixtures in parallel.
+
+Use only isolated commercial proof infrastructure. Keep the existing onboarding flow when the proof is off. Both engineers cross-review and Astra independently reviews their submitted revisions. Verify the integrated panel with the real private endpoint before acceptance. Roll back by withholding or reverting the scoped changes without modifying saved merchant data. Preview, publication, schema changes, pilot access and checkout remain outside this release.
+
+### Temporary C2-S1 transfer
+
+On 20 December at 08:38 UTC, after Opus reached its usage limit, Astra verified the clean worktree, stopped jobs and released build lock. Sol acknowledged the transfer as sole writer on `feat/c2-setup-view`, preserving Opus’s local commit `0a009ded770a5524628d2cdd07d45583a12ecf46`. The corrected revocation race still needed verification at handoff. Sol added the runner and a native revocation test. The seven reserved paths and build lock rule are unchanged. See `merqloom-handoffs/20261220T0838Z-C2S1-SOL.md` in the shared Git directory. The temporary transfer ended at the handback below.
+
+At 10:53 UTC, after Sol reached the usage limit, Astra verified there was no active worker or build lock. Opus resumed sole ownership in the same worktree at `e6d3542` with Sol’s unstaged native revocation test preserved. The shared record is `merqloom-handoffs/20261220T1053Z-C2-RESUME.md`. Sol returns to reserve. The API requires fresh verification and independent review before acceptance. Astra remains lead and Sonnet retains the UI.
 
 ## Evidence
 
@@ -48,13 +64,8 @@ C1 is isolated proof work. Nothing here is a C1 commercial sign-off.
 1. **Receipt privacy after disconnection.** #72 fences detached pending receipts on logout, expiry and buyer replacement. No reattachment or recovery path exists for a disconnected owner. Lock contention during login is not separately proven.
 2. **Unresolved transfers.** Under D1–D3, C1 only detects them, in disposable databases. A pilot operator has no signal for an unresolved, revoked or owner-conflicted transfer. The reverted-owner-after-completion case (lock release failure) is detected only by a synthetic fixture and is not fixed. Single-instance locking, and changed customer-group or quantity prices, remain unverified.
 3. **Production activation of buyer binding.** The binding and transfer migrations run only on the marked disposable `c1_buyer_binding_*` databases, behind proof flags. No released path enables buyer ownership in a deployment database.
-4. **Commercial USD at the storefront.** In `apps/storefront/src/app/store/cart-native.ts`, `checkoutCurrency` returns USD only when all of these hold:
-   - the purchase is not a supplier-proof purchase (`access` is the supplier-proof buyer access from `buyerForCart`, which exists only when `session.supplierBuyerId` is set; it is not sign-in)
-   - checkout is in simulation, which `checkout-mode.ts` allows only with `MERQLOOM_CHECKOUT_MODE=simulation` and a disposable flag
-   - `MERQLOOM_BOOTSTRAP_PROFILE` is `commercial`
-
-   Otherwise it returns PHP. A USD-only commercial install therefore cannot reach buyer Add, or supplier-proof checkout, outside disposable simulation. Signed-in account buyers of direct products get USD only inside that simulation. Found in Sonnet's C1-RECORD journey check and confirmed in source at 8382419.
-5. **Combined verification.** Rerun the combined PH/USD install, PHP compatibility, merchant and buyer isolation, entry browser and restart cases on one common base. Make the repeatable C1 checks part of hosted verification. A populated-cart check on a real approved tenant needs scope confirmation.
+4. **Commercial USD at the storefront.** #79 enables direct cart USD on the commercial profile in disposable account mode and preserves the disposable simulation path. Supplier proof remains PHP. Enabling commercial USD outside the disposable profiles requires a separate release.
+5. **Combined verification.** #82 and #83 cover the same code revision in separate test profiles. The USD account rehearsal does not establish buyer ownership on that same installation. Remaining gaps include a unified profile, hosted C1 suites, and a separately authorized live populated-cart check.
 6. **Checkout of adopted carts.** Owner-authorized cart edits and checkout need a separate backend release. The public journey stays at the signed-in cart.
 
 ## Pilot gates (separate from C1 closure)
@@ -67,6 +78,6 @@ These stay closed until Xyrel decides on each:
 - O5 business, tax, privacy, delivery and returns content
 - any trading
 
-C2 publication and preview also need decisions on the policy content source, whether a draft product counts, and a presentation revision model. These are listed in the C2-PRE checkpoints.
+C2 publication and preview also need decisions on the policy content source, visibility controls and a presentation revision model. Draft creation counts toward setup progress only. These are listed in the C2-PRE checkpoints.
 
 See the [task ledger](../roadmap/TASKS.md).

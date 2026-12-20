@@ -71,11 +71,11 @@ Select the earliest actionable step in checklist order. Keep every unresolved st
 | STOCK_UNMANAGED, STOCK_BACKORDER | Merchant reviews inventory tracking and backorder settings on the variant in Products. |
 | STOCK_NONE | Merchant opens Inventory and adds a stock level or replenishes the variant at a location linked to this shop. |
 | REGION_NOT_PH_USD, STOCK_NO_LOCATION, SHIPPING_NONE_PH, SHIPPING_PRICE_NOT_USD | Operator checks the PH region, channel links or delivery setup. Give the merchant a description of what to request. No unapproved support address or operator controls. |
-| DRAFT_ONLY | Informational. “Your draft is saved. We check prices on published variants. Publishing can make a product visible to buyers.” No publish action. |
+| DRAFT_ONLY | Informational. “There are no published variants to check for a USD price. Publishing a product can make it visible to buyers.” No publish action. |
 | PRICE_REQUIRED, STOCK_REQUIRED | Point back to the prerequisite. Do not add a second task. |
 | SHIPPING_UNVERIFIED, POLICY_UNVERIFIED, PREVIEW_UNAVAILABLE, PUBLISH_UNAVAILABLE | Explain what cannot yet be verified or performed. No action button. |
 
-If no merchant action remains and DRAFT_ONLY applies, show the draft explanation instead of the generic summary. Otherwise, if no merchant action remains, summarize the first operator dependency or show “No shop tasks for you right now. Publication is unavailable.” Never label this state ready to sell. Refresh remains available.
+If no merchant action remains and DRAFT_ONLY applies, show the no-variants explanation instead of the generic summary. Otherwise, if no merchant action remains, summarize the first operator dependency or show “No shop tasks for you right now. Publication is unavailable.” Never label this state ready to sell. Refresh remains available.
 
 Use the existing validated Admin origin and separately authenticated destinations only. Candidate paths are /app/products, /app/inventory and /app/settings/locations. Verify each destination before linking. No credential transfer, guessed links, fake controls or publication buttons. On transient failure show a retry with no stale results. On unknown or malformed responses fail closed. Preserve local edits during revision conflicts. The existing activation write is the only name-save path.
 
