@@ -10,7 +10,7 @@ The [C0–C7 pilot plan](COMMERCIAL_PILOT.md) extends the original MQ identifier
 | --- | --- | --- |
 | C0 | ACCEPTED | #58 merged at f5e3c93 after independent review and four successful checks. |
 | C1 | IN_PROGRESS | Bootstrap, receipts, binding and transfer merged through #64. Conflict contract and owner decisions #66–67, private signal #68, buyer panel #69 and default-off consumer #70 merged. On 20 December: receipt fence #72 and its browser journeys #73, matrix runner #74, expiry journeys #75 and #77, and the read-only transfer audit #76 merged at 8382419. Isolated proof only, with no commercial sign-off. [Open items](../governance/ACTIVE_WORK.md#open-before-c1-closure) include production activation of buyer binding, commercial USD outside disposable profiles, pilot visibility of unresolved transfers, and hosted coverage. Adopted cart checkout is unreleased. |
-| C2 | IN_PROGRESS | [Readiness only](../governance/ACTIVE_WORK.md#c2-readiness-release) on dab09fc after #79–83. Sol took over the private API from Opus at the usage limit. Sonnet owns the checklist. Astra integrates after review. No publication or live activation. |
+| C2 | IN_PROGRESS | [Readiness only](../governance/ACTIVE_WORK.md#c2-readiness-release) on dab09fc after #79–83. Opus resumed the private API after Sol’s temporary coverage. Sonnet owns the checklist. Astra integrates after review. No publication or live activation. |
 | C3 | PLANNED | Contract/copy drafts after C0. C2, staffed offer and claims proof before publication. |
 | C4 | PLANNED | C1, C2 prices, O3/O6. Verified USD payment/refund and separate notification evidence. |
 | C5 | PLANNED | C2 mapping, O4. Dispatch requires verified C4 payment, recovery and O6. Preserve MQ-201–205 proof boundaries. |
