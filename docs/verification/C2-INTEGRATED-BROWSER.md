@@ -33,13 +33,12 @@ How each phase is prepared is in the C2-I-S record.
 
 | Run | Result | Cause and change |
 | --- | --- | --- |
+| 1 | failed | A harness bug, described in the C2-I-S record |
 | 2 | onboard failed | The spec's label lookup also matched the next-step region. Exact lookups |
 | 3 | onboard failed | 200% text at 320: side rail Sign out overflowed |
 | 4 | passed, with the rail reported as a known defect | Astra then fixed the rail; the spec made it a failure again |
 | 5 | onboard failed | 200% text at 320: header wordmark overflowed. Astra fixed it and narrowed small-screen padding |
 | 6 | passed | |
-
-Run 1 did not reach a browser result that I hold.
 
 ## Captures
 
