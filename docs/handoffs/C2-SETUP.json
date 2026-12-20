@@ -889,7 +889,7 @@
       {
         "id": "stock",
         "state": "blocked",
-        "reason": "STOCK_NO_LOCATION"
+        "reason": "STOCK_NONE"
       },
       {
         "id": "shipping",
@@ -1015,6 +1015,66 @@
         "id": "shipping",
         "state": "unknown",
         "reason": "SHIPPING_UNVERIFIED"
+      },
+      {
+        "id": "policy",
+        "state": "unknown",
+        "reason": "POLICY_UNVERIFIED"
+      },
+      {
+        "id": "preview",
+        "state": "unavailable",
+        "reason": "PREVIEW_UNAVAILABLE"
+      },
+      {
+        "id": "publish",
+        "state": "unavailable",
+        "reason": "PUBLISH_UNAVAILABLE"
+      }
+    ]
+  },
+  "missingLevel": {
+    "version": 1,
+    "status": "assigned",
+    "revision": 1,
+    "publishedRevision": null,
+    "visibility": "unknown",
+    "canPublish": false,
+    "counts": {
+      "drafts": 0,
+      "published": 2,
+      "eligibleVariants": 0
+    },
+    "steps": [
+      {
+        "id": "identity",
+        "state": "done",
+        "reason": null
+      },
+      {
+        "id": "region",
+        "state": "done",
+        "reason": null
+      },
+      {
+        "id": "product",
+        "state": "done",
+        "reason": null
+      },
+      {
+        "id": "price",
+        "state": "done",
+        "reason": null
+      },
+      {
+        "id": "stock",
+        "state": "blocked",
+        "reason": "STOCK_NONE"
+      },
+      {
+        "id": "shipping",
+        "state": "blocked",
+        "reason": "STOCK_REQUIRED"
       },
       {
         "id": "policy",
