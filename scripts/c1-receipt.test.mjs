@@ -313,6 +313,12 @@ test('direct commercial account mode prices, adds and totals native USD without 
     assert.equal(accountPage.match(/USD\s49\.36/g)?.length, 2, 'line and subtotal in native USD on the account summary')
     assert.doesNotMatch(accountPage, /PHP\s/)
 
+    // Medusa gives a cart in a single-country region a country-only address at creation, so compare snapshots.
+    const cartRow = async () => (await db.query(`select c.completed_at, c.email, c.updated_at, c.shipping_address_id,
+      a.address_1, a.first_name, a.country_code from cart c left join cart_address a on a.id = c.shipping_address_id where c.id = $1`, [cartId])).rows[0]
+    const beforeCheckout = await cartRow()
+    assert.deepEqual({ ...beforeCheckout, updated_at: undefined, shipping_address_id: undefined },
+      { completed_at: null, email: null, updated_at: undefined, shipping_address_id: undefined, address_1: null, first_name: null, country_code: 'ph' })
     const page = await fetch(origin + '/store/checkout', { redirect: 'manual', headers: { cookie } })
     assert.ok([303, 307, 308].includes(page.status), 'checkout page redirects')
     assert.equal(new URL(page.headers.get('location'), origin).pathname, '/store/account')
@@ -321,8 +327,7 @@ test('direct commercial account mode prices, adds and totals native USD without 
       const response = await checkout(fields, cookie)
       assert.equal(new URL(response.headers.get('location'), origin).pathname, '/store/account', fields.action + ' redirects to account')
     }
-    const { rows: [after] } = await db.query(`select completed_at, email, shipping_address_id from cart where id = $1`, [cartId])
-    assert.deepEqual(after, { completed_at: null, email: null, shipping_address_id: null }, 'checkout wrote nothing to the cart')
+    assert.deepEqual(await cartRow(), beforeCheckout, 'checkout wrote nothing to the cart or its address')
     assert.equal((await db.query('select count(*)::int as n from order_cart where cart_id = $1', [cartId])).rows[0].n, 0)
     assert.deepEqual(await count(), before, 'no order, payment, collection or reservation was created')
     assert.equal(JSON.parse(await redis.get(sessionKey)).phase, 'open')
