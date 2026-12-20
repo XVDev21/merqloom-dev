@@ -221,7 +221,8 @@ async function prep(step) {
 // HTTP suite.
 const page = async (cookie, path = '/onboarding') => {
   const response = await call(storefront, path, { cookie })
-  return { ...response, html:response.text }
+  // React separates adjacent text and expressions with empty comments; compare the visible text.
+  return { ...response, html:response.text.replaceAll('<!-- -->', '') }
 }
 const has = (html, text) => html.includes(text)
 const checklist = html => has(html, 'Shop checks') || has(html, 'Next step:') || has(html, 'Draft products')
