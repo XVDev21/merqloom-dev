@@ -4,9 +4,9 @@ import { useActionState, useState } from 'react'
 import { submitShopName, type ShopNameFeedback } from '../actions'
 import styles from '../merchant.module.css'
 
-export default function ShopNameForm({name,revision}:{name:string | null;revision:number}) {
+export default function ShopNameForm({name,revision,editing}:{name:string | null;revision:number;editing:boolean}) {
   const [feedback,submit,pending] = useActionState<ShopNameFeedback,FormData>(
-    submitShopName,{},name === null ? '/onboarding' : '/onboarding?edit=1',
+    submitShopName,{},name === null && !editing ? '/onboarding' : '/onboarding?edit=1',
   )
   const [input,setInput] = useState<string>()
   const invalid = feedback.error === 'invalid'
