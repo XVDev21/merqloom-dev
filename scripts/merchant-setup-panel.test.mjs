@@ -96,7 +96,7 @@ const none = 'No shop tasks for you right now'
 // What the next-step card must say, and the single action it may offer.
 const next = {
   empty: ['Name your shop', '/onboarding?edit=1'],
-  draft: ['We check prices on published variants', null],
+  draft: ['There are no published variants', null],
   phpOnly: ['USD price', origin + '/app/products'],
   splitPriceStock: ['at a location linked to this shop', origin + '/app/inventory'],
   unverifiedShipping: [none, null],
@@ -132,6 +132,20 @@ test('each assigned body renders one next step, every check, and no internal cod
     assert.ok(links(html).every(link => ['/onboarding?edit=1', origin + '/app/products', origin + '/app/inventory'].includes(link)), name)
     assert.match(html, /<form [^>]*action="\/onboarding"/, name + ': refresh')
     assert.doesNotMatch(html, /method="post"/i, name + ': the panel writes nothing')
+  }
+})
+
+test('DRAFT_ONLY guidance assumes no saved draft, with or without a draft product', () => {
+  const SetupPanel = panel()
+  const sentence = 'There are no published variants to check for a USD price. Publishing a product can make it visible to buyers.'
+  const published = structuredClone(fixtures.draft)
+  Object.assign(published.counts, { drafts: 0, published: 1 })
+  for (const [name, view] of [['draft only', fixtures.draft], ['published without variants', published]]) {
+    const html = renderToStaticMarkup(h(SetupPanel, { view, adminOrigin: origin }))
+    assert.ok(nextCard(html).includes(sentence), name + ': next step')
+    assert.equal(html.split(sentence).length, 3, name + ': next step and price row')
+    assert.doesNotMatch(html, /draft is saved/i, name)
+    assert.deepEqual(links(nextCard(html)), [], name + ': no action')
   }
 })
 

@@ -32,7 +32,7 @@ function guidance(step: SetupStep): Guidance {
     case 'PRODUCT_REQUIRED': return step.id === 'product'
       ? { who: 'merchant', text: 'Create your first product. A draft counts.', action: products }
       : { who: 'none', text: 'Waits for a product.' }
-    case 'DRAFT_ONLY': return { who: 'none', text: 'Your draft is saved. We check prices on published variants. Publishing can make a product visible to buyers.' }
+    case 'DRAFT_ONLY': return { who: 'none', text: 'There are no published variants to check for a USD price. Publishing a product can make it visible to buyers.' }
     case 'PRICE_MISSING_USD': return { who: 'merchant', text: 'Review the variant’s USD price. A price in another currency does not count.', action: products }
     case 'PRICE_REQUIRED': return { who: 'none', text: 'Waits for a USD price.' }
     case 'SOURCE_NOT_DIRECT': return { who: 'operator', text: 'Ask your operator to check where this product’s stock comes from. Supplier stock cannot be listed as your own.' }

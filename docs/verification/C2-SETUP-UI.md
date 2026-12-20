@@ -29,7 +29,9 @@ The browser check covers light and dark system settings at 320, 390, 768, 1280 a
 
 Astra's review found that totals above the contract bounds decoded. The decoder now rejects `drafts + published > 200` and `eligibleVariants > 1000`. The build and browser runs predate this decoder-only change; the contract examples they render are unaffected.
 
-Opus's review found that the decoder refused `DRAFT_ONLY` when a published product had no published variant, which the contract allows. It is now accepted for any published count, and `PRICE_MISSING_USD` still requires a published product. In that state the contract's "Your draft is saved" wording is shown although there may be no draft product; changing it needs a contract decision.
+Opus's review found that the decoder refused `DRAFT_ONLY` when a published product had no published variant, which the contract allows. It is now accepted for any published count, and `PRICE_MISSING_USD` still requires a published product. Astra then approved new `DRAFT_ONLY` copy (release `20261220T1053Z-C2-RESUME`) that assumes no saved draft: “There are no published variants to check for a USD price. Publishing a product can make it visible to buyers.” The matching contract wording is Astra's change on #84.
+
+For that copy, both the draft-only example and a published product without variants are tested: 2 of 8 tests failed before the change and 8 of 8 pass after it, with `eslint`, `tsc`, `next build` and the browser check (18 bodies) repeated.
 
 ## Harness and evidence
 
