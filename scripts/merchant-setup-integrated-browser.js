@@ -68,7 +68,7 @@ async page => {
     await page.locator('header summary').click()
     await page.getByRole('group', { name: 'Appearance' }).getByRole('button', { name: choice }).click()
   }
-  const shot = name => page.screenshot({ path: `/work/out/${phase}/${name}.png`, fullPage: true })
+  const shot = (name, surface = page) => surface.screenshot({ path: `/work/out/${phase}/${name}.png`, fullPage: true })
 
   const pageErrors = []
   const onError = error => pageErrors.push(String(error))
@@ -248,14 +248,51 @@ async page => {
 
     async 'setup-down'() {
       await open(page)
-      expect(!await checklist(page), 'setup down: checklist shown')
-      expect(!/Draft products|Published products|Next step/.test(await text(page)), 'setup down: stale results shown')
+      await noShopData(page, phase)
       const retry = page.locator('main form[action="/onboarding"] button, main a[href="/onboarding"]')
       expect(await retry.count(), 'setup down: no retry control')
       await shot('setup-down')
       if (await retry.count()) { await retry.first().click(); await page.locator('main h1').waitFor() }
       expect(!await checklist(page), 'setup down: retry showed a checklist')
 
+      // A browser with its own sign-in can leave, or reach the name editor, from the failed page.
+      const own = await page.context().browser().newContext({ viewport: { width: 1280, height: 900 } })
+      try {
+        const visitor = await own.newPage()
+        await signIn(visitor)
+        await visitor.locator('main h1').waitFor()
+        await noShopData(visitor, phase + ' independent sign-in')
+        const signOut = visitor.getByRole('button', { name: 'Sign out', exact: true })
+        const edit = visitor.getByRole('link', { name: 'Edit shop name', exact: true })
+        expect(await signOut.count() === 1, phase + ': no Sign out on the failed page')
+        expect(await edit.count() === 1, phase + ': no Edit shop name link on the failed page')
+        for (const width of [320, 390]) {
+          await visitor.setViewportSize({ width, height: 900 })
+          await open(visitor)
+          await visitor.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+          const wide = await beyond(visitor)
+          if (wide.length) find(`${phase} 200% text ${width}: overflow ${wide.join(' ')}`)
+          if (width === 320) await shot('failed-text-200-320', visitor)
+        }
+        await visitor.setViewportSize({ width: 1280, height: 900 })
+        await open(visitor)
+        await edit.click()
+        await visitor.waitForURL('**/onboarding?edit=1')
+        await visitor.getByRole('textbox', { name: 'Shop name', exact: true }).waitFor()
+        await open(visitor)
+        await signOut.click()
+        await visitor.waitForURL('**/sign-in')
+        await visitor.goBack()
+        await visitor.waitForTimeout(1500)
+        expect(!(await visitor.locator('body').innerText()).includes(shop), phase + ': Back after sign-out shows the shop name')
+        for (const path of ['/onboarding', '/onboarding?edit=1']) {
+          await open(visitor, path)
+          expect(new URL(visitor.url()).pathname === '/sign-in', `${phase}: ${path} still opens after sign-out`)
+          expect(!(await text(visitor)).includes(shop), phase + ': shop name shown after sign-out')
+        }
+      } finally { await own.close() }
+
+      // The other browser stays signed in.
       // The name stays editable while the overview fails closed, including a stale save without JavaScript.
       const contexts = []
       const editor = async () => {
