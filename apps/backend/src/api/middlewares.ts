@@ -6,6 +6,7 @@ import { allowAuthMethod } from './merchant/auth-method'
 import { supplierAuthentication } from './admin/supplier/access'
 import { checkoutUnavailable, completionPath } from './store/carts/completion-access'
 import { orderUnavailable, privateOrderResponse } from './store/orders/access'
+import { setupDatabaseVerified, setupProofEnabled } from '../modules/merchant-applicant/setup-view'
 
 const buyerOrderListPath = /^\/store\/orders\/?$/i
 const buyerOrderPath = /^\/store\/orders(?:\/[^/]+(?:\/transfer\/[^/]+)?)?\/?$/i
@@ -14,6 +15,7 @@ import { guardTransferCartMutation, transferProofRequested } from '../modules/bu
 const buyerTransferPath = /^\/internal\/buyer\/transfer\/?$/i
 const buyerBindingPath = /^\/internal\/buyer\/session\/?$/i
 const activationPath = /^\/merchant\/applicant\/activation\/?$/i
+const setupPath = /^\/merchant\/applicant\/setup\/?$/i
 
 // Only fixed strings may leave this mapping: paths and query strings can contain
 // cart IDs, payment IDs, or arbitrary customer-supplied data.
@@ -78,6 +80,16 @@ export default defineMiddlewares({
       (_req,res,next) => { res.setHeader('Cache-Control','private, no-store'); next() },
       authenticate('merchant_applicant', ['bearer']),
     ] },
+    // SetupView v1 exists only in the verified disposable commercial proof: otherwise an empty private 404
+    // before authentication or any setup read. Unauthenticated requests reach the handler, which answers 401.
+    { matcher: '/merchant/applicant/setup', method:['GET','HEAD'], middlewares:[
+      async (req, res, next) => {
+        res.setHeader('Cache-Control','private, no-store')
+        if (setupProofEnabled() && await setupDatabaseVerified(req.scope)) { next(); return }
+        res.status(404).end()
+      },
+      authenticate('merchant_applicant', ['bearer'], { allowUnauthenticated:true }),
+    ] },
     { matcher: '/store/{*splat}', middlewares: [(req, res, next) => { attachDiagnostic(req, res); next() }] },
     { matcher: buyerOrderPath, middlewares:[(_req, res, next) => { privateOrderResponse(res); next() }] },
     { matcher: '/store/orders/:id', method:['GET','HEAD'], middlewares:[
@@ -114,6 +126,11 @@ export default defineMiddlewares({
       const { statusCode } = getHttpResponseFromError(error)
       res.setHeader('Cache-Control','private, no-store')
       res.status(statusCode >= 500 ? 503 : statusCode).json({code:statusCode >= 500 ? 'ACTIVATION_UNAVAILABLE' : 'REQUEST_REJECTED'})
+      return
+    }
+    if (setupPath.test(req.path)) {
+      res.setHeader('Cache-Control','private, no-store')
+      res.status(503).json({code:'SETUP_UNAVAILABLE'})
       return
     }
     if (completionPath.test(req.path)) {

@@ -24,12 +24,18 @@ function assigned(activation:Activation, store:{name:string}) {
   return {status:'assigned' as const,storeName:store.name,name:activation.name,revision:activation.revision}
 }
 
-export async function readActivation(container:MedusaContainer, applicantId:string) {
+// The live assignment checks shared by the activation draft and the setup view.
+export async function liveAssignment(container:MedusaContainer, applicantId:string) {
   const db = database(container)
   const row = await activations(db).where({applicant_id:applicantId}).first()
   if (!row) return {status:'waiting' as const}
   const store = row.revoked_at ? null : await liveStore(db,row)
-  return store ? assigned(row,store) : {status:'unavailable' as const}
+  return store ? {status:'assigned' as const,row,store} : {status:'unavailable' as const}
+}
+
+export async function readActivation(container:MedusaContainer, applicantId:string) {
+  const current = await liveAssignment(container,applicantId)
+  return current.status === 'assigned' ? assigned(current.row,current.store) : current
 }
 
 export async function saveActivation(container:MedusaContainer, applicantId:string, name:string, revision:number) {
