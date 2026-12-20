@@ -75,6 +75,8 @@ const rewrites = {
   contradiction:view => ({ status:200, body:{ ...view, steps:view.steps.map(step => step.id === 'publish' ? { ...step, state:'done', reason:null } : step) } }),
   unavailable:() => ({ status:200, body:{ version:1, status:'unavailable' } }),
   waiting:() => ({ status:200, body:{ version:1, status:'waiting' } }),
+  // Setup passes through; the activation read itself fails.
+  activation503:null,
 }
 
 function serveProxy() {
@@ -83,6 +85,7 @@ function serveProxy() {
   const seen = []
   createServer((req, res) => {
     const isSetup = new URL(req.url, backend).pathname === setupPath
+    const failActivation = mode === 'activation503' && new URL(req.url, backend).pathname === '/merchant/applicant/activation'
     if (isSetup) setupCalls++
     const upstream = httpRequest({ host:'127.0.0.1', port:ports.backend, path:req.url, method:req.method, headers:req.headers }, answer => {
       const chunks = []
@@ -90,7 +93,7 @@ function serveProxy() {
       answer.on('end', () => {
         const raw = Buffer.concat(chunks)
         if (isSetup) seen.push({ status:answer.statusCode, cacheControl:answer.headers['cache-control'] ?? null })
-        const rewrite = isSetup && rewrites[mode]
+        const rewrite = failActivation ? () => ({ status:503, raw:'' }) : isSetup && rewrites[mode]
         if (!rewrite) { res.writeHead(answer.statusCode, answer.headers); return res.end(raw) }
         let view = null
         try { view = JSON.parse(raw.toString()) } catch {}
@@ -144,7 +147,7 @@ async function registerApplicant(email, password) {
   assert.equal(created.status, 200, 'applicant record')
   const login = await call(backend, applicantLogin, { body:{ email, password } })
   assert.equal(login.status, 200, 'applicant login')
-  return { id:created.json.applicant.id, token:login.json.token }
+  return { id:created.json.applicant.id, token:login.json.token, email }
 }
 
 // A storefront session exactly as enterApplicant writes it: a random id cookie naming a Redis key holding the token.
@@ -231,6 +234,12 @@ const privateNoStore = headers => {
   return /\bprivate\b/.test(value) && /\bno-store\b/.test(value)
 }
 const adminLinks = html => (html.match(/href="http:\/\/127\.0\.0\.1:19000[^"]*"/g) ?? [])
+// The recovery controls: the workspace rail with Sign out, and the name editor link.
+const signOut = html => {
+  const rail = html.match(/<aside[^>]*aria-label="Merchant workspace"[\s\S]*?<\/aside>/)?.[0] ?? ''
+  return /<form[\s\S]*<button[\s\S]*Sign out[\s\S]*<\/button>[\s\S]*<\/form>/.test(rail)
+}
+const editLink = html => has(html, 'href="/onboarding?edit=1"')
 const nameInput = html => /<input[^>]*name="name"/.test(html)
 
 test('runs only against the marked disposable proof database inside the worker', () => {
@@ -274,6 +283,7 @@ if (role === 'proxy') {
       const a = await registerApplicant(`c2i-a-${randomBytes(4).toString('hex')}@example.test`, randomBytes(20).toString('hex'))
       const b = await registerApplicant(`c2i-b-${randomBytes(4).toString('hex')}@example.test`, randomBytes(20).toString('hex'))
       const sa = await session(client, a.token)
+      const [{ name:storeName }] = await query('select name from store where deleted_at is null order by created_at limit 1')
       const sb = await session(client, b.token)
 
       await t.test('signed-out and waiting visitors never load setup', async () => {
@@ -335,7 +345,17 @@ if (role === 'proxy') {
           assert.ok(has(html, 'Setup is temporarily unavailable.') && has(html, 'Try again'), mode + ': retry')
           assert.ok(!checklist(html) && !has(html, 'C2-I Hearth') && adminLinks(html).length === 0, mode + ': no stale details')
           assert.ok(!has(html, 'Leaked'), mode)
+          assert.ok(signOut(html), mode + ': Sign out stays available')
+          assert.ok(editLink(html) && has(html, 'Edit shop name'), mode + ': the name editor stays reachable after a good activation read')
+          for (const detail of [a.email, storeName, 'Signed in as', 'Assigned store', 'Draft products']) assert.ok(!has(html, detail), `${mode}: no ${detail}`)
         }
+        await proxy.mode('activation503')
+        const down = await calls(() => page(sa.cookie))
+        assert.ok(has(down.result.html, 'Setup is temporarily unavailable.') && has(down.result.html, 'Try again'), 'activation failure: retry')
+        assert.ok(signOut(down.result.html), 'activation failure: Sign out stays available')
+        assert.ok(!editLink(down.result.html), 'activation failure: no name editor without a good activation read')
+        for (const detail of [a.email, storeName, 'C2-I Hearth', 'Signed in as', 'Assigned store']) assert.ok(!has(down.result.html, detail), `activation failure: no ${detail}`)
+        assert.equal(down.calls, 0, 'activation failure: no setup read')
         await proxy.mode('status401')
         const expired = (await page(sa.cookie)).html
         assert.ok(has(expired, 'Your session expired.') && !has(expired, 'C2-I Hearth') && !checklist(expired), '401 maps to expiry')

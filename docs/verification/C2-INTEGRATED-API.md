@@ -67,6 +67,8 @@ The suite renders server HTML through the real storefront. Sessions are created 
   - After saving the name, the next step is Products, with the single validated Admin link.
   - There is no stale cross-user response.
   - Every unexpected setup answer gives the retry page with no checklist, name or Admin links: 404, 503, 500, malformed JSON, version 2, an extra key, a missing key, the wrong step order, a revision mismatch, and a contradictory step.
+  - On that retry page, the rail's Sign out form and the "Edit shop name" link to `?edit=1` stay available. No private details are shown: no applicant email, store name, shop name, "Signed in as", "Assigned store" or counts.
+  - When the activation read itself fails (proxy 503), the retry page keeps Sign out, offers no name editor, shows none of those details, and makes no setup read.
   - Setup 401 maps to expiry. Setup `unavailable` or `waiting` wins over an assigned activation and suppresses details.
   - A real backend 503 (the incomplete kit) after a good read shows no stale checklist.
   - A malformed cookie, a missing key, an operator token, a customer token or a garbage token each give expiry, with no setup read.
@@ -110,7 +112,7 @@ Command: `node scripts/c2-integration-runner.mjs --app 04a9fd65c0586b733349b4598
 | 3 | browser `ec95c89` | HTTP suite passes. Onboard found a real overflow at 320 px with 200% text (the rail's Sign out). Meanwhile, Opus's review found that `?edit=1` depended on the setup read; Astra fixed it in `a79094b`. |
 | 4 | harness `800c855`, app `a79094b`, browser `6a2cdb9` | Exit 0. All stages and phases pass, but the rail overflow was reported as a known defect. |
 | 5 | harness `564797a`, app `ac1cb60`, browser `12feaa8` | Rail fixed. The header wordmark overflowed at 320 px with 200% text (365 px). Fixed in `04a9fd6`. |
-| 6 | as above | Clean pass. |
+| 6 | harness `564797a`, app `04a9fd6`, browser `12feaa8` | Clean pass. |
 
 ## Limits
 
