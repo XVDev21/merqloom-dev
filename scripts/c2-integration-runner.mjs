@@ -21,6 +21,7 @@ const reserved = {
     'apps/storefront/src/app/(merchant)/onboarding/page.tsx',
     'apps/storefront/src/app/(merchant)/onboarding/setup-read.ts',
     'apps/storefront/src/app/(merchant)/onboarding/name-form.tsx',
+    'apps/storefront/src/app/(merchant)/merchant.module.css',
     'scripts/merchant-setup-read.test.mjs',
     'docs/governance/ACTIVE_WORK.md',
   ],
