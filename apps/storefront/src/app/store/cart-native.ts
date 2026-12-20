@@ -95,8 +95,16 @@ export async function completeCart(id: string, currency: StoreCurrency, access?:
     ...(access && {orderId:order.id}),
   }
 }
+// Disposable account-mode proof: the public flow ends at the signed-in cart, so checkout stays unavailable here.
+function disposableAccountMode() {
+  return process.env.MERQLOOM_CHECKOUT_MODE === 'account' && process.env.MERQLOOM_TEST_DISPOSABLE === 'yes'
+}
+
+// Direct commercial carts use native PH USD in the disposable simulation or account-mode proof. Supplier-proof
+// purchases, demo and other profiles stay PHP.
 export function checkoutCurrency(access?: BuyerAccess): StoreCurrency {
-  return !access && isSimulationCheckout() && process.env.MERQLOOM_BOOTSTRAP_PROFILE === 'commercial' ? 'usd' : 'php'
+  if (access || process.env.MERQLOOM_BOOTSTRAP_PROFILE !== 'commercial') return 'php'
+  return isSimulationCheckout() || disposableAccountMode() ? 'usd' : 'php'
 }
 
 export function selectPhilippineRegion(regions: StoreRegion[], currency: StoreCurrency) {
