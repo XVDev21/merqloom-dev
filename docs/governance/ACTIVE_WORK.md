@@ -8,7 +8,7 @@ Roles, as Xyrel approved on 20 December 2026 ([roles](AGENT_ROLES.md), [decision
 - Sonnet is the primary frontend and browser engineer.
 - Sol is reserve.
 
-No automatic product release. Main is `83824192be6d2efb4162971647aa1595e9e645e2`, which includes #71–#77.
+No automatic product release. The reviewed C2 release base is `dab09fce85eda7da0021503918cf9e171ef070c2`, including #71–#83.
 
 | Scope | Disposition | Next owner |
 | --- | --- | --- |
@@ -28,15 +28,19 @@ No automatic product release. Main is `83824192be6d2efb4162971647aa1595e9e645e2`
 | C1-P3-T quiet expiry | #77, head 29814cf, merged at 8382419. [Expiry with nothing touching the browser](../verification/C1-QUIET-EXPIRY.md): base refused the next guest add, #72 passed twice | Not in hosted CI |
 | C1-P4 | #79 and #80 merged. [USD account mode](../verification/C1-ACCOUNT-USD.md) and [browser regression](../verification/C1-ACCOUNT-USD-BROWSER.md) | Disposable direct carts only |
 | C1 combined verification | [Backend](../verification/C1-INTEGRATED-BACKEND.md) #82 and [browser](../verification/C1-INTEGRATED-BROWSER.md) #83 at common test base bf852c3 | Accepted for isolated readiness work only |
-| C2-S1 | Opus owns the private [SetupView v1](../handoffs/C2-SETUP.md) GET and HEAD route, Medusa reads and guarded runner | Released on feat/c2-setup-view |
+| C2-S1 | Sol temporarily owns the private [SetupView v1](../handoffs/C2-SETUP.md) GET and HEAD route, Medusa reads and guarded runner | Released on feat/c2-setup-view |
 | C2-U1 | Sonnet owns the isolated checklist, decoder and browser tests against [22 responses](../handoffs/C2-SETUP.json) | Released on feat/c2-setup-panel |
 | C2-I | Astra owns the authenticated onboarding page and session integration | Wait for both candidate reviews |
 
 ## C2 readiness release
 
-Xyrel approved the two implementation assignments on 20 December. The common base is `dab09fce85eda7da0021503918cf9e171ef070c2`. Opus uses `~/merqloom-c2-setup-opus` and Sonnet uses `~/merqloom-c2-setup-sonnet`. Exact path reservations are in the shared clone’s Git common directory under `merqloom-handoffs/20261220T0815Z-C2-READY.md`. Preserve the shared checkout on accepted main. The engineers share one heavy build slot. Sonnet can develop the component against fixtures in parallel.
+Xyrel approved the two implementation assignments on 20 December. The common base is `dab09fce85eda7da0021503918cf9e171ef070c2`. Sol continues in the original `~/merqloom-c2-setup-opus` worktree and Sonnet uses `~/merqloom-c2-setup-sonnet`. Exact path reservations are in the shared clone’s Git common directory under `merqloom-handoffs/20261220T0815Z-C2-READY.md`. Preserve the shared checkout on accepted main. The engineers share one heavy build slot. Sonnet can develop the component against fixtures in parallel.
 
 Use only isolated commercial proof infrastructure. Keep the existing onboarding flow when the proof is off. Both engineers cross-review and Astra independently reviews their submitted revisions. Verify the integrated panel with the real private endpoint before acceptance. Roll back by withholding or reverting the scoped changes without modifying saved merchant data. Preview, publication, schema changes, pilot access and checkout remain outside this release.
+
+### Temporary C2-S1 transfer
+
+On 20 December at 08:38 UTC, after Opus reached its usage limit, Astra verified the clean worktree, stopped jobs and released build lock. Sol acknowledged the transfer as sole writer on `feat/c2-setup-view`, preserving Opus’s local commit `0a009ded770a5524628d2cdd07d45583a12ecf46`. The corrected revocation race still needed verification at handoff. The runner, final checks and API evidence remain with Sol. The seven reserved paths and build lock rule are unchanged. See `merqloom-handoffs/20261220T0838Z-C2S1-SOL.md` in the shared Git directory. Opus must wait for an explicit handback before editing. Astra remains lead and Sonnet retains the UI.
 
 ## Evidence
 
