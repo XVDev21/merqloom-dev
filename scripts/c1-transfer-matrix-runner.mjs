@@ -8,7 +8,7 @@
 //
 // Usage: node scripts/c1-transfer-matrix-runner.mjs [--namespace c1p2-opus] [--expect 26]
 //          [--timeout 1500] [--fail-after <step>]
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -58,11 +58,40 @@ function run(command, args, { input, allowFailure = false, timeout, quiet = fals
   return result
 }
 const docker = (args, extra) => run('docker', args, extra)
+
+// Long steps run asynchronously, so SIGINT and SIGTERM handlers can clean up while they are in flight.
+let active
+function runAsync(command, args, { input, allowFailure = false, timeout } = {}) {
+  const limit = Math.min(timeout ?? remaining(), remaining())
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd: root, stdio: ['pipe', 'pipe', 'pipe'] })
+    active = child
+    const out = [], err = []
+    child.stdout.on('data', chunk => out.push(chunk))
+    child.stderr.on('data', chunk => err.push(chunk))
+    let timedOut = false
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM') }, limit * 1000)
+    child.on('error', error => { clearTimeout(timer); active = undefined; reject(error) })
+    child.on('close', status => {
+      clearTimeout(timer)
+      active = undefined
+      const result = { status, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') }
+      if (timedOut) return reject(new Error(`${command} ${args[0]} exceeded the time limit`))
+      if (status !== 0 && !allowFailure) {
+        return reject(new Error(`${command} ${args.slice(0, 2).join(' ')} failed with ${status}\n${(result.stderr || result.stdout).trim().split('\n').slice(-15).join('\n')}`))
+      }
+      resolve(result)
+    })
+    child.stdin.end(input ?? '')
+  })
+}
 const say = line => console.log(`[c1-matrix ${Math.round((Date.now() - started) / 1000)}s] ${line}`)
 
 function names(namespace) {
   return {
     label: `merqloom.c1-matrix=${namespace}`,
+    // Cleanup only ever touches this run's own resources, even if another run shares the namespace.
+    run: `merqloom.c1-matrix-run=${randomBytes(8).toString('hex')}`,
     network: `${namespace}-net`,
     postgres: `${namespace}-pg`,
     redis: `${namespace}-redis`,
@@ -102,7 +131,7 @@ function preflight(target, namespace) {
 }
 
 // The dependency image is built from committed manifests and tagged by their hash, so it matches HEAD.
-function image() {
+async function image() {
   const manifests = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'apps/backend/package.json', 'apps/storefront/package.json']
   const digest = createHash('sha256')
   for (const file of manifests) digest.update(file).update(run('git', ['show', `HEAD:${file}`]).stdout)
@@ -114,10 +143,7 @@ function image() {
   say(`building dependency image ${tag} from committed manifests (first run only)`)
   const archive = spawnSync('git', ['archive', '--format=tar', 'HEAD', 'Dockerfile', ...manifests], { cwd: root, maxBuffer: 64 * 1024 * 1024 })
   if (archive.status !== 0) throw new Error('git archive failed')
-  const build = spawnSync('docker', ['build', '--target', 'dependencies', '--label', 'merqloom.c1-matrix=deps', '-t', tag, '-'], {
-    cwd: root, input: archive.stdout, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: remaining() * 1000,
-  })
-  if (build.status !== 0) throw new Error(`dependency image build failed\n${(build.stderr || '').split('\n').slice(-15).join('\n')}`)
+  await runAsync('docker', ['build', '--target', 'dependencies', '--label', 'merqloom.c1-matrix=deps', '-t', tag, '-'], { input: archive.stdout })
   return tag
 }
 
@@ -188,7 +214,8 @@ esac
 
 function tally(tap) {
   const lines = tap.split('\n')
-  const scenarios = lines.filter(line => /^ {4}(not )?ok \d+ - /.test(line))
+  // Skipped or TODO subtests are neither passes nor failures.
+  const scenarios = lines.filter(line => /^ {4}(not )?ok \d+ - /.test(line) && !/ # (SKIP|TODO)\b/i.test(line))
   const passed = scenarios.filter(line => line.startsWith('    ok ')).length
   const failed = scenarios.filter(line => line.startsWith('    not ok ')).map(line => line.replace(/^ {4}not ok \d+ - /, '').replace(/ #.*$/, ''))
   const parent = lines.some(line => /^ok \d+ - transfer survives interruption, revocation and refresh failure$/.test(line))
@@ -198,14 +225,14 @@ function tally(tap) {
 function cleanup(target) {
   // Cleanup gets its own short budget, even after the run's time limit has passed.
   deadline = Math.max(deadline, Date.now() + 180_000)
-  const leftovers = owned(target.label)
+  const leftovers = owned(target.run)
   if (leftovers.containers.length) docker(['rm', '-f', '-v', ...leftovers.containers], { allowFailure: true, timeout: 120 })
-  for (const network of owned(target.label).networks) docker(['network', 'rm', network], { allowFailure: true, timeout: 60 })
-  const volumes = owned(target.label).volumes
+  for (const network of owned(target.run).networks) docker(['network', 'rm', network], { allowFailure: true, timeout: 60 })
+  const volumes = owned(target.run).volumes
   if (volumes.length) docker(['volume', 'rm', ...volumes], { allowFailure: true, timeout: 60 })
-  const after = owned(target.label)
+  const after = owned(target.run)
   const clean = !after.containers.length && !after.networks.length && !after.volumes.length
-  say(clean ? `cleanup verified: no ${target.label} containers, networks or volumes remain` : `cleanup incomplete: ${JSON.stringify(after)}`)
+  say(clean ? `cleanup verified: no ${target.run} containers, networks or volumes remain` : `cleanup incomplete: ${JSON.stringify(after)}`)
   return clean
 }
 
@@ -220,6 +247,7 @@ async function main() {
   let envFile
   const interrupt = signal => {
     say(`received ${signal}; cleaning up`)
+    active?.kill('SIGTERM')
     if (created) cleanup(target)
     if (envFile) fs.rmSync(path.dirname(envFile), { recursive: true, force: true })
     process.exit(130)
@@ -231,13 +259,13 @@ async function main() {
   checkpoint('preflight')
   let outcome = { ok: false }
   try {
-    const tag = image()
+    const tag = await image()
     checkpoint('image')
     created = true
-    docker(['network', 'create', '--internal', '--label', target.label, target.network])
+    docker(['network', 'create', '--internal', '--label', target.label, '--label', target.run, target.network])
     checkpoint('network')
     const secret = secrets()
-    const common = ['--detach', '--label', target.label, '--network', target.network]
+    const common = ['--detach', '--label', target.label, '--label', target.run, '--network', target.network]
     docker(['run', ...common, '--name', target.postgres, '--network-alias', 'postgres', '--memory', '512m',
       '--tmpfs', '/var/lib/postgresql/data', '-e', 'POSTGRES_USER=c1', '-e', `POSTGRES_PASSWORD=${secret.password}`,
       '-e', 'POSTGRES_DB=postgres', 'postgres:16-alpine'])
@@ -255,17 +283,17 @@ async function main() {
     envFile = path.join(directory, 'env')
     fs.writeFileSync(envFile, Object.entries(environment(secret)).map(([key, value]) => `${key}=${value}`).join('\n') + '\n', { mode: 0o600 })
     checkpoint('source')
-    const step = (name, extra = {}) => docker(['exec', '-i', '--env-file', envFile, target.runner, 'bash', '-s', '--', name],
+    const step = (name, extra = {}) => runAsync('docker', ['exec', '-i', '--env-file', envFile, target.runner, 'bash', '-s', '--', name],
       { input: inside, ...extra })
 
     say('creating the disposable database')
-    step('database', { timeout: 180 })
+    await step('database', { timeout: 180 })
     checkpoint('database')
     say('running migrations')
-    step('migrate', { timeout: 600 })
+    await step('migrate', { timeout: 600 })
     checkpoint('migrate')
     say(`running the matrix (expecting ${option.expect} scenarios)`)
-    const result = step('matrix', { allowFailure: true })
+    const result = await step('matrix', { allowFailure: true })
     const logDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-matrix-log-'))
     const log = path.join(logDirectory, 'matrix.tap')
     fs.writeFileSync(log, result.stdout + (result.stderr ? '\n# stderr\n' + result.stderr : ''))
