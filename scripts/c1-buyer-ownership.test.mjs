@@ -1,7 +1,8 @@
 // Entry panel render check, and the unpublished synthetic issuer used by c1-buyer-ownership-browser.js.
 //   node --test scripts/c1-buyer-ownership.test.mjs            (needs the storefront dependencies)
 //   node scripts/c1-buyer-ownership.test.mjs issuer <key.pem> <cert.pem>   (internal network only)
-//   node scripts/c1-buyer-ownership.test.mjs hold <backend-url>   (loopback proxy on 9100 that can lose one completion)
+//   node scripts/c1-buyer-ownership.test.mjs hold <backend-url>   (loopback proxy on 9100 that can lose or delay one completion)
+//   node scripts/c1-buyer-ownership.test.mjs fixture expire|records   (disposable Redis and database only)
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -40,19 +41,52 @@ function serveIssuer(key, cert) {
 }
 
 // After POST /__hold the next cart completion never reaches the backend, so its outcome stays uncertain.
+// After POST /__delay?ms=N the next one reaches it only N milliseconds later.
 function serveHold(backend) {
-  let armed = false
+  let armed = false, delay = 0
   createPlainServer(async (request, response) => {
+    if (request.url.startsWith('/__delay?ms=')) { delay = Number(request.url.split('=')[1]); return response.writeHead(204).end() }
     if (request.url === '/__hold') { armed = true; return response.writeHead(204).end() }
     if (armed && request.method === 'POST' && /\/complete$/.test(request.url)) { armed = false; return response.writeHead(503).end() }
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const { host, connection, 'content-length': _length, ...headers } = request.headers
+    if (delay && request.method === 'POST' && /\/complete$/.test(request.url)) {
+      const wait = delay
+      delay = 0
+      await new Promise(resolve => setTimeout(resolve, wait))
+    }
     const answer = await fetch(new URL(request.url, backend), { method: request.method, headers, redirect: 'manual',
       body: chunks.length ? Buffer.concat(chunks) : undefined })
     const type = answer.headers.get('content-type')
     response.writeHead(answer.status, type ? { 'content-type': type } : {}).end(Buffer.from(await answer.arrayBuffer()))
   }).listen(9100, '127.0.0.1')
+}
+
+// 'expire' ends every buyer link early. 'records' prints what survives on the server, without identities or contents.
+async function fixture(step) {
+  const load = createRequire(new URL('../apps/storefront/package.json', import.meta.url))
+  const redis = new (load('ioredis'))(process.env.MERQLOOM_REDIS_URL)
+  const keys = (await redis.keys('merqloom:checkout:session:*')).filter(key => !key.endsWith(':lock'))
+  const sessions = await Promise.all(keys.map(async key => ({ key, value: JSON.parse(await redis.get(key)) })))
+  if (step === 'expire') {
+    const linked = sessions.filter(({ value }) => value.account)
+    assert.ok(linked.length, 'no linked session')
+    for (const { key, value } of linked) await redis.set(key, JSON.stringify({ ...value, account: { ...value.account, expiresAt: 1 } }), 'KEEPTTL')
+    console.log('expired', linked.length)
+  } else {
+    assert.equal(step, 'records')
+    const db = new (load('pg').Client)({ connectionString: process.env.FIXTURE_DB })
+    await db.connect()
+    for (const { value } of sessions.filter(({ value }) => value.cartId)) {
+      const { rows: [row] } = await db.query('select count(*)::int as orders from order_cart where cart_id=$1 and deleted_at is null', [value.cartId])
+      console.log(JSON.stringify({ phase: value.phase, linked: Boolean(value.account), receipt: Boolean(value.order), orders: row.orders }))
+    }
+    const { rows: [total] } = await db.query('select count(*)::int as orders, count(distinct cart_id)::int as carts from order_cart where deleted_at is null')
+    console.log(JSON.stringify(total))
+    await db.end()
+  }
+  redis.disconnect()
 }
 
 function loadPanel() {
@@ -81,6 +115,7 @@ function loadPanel() {
 
 if (process.argv[2] === 'issuer') serveIssuer(process.argv[3], process.argv[4])
 else if (process.argv[2] === 'hold') serveHold(process.argv[3])
+else if (process.argv[2] === 'fixture') await fixture(process.argv[3])
 else test('entry panel renders only allowlisted buyer views', () => {
   const { entryView, render, h } = loadPanel()
   const links = html => [...html.matchAll(/<a [^>]*href="([^"]*)"/g)].map(match => match[1])

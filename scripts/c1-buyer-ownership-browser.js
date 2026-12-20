@@ -10,7 +10,6 @@ async page => {
   const base = new URL(page.url()).origin
   const phase = new URL(page.url()).searchParams.get('phase')
   const run = new URL(page.url()).searchParams.get('run') ?? 'r1'
-  const locked = new URL(page.url()).searchParams.get('locked') === '1'
   const check = (value, message) => { if (!value) throw new Error(message) }
   const errors = []
   const account = base + '/store/account', cartPage = base + '/store/cart'
@@ -270,11 +269,13 @@ async page => {
     await page.getByRole('button', { name: 'Review order' }).click()
     await page.getByRole('button', { name: 'Place test order' }).click()
     await heading(page, 'Check your order')
+    // Keep a copy of the token, as a replaying browser would, before signing out.
+    await page.context().addCookies([{ name: 'fixture_earlier', value: await sessionToken(page.context()), url: base }])
     await signOut(page)
   } else if (phase === 'handover-b') {
     // Buyer B on the same device. With &locked=1 the fixture holds the earlier session's lock.
-    const earlier = await sessionToken(page.context())
-    check(earlier, 'The uncertain order was not kept after sign-out')
+    const earlier = (await page.context().cookies()).find(cookie => cookie.name === 'fixture_earlier')?.value
+    check(earlier, 'Run handover-a first')
     await signIn(page, 'i')
     check(await sessionToken(page.context()) !== earlier, 'Buyer B kept the earlier session')
     await emptyCart(page)
@@ -283,15 +284,16 @@ async page => {
     await page.goto(base + '/store/checkout')
     check(new URL(page.url()).pathname === '/store/cart', 'Buyer B reached the earlier checkout')
     await signOut(page)
-    if (locked) await page.waitForTimeout(31000)
-    // The earlier record is untouched and its order still completes.
+    // A replay of the earlier token shows nothing of buyer A.
     const other = await page.context().browser().newContext()
     try {
       await other.addCookies([{ name: 'merqloom_session', value: earlier, url: base }])
       const surface = await other.newPage()
-      await surface.goto(base + '/store/checkout')
-      await surface.getByRole('button', { name: 'Check simulated order status' }).click()
-      await heading(surface, 'Test order confirmed')
+      for (const route of ['/store/cart', '/store/checkout', '/store/confirmation']) {
+        await surface.goto(base + route)
+        check(!/Walnut|PHP|Order status pending|Check your order|Test order confirmed/.test(await surface.locator('main').innerText()),
+          'A replayed token shows the earlier buyer at ' + route)
+      }
     } finally { await other.close() }
   } else if (phase === 'recover') {
     // The fixture dropped the adoption result, as a lost response would. The same intent is repeated.
@@ -318,7 +320,23 @@ async page => {
     await page.goto(account)
     await heading(page, 'Your sign-in expired')
     await render(page, 'expired')
-    await emptyCart(page)
+    // An expired cart says so. It is not the same as a genuinely empty cart, and it shows nothing of the buyer.
+    await discardedCart(page)
+    await page.getByText('This cart has expired or is no longer available.').waitFor()
+    await page.getByRole('button', { name: 'Start a new cart' }).waitFor()
+    check(!await page.getByRole('heading', { name: 'Your cart is empty' }).count(), 'An expired cart reads as empty')
+    check(!new RegExp(`${run}-c@`).test(await text(page)), 'The expired cart names the buyer')
+    // Adding from a product page works straight away, without a reset. Tried in a copy of this browser.
+    const direct = await page.context().browser().newContext()
+    try {
+      await direct.addCookies((await page.context().cookies()).filter(cookie => cookie.name === 'merqloom_session'))
+      const surface = await direct.newPage()
+      await addCart(surface, 'Natural')
+      check(!new URL(surface.url()).searchParams.has('error'), 'A direct add was refused after expiry')
+      check(!/Walnut/.test(await surface.locator('main').innerText()), 'The new cart carries the expired item')
+    } finally { await direct.close() }
+    await page.getByRole('button', { name: 'Start a new cart' }).click()
+    await page.getByRole('heading', { name: 'Your cart is empty' }).waitFor()
     await page.goto(account)
     await heading(page, 'Sign in or sign up')
     await signIn(page, 'b')
