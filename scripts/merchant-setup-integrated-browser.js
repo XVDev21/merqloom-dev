@@ -240,6 +240,33 @@ async page => {
       await shot('setup-down')
       if (await retry.count()) { await retry.first().click(); await page.locator('main h1').waitFor() }
       expect(!await checklist(page), 'setup down: retry showed a checklist')
+
+      // The name stays editable while the overview fails closed, including a stale save without JavaScript.
+      const contexts = []
+      const editor = async () => {
+        const context = await page.context().browser().newContext({ javaScriptEnabled: false, storageState: await page.context().storageState() })
+        contexts.push(context)
+        const surface = await context.newPage()
+        await open(surface, '/onboarding?edit=1')
+        return surface
+      }
+      try {
+        const one = await editor(), two = await editor()
+        const field = surface => surface.getByRole('textbox', { name: 'Shop name', exact: true })
+        const saved = `${shop} ${phase}`, late = saved + ' late'
+        expect(await field(one).count(), phase + ': name form hidden')
+        expect(!await checklist(one) && !/Next step|Draft products/.test(await text(one)), phase + ': edit page shows setup results')
+        await field(one).fill(saved)
+        await one.getByRole('button', { name: 'Save shop name' }).click()
+        await one.waitForURL(url => url.pathname === '/onboarding' && !url.search)
+        expect(!await checklist(one), phase + ': overview showed a checklist after saving')
+        await field(two).fill(late)
+        await two.getByRole('button', { name: 'Save shop name' }).click()
+        await two.locator('main [role=alert]').waitFor()
+        expect((await two.locator('main [role=alert]').innerText()).includes(saved), phase + ': conflict did not name the saved value')
+        expect(await field(two).inputValue() === late, phase + ': typed name lost')
+        expect(!await checklist(two), phase + ': conflict page shows a checklist')
+      } finally { for (const context of contexts) await context.close() }
     },
 
     async recovered() {
