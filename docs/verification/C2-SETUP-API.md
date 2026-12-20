@@ -55,7 +55,7 @@ This is the only change to that file, for setup only.
 
 ## Verification
 
-The first proof ran at `3025e74`. After Astra's and Sonnet's review of #86, the final proof ran at `2c74313`, with a red run before it at `def0394`, which has the new tests and the old producer. Each is one run of `node scripts/c2-setup-runner.mjs`. The results below are from the final run.
+The first proof ran at `3025e74`. After Astra's and Sonnet's review of #86, the final proof ran at `2c74313`, with a red run before it at `def0394`, which has the new tests and the old producer. Each is one run of `node scripts/c2-setup-runner.mjs`. Sonnet's review nit then changed shipping USD prices to be indexed per option link rather than per price set (`89b4d86`). The proof was run again at `89b4d86` with the same results: closed phases 2/2 and 2/2, suite 35 pass, 0 fail, 1 skipped, lint 0 errors, typecheck and build pass, cleanup verified. The results below match that run.
 
 ### Review fixes, red then green
 
