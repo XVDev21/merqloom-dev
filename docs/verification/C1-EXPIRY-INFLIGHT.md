@@ -13,7 +13,9 @@ storefront's network namespace; synthetic stock raised to 500. The hold proxy an
 `scripts/c1-buyer-ownership.test.mjs`, so overlay it on a tree that does not have it.
 
 Cases, one per run, in the order given in the spec header: `control`, then `arm` and `held` with the same `run`. Flush
-the disposable Redis before `control` and before `arm`.
+the disposable Redis before `control` and before `arm`. Repeat `arm` and `held` with `first=/store/cart`,
+`/store/checkout`, `/store/confirmation` and `/store/account`, because only the first expired visit can prove that its
+route disconnects the browser.
 
 Between `arm` and `held`, move the one linked session's expiry 9 seconds ahead and pass the printed value as `expires`:
 
@@ -26,7 +28,14 @@ end assert(n == 1, 'expected one linked session') return at" 0 9
 ```
 
 The link therefore lapses by the clock while the completion is held for 17 seconds. Forcing `expiresAt` into the past
-during the hold would not do: the finishing request saves the session again and would restore it.
+during the hold would not do: the finishing request saves the session again and would restore it. Redis (which gives
+`expires`) and the browser (which checks it) run as containers on one host and share its clock.
+
+Order counts, before and after each case:
+
+```sh
+psql -Atc "select count(*), count(distinct cart_id) from order_cart where deleted_at is null"
+```
 
 ## What the held case checks
 
@@ -45,7 +54,10 @@ and this spec overlaid. Fresh stack for each.
 | Case | Base | Candidate |
 |---|---|---|
 | Control: held completion, link stays valid, buyer gets the receipt | pass | pass |
-| Link expires during the held completion | **7 failures** | pass |
+| Link expires in flight, cart opened first | **7 failures** | pass |
+| Link expires in flight, checkout opened first | **7 failures** | pass |
+| Link expires in flight, confirmation opened first | **7 failures** | pass |
+| Link expires in flight, account opened first | **7 failures** | pass |
 
 Base failures:
 
@@ -55,16 +67,17 @@ Base failures:
 
 The base late response and later pages showed no receipt.
 
-Native counts (`order_cart`): each control and each held run added exactly one order, and orders equalled distinct carts
-throughout. On the candidate the linked session survived server side as `phase=complete linked=true receipt=true`.
+Native counts (`order_cart`), as printed on each tree: 0 before the control, 1 after it, then 2, 3, 4 and 5 after the
+four held runs, with distinct carts equal to orders every time. On the candidate the linked session survived server side as `phase=complete linked=true receipt=true`.
 
 The first version of the spec also flagged the price on the fresh guest's own cart. That was a test error, corrected
 before the runs above.
 
 ## Limits
 
-One run of each case per tree. The expiry is an edit of the server link's timestamp; the SDK sign-in cookie does not
-expire. The candidate disconnects the browser at the first expired page visit (the cart), so later probes of the same
-browser cookie cannot fail independently; the per-route states of C1-P1-T cover that for a settled order. No expiry with
+One run of each row per tree, after an earlier run of the cart-first row with the same results; this is not a flake
+study. The expiry is an edit of the server link's timestamp; the SDK sign-in cookie does not
+expire. The candidate disconnects the browser at the first expired page visit, so within one run later
+probes of the same browser cookie cannot fail independently; the four first routes cover that. No expiry with
 no page visit during the hold, no completion slower than the storefront's 20 second request timeout, and no screen
 reader, no-JS or width pass. Hosted CI does not run this spec.

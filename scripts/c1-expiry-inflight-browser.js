@@ -5,6 +5,7 @@
 //   (move the link's expiresAt a few seconds ahead)
 //   playwright-cli goto 'http://127.0.0.1:8000/store/checkout?review=1&case=held&run=<same>&expires=<epoch seconds>'
 //   playwright-cli run-code --filename=scripts/c1-expiry-inflight-browser.js
+// `first=<route>` (held only) picks which store page the expired browser opens first; the default is /store/cart.
 // `case=control` is the same held completion with no expiry: the signed-in buyer must get their receipt.
 // The held case collects every failure, then reports them together.
 async page => {
@@ -71,8 +72,8 @@ async page => {
     if (found) failures.push(`${who}: saw "${found}"`)
   }
   const routes = ['/store/cart', '/store/checkout', '/store/confirmation', '/store/account']
-  const look = async (surface, who) => {
-    for (const route of routes) {
+  const look = async (surface, who, order = routes) => {
+    for (const route of order) {
       await open(surface, route)
       await inspect(surface, `${who} ${route}`)
     }
@@ -119,6 +120,9 @@ async page => {
       check(Date.now() - started >= hold, 'The completion was not held')
     }
   } else if (scenario === 'held') {
+    // Only the first expired visit can prove that its route disconnects the browser, so each route gets a run as first.
+    const first = url.searchParams.get('first') ?? routes[0]
+    check(routes.includes(first), 'first must be one of the store routes')
     check(expires - Date.now() > 3000, 'The link must still be valid when the order is placed')
     const jar = await page.context().cookies()
     const guestJar = jar.filter(cookie => cookie.name !== 'merqloom_store_account')
@@ -136,7 +140,7 @@ async page => {
     await stale.addCookies(guestJar)
     const guest = await stale.newPage()
     const tab = await page.context().newPage()
-    await look(tab, 'expired browser, order in flight,')
+    await look(tab, 'expired browser, order in flight,', [first, ...routes.filter(route => route !== first)])
     await tab.close()
     await replay(guest, 'in flight, stale cookies,')
     await look(guest, 'in flight, stale cookies,')
