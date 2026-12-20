@@ -75,6 +75,14 @@ test('anything outside the contract decodes to null', () => {
   for (const [name, value] of Object.entries(bad)) assert.equal(parseSetupView(value), null, name)
 })
 
+test('totals stay inside the contract limits', () => {
+  const { parseSetupView } = decoder()
+  const totals = (drafts, published, eligibleVariants) =>
+    ({ ...structuredClone(fixtures.catalogConfigured), counts: { drafts, published, eligibleVariants } })
+  for (const counts of [[199, 1, 1000], [0, 200, 1]]) assert.ok(parseSetupView(totals(...counts)), counts.join('/'))
+  for (const counts of [[200, 1, 1], [0, 201, 1], [1, 1, 1001]]) assert.equal(parseSetupView(totals(...counts)), null, counts.join('/'))
+})
+
 const titles = ['Shop name', 'Selling region', 'Products', 'USD price', 'Stock', 'Delivery settings', 'Policies', 'Preview', 'Publishing']
 const origin = 'https://admin.example.test'
 const none = 'No shop tasks for you right now'

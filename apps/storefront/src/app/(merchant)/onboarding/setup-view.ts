@@ -70,6 +70,8 @@ export function parseSetupView(value: unknown): SetupView | null {
   if (value.version !== 1 || value.status !== 'assigned' || !count(value.revision) || value.publishedRevision !== null ||
     value.visibility !== 'unknown' || value.canPublish !== false) return null
   if (!record(counts, ['drafts', 'published', 'eligibleVariants']) || !Object.values(counts).every(count)) return null
+  // The producer reads at most 200 products and 1,000 variants, and fails instead of reporting a partial total.
+  if ((counts.drafts as number) + (counts.published as number) > 200 || (counts.eligibleVariants as number) > 1000) return null
   if (!Array.isArray(steps) || steps.length !== ids.length || !ids.every((id, index) => step(steps[index], id))) return null
   return consistent(steps as SetupStep[], counts as { drafts: number; published: number; eligibleVariants: number })
     ? value as SetupView : null

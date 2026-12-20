@@ -17,11 +17,15 @@ In a disposable `merqloom-buyer-dependencies:local` container with no network:
 | --- | --- |
 | `node --test scripts/merchant-setup-panel.test.mjs` before implementation | failed: modules absent |
 | same, after | 5 of 5 pass |
+| same, with the count-limit regression added after review, before the fix | 5 of 6, the new test fails |
+| same, after the fix, with `eslint` and `tsc` repeated | 6 of 6 pass |
 | `eslint "src/app/(merchant)/onboarding"` | pass |
 | `tsc --noEmit` (storefront) | pass |
 | `next build` with the temporary harness, then `playwright-cli run-code --filename=scripts/merchant-setup-browser.js` (Chromium) | 18 assigned bodies pass |
 
 The browser check covers light and dark system settings at 320, 390, 768, 1280 and 1440 (no horizontal overflow), text contrast of 4.5:1 or better, controls at least 44px high, 200% root text size in the panel, keyboard order with visible focus and Enter on the disclosure, reduced motion, a missing Admin origin, and JavaScript disabled.
+
+Astra's review found that totals above the contract bounds decoded. The decoder now rejects `drafts + published > 200` and `eligibleVariants > 1000`. The build and browser runs predate this decoder-only change; the contract examples they render are unaffected.
 
 ## Harness and evidence
 
