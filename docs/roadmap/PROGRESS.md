@@ -272,3 +272,20 @@ Opus and Sonnet cross-reviewed each other's heads, and corrections were applied 
 The disposable evidence for each slice is linked from [active work](../governance/ACTIVE_WORK.md). Hosted CI does not run those suites.
 
 C1 remains open. Production activation of the binding, commercial USD at the storefront, pilot visibility of unresolved transfers, and combined hosted verification remain. C2 preparation was read-only. No live activation.
+
+## 20 December 2026 · C1 verification and merchant readiness
+
+Astra merged the approved PRs after independent review and four successful hosted checks on each submitted head.
+
+| PR | Reviewed head | Merge | Scope |
+| --- | --- | --- | --- |
+| #78 | 965e5f4 | 910d16d | Engineering roles and owner decisions |
+| #79 | 1d6b96d | 58423eb | Disposable PH USD account mode |
+| #80 | 7c30f61 | bf852c3 | Catalog, cart and signed-in account rehearsal |
+| #81 | 2ae13ae | f635c78 | [SetupView v1 contract](../handoffs/C2-SETUP.md), authored by Astra and reviewed by Opus and Sonnet |
+| #82 | 257f7f8 | d2b77b9 | [Backend evidence](../verification/C1-INTEGRATED-BACKEND.md) |
+| #83 | f69039a | dab09fc | [Browser evidence](../verification/C1-INTEGRATED-BROWSER.md) |
+
+Opus recorded 26 transfer scenarios and 28 audit checks passing. Sonnet recorded 50 browser steps including setup steps and restart helpers. The PHP ownership and commercial USD journeys used separate disposable stacks. Neither exercise used live sign-in. The combined results support [isolated merchant readiness](../governance/ACTIVE_WORK.md#c2-readiness-release), with no commercial sign-off.
+
+Foundation and Compose passed on each of the six merge commits above, 12 post-merge jobs in total. The C2 implementation branches start at the final merge.
