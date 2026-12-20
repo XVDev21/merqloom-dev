@@ -244,4 +244,10 @@ C0 merged in #58 at f5e3c93. Xyrel authorized development with Claude on standby
 
 ## 19 December 2026 · Continuity and review
 
-Xyrel authorized Opus and Sonnet onboarding and [cross-platform succession](../governance/SESSION_RECOVERY.md). Astra verified both named sessions could load the local skills. Opus independently reviewed the transfer proof. Sonnet identified the missing cart conflict state. [PR #64 remains held](../governance/ACTIVE_WORK.md) at 2803133. Existing acceptance through #63 stands. No live enablement or retained migration.
+Xyrel authorized Opus and Sonnet onboarding and [cross-platform succession](../governance/SESSION_RECOVERY.md). Astra verified both named sessions could load the local skills. Opus independently reviewed the transfer proof. Sonnet identified the missing cart conflict state. The initial review held PR #64 at 2803133. Existing acceptance through #63 stands. No live enablement or retained migration.
+
+## 19 December 2026 · Opus handback
+
+Sonnet completed the scoped backend qualification. Acting lead Opus reviewed the corrections on #64 and the subsequent conflict contract (#66), owner decisions (#67), private conflict signal (#68), entry panel (#69) and ownership consumer (#70). Xyrel approved each merge. Astra resumed at 8e55079 after checking the [handoff and remaining gates](../governance/ACTIVE_WORK.md). No live activation. C1 remains open.
+
+Astra ran the entry panel render test and checked script syntax and the merged diff. All six PRs had four successful checks each. The #70 merge passed [Foundation](https://github.com/XVDev21/merqloom-dev/actions/runs/50448636706) and [Compose](https://github.com/XVDev21/merqloom-dev/actions/runs/50448636735). See [S2c verification](../verification/C1-S2C.md) for the separate disposable evidence and limits.
