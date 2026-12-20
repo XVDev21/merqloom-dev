@@ -1,5 +1,7 @@
 .merchant { min-height:100svh; background:var(--ivory); color:var(--ink); font:1rem/1.55 var(--font-brand); }
-.merchant header { display:flex; align-items:center; justify-content:space-between; padding:1rem clamp(1.25rem,6vw,5rem); border-color:var(--edge-line); margin:0; }
+.merchant header { display:flex; flex-wrap:wrap; row-gap:.5rem; align-items:center; justify-content:space-between; padding:1rem clamp(min(1.25rem,5vw),6vw,5rem); border-color:var(--edge-line); margin:0; }
+.merchant header details { margin-inline-start:auto; }
+.merchant header [role=group] { max-width:calc(100vw - clamp(min(2.5rem,10vw),12vw,10rem)); }
 .merchant header a { color:var(--ink); text-decoration:none; }
 .merchant main { max-width:38rem; padding:clamp(2rem,6vw,5rem) 1.25rem; }
 .merchant h1 { font:500 clamp(2.8rem,6vw,4.5rem)/1 Georgia,serif; letter-spacing:-.05em; margin:.5rem 0 1rem; }
@@ -23,6 +25,7 @@
 }
 .rail {
   display:flex;
+  flex-wrap:wrap;
   justify-content:space-between;
   align-items:center;
   gap:.75rem;
