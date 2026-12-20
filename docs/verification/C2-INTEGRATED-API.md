@@ -1,0 +1,88 @@
+# C2-I-S · integrated setup runtime proof
+
+Release: C2-I (Astra, 20 December 2026 13:19 UTC, on Xyrel's approval). Writer: Claude Opus. This branch changes only:
+- `scripts/c2-integration-runner.mjs`
+- `scripts/merchant-setup-integration.test.mjs`
+- this record
+
+There is no application change. Base: `b5ddec3c75232146ff8fc688b7c6035476da7c24` (after #84, #86 and #85).
+
+This is disposable readiness evidence only. It is not a commercial sign-off, publication or pilot acceptance.
+
+## Runtime
+
+`node scripts/c2-integration-runner.mjs [--app <sha> --browser <sha>]` runs from a clean checkout and uses only HEAD.
+
+**Candidate checks.** Each candidate must be a full SHA descending from the base. It may change only its reserved paths from the release, and it may not delete any. Only its code files are overlaid, and only inside the disposable worker. The runner prints every overlaid file with its blob hash as the exact inputs.
+
+**Heavy slot.** The runner takes the shared heavy lock atomically, as in the 08:17 rule, and always releases it.
+
+**Isolation.** All resources carry a unique label:
+- an internal Docker network with no published ports;
+- Postgres 16 on tmpfs, using the `mq_c2_setup` database;
+- Redis 7;
+- one worker built from the HEAD manifests;
+- a browser container that shares the worker's network namespace.
+
+At the end the runner removes the containers (with their volumes), the network and the images, then verifies that none remain.
+
+**Inside the worker (all on 127.0.0.1):**
+- Medusa production, built with Admin and started from `.medusa/server` on port 19000. Its flag is `MERQLOOM_C2_SETUP_PROOF=yes`, and the database marker is set by the runner, never the app.
+- Next production (`next build`, then `next start`) on port 8000, using the commercial profile, the loopback Admin origin `http://127.0.0.1:19000`, and the storefront flag on or unset per stage.
+- A test proxy on port 19100, with its control on 19101. The storefront's `MEDUSA_BACKEND_URL` points at it. It passes every request through unchanged unless a stage selects a rewrite of the setup read. It counts setup reads and records the backend's status and `Cache-Control` for each. The browser's Admin links go to 19000 directly.
+
+**Prepare step.** Migrations and the commercial preflight; storefront lint and typecheck; the panel and (when present) setup-read unit tests; then the backend and storefront production builds. The run fails if the Admin build is missing.
+
+## Interface with Sonnet's browser journey (C2-I-T)
+
+The interface was agreed in personal sessions between Opus and Sonnet on 20 December 2026.
+
+There is one persistent `playwright-cli` session, opened once and run with `/work` as its working folder. For each phase the runner first does its preparation, then calls `goto http://127.0.0.1:8000/onboarding?phase=<phase>` (the register phase uses `/sign-in`), then `run-code --filename=scripts/merchant-setup-integrated-browser.js`. `### Result` means pass. `### Error`, or a missing result, means fail, and the run stops there. Captures in `/work/out/` are copied to `.git/merqloom-handoffs/c2-i-captures-<run>/`. Sonnet redacts and commits them under that owner's own paths.
+
+The synthetic logins exist only in the disposable database: the applicant `merchant@c2.example.test`, registered by the journey through `/start`, and the native Admin user `admin@c2.example.test`, created by the runner with the native invite helper.
+
+| Phase | Runner preparation |
+| --- | --- |
+| register | Fresh commercial install and the native Admin user only. |
+| onboard | The native operator CLI assigns the journey applicant (unnamed, revision 0). |
+| setup-down | Seeds a direct USD kit through the Admin API, stocked at a channel-linked location. One component's inventory item is then soft-deleted with SQL while its link stays active. The real backend answers 503; activation still answers 200. |
+| recovered | Restores that item. |
+| setup-malformed | The proxy returns the setup body with `version: 2`. |
+| expired | The proxy returns to pass-through, and every `merqloom:applicant:session:*` key is deleted. |
+| off | The storefront restarts with `MERQLOOM_C2_SETUP_PROOF` unset. Same applicant, not revoked. |
+| revoked | The storefront restarts with the flag on, then the native operator CLI revokes the applicant. |
+
+A revocation keeps the Store binding, so the browser journey runs on a freshly recreated, re-marked database after the HTTP suite.
+
+## HTTP suite (`merchant-setup-integration.test.mjs`)
+
+The suite renders server HTML through the real storefront. Sessions are created exactly as `enterApplicant` writes them: a random 64-hex cookie naming a Redis key that holds the applicant's real token. The real sign-in is covered by the browser journey.
+
+- **Guard.** It always runs and refuses unless the target is the marked `mq_c2_setup` database inside the worker.
+- **on:**
+  - Signed-out and waiting visitors make no setup read.
+  - The page is `private, no-store`.
+  - An unnamed assigned shop shows the checklist before the name form, and `?edit=1` shows the existing form.
+  - Each render makes exactly one setup read, and the backend answers `private, no-store`.
+  - After saving the name, the next step is Products, with the single validated Admin link.
+  - There is no stale cross-user response.
+  - Every unexpected setup answer gives the retry page with no checklist, name or Admin links: 404, 503, 500, malformed JSON, version 2, an extra key, a missing key, the wrong step order, a revision mismatch, and a contradictory step.
+  - Setup 401 maps to expiry. Setup `unavailable` or `waiting` wins over an assigned activation and suppresses details.
+  - A real backend 503 (the incomplete kit) after a good read shows no stale checklist.
+  - A malformed cookie, a missing key, an operator token, a customer token or a garbage token each give expiry, with no setup read.
+  - Ten renders write nothing (table fingerprints and `pg_stat_user_tables`).
+- **off:** the existing onboarding, the edit form and the waiting page render, and the storefront makes zero setup reads even with the proxy primed to answer 503.
+- **revoke:** native revocation gives unavailable, with no name, checklist or Admin links, no setup read and no edit form. A repeat stays revoked.
+
+## Evidence
+
+Pending the combined run. Exact inputs, results and cleanup will be recorded here.
+
+## Limits
+
+- Fixtures written with SQL on the disposable database: the incomplete-kit 503 (soft-delete and restore of one inventory item) and the expiry (Redis key deletion).
+- Malformed, version, extra or missing key, step order, revision mismatch and contradiction are rewrites by the test proxy, not native backend states.
+- Revocation during a read is proven at the API level in C2-S1. Here it is proven between reads only.
+- One run. Hosted CI does not run this proof.
+
+Rollback: withhold or revert this isolated branch. Nothing else changes.
