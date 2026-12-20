@@ -19,11 +19,21 @@ export const reasons = ['revoked', 'native-transfer-failed', 'refresh-failed', '
 export const limits = { connectMs: 5000, statementMs: 5000, lockMs: 1000, idleMs: 10000 }
 
 export class Refusal extends Error {}
+
+// The marker must be set on the database itself (alter database ... set). current_setting() alone would also accept
+// a session value supplied by the client, through URL options or PGOPTIONS.
+export const markerSql = `select current_database() as name,
+  exists (select 1 from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase
+    where d.datname = current_database() and s.setrole = 0
+      and 'merqloom.c1_buyer_binding=enabled' = any (s.setconfig)) as marker`
 const refuse = message => { throw new Refusal(message) }
 
 // Everything here runs before any connection is opened.
 export function validateTarget(env = process.env, { inContainer = fs.existsSync('/.dockerenv') } = {}) {
   if (!inContainer) refuse('the audit runs only inside a disposable container')
+  // libpq-style variables can add options or redirect the connection behind the URL.
+  const pg = Object.keys(env).filter(key => /^PG/.test(key) && env[key] !== undefined)
+  if (pg.length) refuse('PG* connection variables must not be set')
   if (env.MERQLOOM_C1_BINDING_PROOF !== 'yes' || env.MERQLOOM_C1_CART_TRANSFER_PROOF !== 'yes') refuse('the C1 binding and transfer proof settings are not both enabled')
   const raw = env.MERQLOOM_C1_BINDING_DATABASE_URL
   if (!raw || raw !== env.DATABASE_URL) refuse('DATABASE_URL must equal MERQLOOM_C1_BINDING_DATABASE_URL')
@@ -63,11 +73,11 @@ export async function openReadOnly(target) {
   await client.connect()
   try {
     await client.query('begin transaction isolation level repeatable read read only')
-    const { rows: [actual] } = await client.query(
-      "select current_database() as name, current_setting('merqloom.c1_buyer_binding', true) as marker, current_setting('transaction_read_only') as ro")
+    const { rows: [actual] } = await client.query(markerSql)
+    const { rows: [mode] } = await client.query("select current_setting('transaction_read_only') as ro")
     if (actual.name !== target.name) refuse('the connected database is not the validated one')
-    if (actual.marker !== 'enabled') refuse('the connected database lacks the disposable marker')
-    if (actual.ro !== 'on') refuse('the transaction is not read-only')
+    if (actual.marker !== true) refuse('the connected database lacks the disposable marker')
+    if (mode.ro !== 'on') refuse('the transaction is not read-only')
     return client
   } catch (error) {
     await client.end().catch(() => {})
@@ -140,7 +150,8 @@ export async function audit(client, target) {
     audit: 'c1-transfer-audit', version: 1, readOnly: true, database: target.name,
     intents: state, unresolvedByReason: byReason, completedNativeOwner: owner, binding,
     outOfScopeIntents: outside.n,
-    needsAttention: attention + state.unresolved,
+    // A sum of bucket counts, not a number of intents: one intent can appear in more than one bucket.
+    attentionSignals: attention + state.unresolved,
     notDetermined: [
       'the original guest customer of a transferred cart (not persisted)',
       'whether a browser session was disconnected (sessions live in Redis, not in this database)',

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { createRequire } from 'node:module'
 import test from 'node:test'
-import { Refusal, audit, databases, main, openReadOnly, reasons, validateTarget } from './c1-transfer-audit.mjs'
+import { Refusal, audit, databases, main, markerSql, openReadOnly, reasons, validateTarget } from './c1-transfer-audit.mjs'
 
 const good = {
   MERQLOOM_C1_BINDING_PROOF: 'yes',
@@ -45,6 +45,10 @@ test('target validation accepts only a disposable internal proof database', () =
     ['encoded name', url('postgres://c1:pw@postgres:5432/c1_buyer_binding%5Ffresh')],
     ['not postgres', url('mysql://c1:pw@postgres:3306/c1_buyer_binding_fresh')],
     ['no store', { ...good, MERQLOOM_C1_BINDING_STORE: undefined }],
+    ['PGOPTIONS', { ...good, PGOPTIONS: '-c merqloom.c1_buyer_binding=enabled' }],
+    ['PGHOST', { ...good, PGHOST: 'elsewhere' }],
+    ['marker in URL options', url('postgres://c1:pw@postgres:5432/c1_buyer_binding_fresh?options=-c%20merqloom.c1_buyer_binding%3Denabled')],
+    ['limit override', url('postgres://c1:pw@postgres:5432/c1_buyer_binding_fresh?sslmode=disable&statement_timeout=0')],
     ['odd store', { ...good, MERQLOOM_C1_BINDING_STORE: "x' or 1=1" }],
   ]
   for (const [name, env, inContainer = true] of refused) {
@@ -54,21 +58,21 @@ test('target validation accepts only a disposable internal proof database', () =
 
 // The fixture writer proves its own live target before any domain query or setup.
 async function verifyFreshWriter(query) {
-  const [actual] = await query("select current_database() as name, current_setting('merqloom.c1_buyer_binding', true) as marker")
+  const [actual] = await query(markerSql)
   assert.equal(actual?.name, 'c1_buyer_binding_fresh', 'the fixture writer is not on the fresh proof database')
-  assert.equal(actual?.marker, 'enabled', 'the fixture writer database lacks the disposable marker')
+  assert.equal(actual?.marker, true, 'the fixture writer database lacks the disposable marker')
 }
 
 test('the fixture writer guard is inert on a wrong or unmarked target', async () => {
-  for (const row of [{ name: 'medusa', marker: 'enabled' }, { name: 'c1_buyer_binding_upgrade', marker: 'enabled' },
-    { name: 'c1_buyer_binding_fresh', marker: null }, undefined]) {
+  for (const row of [{ name: 'medusa', marker: true }, { name: 'c1_buyer_binding_upgrade', marker: true },
+    { name: 'c1_buyer_binding_fresh', marker: false }, { name: 'c1_buyer_binding_fresh', marker: 'enabled' }, undefined]) {
     const issued = []
     const query = async sql => { issued.push(sql); return row ? [row] : [] }
     await assert.rejects(verifyFreshWriter(query), assert.AssertionError)
     assert.equal(issued.length, 1, 'no query may follow a refused target check')
     assert.doesNotMatch(issued[0], /insert|update|delete|create|drop|alter/i)
   }
-  await verifyFreshWriter(async () => [{ name: 'c1_buyer_binding_fresh', marker: 'enabled' }])
+  await verifyFreshWriter(async () => [{ name: 'c1_buyer_binding_fresh', marker: true }])
 })
 
 test('the command refuses a wrong target before loading the driver or connecting', async () => {
@@ -165,7 +169,7 @@ test('fixtures: buckets, controls, refusals and unchanged state', { skip: !fixtu
     assert.deepEqual(await digest(), before, `${name}: the audit changed state`)
     const { intents, unresolvedByReason, completedNativeOwner, binding: bindings } = report
     assert.deepEqual({ intents, unresolvedByReason, completedNativeOwner, binding: bindings }, expected, name)
-    assert.equal(report.needsAttention, attention, `${name}: needsAttention`)
+    assert.equal(report.attentionSignals, attention, `${name}: attentionSignals`)
     assert.equal(report.readOnly, true)
     const text = JSON.stringify(report)
     assert.doesNotMatch(text, /(cus|cart|bind|gti|sto)_[0-9a-f]{12}|@|example\.test|password|c1:/, `${name}: report leaks an identifier`)
@@ -196,6 +200,15 @@ test('fixtures: buckets, controls, refusals and unchanged state', { skip: !fixtu
         await createUnmarked()
         await assert.rejects(openReadOnly({ ...target, url: unmarked, name: unmarkedName }),
           error => error instanceof Refusal && /marker/.test(error.message))
+        // A session-level marker supplied by the client is not the database's own marker.
+        const spoof = new Client({ connectionString: unmarked, options: '-c merqloom.c1_buyer_binding=enabled' })
+        await spoof.connect()
+        try {
+          const [session] = (await spoof.query("select current_setting('merqloom.c1_buyer_binding', true) as value")).rows
+          assert.equal(session.value, 'enabled', 'the spoofed session marker was not applied')
+          const [actual] = (await spoof.query(markerSql)).rows
+          assert.equal(actual.marker, false, 'a session marker was accepted as the database marker')
+        } finally { await spoof.end() }
         // A URL that names one allowed database is never accepted for another.
         await assert.rejects(openReadOnly({ ...target, url: unmarked, name: 'c1_buyer_binding_fresh' }),
           error => error instanceof Refusal && /validated/.test(error.message))
