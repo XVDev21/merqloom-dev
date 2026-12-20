@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { readActivation } from '../session'
+import { readActivation, setupProofEnabled } from '../session'
 import { signOutApplicant } from '../actions'
 import PendingButton from '../../store/pending-button'
 import SetupPanel from './setup-panel'
@@ -24,17 +24,20 @@ function Refresh({children}:{children:React.ReactNode}) {
 }
 
 export default async function Onboarding({searchParams}:{searchParams:Promise<{error?:string;edit?:string}>}) {
-  const [activation,query] = await Promise.all([readActivation().catch(()=>undefined),searchParams])
+  const query = await searchParams
+  const editing = query.edit === '1'
+  const activation = await readActivation(editing ? 'edit' : 'overview').catch(()=>undefined)
   if (activation?.status === 'signed-out') redirect('/sign-in')
   const shop = activation?.status === 'assigned' ? activation : null
-  const showWorkspace = !!(shop?.name || shop?.setup) && query.edit !== '1'
+  const hasOverview = !!shop && (!!shop.name || setupProofEnabled())
+  const showWorkspace = hasOverview && !editing
   const admin = showWorkspace ? adminOrigin() : null
   const signedIn = activation && 'email' in activation
 
   return <div className={styles.activation}>
     {signedIn && <aside className={styles.rail} aria-label="Merchant workspace">
       <p className={styles.railLabel}>Workspace</p>
-      {(shop?.name || shop?.setup) && !showWorkspace
+      {hasOverview && editing
         ? <Link className={styles.railItem} href="/onboarding" prefetch={false}>Overview</Link>
         : <span className={styles.railItem} aria-current="page">{showWorkspace ? 'Overview' : 'Shop setup'}</span>}
       <form action={signOutApplicant} className={styles.signOut}><PendingButton pending="Signing out…">Sign out</PendingButton></form>
@@ -68,7 +71,7 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
         <h1 id="activation-title">{shop.name ? 'Edit your shop name.' : 'Name your shop.'}</h1>
         <p>Choose the name you’ll see in your workspace. Save it to continue to product management.</p>
         <p className={styles.assigned}>Assigned store <strong>{shop.storeName}</strong></p>
-        <ShopNameForm name={shop.name} revision={shop.revision} editing={!!shop.setup} />
+        <ShopNameForm name={shop.name} revision={shop.revision} editing={editing && setupProofEnabled()} />
       </> : <>
         <h1 id="activation-title">{activation.status === 'waiting' ? 'Your account is ready.' : 'Shop access is unavailable.'}</h1>
         <p>{activation.status === 'waiting'

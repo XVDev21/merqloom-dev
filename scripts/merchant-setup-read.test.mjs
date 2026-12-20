@@ -69,3 +69,16 @@ test('activation cannot supply its own checklist when disabled',async t=>{
   await assert.rejects(readActivation(),/Unexpected activation/)
   assert.equal(calls.length,1)
 })
+
+for (const name of [null,'Saved shop']) test('editing during setup outage uses live activation only: '+name,async t=>{
+  const actor={...shop,name}
+  const {readActivation,calls}=harness(t,new Response(null,{status:503}),actor)
+  assert.deepEqual(await readActivation('edit'),actor)
+  assert.deepEqual(calls,['/merchant/applicant/activation'])
+})
+test('editing still honors revoked activation',async t=>{
+  const actor={status:'unavailable',email:shop.email}
+  const {readActivation,calls}=harness(t,Response.json(empty),actor)
+  assert.deepEqual(await readActivation('edit'),actor)
+  assert.deepEqual(calls,['/merchant/applicant/activation'])
+})

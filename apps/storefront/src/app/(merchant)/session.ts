@@ -42,7 +42,11 @@ export async function readApplicant() {
   return session.status === 'active' ? authenticatedApplicant(session.token) : null
 }
 
-export async function readActivation():Promise<Activation | {status:'signed-out' | 'expired'}> {
+export function setupProofEnabled() {
+  return process.env.MERQLOOM_BOOTSTRAP_PROFILE === 'commercial' && process.env.MERQLOOM_C2_SETUP_PROOF === 'yes'
+}
+
+export async function readActivation(mode:'overview' | 'edit' = 'overview'):Promise<Activation | {status:'signed-out' | 'expired'}> {
   const session = await applicantSession()
   if (session.status !== 'active') return session
   const response = await request(activationPath,'GET',session.token)
@@ -50,8 +54,8 @@ export async function readActivation():Promise<Activation | {status:'signed-out'
   if (!response.ok) throw new Error('Activation unavailable')
   const activation:Activation = await response.json()
   if ('setup' in activation) throw new Error('Unexpected activation payload')
-  if (activation.status !== 'assigned' || process.env.MERQLOOM_BOOTSTRAP_PROFILE !== 'commercial' ||
-      process.env.MERQLOOM_C2_SETUP_PROOF !== 'yes') return activation
+  // Editing depends on live activation alone, including no-JS validation and conflict returns.
+  if (activation.status !== 'assigned' || mode === 'edit' || !setupProofEnabled()) return activation
 
   // Use the same verified session for both reads. Discard earlier details if access changed.
   const responseSetup = await request('/merchant/applicant/setup','GET',session.token)
