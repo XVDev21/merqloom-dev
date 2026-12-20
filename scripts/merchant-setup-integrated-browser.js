@@ -2,7 +2,7 @@
 // One persistent browser session. The runner prepares state, then for each phase:
 //   playwright-cli goto 'http://127.0.0.1:8000/onboarding?phase=<phase>'   (register: /sign-in?phase=register)
 //   playwright-cli run-code --filename=scripts/merchant-setup-integrated-browser.js
-// Phases, in order: register, onboard, setup-down, recovered, expired, revoked, off.
+// Phases, in order: register, onboard, setup-down, recovered, setup-malformed, expired, off, revoked.
 // The runner's preparation for each is listed in docs/verification/C2-INTEGRATED-BROWSER.md.
 async page => {
   const start = new URL(page.url())
@@ -63,7 +63,7 @@ async page => {
     await page.locator('header summary').click()
     await page.getByRole('group', { name: 'Appearance' }).getByRole('button', { name: choice }).click()
   }
-  const shot = name => page.screenshot({ path: `.playwright-cli/c2i-${name}.png`, fullPage: true })
+  const shot = name => page.screenshot({ path: `/work/out/${phase}/${name}.png`, fullPage: true })
 
   const pageErrors = []
   const onError = error => pageErrors.push(String(error))
@@ -212,6 +212,8 @@ async page => {
       await signIn(page)
       expect(await shown(page, 'Shop checks'), 'sign in again: checklist missing')
     },
+
+    async 'setup-malformed'() { await phases['setup-down']() },
 
     async 'setup-down'() {
       await open(page)
