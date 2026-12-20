@@ -54,7 +54,8 @@ function consistent(steps: SetupStep[], counts: { drafts: number; published: num
     if (price.reason !== 'REGION_NOT_PH_USD') return false
   } else if (!done(product)) {
     if (price.reason !== 'PRODUCT_REQUIRED') return false
-  } else if (price.reason !== (counts.published === 0 ? 'DRAFT_ONLY' : 'PRICE_MISSING_USD')) return false
+  // Counts are products and DRAFT_ONLY is about variants, so a published product can still have no published variant.
+  } else if (price.reason !== 'DRAFT_ONLY' && !(price.reason === 'PRICE_MISSING_USD' && counts.published > 0)) return false
   if (done(stock) && !done(price)) return false
   if (!done(price) !== (stock.reason === 'PRICE_REQUIRED')) return false
   if (done(shipping) && !done(stock)) return false

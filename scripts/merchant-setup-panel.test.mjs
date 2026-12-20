@@ -70,7 +70,7 @@ test('anything outside the contract decodes to null', () => {
     'shipping done without stock': change(v => { set(v, 'stock', 'blocked', 'STOCK_NONE'); v.counts.eligibleVariants = 0 }),
     'blocked region with priced variant': change(v => set(v, 'region', 'blocked', 'REGION_NOT_PH_USD')),
     'price waits on a done step': change(v => { set(v, 'price', 'blocked', 'PRODUCT_REQUIRED'); set(v, 'stock', 'blocked', 'PRICE_REQUIRED'); set(v, 'shipping', 'blocked', 'STOCK_REQUIRED'); v.counts.eligibleVariants = 0 }),
-    'draft only with a published product': change(v => { set(v, 'price', 'blocked', 'DRAFT_ONLY'); set(v, 'stock', 'blocked', 'PRICE_REQUIRED'); set(v, 'shipping', 'blocked', 'STOCK_REQUIRED'); v.counts.eligibleVariants = 0 }),
+    'missing price without a published product': change(v => { v.counts.published = 0; v.counts.eligibleVariants = 0; set(v, 'price', 'blocked', 'PRICE_MISSING_USD'); set(v, 'stock', 'blocked', 'PRICE_REQUIRED'); set(v, 'shipping', 'blocked', 'STOCK_REQUIRED') }),
   }
   for (const [name, value] of Object.entries(bad)) assert.equal(parseSetupView(value), null, name)
 })
@@ -81,6 +81,13 @@ test('totals stay inside the contract limits', () => {
     ({ ...structuredClone(fixtures.catalogConfigured), counts: { drafts, published, eligibleVariants } })
   for (const counts of [[199, 1, 1000], [0, 200, 1]]) assert.ok(parseSetupView(totals(...counts)), counts.join('/'))
   for (const counts of [[200, 1, 1], [0, 201, 1], [1, 1, 1001]]) assert.equal(parseSetupView(totals(...counts)), null, counts.join('/'))
+})
+
+test('a published product with no published variant may report DRAFT_ONLY', () => {
+  const view = structuredClone(fixtures.draft)
+  Object.assign(view.counts, { drafts: 0, published: 1 })
+  assert.equal(view.steps[3].reason, 'DRAFT_ONLY')
+  assert.ok(decoder().parseSetupView(view))
 })
 
 const titles = ['Shop name', 'Selling region', 'Products', 'USD price', 'Stock', 'Delivery settings', 'Policies', 'Preview', 'Publishing']

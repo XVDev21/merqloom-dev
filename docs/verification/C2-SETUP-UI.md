@@ -19,6 +19,8 @@ In a disposable `merqloom-buyer-dependencies:local` container with no network:
 | same, after | 5 of 5 pass |
 | same, with the count-limit regression added after review, before the fix | 5 of 6, the new test fails |
 | same, after the fix, with `eslint` and `tsc` repeated | 6 of 6 pass |
+| same, with the published-product `DRAFT_ONLY` case added after Opus's review, before the fix | 6 of 7, the new test fails |
+| same, after the fix, with `eslint` and `tsc` repeated | 7 of 7 pass |
 | `eslint "src/app/(merchant)/onboarding"` | pass |
 | `tsc --noEmit` (storefront) | pass |
 | `next build` with the temporary harness, then `playwright-cli run-code --filename=scripts/merchant-setup-browser.js` (Chromium) | 18 assigned bodies pass |
@@ -26,6 +28,8 @@ In a disposable `merqloom-buyer-dependencies:local` container with no network:
 The browser check covers light and dark system settings at 320, 390, 768, 1280 and 1440 (no horizontal overflow), text contrast of 4.5:1 or better, controls at least 44px high, 200% root text size in the panel, keyboard order with visible focus and Enter on the disclosure, reduced motion, a missing Admin origin, and JavaScript disabled.
 
 Astra's review found that totals above the contract bounds decoded. The decoder now rejects `drafts + published > 200` and `eligibleVariants > 1000`. The build and browser runs predate this decoder-only change; the contract examples they render are unaffected.
+
+Opus's review found that the decoder refused `DRAFT_ONLY` when a published product had no published variant, which the contract allows. It is now accepted for any published count, and `PRICE_MISSING_USD` still requires a published product. In that state the contract's "Your draft is saved" wording is shown although there may be no draft product; changing it needs a contract decision.
 
 ## Harness and evidence
 
