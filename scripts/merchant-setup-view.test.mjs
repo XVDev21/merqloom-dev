@@ -510,6 +510,17 @@ test('SetupView v1 against real native fixtures and every canonical response', {
       await expectBody(a.token, 'revoked')
       await expectBody(b.token, 'waiting')
     })
+
+    await t.test('the native operator revokes access and a repeat stays revoked', async () => {
+      // Reset only the SQL race fixture so the real operator exercises its write without the artificial lock.
+      await query('update merchant_activation set revoked_at=null where applicant_id=$1', [a.id])
+      await expectBody(a.token, 'catalogConfigured', { revision:2 })
+      assert.equal(await operate('revoke'), true)
+      await expectBody(a.token, 'revoked')
+      assert.equal(await operate('revoke'), true)
+      await expectBody(a.token, 'revoked')
+      await expectBody(b.token, 'waiting')
+    })
   } finally {
     await db.end()
   }
