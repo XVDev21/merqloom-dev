@@ -40,13 +40,25 @@ Database after the runs:
 - Proof stack: 11 simulated order links over 11 distinct carts, so no cart was ordered twice.
 - Commercial stack: 0 orders, payment collections, payments and reservations.
 
-**Restart** means the backend and storefront processes were restarted and the Redis container was restarted after a save. PostgreSQL and the issuer kept running.
+**Restart** means the backend and storefront processes were restarted and the Redis container was restarted with `docker restart` after `redis-cli save`. Redis wrote its snapshot to the image's anonymous `/data` volume, which a container restart keeps. The checks below need the earlier session, so they would fail on an empty Redis. PostgreSQL and the issuer kept running.
 
-The two temporary restart checks and the sign-in helper are not tracked. They assert: on the owned cart, `Walnut · Qty 1` with no control; on the USD account, `Natural · Qty 2`, USD 24.68 twice, and quantity 2 in the cart.
+Stock on the proof stack was raised once, before the first journey, on its disposable database only. The statement writes no other table, so no reservation was touched:
+
+```sql
+update inventory_level set stocked_quantity=500, raw_stocked_quantity='{"value":"500","precision":20}';
+```
+
+The sign-in helper, the USD arm step and the two restart checks are not tracked specs. Their code is at the end of this record.
 
 ## Visual evidence
 
-The specs wrote screenshots at their own widths, including 320 to 1440 px in light and dark for the entry panel and ownership views. All data is synthetic. They were kept in temporary session storage and are not committed, so they cannot be relied on later. Rerun to regenerate them.
+Widths differ by spec:
+
+- Entry panel: 320, 390, 768, 1280 and 1440 px in light and dark, with keyboard order, focus, contrast, reduced motion and no JavaScript.
+- Ownership views: the same five widths in light, dark at 390 and 1280 px only, with reduced motion emulated and keyboard focus on selected views.
+- Commercial USD account: 390 and 1280 px in light, and 390 px without JavaScript. No dark theme or keyboard checks.
+
+ All data is synthetic. They were kept in temporary session storage and are not committed, so they cannot be relied on later. Rerun to regenerate them.
 
 ## Limits
 
@@ -55,8 +67,90 @@ The specs wrote screenshots at their own widths, including 320 to 1440 px in lig
 - Sign-in is synthetic. No real tenant, provider or populated cart on a real tenant.
 - The merchant applicant, onboarding and Admin journeys have no browser coverage here.
 - The simulated USD checkout and demo upgrade were not run in the browser. See C1-G-S and hosted CI.
+- 200% reflow and the system theme setting were not exercised. Receipt privacy and expiry specs make no layout or keyboard checks claimed here.
 - One run each, so this does not show the absence of intermittent failures.
 - Hosted CI does not run these specs.
+
+## Temporary check code
+
+Run with `playwright-cli run-code` in the same browser session as the specs.
+
+`signin.js`:
+
+```js
+async page => {
+  const base = new URL(page.url()).origin
+  await page.context().route(t => t.pathname === '/store/account/auth/login', async route => {
+    const response = await route.fetch({ maxRedirects: 0 })
+    const authorize = new URL(response.headers().location)
+    if (authorize.origin !== 'https://buyer.example.test') throw new Error('not the synthetic issuer')
+    const back = new URL(authorize.searchParams.get('redirect_uri'))
+    back.searchParams.set('state', authorize.searchParams.get('state'))
+    back.searchParams.set('code', btoa(JSON.stringify({ sub: 'gate|entry', email: 'gate-entry@example.test', nonce: authorize.searchParams.get('nonce') })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_'))
+    await route.fulfill({ response, status: 302, headers: { ...response.headers(), location: back.href } })
+  })
+  await page.context().clearCookies()
+  await page.goto(base + '/store/account/auth/login')
+  await page.getByRole('link', { name: 'Sign out' }).waitFor()
+  await page.context().unrouteAll({ behavior: 'wait' })
+  return 'done'
+}
+```
+
+`owned.js`:
+
+```js
+async page => {
+  const base = new URL(page.url()).origin
+  await page.goto(base + '/store/account')
+  await page.getByText('Walnut · Qty 1').waitFor()
+  if (await page.locator('main button, main input, main form').count()) throw new Error('owned cart has controls')
+  await page.screenshot({ path: '.playwright-cli/gate-owned-after-restart.png', fullPage: true })
+  return 'owned cart still shown, read-only'
+}
+```
+
+`usd-arm.js`:
+
+```js
+async page => {
+  const base = new URL(page.url()).origin
+  await page.context().route(t => t.pathname === '/store/account/auth/login', async route => {
+    const response = await route.fetch({ maxRedirects: 0 })
+    const authorize = new URL(response.headers().location)
+    if (authorize.origin !== 'https://buyer.example.test') throw new Error('not the synthetic issuer')
+    const back = new URL(authorize.searchParams.get('redirect_uri'))
+    back.searchParams.set('state', authorize.searchParams.get('state'))
+    back.searchParams.set('code', btoa(JSON.stringify({ sub: 'gate|usd', email: 'gate-usd@example.test', nonce: authorize.searchParams.get('nonce') })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_'))
+    await route.fulfill({ response, status: 302, headers: { ...response.headers(), location: back.href } })
+  })
+  await page.context().clearCookies()
+  await page.goto(base + '/store/receipt-fixture-usd')
+  await page.getByLabel('Quantity').fill('2')
+  await page.getByRole('button', { name: 'Add Natural to cart' }).click()
+  await page.waitForURL(t => t.pathname === '/store/cart')
+  await page.goto(base + '/store/account/auth/login')
+  await page.getByText('Natural · Qty 2').waitFor()
+  await page.context().unrouteAll({ behavior: 'wait' })
+  return 'done'
+}
+```
+
+`usd-check.js`:
+
+```js
+async page => {
+  const base = new URL(page.url()).origin
+  await page.goto(base + '/store/account')
+  await page.getByText('Natural · Qty 2').waitFor()
+  const text = await page.locator('main').innerText()
+  if ((text.match(/USD\s*24\.68/g) ?? []).length < 2) throw new Error('amount lost: ' + text)
+  await page.screenshot({ path: '.playwright-cli/gate-usd-after-restart.png', fullPage: true })
+  await page.goto(base + '/store/cart')
+  if (await page.getByRole('spinbutton', { name: 'Quantity' }).inputValue() !== '2') throw new Error('quantity lost')
+  return 'account summary and cart kept USD 24.68, quantity 2'
+}
+```
 
 ## Rollback
 
