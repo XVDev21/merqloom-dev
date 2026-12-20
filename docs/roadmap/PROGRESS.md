@@ -251,3 +251,24 @@ Xyrel authorized Opus and Sonnet onboarding and [cross-platform succession](../g
 Sonnet completed the scoped backend qualification. Acting lead Opus reviewed the corrections on #64 and the subsequent conflict contract (#66), owner decisions (#67), private conflict signal (#68), entry panel (#69) and ownership consumer (#70). Xyrel approved each merge. Astra resumed at 8e55079 after checking the [handoff and remaining gates](../governance/ACTIVE_WORK.md). No live activation. C1 remains open.
 
 Astra ran the entry panel render test and checked script syntax and the merged diff. All six PRs had four successful checks each. The #70 merge passed [Foundation](https://github.com/XVDev21/merqloom-dev/actions/runs/50448636706) and [Compose](https://github.com/XVDev21/merqloom-dev/actions/runs/50448636735). See [S2c verification](../verification/C1-S2C.md) for the separate disposable evidence and limits.
+
+## 20 December 2026 · C1 privacy, verification and roles
+
+Xyrel approved the C1-P2 roles:
+- Astra orchestrates, reviews and accepts.
+- Opus is the primary backend engineer and the conditional successor.
+- Sonnet is the primary frontend and browser engineer.
+- Sol is reserve.
+
+Xyrel then decided that C1 detects unresolved transfers and reports only, in disposable test databases only, and that a designated native Admin operator handles revoked and conflicting ownership.
+
+Astra merged #71–#77 at 8382419 with Xyrel's approval:
+- Sol's receipt fence (#72) and Sonnet's privacy browser journeys (#73)
+- Opus's one-command transfer matrix runner (#74) and read-only transfer audit (#76)
+- Sonnet's in-flight (#75) and quiet (#77) expiry journeys
+
+Opus and Sonnet cross-reviewed each other's heads, and corrections were applied before merge. Each reviewed head had four successful hosted checks. Post-merge Foundation and Compose on 8382419 succeeded.
+
+The disposable evidence for each slice is linked from [active work](../governance/ACTIVE_WORK.md). Hosted CI does not run those suites.
+
+C1 remains open. Production activation of the binding, commercial USD at the storefront, pilot visibility of unresolved transfers, and combined hosted verification remain. C2 preparation was read-only. No live activation.
