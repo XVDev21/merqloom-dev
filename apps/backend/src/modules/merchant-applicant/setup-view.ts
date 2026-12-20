@@ -225,11 +225,10 @@ async function shippingState(db:any, eligible:Row[], qualifying:Map<string, stri
   const priceRules = group(await bounded<Row>(db('price_rule').whereIn('price_id', [...prices.values()].flat().map(price => price.id))
     .whereNull('deleted_at').select('price_id', 'attribute', 'operator', 'value')), 'price_id')
   const zoneSet = new Map(zones.map(zone => [zone.id, zone.fulfillment_set_id]))
-  const setOfPrice = new Map(priceLinks.map(link => [link.price_set_id, link.shipping_option_id]))
+  // Indexed per link, so options sharing a price set each keep its USD rows.
   const usdOf = new Map<string, Row[]>()
-  for (const [set, rows] of prices) {
-    const option = setOfPrice.get(set)
-    if (option) usdOf.set(option, [...usdOf.get(option) ?? [], ...rows])
+  for (const link of priceLinks) {
+    usdOf.set(link.shipping_option_id, [...usdOf.get(link.shipping_option_id) ?? [], ...prices.get(link.price_set_id) ?? []])
   }
 
   // The store context offers options with enabled_in_store true and is_return false.
