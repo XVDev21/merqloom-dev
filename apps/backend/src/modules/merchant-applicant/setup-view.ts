@@ -165,10 +165,14 @@ async function readCatalog(container:MedusaContainer, storeId:string):Promise<Ca
     narrow('STOCK_NO_LOCATION', () => locations.length > 0)
     const qualifying = new Map<string, string[]>()
     if (!catalog.stock) {
-      const components = group(await batched(candidates.map(variant => variant.id), chunk =>
-        db('product_variant_inventory_item as l').join('inventory_item as i', 'i.id', 'l.inventory_item_id')
-          .whereIn('l.variant_id', chunk).whereNull('l.deleted_at').whereNull('i.deleted_at')
-          .select('l.variant_id', 'l.inventory_item_id', 'l.required_quantity')), 'variant_id')
+      const links = await batched(candidates.map(variant => variant.id), chunk =>
+        db('product_variant_inventory_item as l').leftJoin('inventory_item as i', 'i.id', 'l.inventory_item_id')
+          .whereIn('l.variant_id', chunk).whereNull('l.deleted_at')
+          .select('l.variant_id', 'l.inventory_item_id', 'l.required_quantity', 'i.id as item', 'i.deleted_at as item_deleted'))
+      // An active component link must name a live item with a valid quantity; dropping it could pass a kit falsely.
+      if (links.some(link => !link.item || link.item_deleted !== null || !(Number(link.required_quantity ?? 1) > 0) ||
+          !Number.isFinite(Number(link.required_quantity ?? 1)))) unavailable('incomplete inventory relation')
+      const components = group(links, 'variant_id')
       const items = unique([...components.values()].flat().map(component => component.inventory_item_id))
       const levels = await batched(items, chunk => db('inventory_level').whereIn('inventory_item_id', chunk)
         .whereIn('location_id', locations).whereNull('deleted_at')
@@ -181,7 +185,7 @@ async function readCatalog(container:MedusaContainer, storeId:string):Promise<Ca
           const level = levelAt.get(component.inventory_item_id + '\n' + location)
           const required = Number(component.required_quantity ?? 1)
           const available = level ? Number(level.stocked_quantity) - Number(level.reserved_quantity) : NaN
-          return Number.isFinite(required) && required > 0 && Number.isFinite(available) && available >= required
+          return Number.isFinite(available) && available >= required
         })) : []
         if (covering.length) qualifying.set(variant.id, covering)
       }
@@ -221,23 +225,49 @@ async function shippingState(db:any, eligible:Row[], qualifying:Map<string, stri
   const priceRules = group(await bounded<Row>(db('price_rule').whereIn('price_id', [...prices.values()].flat().map(price => price.id))
     .whereNull('deleted_at').select('price_id', 'attribute', 'operator', 'value')), 'price_id')
   const zoneSet = new Map(zones.map(zone => [zone.id, zone.fulfillment_set_id]))
+  const setOfPrice = new Map(priceLinks.map(link => [link.price_set_id, link.shipping_option_id]))
+  const usdOf = new Map<string, Row[]>()
+  for (const [set, rows] of prices) {
+    const option = setOfPrice.get(set)
+    if (option) usdOf.set(option, [...usdOf.get(option) ?? [], ...rows])
+  }
 
-  const classify = (option:Row):'positive' | 'indeterminate' | 'notUsd' | null => {
+  // The store context offers options with enabled_in_store true and is_return false.
+  const context:Record<string, string> = { enabled_in_store:'true', is_return:'false' }
+  const evaluate = (rule:Row):boolean | null => {
+    const expected = context[rule.attribute]
+    const values = (Array.isArray(rule.value) ? rule.value : [rule.value]).map(ruleValue)
+    if (rule.operator === 'eq') return values.length === 1 ? values[0] === expected : null
+    if (rule.operator === 'ne') return values.length === 1 ? values[0] !== expected : null
+    if (rule.operator === 'in') return values.includes(expected)
+    if (rule.operator === 'nin') return !values.includes(expected)
+    return null
+  }
+  const classified = new Map<string, 'positive' | 'indeterminate' | 'notUsd' | null>()
+  const classify = (option:Row) => {
+    if (!classified.has(option.id)) classified.set(option.id, classifyOnce(option))
+    return classified.get(option.id)!
+  }
+  const classifyOnce = (option:Row):'positive' | 'indeterminate' | 'notUsd' | null => {
     const zonesHere = geo.get(option.service_zone_id) ?? []
     const phCountry = zonesHere.some(zone => zone.type === 'country' && zone.country_code === 'ph')
     if (!phCountry && !zonesHere.some(zone => zone.country_code === 'ph')) return null
     const optionRules = rules.get(option.id) ?? []
-    const value = (attribute:string) => optionRules.filter(rule => rule.attribute === attribute)
-    if (value('enabled_in_store').some(rule => ruleValue(rule.value) === 'false')) return null
-    if (value('is_return').some(rule => ruleValue(rule.value) === 'true')) return null
-    const usd = priceLinks.filter(link => link.shipping_option_id === option.id).flatMap(link => prices.get(link.price_set_id) ?? [])
-    if (option.price_type === 'flat' && !usd.length) return 'notUsd'
-    const explicit = (attribute:string, expected:string) => value(attribute).length === 1 &&
-      value(attribute).every(rule => rule.operator === 'eq' && ruleValue(rule.value) === expected)
-    const plain = optionRules.every(rule => ['enabled_in_store', 'is_return'].includes(rule.attribute))
-    const priced = usd.some(price => unconditional(price, priceRules.get(price.id) ?? [], regionId))
-    return option.price_type === 'flat' && phCountry && plain && explicit('enabled_in_store', 'true') &&
-      explicit('is_return', 'false') && priced ? 'positive' : 'indeterminate'
+    const flags = optionRules.filter(rule => rule.attribute in context)
+    const results = flags.map(evaluate)
+    // A flag rule that certainly fails in the store context excludes the option (disabled or return).
+    if (results.some(result => result === false)) return null
+    const explicit = (attribute:string) => {
+      const matching = flags.filter(rule => rule.attribute === attribute)
+      return matching.length === 1 && matching[0].operator === 'eq' && evaluate(matching[0]) === true
+    }
+    const qualifying = option.price_type === 'flat' && phCountry && flags.length === optionRules.length &&
+      explicit('enabled_in_store') && explicit('is_return')
+    // Currency is judged only for an option that otherwise qualifies; anything else cannot be verified.
+    if (!qualifying) return 'indeterminate'
+    const usd = usdOf.get(option.id) ?? []
+    if (!usd.length) return 'notUsd'
+    return usd.some(price => unconditional(price, priceRules.get(price.id) ?? [], regionId)) ? 'positive' : 'indeterminate'
   }
 
   const found = new Set<string>()
