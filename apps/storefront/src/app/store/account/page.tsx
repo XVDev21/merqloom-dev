@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { buyerAuth, buyerRoutes, socialConnections } from './auth0'
-import { buyerRevoke, buyerRevoked, buyerSubject, ownedCart, ownershipEnabled } from './ownership'
-import { readSession, saveSession } from '../session'
+import { buyerAccountExpired, buyerRevoke, buyerRevoked, buyerSubject, ownedCart, ownershipEnabled } from './ownership'
+import { disconnectSession, readSession, saveSession } from '../session'
 import { getSessionCart } from '../buyer-session'
 import { isStoreCurrency, money, type Cart } from '../cart-native'
 import { CartThumbnail } from '../product-image'
@@ -47,15 +47,18 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
   let state: EntryState | undefined
   let owned: Cart | undefined
   if (ownershipEnabled()) {
+    const browser = await readSession()
+    const notice = await buyerAccountExpired(browser, session ? { sub: session.user.sub, sid: session.internal.sid } : undefined)
     if (session && await buyerRevoked(session.internal.sid)) session = null
-    const {token, session:store} = await readSession()
+    if (notice) return <EntryPanel view={entryView('expired')}/>
+    const {token, session:store} = browser
     const link = store?.account
-    if (token && store?.entry) {
+    if (store?.entry) {
       // A one-time view. An expired link also ends the sign-in that created it.
       state = store.entry
       if (state === 'expired' && session) await buyerRevoke(session.internal.sid)
       delete store.entry
-      await saveSession(token, store)
+      if (token) await saveSession(token, store)
     } else if (session) {
       // Only the buyer this browser session was linked to sees what it recorded.
       if (link && link.subject !== buyerSubject(session.user.sub)) state = 'denied'
@@ -68,10 +71,10 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
           if (link.state !== 'linked') state = link.state === 'adopted' ? 'ready' : link.state
         }
       }
-    } else if (token && store && link && store.phase !== 'completing') {
+    } else if (token && link) {
       // The sign-in is gone but this session still belongs to it.
       state = 'expired'
-      await saveSession(token, {phase:'open'})
+      await disconnectSession(token)
     }
     if (state === 'expired' || state === 'cancelled') return <EntryPanel view={entryView(state)}/>
     if (session && (state === 'conflict' || state === 'denied')) return <EntryPanel view={entryView(state)} email={session.user.email} signedIn/>

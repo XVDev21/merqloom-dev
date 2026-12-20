@@ -3,7 +3,7 @@ import { redirectForm, sameOrigin } from '../../form-security'
 import { getProduct, isSupplierProofProduct } from '../../catalog'
 import { buyerForCart, checkCartOwner, getSessionCart, readBuyer, signInPath } from '../../buyer-session'
 import { createCart, native, StoreFailure } from '../../cart-native'
-import { clearSession, createSession, readSession, saveSession, withSessionLock } from '../../session'
+import { browserSessionActive, clearSession, createSession, readSession, saveSession, withSessionLock } from '../../session'
 
 const redirect = redirectForm
 const safeQuantity = (value: FormDataEntryValue | null) => {
@@ -21,22 +21,25 @@ export async function POST(request: NextRequest) {
     if (action === 'reset') {
       if (!current.token || !current.session) {
         await clearSession(current.token)
+        if (current.expiredAccount) await createSession(undefined, current.expiredAccount)
         return redirect(request, '/store/cart?notice=reset')
       }
       const token = current.token
       const reset = await withSessionLock(token, async () => {
         const { session } = await readSession()
         if (session) await buyerForCart(session)
+        if (session?.account && !await browserSessionActive(token)) return '/store/cart?error=expired'
         if (session?.phase === 'completing') return '/store/checkout?error=uncertain'
         await clearSession(token)
         // The browser stays linked to its signed-in buyer, so expiry still covers the next cart.
-        if (session?.account) await createSession({ subject: session.account.subject, expiresAt: session.account.expiresAt, state: 'linked' })
+        if (session?.account) await createSession({ subject: session.account.subject, expiresAt: session.account.expiresAt, signIn: session.account.signIn, state: 'linked' })
+        else if (session?.priorExpiry) await createSession(undefined, session.priorExpiry)
         return '/store/cart?notice=reset'
       })
       return redirect(request, reset.busy ? '/store/cart?error=busy' : reset.value)
     }
     if (!['add', 'update', 'remove'].includes(String(action))) return redirect(request, '/store/cart?error=invalid')
-    if (current.expired) return redirect(request, '/store/cart?error=expired')
+    if (current.expired && !(current.detached && action === 'add')) return redirect(request, '/store/cart?error=expired')
     if (!current.session && action !== 'add') return redirect(request, '/store/cart?error=expired')
 
     const quantity = action === 'remove' ? null : safeQuantity(form.get('quantity'))
@@ -46,7 +49,7 @@ export async function POST(request: NextRequest) {
     if (action === 'add' && (!/^[a-z0-9-]{1,128}$/.test(handle) || !/^variant_[A-Za-z0-9]{1,100}$/.test(variantId))) {
       return redirect(request, '/store/cart?error=unavailable')
     }
-    if (!current.session) current = { ...await createSession(), expired: false }
+    if (!current.session) current = { ...await createSession(undefined, current.expiredAccount), expired: false }
     const token = current.token!
     const result = await withSessionLock(token, async () => {
       const { session } = await readSession()
@@ -110,6 +113,7 @@ export async function POST(request: NextRequest) {
       await saveSession(token, session)
       return '/store/cart?notice=updated'
     })
+    if (current.session?.account && !await browserSessionActive(token)) return redirect(request, '/store/cart?error=expired')
     return redirect(request, result.busy ? '/store/cart?error=busy' : result.value)
   } catch (error) {
     if (error instanceof StoreFailure && error.status === 401) return redirect(request, signInPath('/store/cart'))
