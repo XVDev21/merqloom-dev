@@ -70,9 +70,10 @@ The suite renders server HTML through the real storefront. Sessions are created 
   - Setup 401 maps to expiry. Setup `unavailable` or `waiting` wins over an assigned activation and suppresses details.
   - A real backend 503 (the incomplete kit) after a good read shows no stale checklist.
   - A malformed cookie, a missing key, an operator token, a customer token or a garbage token each give expiry, with no setup read.
+  - During any setup outage (proxy 503, 404, malformed, revision mismatch, unavailable, and the real backend 503), `?edit=1` renders the existing form with the saved name from live activation, private and no-store, with zero setup reads.
   - Ten renders write nothing (table fingerprints and `pg_stat_user_tables`).
 - **off:** the existing onboarding, the edit form and the waiting page render, and the storefront makes zero setup reads even with the proxy primed to answer 503.
-- **revoke:** native revocation gives unavailable, with no name, checklist or Admin links, no setup read and no edit form. A repeat stays revoked.
+- **revoke:** native revocation gives unavailable, with no name, checklist or Admin links and no setup read. `?edit=1` also honors the revocation, with no form and no setup read. A repeat stays revoked.
 
 ## Evidence
 

@@ -306,6 +306,7 @@ if (role === 'proxy') {
         const edit = await calls(() => page(sa.cookie, '/onboarding?edit=1'))
         assert.ok(nameInput(edit.result.html), 'the existing form on ?edit=1')
         assert.ok(!checklist(edit.result.html), 'no checklist on the edit page')
+        assert.equal(edit.calls, 0, 'editing uses live activation alone')
       })
 
       await t.test('enabled: after saving the name the next step is Products in the validated Admin origin', async () => {
@@ -348,6 +349,18 @@ if (role === 'proxy') {
         assert.ok(has((await page(sa.cookie)).html, 'Next step: Products'), 'recovers on the next read')
       })
 
+      await t.test('during any setup outage the name stays editable from live activation, with no setup read', async () => {
+        for (const mode of ['status503', 'status404', 'malformed', 'revision', 'unavailable']) {
+          await proxy.mode(mode)
+          const edit = await calls(() => page(sa.cookie, '/onboarding?edit=1'))
+          assert.ok(nameInput(edit.result.html) && has(edit.result.html, 'value="C2-I Hearth"'), mode + ': the edit form with the saved name')
+          assert.ok(!checklist(edit.result.html) && !has(edit.result.html, 'Setup is temporarily unavailable.'), mode)
+          assert.ok(privateNoStore(edit.result.headers), mode + ': private, no-store')
+          assert.equal(edit.calls, 0, mode + ': no setup read')
+        }
+        await proxy.mode('pass')
+      })
+
       await t.test('a real backend 503 after a good read shows no stale checklist', async () => {
         assert.ok(has((await page(sa.cookie)).html, 'Shop checks'))
         // An incomplete kit relation on the disposable database makes the native read answer 503.
@@ -359,6 +372,8 @@ if (role === 'proxy') {
           const { html } = await page(sa.cookie)
           assert.deepEqual((await proxy.state()).seen.map(entry => entry.status), [503], 'the backend itself answered 503')
           assert.ok(has(html, 'Setup is temporarily unavailable.') && !checklist(html) && !has(html, 'C2-I Hearth'))
+          const edit = await calls(() => page(sa.cookie, '/onboarding?edit=1'))
+          assert.ok(nameInput(edit.result.html) && edit.calls === 0, 'the real outage leaves the name editable without a setup read')
         } finally { await query('update inventory_item set deleted_at=null where id=$1', [item]) }
         assert.ok(has((await page(sa.cookie)).html, 'Shop checks'))
       })
@@ -442,8 +457,9 @@ if (role === 'proxy') {
         assert.ok(has(out.result.html, 'Shop access is unavailable.'))
         assert.ok(!has(out.result.html, 'C2-I Hearth') && !checklist(out.result.html) && adminLinks(out.result.html).length === 0)
         assert.equal(out.calls, 0, 'activation reports the revocation before any setup read')
-        const edit = await page(saved.cookies.a, '/onboarding?edit=1')
-        assert.ok(!nameInput(edit.html) && !has(edit.html, 'C2-I Hearth'), 'no edit form after revocation')
+        const edit = await calls(() => page(saved.cookies.a, '/onboarding?edit=1'))
+        assert.ok(has(edit.result.html, 'Shop access is unavailable.'), 'editing honors revocation')
+        assert.ok(!nameInput(edit.result.html) && !has(edit.result.html, 'C2-I Hearth') && edit.calls === 0, 'no edit form or setup read after revocation')
         assert.ok(operate('revoke', saved.a.id, saved.owner), 'a repeat stays revoked')
         assert.ok(has((await page(saved.cookies.a)).html, 'Shop access is unavailable.'))
       })
