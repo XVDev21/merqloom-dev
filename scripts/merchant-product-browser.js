@@ -319,8 +319,8 @@ async page => {
     for (const path of envRoutes) { await open(page, path); out[path] = normalize(await page.content()) }
     return out
   }
-  const retailShows = async title => {
-    const response = await page.request.get(base + '/store/desk-tray', { maxRedirects: 0 })
+  const retailShows = async (title, handle = 'desk-tray') => {
+    const response = await page.request.get(base + '/store/' + handle, { maxRedirects: 0 })
     return response.status() === 200 && (await response.text()).includes(title)
   }
   const failureStates = [['presentation', '/onboarding/presentation', 'Presentation is temporarily unavailable.'], ['preview', '/onboarding/preview', 'Preview is temporarily unavailable.']]
@@ -422,6 +422,8 @@ async page => {
 
     async 'guide-draft'() {
       await reasonPhase('DRAFT_ONLY', ['USD price'])()
+      // A draft counts toward setup but is absent from retail (and from the preview, checked above).
+      expect(!await retailShows('P1 Lamp', 'p1-lamp'), 'draft: the draft P1 Lamp is visible in retail')
       // Leave a second browser on the stale setup page for the Refresh journey in the next phase.
       const held = await fresh({ storageState: await page.context().storageState() })
       watchContext(held)
