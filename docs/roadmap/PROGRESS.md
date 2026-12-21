@@ -304,3 +304,7 @@ Xyrel approved both merge groups. Astra checked the reviewed revisions, four hos
 | #89 | b590a0c | 3c4cb04 | [Browser proof](../verification/C2-INTEGRATED-BROWSER.md) |
 
 Run 7 passed 24 unit checks, the combined API suite (guard, enabled 9/9, disabled 1/1 and revoked 1/1) and eight browser phases, including sign-out during a setup outage, name-edit conflicts, revocation and 320 px reflow. Long words can break at 200% text. Hosted checks do not run the combined proof. C2 remains open for private presentation and subsequent publication decisions.
+
+## 21 December · Private presentation accepted and product guidance assigned
+
+Xyrel authorized #92, #91 and #93. Main `5011d0a` passed Foundation and Compose. Disposable run 14 passed [17 API cases](../verification/C2-PRESENTATION-API.md), [eight onboarding and sixteen presentation browser phases](../verification/C2-PRESENTATION-BROWSER.md). Astra ran 47 focused checks. No live activation. Xyrel selected operator-assisted products and preview of eligible published products only. [P1](../handoffs/C2-PRODUCT.md) starts with contract review. Restricted merchant editing and draft product previews remain future work.
