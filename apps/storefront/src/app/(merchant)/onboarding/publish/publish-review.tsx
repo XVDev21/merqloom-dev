@@ -17,6 +17,9 @@ export type RestoreRequest = { action: 'restore'; requestId: string; number: num
 export type Notice = 'published' | 'restored' | 'service' | 'conflict' | 'reused' | 'already-live' | 'not-ready' | 'expired' | 'historical'
 export type PublishAction = (formData: FormData) => Promise<void>
 
+// Contract v1: the only policy approval is the disposable runner's fixture, so a verified policy is always synthetic and says so.
+export const syntheticPolicy = 'Synthetic policy approval for testing only.'
+
 // One sentence per code in the contract vocabulary. No codes, contacts, dates or promises. The two informational
 // sentences are the contract's wording, verbatim.
 export const blockerText: Record<string, string> = {
@@ -107,6 +110,7 @@ export default function PublishReview({ view, requestId, action, notice, retry }
     <NoticeBanner notice={notice} live={live} retry={!!publishRetry} scope="publish" />
     <h1 id="publish-heading">Publish your shop introduction</h1>
     <p className={styles.lead}>Publishing can make the introduction below public at the top of the store. Your products, prices, stock and purchasing are managed separately and are not changed by publishing.</p>
+    {!blockers.includes('POLICY_UNVERIFIED') && <p className={styles.note}>{syntheticPolicy}</p>}
     <p className={styles.state}>{live ? <>Live now: version {live.number}, published {manila(live.publishedAt)}.</> : <>Not published yet.</>}</p>
     <h2>What buyers would see</h2>
     <Fields shown={draft} />

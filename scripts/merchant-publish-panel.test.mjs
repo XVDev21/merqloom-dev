@@ -74,6 +74,13 @@ test('ready: one confirmation form with exactly the publish request fields and n
   assert.match(text(html), /can become public|will be public|public/i)
 })
 
+test('a verified policy is labelled synthetic; an unverified one is not', () => {
+  const sentence = 'Synthetic policy approval for testing only.'
+  for (const view of [fx.ready, fx.published, fx.edited, fx.stockLapsed]) assert.match(text(pr(view)), new RegExp(sentence.replaceAll('.', '\\.')))
+  for (const view of [fx.blocked, fx.policyLapsed]) assert.doesNotMatch(text(pr(view)), /Synthetic policy/)
+  assert.equal(review().syntheticPolicy, sentence)
+})
+
 test('edited: the changed fields are named and the confirmation uses the current revisions', () => {
   const html = pr(fx.edited, { requestId: fx.requests.second.requestId }), t = text(html)
   assert.match(t, /Changed since the live version: name, tagline, introduction/i)
