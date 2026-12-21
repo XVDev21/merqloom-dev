@@ -78,3 +78,14 @@ test('the guide imports nothing but its own styles and the JSX runtime', () => {
   assert.deepEqual(imports.sort(), ['./product-guide.module.css'])
   assert.match(source, /export default function ProductGuide/)
 })
+
+test('the browser spec carries the contract request table and the preview explanations verbatim', () => {
+  const spec = readFileSync(new URL('./merchant-product-browser.js', import.meta.url), 'utf8')
+  for (const reason of supported) assert.ok(spec.includes(`${reason}: '${table[reason]}'`), reason + ' request is in the browser spec')
+  assert.ok(spec.includes(`const lead = '${lead}'`), 'lead line is in the browser spec')
+  // The empty-preview explanations come from preview-catalog.tsx, the one place the wording is rendered from.
+  const catalog = readFileSync(new URL('src/app/(preview)/onboarding/preview/preview-catalog.tsx', storefront), 'utf8')
+  const explanations = [...catalog.matchAll(/^  ([A-Z_]+): '([^']+)',$/gm)]
+  assert.ok(explanations.length >= 11, 'explanations found in preview-catalog.tsx')
+  for (const [, reason, sentence] of explanations) if (reason !== 'PRICE_REQUIRED' && reason !== 'STOCK_REQUIRED') assert.ok(spec.includes(`${reason}: '${sentence}'`), reason + ' explanation is in the browser spec')
+})
