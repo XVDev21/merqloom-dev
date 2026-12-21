@@ -158,3 +158,31 @@ test('outage, malformed JSON, private responses and wrong status all fall back t
     assert.equal(calls,1)
   }
 })
+
+test('Store renders one introduction before the catalog and retains the catalog on a neutral read', async () => {
+  const load = createRequire(new URL('package.json',root))
+  const jsx = load('react/jsx-runtime')
+  const source = readFileSync(new URL('src/app/store/page.tsx',root),'utf8')
+  const {outputText} = ts.transpileModule(source,{compilerOptions:{
+    module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,esModuleInterop:true,
+  }})
+  for (const identity of [cases.public,null]) {
+    let calls = 0
+    const stubs = {
+      'react/jsx-runtime':jsx, 'next/image':'img','next/link':'a','next/form':'form',
+      './catalog':{catalogHref:()=>'/store',readFilters:()=>({page:1}),getCatalog:async()=>({products:[],collections:[],count:0,pageSize:12})},
+      './store.module.css':{}, './checkout-mode':{isSimulationCheckout:()=>false},
+      './shop-identity':{readShopIdentity:async()=>{calls++;return identity}},
+      './shop-introduction':({presentation})=>jsx.jsx('section',{children:presentation.name}),
+    }
+    const exports = {}
+    new Function('exports','require',outputText)(exports,id=>stubs[id]??{})
+    const page = await exports.default({searchParams:Promise.resolve({})})
+    const results = page.props.children
+    const html = load('react-dom/server').renderToStaticMarkup(await results.type(results.props))
+    assert.equal(calls,1)
+    assert.ok(html.includes('The catalog is empty'))
+    assert.equal(html.split(cases.public.name).length,identity?2:1)
+    if (identity) assert.ok(html.indexOf(identity.name)<html.indexOf('The catalog is empty'))
+  }
+})
