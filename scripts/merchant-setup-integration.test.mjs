@@ -351,6 +351,7 @@ async function publicationKit(step, { query, operate, ownerOf, applicantId, oper
       where revoked_at is null`)
     assert.ok(row && /^[A-Za-z0-9_]+$/.test(row.store_id) && /^\d+$/.test(row.us), 'an unrevoked assignment for the policy fixture')
     await query(`alter database mq_c2_setup set merqloom.c2_policy_fixture = 'attested:${row.store_id}:${row.us}'`)
+    console.log('Synthetic policy approval for testing only.')
   }
   const stock = async (finish, quantity) => { const { location, items } = kit(); await catalog.stock(items[finish], location, quantity) }
   if (step === 'kit-pub-ready') {
