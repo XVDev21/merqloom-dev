@@ -47,6 +47,16 @@ function missingPage(request: NextRequest, area: string, { title, message, href,
 }
 
 export async function proxy(request: NextRequest) {
+  if (request.nextUrl.pathname.startsWith("/onboarding")) {
+    const enabled = process.env.MERQLOOM_BOOTSTRAP_PROFILE === "commercial"
+      && process.env.MERQLOOM_C2_SETUP_PROOF === "yes" && process.env.MERQLOOM_C2_PRESENTATION_PROOF === "yes"
+    const response = !enabled && request.nextUrl.pathname.startsWith("/onboarding/")
+      ? new NextResponse(null, { status: 404 }) : NextResponse.next()
+    response.headers.set("Cache-Control", "private, no-store")
+    response.headers.set("X-Robots-Tag", "noindex, nofollow")
+    response.headers.set("Referrer-Policy", "same-origin")
+    return response
+  }
   if (request.nextUrl.pathname.startsWith(accountPath + "/auth/")) return handleBuyerAuth(request)
   if (request.nextUrl.pathname === accountPath) {
     const response = NextResponse.next()
@@ -74,4 +84,4 @@ function tryDecode(handle: string) {
   try { return decodeURIComponent(handle) } catch { return undefined }
 }
 
-export const config = { matcher: ["/store/:handle", "/help/:path*", "/store/account/auth/:path*"] }
+export const config = { matcher: ["/onboarding/:path*", "/store/:handle", "/help/:path*", "/store/account/auth/:path*"] }

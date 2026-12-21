@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { readActivation, setupProofEnabled } from '../session'
+import { readActivation, setupProofEnabled, readPresentation, presentationEnabled } from '../session'
 import { signOutApplicant } from '../actions'
 import PendingButton from '../../store/pending-button'
 import SetupPanel from './setup-panel'
@@ -26,15 +26,22 @@ function Refresh({children}:{children:React.ReactNode}) {
 export default async function Onboarding({searchParams}:{searchParams:Promise<{error?:string;edit?:string}>}) {
   const query = await searchParams
   const editing = query.edit === '1'
-  const activation = await readActivation(editing ? 'edit' : 'overview').catch(()=>undefined)
+  let activation:Awaited<ReturnType<typeof readActivation>> | {status:'access-lost'} | undefined = await readActivation(editing ? 'edit' : 'overview').catch(()=>undefined)
   if (activation?.status === 'signed-out') redirect('/sign-in')
+  let presentation = false
+  if (!editing && activation?.status === 'assigned' && activation.name && presentationEnabled()) {
+    const result = await readPresentation(false,activation).catch(()=>null)
+    presentation = result?.status === 'assigned'
+    if (result?.status === 'signed-out') redirect('/sign-in')
+    if (result && !presentation) activation = {status:result.status === 'expired' ? 'expired' : 'access-lost'}
+  }
   const shop = activation?.status === 'assigned' ? activation : null
   const hasOverview = !!shop && (!!shop.name || setupProofEnabled())
   const showWorkspace = hasOverview && !editing
   const admin = showWorkspace ? adminOrigin() : null
   const signedIn = activation && 'email' in activation
   const setupFailed = activation?.status === 'setup-failed'
-  const showRail = signedIn || setupFailed || activation === undefined
+  const showRail = activation?.status === 'access-lost' || signedIn || setupFailed || activation === undefined
 
   return <div className={styles.activation}>
     {showRail && <aside className={styles.rail} aria-label="Merchant workspace">
@@ -58,7 +65,7 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
         <Link className={styles.primary} href="/sign-in">Sign in</Link>
       </> : shop ? showWorkspace ? <>
         <h1 id="activation-title">{shop.name ?? 'Set up your shop'}</h1>
-        {shop.setup ? <SetupPanel view={shop.setup} adminOrigin={admin} /> : <>
+        {shop.setup ? <SetupPanel presentation={presentation} view={shop.setup} adminOrigin={admin} /> : <>
           <p>Your shop name is saved. Open Products to review items, finishes and stock.</p>
           {admin ? <>
             <a className={styles.primary} href={new URL('/app/products',admin).href} aria-describedby="product-access">Manage products <span aria-hidden="true">↗</span></a>
@@ -80,7 +87,7 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
         <p>{activation.status === 'waiting'
           ? 'An operator will assign your shop. You can leave and sign in again with this merchant account to check your progress.'
           : 'Contact your operator to confirm your assignment, then check again.'}</p>
-        {signedIn && <div className={styles.details}>
+        {'email' in activation && <div className={styles.details}>
           <strong>{activation.status === 'waiting' ? 'Awaiting assignment' : 'Assignment unavailable'}</strong>
           <span>Signed in as {activation.email}</span>
         </div>}

@@ -1,7 +1,14 @@
 'use server'
 
+import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { enterApplicant, leaveApplicant, saveActivation } from './session'
+
+function leavePrivateView(destination:string):never {
+  // HTTP no-store alone does not evict Next's in-memory history after an action redirect.
+  revalidatePath('/onboarding','layout')
+  redirect(destination)
+}
 
 export async function submitApplicant(register:boolean, form:FormData) {
   const email = form.get('email')
@@ -36,12 +43,54 @@ export async function submitShopName(_previous:ShopNameFeedback, form:FormData):
   }
   const result = await saveActivation(name,Number(revision)).catch(() => ({status:'service' as const}))
   switch (result.status) {
-    case 'saved':
+    case 'saved': redirect('/onboarding')
     case 'unavailable':
-    case 'expired': redirect('/onboarding')
-    case 'signed-out': redirect('/sign-in')
+    case 'expired': leavePrivateView('/onboarding')
+    case 'signed-out': leavePrivateView('/sign-in')
     case 'conflict': return {error:'conflict',input,revision:result.current.revision,currentName:result.current.name}
     case 'invalid':
     case 'service': return {error:result.status,input}
   }
+}
+
+import { postPresentation, presentationEnabled, readPresentation } from './session'
+import { decode, exact, normalizeText } from './onboarding/presentation/view'
+import type { PresentationFeedback } from './onboarding/presentation/presentation-form'
+
+export async function submitPresentation(_previous:PresentationFeedback, form:FormData):Promise<PresentationFeedback> {
+  if (!presentationEnabled()) redirect('/onboarding')
+  const expired = '/onboarding/presentation?expired=1'
+  const live = await readPresentation(false).catch(()=>null)
+  if (!live) return {error:'service'}
+  if (live.status === 'signed-out' || live.status === 'expired') leavePrivateView(expired)
+  if (live.status !== 'assigned') leavePrivateView('/onboarding')
+  const fields = ['tagline','introduction','preset','revision','intent']
+  // Hydrated forms can retain React's action metadata. Only the explicitly selected draft fields go to Medusa.
+  const unexpected = [...form.keys()].some(key=>!key.startsWith('$ACTION_') && !fields.includes(key))
+  if (unexpected || fields.some(key=>form.getAll(key).length !== 1 || typeof form.get(key) !== 'string'))
+    return {error:'invalid',field:'form'}
+  const input = {tagline:String(form.get('tagline')), introduction:String(form.get('introduction')), preset:'sage' as const}
+  const tagline = normalizeText(input.tagline,false)
+  const introduction = normalizeText(input.introduction,true)
+  const revision = String(form.get('revision'))
+  const intent = form.get('intent')
+  if (tagline === null) return {error:'invalid',field:'tagline',input}
+  if (introduction === null) return {error:'invalid',field:'introduction',input}
+  if (!/^(0|[1-9]\d{0,9})$/.test(revision) || Number(revision)>2147483646 || form.get('preset') !== 'sage' || !['save','preview'].includes(String(intent)))
+    return {error:'invalid',field:'form',input}
+  const response = await postPresentation({tagline,introduction,preset:'sage',revision:Number(revision)}).catch(()=>undefined)
+  if (response === null || response?.status === 401) leavePrivateView(expired)
+  if (response?.status === 403) leavePrivateView('/onboarding')
+  try {
+    const body:unknown = await response?.json()
+    if (response?.status === 409 && exact(body,'code current') && body.code === 'STALE_PRESENTATION') {
+      const current = decode(body.current,false)
+      if (current.status === 'assigned') return {error:'conflict',current,input}
+    }
+    if (response?.status !== 200) return {error:'service',input}
+    const saved = decode(body,false)
+    if (saved.status !== 'assigned' || saved.tagline !== tagline || saved.introduction !== introduction)
+      return {error:'service',input}
+  } catch { return {error:'service',input} }
+  redirect(intent === 'preview' ? '/onboarding/preview' : '/onboarding/presentation?saved=1')
 }

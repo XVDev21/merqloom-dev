@@ -72,7 +72,11 @@ Sage is the existing default. For the proposed Ink variant use preview-only toke
 
 ## Presentation v1 wire contract
 
-[Shared JSON cases](C2-PRESENTATION.json) are named test data. Only the inner payloads travel over HTTP. All objects are exact, including nested keys. Reject wrong types, extra keys and malformed payloads. No query scope, identifier, redirect destination or preview token comes from the browser. Requests use the existing server-side applicant bearer. Require private no-store, noindex, nofollow and no-referrer on private routes, including failures. Verify the actual headers. Disabled GET, HEAD and POST return empty 404 before authentication. HEAD mirrors GET status and headers with no body.
+[Shared JSON cases](C2-PRESENTATION.json) are named test data. Only the inner payloads travel over HTTP. All objects are exact, including nested keys. Reject wrong types, extra keys and malformed payloads. No query scope, identifier, redirect destination or preview token comes from the browser. Requests use the existing server-side applicant bearer. Require private no-store, noindex and nofollow on private routes, including failures. Verify the actual headers.
+
+**C2-P v1 transport correction · 21 December 2026.** On the storefront, require `Referrer-Policy: same-origin` for /onboarding and its descendants, including disabled and error responses. The browser may send the referring URL only within the same origin. Never include private form fields in a URL. On the native presentation and preview APIs retain `Referrer-Policy: no-referrer`. Runs 6–8 isolated a regression where no-referrer on HTML caused scriptless POSTs to send a null Origin. Preserve native Next Server Action origin validation. Do not allowlist null, rewrite Origin or disable CSRF checks. Verify the existing eight C2-I phases with presentation disabled and all sixteen C2-P phases together, including scriptless name and draft saves, stale conflicts, sign-out and expiry.
+
+Disabled GET, HEAD and POST return empty 404 before authentication. HEAD mirrors GET status and headers with no body.
 
 | Native route | Success | Failure |
 | --- | --- | --- |

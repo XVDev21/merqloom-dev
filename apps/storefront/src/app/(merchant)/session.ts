@@ -123,3 +123,34 @@ export async function leaveApplicant() {
   if (valid(id)) await sessionRedis().del(key(id))
   jar.delete(cookieName)
 }
+
+export function presentationEnabled() {
+  return setupProofEnabled() && process.env.MERQLOOM_C2_PRESENTATION_PROOF === 'yes'
+}
+
+export async function readPresentation(preview:boolean, expected?:AssignedShop) {
+  if (!presentationEnabled()) return {status:'disabled' as const}
+  const session = await applicantSession()
+  if (session.status !== 'active') return session
+  const response = await request('/merchant/applicant/'+(preview?'preview':'presentation'),'GET',session.token)
+  if (response.status === 401) return {status:'expired' as const}
+  if (response.status === 403) return {status:'unavailable' as const}
+  if (response.status !== 200) throw new Error('Presentation unavailable')
+  const {decode} = await import('./onboarding/presentation/view')
+  const view = decode(await response.json(),preview)
+  if (view.status !== 'assigned') return view
+  const activation = expected ?? await readActivation('edit')
+  if (activation.status !== 'assigned') {
+    return {status:activation.status === 'expired' ? 'expired' as const : 'unavailable' as const}
+  }
+  if (!('name' in activation) || activation.name !== view.name || activation.revision !== view.nameRevision)
+    throw new Error('Presentation changed')
+  return view
+}
+
+export async function postPresentation(body:{revision:number;tagline:string;introduction:string;preset:'sage'}) {
+  if (!presentationEnabled()) return null
+  const session = await applicantSession()
+  if (session.status !== 'active') return null
+  return request('/merchant/applicant/presentation','POST',session.token,body)
+}
