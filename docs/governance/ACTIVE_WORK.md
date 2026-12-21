@@ -32,11 +32,15 @@ No automatic product release. The historical C2 integration base is `b5ddec3c752
 | C2-U1 | Sonnet owns the isolated checklist, decoder and browser tests against [22 responses](../handoffs/C2-SETUP.json) | Merged #85 at b5ddec3 |
 | C2-I | Accepted in the disposable environment at `3c4cb04` after #87–89 | Keep off outside isolated tests |
 | C2-P | Accepted in isolation at `5011d0a` after #92, #91 and #93 | Preserve private flags and run 14 evidence |
-| C2-Products P1 | [Operator-assisted product setup](../handoffs/C2-PRODUCT.md) · delegation approved | Opus tests native boundaries, Sonnet owns guidance, Astra integrates |
+| C2-Products P1 | [Operator-assisted product setup](../handoffs/C2-PRODUCT.md) · accepted in isolation at `1b3cf60` | Operator maintains native products. Merchant reviews checks and shares a request manually. |
 
 ## C2 product setup
 
-Current planning base `5011d0a763b00763c24cf1c6c2dcc51d9bfe1b07`. See common Git handoff `20261221T0449Z-C2-PRODUCT-P1.md`. Test design and review first. Pin the accepted contract commit in a dated START before concurrent implementation. The [presentation API](../verification/C2-PRESENTATION-API.md) and [browser record](../verification/C2-PRESENTATION-BROWSER.md) cover disposable verification only.
+The contract #94 and implementation #95, #97 and #96 merged in that order. See [operator boundaries](../verification/C2-PRODUCT-API.md) and [merchant journeys](../verification/C2-PRODUCT-BROWSER.md). Preview shows eligible published variants only. A private introduction does not make a published item private. No merchant Admin entitlement was added.
+
+Opus’s acting lead assignment ended when Astra resumed orchestration on 21 December 2026 at the C2 publication design handoff. Astra accepted the disposable P1-H evidence for #98 (`b9935ac`) and #99 (`1906a04`). At review both PRs were open. Require four green checks per final head, independent review and Xyrel’s approval before merging. The retail browser request discrepancy has not been reproduced in the parity suite. Native titles with unsupported characters can still block the entire preview. The API accepts internal U+2028 and U+2029 separators that the storefront decoder rejects. No title rules changed in P1-H.
+
+Next is read-only publication and restore design on `1b3cf60`. Opus covers revision integrity, readiness and rollback. Sonnet covers merchant states, two-browser continuity, image placeholders and obsolete public Admin guidance. Cross-review before Astra proposes a contract. No publication, restore, title-rule change, public copy edit or deployment is authorized by this record.
 
 ## C2 integration
 
