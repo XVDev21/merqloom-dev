@@ -1,0 +1,22 @@
+/* Retail-style composition for the private preview. Colours come from the shared Sage palette on the preview layout. */
+.preview { max-width:72rem; margin-inline:auto; padding:clamp(1.5rem,5vw,4rem) clamp(min(1rem,5vw),4vw,2rem); color:var(--ink); overflow-wrap:anywhere; }
+.hero { display:grid; gap:1rem; max-width:44rem; margin-bottom:clamp(2rem,6vw,4rem); }
+.hero h1 { margin:0; font:500 clamp(2.4rem,7vw,4.5rem)/1.02 Georgia,serif; letter-spacing:-.04em; }
+.tagline { margin:0; font-size:clamp(1.15rem,2.5vw,1.5rem); color:var(--ink); }
+.intro { display:grid; gap:.9rem; max-width:38rem; color:var(--ink); }
+.intro p { margin:0; white-space:pre-line; line-height:1.6; }
+.preview h2 { margin:0 0 .5rem; font:500 clamp(1.5rem,3vw,2rem)/1.15 Georgia,serif; }
+.preview h3 { margin:0; font-size:clamp(1.05rem,2vw,1.3rem); }
+.note { margin:0 0 1rem; color:var(--muted-text); font-size:.95rem; }
+.grid { display:grid; grid-template-columns:minmax(0,1fr); gap:clamp(1rem,3vw,2rem); margin:1.25rem 0 0; padding:0; list-style:none; }
+.card { display:grid; gap:.6rem; align-content:start; min-width:0; }
+.placeholder { aspect-ratio:4/3; border-radius:var(--radius-control,8px); background:var(--brand-mist); }
+.variants { display:grid; gap:.35rem; margin:0; padding:0; list-style:none; }
+.variants li { display:flex; flex-wrap:wrap; align-items:baseline; gap:.25rem 1rem; }
+.variants li > span:first-child { flex:1 1 8rem; }
+.price { font-weight:750; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.stock { color:var(--muted-text); font-size:.9rem; }
+.empty { display:grid; gap:.5rem; max-width:38rem; padding:clamp(1.25rem,4vw,2rem); border-radius:var(--radius-control,8px); background:var(--brand-mist); }
+.empty p { margin:0; }
+@media (min-width:40rem) { .grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (min-width:64rem) { .grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
