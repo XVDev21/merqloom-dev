@@ -423,6 +423,7 @@ async function main() {
       docker(['rm', '--force', browser])
       const prep = (...names) => names.reduce((done, name) => done.then(() => step('prep', name)), Promise.resolve())
       let signedOut = true
+      let opened = false
       const fresh = async () => {
         await step('reset')
         await step('mark-presentation')
@@ -434,6 +435,9 @@ async function main() {
         await prep('operator', 'applicant', 'other', 'assign', 'name', 'present', 'kit-pub-ready')
         await step('start-storefront', 'publish-retail')
         spawnSync('docker', ['exec', browser, 'rm', '-f', '/work/out/pub-buyer.json'], { cwd, timeout:60_000 })
+        // The reinstall flushed Redis, so the browser's merchant cookie now names no session; a new browser session has
+        // no cookies, and the spec signs in from /sign-in.
+        if (opened) { await cli('close').catch(() => {}); await cli('open') }
         signedOut = true
       }
       await fresh()
@@ -442,6 +446,7 @@ async function main() {
       docker(['cp', '-', browser + ':/work'], { input:archive(candidates.browser.sha, [publicationSpec]) })
       docker(['exec', browser, 'mkdir', '-p', ...publicationPhases.map(phase => '/work/out/' + phase)])
       await cli('open')
+      opened = true
       const policyOn = () => prep('kit-pub-policy-on')
       const prepare = {
         'pub-gate':() => prep('kit-pub-policy-off'),
