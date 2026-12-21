@@ -58,7 +58,9 @@ export async function submitPresentation(_previous:PresentationFeedback, form:Fo
   if (live.status === 'signed-out' || live.status === 'expired') redirect(expired)
   if (live.status !== 'assigned') redirect('/onboarding')
   const fields = ['tagline','introduction','preset','revision','intent']
-  if ([...form.keys()].some(key=>!fields.includes(key)) || fields.some(key=>form.getAll(key).length !== 1 || typeof form.get(key) !== 'string'))
+  // Hydrated forms can retain React's action metadata. Only the explicitly selected draft fields go to Medusa.
+  const unexpected = [...form.keys()].some(key=>!key.startsWith('$ACTION_') && !fields.includes(key))
+  if (unexpected || fields.some(key=>form.getAll(key).length !== 1 || typeof form.get(key) !== 'string'))
     return {error:'invalid',field:'form'}
   const input = {tagline:String(form.get('tagline')), introduction:String(form.get('introduction')), preset:'sage' as const}
   const tagline = normalizeText(input.tagline,false)
