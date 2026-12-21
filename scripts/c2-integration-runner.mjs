@@ -47,6 +47,9 @@ const browserPrefix = 'docs/verification/c2-presentation-browser/'
 const browserSpec = 'scripts/merchant-presentation-browser.js'
 // Agreed with Sonnet's browser spec (C2-P-U). Revocation is final for the single assignment, so expired and revoked
 // run last. Each phase's backend and storefront profile and preparation are in journey below.
+// The merged C2-I onboarding spec and its phases, rerun unchanged as a regression of the candidate app.
+const legacySpec = 'scripts/merchant-setup-integrated-browser.js'
+const legacyPhases = ['register', 'onboard', 'setup-down', 'recovered', 'setup-malformed', 'expired', 'off', 'revoked']
 const phases = ['off-both-off', 'off-setup-only', 'off-presentation-only', 'editor-empty', 'save-and-preview', 'save-nojs',
   'validation', 'preview-empty', 'preview-ready', 'preview-caps', 'conflict', 'proxy-failures', 'public-parity', 'matrix',
   'expired', 'revoked']
@@ -216,6 +219,45 @@ async function main() {
     results.push('Presentation API: absent by default, closed in four profiles, guarded migration, refusal, producer suite, data preserved when disabled')
 
     if (candidates.browser) {
+      // C2-I regression first: the merged eight-phase onboarding spec from this harness, against the candidate app with
+      // the presentation proof off, on its own fresh install and browser session.
+      await step('reset')
+      await step('start-backend', 'setup')
+      await step('start-proxy')
+      await step('start-storefront', 'setup-only')
+      await step('prep', 'operator')
+      docker(['run', '--detach', '--label', label, '--name', browser, '--network', 'container:' + worker, '--memory', '2g',
+        '--entrypoint', 'sleep', namespace + ':browser', 'infinity'])
+      docker(['cp', '-', browser + ':/work'], { input:archive('HEAD', [legacySpec]) })
+      await cli('open')
+      const legacyPrepare = {
+        onboard:() => step('prep', 'assign'),
+        'setup-down':() => step('prep', 'kit'),
+        recovered:() => step('prep', 'restore'),
+        'setup-malformed':() => step('proxy', 'version2'),
+        expired:async () => { await step('proxy', 'pass'); await step('prep', 'expire') },
+        off:() => step('start-storefront', 'both-off'),
+        revoked:async () => { await step('start-storefront', 'setup-only'); await step('prep', 'revoke') },
+      }
+      try {
+        for (const phase of legacyPhases) {
+          await legacyPrepare[phase]?.()
+          const path = phase === 'register' ? '/sign-in' : '/onboarding'
+          console.log(`\n== C2-I browser phase: ${phase}`)
+          await cli('goto', `http://127.0.0.1:8000${path}?phase=${phase}`)
+          const output = await cli('run-code', '--filename=' + legacySpec).catch(error => error.output ?? '')
+          if (!output.includes('### Result') || output.includes('### Error')) throw new Error(`C2-I browser phase ${phase} failed`)
+          results.push(`C2-I browser phase ${phase} passed (presentation off)`)
+        }
+      } finally {
+        await cli('close').catch(() => {})
+        const captures = join(handoffs, `c2-i-captures-${id}`)
+        mkdirSync(captures)
+        const copied = spawnSync('docker', ['cp', browser + ':/work/out/.', captures], { cwd, encoding:'utf8', timeout:120_000 })
+        console.log(copied.status === 0 ? `C2-I browser captures copied to ${captures}` : 'No C2-I browser captures to copy')
+        docker(['rm', '--force', browser])
+      }
+
       // A fresh commercial install for the journey, with the presentation table migrated under both markers.
       await step('reset')
       await step('mark-presentation')
