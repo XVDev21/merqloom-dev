@@ -67,10 +67,15 @@ function nextStep(view: Assigned) {
   return { title: 'All caught up', text: 'No shop tasks for you right now. Publication is unavailable.' }
 }
 
-export default function SetupPanel({ view, presentation }: { presentation?: boolean; view: Assigned }) {
+export default function SetupPanel({ view, presentation, publication }: { publication?: string; presentation?: boolean; view: Assigned }) {
   const next = nextStep(view)
   const row = (step: SetupStep) => {
     const item = guidance(step)
+    if (publication && step.id === 'publish') return <li key={step.id} className={styles.row}>
+      <div className={styles.rowHead}><h3>Publishing</h3></div>
+      <p>{publication}</p>
+      <a href="/onboarding/publish">Review publication</a>
+    </li>
     if (presentation && step.id === 'preview') return <li key={step.id} className={styles.row}>
       <div className={styles.rowHead}><h3>Private preview</h3></div>
       <p>Try a tagline and introduction before showing your shop to buyers.</p>

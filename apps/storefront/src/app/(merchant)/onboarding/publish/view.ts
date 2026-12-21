@@ -141,3 +141,65 @@ export async function readPublicationJson(response: Response): Promise<unknown> 
     reader.releaseLock()
   }
 }
+
+export type Intent = { requestId:string; liveRevision:number } & (
+  {action:'publish'; nameRevision:number; draftRevision:number} | {action:'restore'; number:number}
+)
+
+export function parseIntent(form:FormData):Intent {
+  const input:Record<string,string> = Object.create(null)
+  for (const [field,value] of form) {
+    if (field.startsWith('$ACTION_')) continue
+    check(!(field in input) && typeof value === 'string' && value.length <= 36)
+    input[field] = value
+  }
+  const {action,requestId} = input
+  check(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(requestId))
+  const integer = (field:string,min=1) => {
+    const value = Number(input[field])
+    check(revision(value,min) && String(value) === input[field])
+    return value
+  }
+  const liveRevision = integer('liveRevision',0)
+  check(liveRevision < 2147483647)
+  if (action === 'publish') {
+    check(exact(input,'action requestId liveRevision nameRevision draftRevision'))
+    return {action,requestId,liveRevision,nameRevision:integer('nameRevision'),draftRevision:integer('draftRevision',0)}
+  }
+  check(action === 'restore' && exact(input,'action requestId liveRevision number'))
+  const number = integer('number')
+  check(number <= liveRevision)
+  return {action,requestId,liveRevision,number}
+}
+
+export function outcome(intent:Intent,status:number,value:unknown) {
+  if (status === 200) {
+    check(exact(value,'version action number') && value.version === 1 && value.action === intent.action
+      && value.number === intent.liveRevision + 1)
+    return intent.action === 'publish' ? 'published' as const : 'restored' as const
+  }
+  if (status === 422) {
+    check(exact(value,'version code blockers') && value.version === 1 && value.code === 'NOT_READY')
+    checkBlockers(value.blockers)
+    check(value.blockers.length && (intent.action === 'publish' || value.blockers.join() === 'POLICY_UNVERIFIED'))
+    return 'not-ready' as const
+  }
+  check(status === 409 && exact(value,'version code') && value.version === 1)
+  if (value.code === 'REQUEST_REUSED') return 'reused' as const
+  if (value.code === 'REVISION_CONFLICT') return 'conflict' as const
+  check(value.code === 'ALREADY_LIVE')
+  return 'already-live' as const
+}
+
+export function verifySnapshot(view:Publication,detail:Snapshot) {
+  check(detail.number <= view.liveRevision)
+  const row = view.history.find(item=>item.number === detail.number)
+  if (row) check(summaryFields.every(field=>row[field] === detail[field]))
+  if (view.live?.number === detail.number) check(fields.every(field=>view.live?.[field] === detail[field]))
+}
+
+export function liveStatus(view:Publication) {
+  if (!view.live) return 'Not published yet.'
+  return 'Version '+view.live.number+' is live. '+(view.differs.length
+    ? 'Saved details differ from the live version.' : 'Saved details match the live version.')
+}

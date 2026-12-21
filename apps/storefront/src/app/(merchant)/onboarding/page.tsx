@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { readActivation, setupProofEnabled, readPresentation, presentationEnabled } from '../session'
+import { readActivation, setupProofEnabled, readPresentation, presentationEnabled, publicationStatus } from '../session'
 import { signOutApplicant } from '../actions'
 import PendingButton from '../../store/pending-button'
 import SetupPanel from './setup-panel'
@@ -18,11 +18,20 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
   const editing = query.edit === '1'
   let activation:Awaited<ReturnType<typeof readActivation>> | {status:'access-lost'} | undefined = await readActivation(editing ? 'edit' : 'overview').catch(()=>undefined)
   if (activation?.status === 'signed-out') redirect('/sign-in')
+  let publication: string | undefined
   let presentation = false
   if (!editing && activation?.status === 'assigned' && activation.name && presentationEnabled()) {
     const result = await readPresentation(false,activation).catch(()=>null)
     presentation = result?.status === 'assigned'
     if (result?.status === 'signed-out') redirect('/sign-in')
+    if (result?.status === 'assigned' && process.env.MERQLOOM_C2_PUBLICATION_PROOF === 'yes') {
+      const status = await publicationStatus(result).catch(()=>null)
+      if (!status) activation = {status:'setup-failed'}
+      else if (status.status === 'signed-out') redirect('/sign-in')
+      else if (status.status === 'ready') publication = status.text
+      else activation = {status:status.status === 'expired' ? 'expired' : 'access-lost'}
+    }
+    if (!result && process.env.MERQLOOM_C2_PUBLICATION_PROOF === 'yes') activation = {status:'setup-failed'}
     if (result && !presentation) activation = {status:result.status === 'expired' ? 'expired' : 'access-lost'}
   }
   const shop = activation?.status === 'assigned' ? activation : null
@@ -54,7 +63,7 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
         <Link className={styles.primary} href="/sign-in">Sign in</Link>
       </> : shop ? showWorkspace ? <>
         <h1 id="activation-title">{shop.name ?? 'Set up your shop'}</h1>
-        {shop.setup ? <SetupPanel presentation={presentation} view={shop.setup} /> : <>
+        {shop.setup ? <SetupPanel publication={publication} presentation={presentation} view={shop.setup} /> : <>
           <p>Your shop name is saved. Your operator manages products, prices and stock for this shop.</p>
         </>}
         <div className={styles.details}>

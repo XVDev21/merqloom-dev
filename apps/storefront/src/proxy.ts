@@ -50,7 +50,12 @@ export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith("/onboarding")) {
     const enabled = process.env.MERQLOOM_BOOTSTRAP_PROFILE === "commercial"
       && process.env.MERQLOOM_C2_SETUP_PROOF === "yes" && process.env.MERQLOOM_C2_PRESENTATION_PROOF === "yes"
-    const response = !enabled && request.nextUrl.pathname.startsWith("/onboarding/")
+    const path = request.nextUrl.pathname
+    const publication = path.startsWith("/onboarding/publish")
+    const closed = publication && (process.env.MERQLOOM_C2_PUBLICATION_PROOF !== "yes"
+      || !/^\/onboarding\/publish(?:\/versions(?:\/[1-9]\d{0,9})?)?$/.test(path)
+      || !["GET", "HEAD", "POST"].includes(request.method))
+    const response = closed || (!enabled && path.startsWith("/onboarding/"))
       ? new NextResponse(null, { status: 404 }) : NextResponse.next()
     response.headers.set("Cache-Control", "private, no-store")
     response.headers.set("X-Robots-Tag", "noindex, nofollow")

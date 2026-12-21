@@ -186,3 +186,90 @@ test('Store renders one introduction before the catalog and retains the catalog 
     if (identity) assert.ok(html.indexOf(identity.name)<html.indexOf('The catalog is empty'))
   }
 })
+
+function submission(intent) {
+  const form = new FormData()
+  for(const [k,v] of Object.entries(intent)) form.set(k,String(v))
+  form.set('$ACTION_KEY','framework')
+  return form
+}
+
+test('confirmation accepts only canonical business fields, including scriptless actions',()=>{
+  for(const request of Object.values(cases.requests)){
+    const form=submission(request)
+    assert.deepEqual(publication.parseIntent(form),request)
+    form.append('requestId',request.requestId)
+    assert.throws(()=>publication.parseIntent(form))
+  }
+  for(const extra of [{number:'01'},{liveRevision:'1.2'},{number:0},{name:'test'},{requestId:'bad'},{liveRevision:2147483648}]){
+    assert.throws(()=>publication.parseIntent(submission({...cases.requests.restore,...extra})))
+  }
+})
+test('receipts match the reviewed operation and next number, not just an HTTP success',()=>{
+  for(const key of ['first','second','restore']){
+    const intent=cases.requests[key], result=cases.results[key]
+    assert.equal(publication.outcome(intent,200,result),key==='restore'?'restored':'published')
+    for(const change of [{number:0},{action:'other'},{number:42},{private:true}]){
+      assert.throws(()=>publication.outcome(intent,200,{...result,...change}))
+    }
+  }
+  for(const {status,body} of cases.errors.filter(e=>[409,422].includes(e.status))){
+    assert.ok(['conflict','already-live','reused','not-ready'].includes(publication.outcome(cases.requests.first,status,body)))
+  }
+})
+
+function sessionHarness(t) {
+  const saved=new Map(), posts=[]
+  let session='a'.repeat(64), overview=cases.edited
+  const redis={
+    get:async k=>k.includes(':session:')?'fixture':saved.get(k),
+    eval:async (script,n,key,k,data)=>{ assert.equal(n,2); saved.set(k,data); return 1 },
+    set:async(k,data)=>{ saved.set(k,data); return 'OK' }
+  }
+  const imports={'server-only':{},'node:crypto':createRequire(import.meta.url)('node:crypto'),
+    'next/headers':{cookies:async()=>({get:()=>({value:session})})},'../store/session':{sessionRedis:()=>redis},
+    './onboarding/setup-view':{},'./onboarding/publish/view':publication}
+  const source=readFileSync(new URL('src/app/(merchant)/session.ts',root),'utf8')
+  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
+  const api={}
+  new Function('require','exports',code)(path=>imports[path],api)
+  const prior=process.env
+  process.env={...prior,MEDUSA_BACKEND_URL:'http://fixture.invalid',MERQLOOM_BOOTSTRAP_PROFILE:'commercial',
+    MERQLOOM_C2_SETUP_PROOF:'yes',MERQLOOM_C2_PRESENTATION_PROOF:'yes',MERQLOOM_C2_PUBLICATION_PROOF:'yes'}
+  t.after(()=>{process.env=prior})
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    if(init.method==='GET')return Response.json(overview)
+    posts.push(JSON.parse(init.body))
+    if(posts.length===1)throw Error('lost response')
+    return Response.json(cases.results.second)
+  })
+  return {api,posts,saved,redis,switchUser:()=>{session='b'.repeat(64)},show:v=>{overview=v}}
+}
+
+test('two tabs, response loss, explicit replay, historical receipt and cross-session rejection',async t=>{
+  const {api,posts,switchUser,show}=sessionHarness(t)
+  const a=await api.publicationPage(), b=await api.publicationPage()
+  assert.notEqual(a.intent.requestId,b.intent.requestId)
+  const handle=await api.sendPublication(a.seal,undefined,submission(a.intent))
+  assert.match(handle,/^[a-f0-9]{64}$/)
+  show(cases.second)
+  const retry=await api.publicationPage(undefined,handle)
+  assert.deepEqual(retry.retry,a.intent)
+  assert.equal(retry.notice,'service')
+  const receipt=await api.sendPublication(retry.seal,handle,submission(retry.retry))
+  assert.deepEqual(posts,[a.intent,a.intent])
+  show(cases.restored)
+  assert.equal((await api.publicationPage(undefined,receipt)).notice,'historical')
+  switchUser()
+  assert.equal((await api.publicationPage(undefined,handle)).retry,undefined)
+  assert.equal(await api.sendPublication(b.seal,undefined,submission(b.intent)),'invalid')
+  assert.equal(posts.length,2)
+})
+test('tampered revisions and persistence failure make no native request',async t=>{
+  const {api,posts,redis}=sessionHarness(t)
+  const a=await api.publicationPage()
+  assert.equal(await api.sendPublication(a.seal,undefined,submission({...a.intent,nameRevision:99})),'invalid')
+  redis.eval=async()=>0
+  assert.equal(await api.sendPublication(a.seal,undefined,submission(a.intent)),'expired')
+  assert.equal(posts.length,0)
+})
