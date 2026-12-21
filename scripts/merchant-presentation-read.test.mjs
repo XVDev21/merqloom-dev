@@ -5,7 +5,8 @@ import {createRequire} from 'node:module'
 import {readFileSync} from 'node:fs'
 const source = readFileSync(new URL('../apps/storefront/src/app/(merchant)/onboarding/presentation/view.ts',import.meta.url),'utf8')
 const ts=createRequire(new URL('../apps/storefront/package.json',import.meta.url))('typescript')
-const {decode,normalizeText} = await import('data:text/javascript,'+encodeURIComponent(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText))
+const view = await import('data:text/javascript,'+encodeURIComponent(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText))
+const {decode,normalizeText} = view
 test('canonical reads and wrong surface',()=>{
   for(const preview of [true,false]){
     for(const body of [cases.waiting,cases.unavailable,cases.nameRequired,...(preview?[cases.populatedPreview,cases.emptyPreview]:[cases.saved,cases.emptyDraft])]){
@@ -61,4 +62,34 @@ test('assignment loss during overview keeps sign-out without claiming expiry or 
       assert.doesNotMatch(html,/session expired/)
     }
   }
+})
+
+test('hydrated action metadata stays out of the native save payload',async()=>{
+  const actions = readFileSync(new URL('../apps/storefront/src/app/(merchant)/actions.ts',import.meta.url),'utf8')
+  const js = ts.transpileModule(actions,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
+  const posts = []
+  const imports = {
+    'next/navigation':{redirect:path=>{throw new Error(path)}},
+    './session':{
+      presentationEnabled:()=>true,readPresentation:async()=>cases.emptyDraft,
+      postPresentation:async body=>{posts.push(body); return Response.json(cases.saved)},
+    },
+    './onboarding/presentation/view':view,
+  }
+  const exports = {}
+  new Function('require','exports',js)(id=>imports[id],exports)
+  const submit = async (intent,extra=[])=>{
+    const form = new FormData()
+    for(const [key,value] of [...Object.entries(cases.save),['intent',intent],...extra]) form.append(key,String(value))
+    return exports.submitPresentation({},form)
+  }
+  const metadata = ['$ACTION_REF_1','$ACTION_1:0','$ACTION_1:1','$ACTION_KEY'].map(key=>[key,'synthetic'])
+  for(const key of ['tagline','intent','revision','storeId','applicant_id','extra']){
+    assert.deepEqual(await submit('save',[...metadata,[key,'other']]),{error:'invalid',field:'form'})
+  }
+  assert.equal(posts.length,0)
+  await assert.rejects(submit('save',metadata),/presentation\?saved=1/)
+  await assert.rejects(submit('preview',metadata),/onboarding\/preview/)
+  await assert.rejects(submit('save'),/presentation\?saved=1/)
+  assert.deepEqual(posts,[cases.save,cases.save,cases.save])
 })
