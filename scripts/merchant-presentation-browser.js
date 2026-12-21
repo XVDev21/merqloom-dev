@@ -47,7 +47,8 @@ async page => {
     expect(headers['referrer-policy'] === 'no-referrer', label + ': referrer policy')
   }
   const emptyNotFound = async (surface, path, label) => {
-    const response = await visit(surface, path)
+    // Chromium turns an error status with an empty body into a failed navigation, so read it as a request with this session.
+    const response = await surface.request.get(base + path, { maxRedirects: 0 })
     expect(response.status() === 404, `${label}: ${path} answered ${response.status()}`)
     expect((await response.text()) === '', `${label}: ${path} sent a body`)
     privateHeaders(response, `${label} ${path}`)
