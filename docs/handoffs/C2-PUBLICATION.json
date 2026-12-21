@@ -1,0 +1,581 @@
+{
+  "blockerCodes": [
+    "REGION_NOT_PH_USD",
+    "PRODUCT_REQUIRED",
+    "DRAFT_ONLY",
+    "PRICE_MISSING_USD",
+    "SOURCE_NOT_DIRECT",
+    "STOCK_UNMANAGED",
+    "STOCK_BACKORDER",
+    "STOCK_NO_LOCATION",
+    "STOCK_NONE",
+    "SHIPPING_NONE_PH",
+    "SHIPPING_PRICE_NOT_USD",
+    "SHIPPING_UNVERIFIED",
+    "POLICY_UNVERIFIED"
+  ],
+  "waiting": {
+    "version": 1,
+    "status": "waiting"
+  },
+  "unavailable": {
+    "version": 1,
+    "status": "unavailable"
+  },
+  "name-required": {
+    "version": 1,
+    "status": "name-required"
+  },
+  "blocked": {
+    "version": 1,
+    "status": "assigned",
+    "draft": {
+      "nameRevision": 1,
+      "revision": 1,
+      "name": "Northlight Studio",
+      "tagline": "Made for small desks",
+      "introduction": "Everyday tools for quiet work.",
+      "preset": "sage"
+    },
+    "liveRevision": 0,
+    "live": null,
+    "differs": [],
+    "canPublish": false,
+    "canRestore": false,
+    "blockers": [
+      "SHIPPING_UNVERIFIED",
+      "POLICY_UNVERIFIED"
+    ],
+    "history": []
+  },
+  "ready": {
+    "version": 1,
+    "status": "assigned",
+    "draft": {
+      "nameRevision": 1,
+      "revision": 1,
+      "name": "Northlight Studio",
+      "tagline": "Made for small desks",
+      "introduction": "Everyday tools for quiet work.",
+      "preset": "sage"
+    },
+    "liveRevision": 0,
+    "live": null,
+    "differs": [],
+    "canPublish": true,
+    "canRestore": false,
+    "blockers": [],
+    "history": []
+  },
+  "published": {
+    "version": 1,
+    "status": "assigned",
+    "draft": {
+      "nameRevision": 1,
+      "revision": 1,
+      "name": "Northlight Studio",
+      "tagline": "Made for small desks",
+      "introduction": "Everyday tools for quiet work.",
+      "preset": "sage"
+    },
+    "liveRevision": 1,
+    "live": {
+      "number": 1,
+      "publishedAt": "2026-12-21T09:01:00.000Z",
+      "source": "publish",
+      "restoredFrom": null,
+      "name": "Northlight Studio",
+      "tagline": "Made for small desks",
+      "introduction": "Everyday tools for quiet work.",
+      "preset": "sage"
+    },
+    "differs": [],
+    "canPublish": true,
+    "canRestore": true,
+    "blockers": [],
+    "history": [
+      {
+        "number": 1,
+        "publishedAt": "2026-12-21T09:01:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      }
+    ]
+  },
+  "edited": {
+    "version": 1,
+    "status": "assigned",
+    "draft": {
+      "nameRevision": 2,
+      "revision": 2,
+      "name": "Northlight Manila",
+      "tagline": "A little more room",
+      "introduction": "From Manila.\nFor your desk.",
+      "preset": "sage"
+    },
+    "liveRevision": 1,
+    "live": {
+      "number": 1,
+      "publishedAt": "2026-12-21T09:01:00.000Z",
+      "source": "publish",
+      "restoredFrom": null,
+      "name": "Northlight Studio",
+      "tagline": "Made for small desks",
+      "introduction": "Everyday tools for quiet work.",
+      "preset": "sage"
+    },
+    "differs": [
+      "name",
+      "tagline",
+      "introduction"
+    ],
+    "canPublish": true,
+    "canRestore": true,
+    "blockers": [],
+    "history": [
+      {
+        "number": 1,
+        "publishedAt": "2026-12-21T09:01:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      }
+    ]
+  },
+  "second": {
+    "version": 1,
+    "status": "assigned",
+    "draft": {
+      "nameRevision": 2,
+      "revision": 2,
+      "name": "Northlight Manila",
+      "tagline": "A little more room",
+      "introduction": "From Manila.\nFor your desk.",
+      "preset": "sage"
+    },
+    "liveRevision": 2,
+    "live": {
+      "number": 2,
+      "publishedAt": "2026-12-21T09:02:00.000Z",
+      "source": "publish",
+      "restoredFrom": null,
+      "name": "Northlight Manila",
+      "tagline": "A little more room",
+      "introduction": "From Manila.\nFor your desk.",
+      "preset": "sage"
+    },
+    "differs": [],
+    "canPublish": true,
+    "canRestore": true,
+    "blockers": [],
+    "history": [
+      {
+        "number": 2,
+        "publishedAt": "2026-12-21T09:02:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      },
+      {
+        "number": 1,
+        "publishedAt": "2026-12-21T09:01:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      }
+    ]
+  },
+  "stockLapsed": {
+    "version": 1,
+    "status": "assigned",
+    "draft": {
+      "nameRevision": 2,
+      "revision": 2,
+      "name": "Northlight Manila",
+      "tagline": "A little more room",
+      "introduction": "From Manila.\nFor your desk.",
+      "preset": "sage"
+    },
+    "liveRevision": 2,
+    "live": {
+      "number": 2,
+      "publishedAt": "2026-12-21T09:02:00.000Z",
+      "source": "publish",
+      "restoredFrom": null,
+      "name": "Northlight Manila",
+      "tagline": "A little more room",
+      "introduction": "From Manila.\nFor your desk.",
+      "preset": "sage"
+    },
+    "differs": [],
+    "canPublish": false,
+    "canRestore": true,
+    "blockers": [
+      "STOCK_NONE"
+    ],
+    "history": [
+      {
+        "number": 2,
+        "publishedAt": "2026-12-21T09:02:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      },
+      {
+        "number": 1,
+        "publishedAt": "2026-12-21T09:01:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      }
+    ]
+  },
+  "policyLapsed": {
+    "version": 1,
+    "status": "assigned",
+    "draft": {
+      "nameRevision": 2,
+      "revision": 2,
+      "name": "Northlight Manila",
+      "tagline": "A little more room",
+      "introduction": "From Manila.\nFor your desk.",
+      "preset": "sage"
+    },
+    "liveRevision": 2,
+    "live": {
+      "number": 2,
+      "publishedAt": "2026-12-21T09:02:00.000Z",
+      "source": "publish",
+      "restoredFrom": null,
+      "name": "Northlight Manila",
+      "tagline": "A little more room",
+      "introduction": "From Manila.\nFor your desk.",
+      "preset": "sage"
+    },
+    "differs": [],
+    "canPublish": false,
+    "canRestore": false,
+    "blockers": [
+      "POLICY_UNVERIFIED"
+    ],
+    "history": [
+      {
+        "number": 2,
+        "publishedAt": "2026-12-21T09:02:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      },
+      {
+        "number": 1,
+        "publishedAt": "2026-12-21T09:01:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      }
+    ]
+  },
+  "restored": {
+    "version": 1,
+    "status": "assigned",
+    "draft": {
+      "nameRevision": 2,
+      "revision": 2,
+      "name": "Northlight Manila",
+      "tagline": "A little more room",
+      "introduction": "From Manila.\nFor your desk.",
+      "preset": "sage"
+    },
+    "liveRevision": 3,
+    "live": {
+      "number": 3,
+      "publishedAt": "2026-12-21T09:03:00.000Z",
+      "source": "restore",
+      "restoredFrom": 1,
+      "name": "Northlight Studio",
+      "tagline": "Made for small desks",
+      "introduction": "Everyday tools for quiet work.",
+      "preset": "sage"
+    },
+    "differs": [
+      "name",
+      "tagline",
+      "introduction"
+    ],
+    "canPublish": false,
+    "canRestore": true,
+    "blockers": [
+      "STOCK_NONE"
+    ],
+    "history": [
+      {
+        "number": 3,
+        "publishedAt": "2026-12-21T09:03:00.000Z",
+        "source": "restore",
+        "restoredFrom": 1
+      },
+      {
+        "number": 2,
+        "publishedAt": "2026-12-21T09:02:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      },
+      {
+        "number": 1,
+        "publishedAt": "2026-12-21T09:01:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      }
+    ]
+  },
+  "detail": {
+    "version": 1,
+    "snapshot": {
+      "number": 1,
+      "publishedAt": "2026-12-21T09:01:00.000Z",
+      "source": "publish",
+      "restoredFrom": null,
+      "name": "Northlight Studio",
+      "tagline": "Made for small desks",
+      "introduction": "Everyday tools for quiet work.",
+      "preset": "sage"
+    }
+  },
+  "public": {
+    "version": 1,
+    "name": "Northlight Studio",
+    "tagline": "Made for small desks",
+    "introduction": "Everyday tools for quiet work.",
+    "preset": "sage"
+  },
+  "history12": {
+    "version": 1,
+    "status": "assigned",
+    "draft": {
+      "nameRevision": 12,
+      "revision": 12,
+      "name": "Northlight Manila",
+      "tagline": "Desk collection 12",
+      "introduction": "From Manila.\nFor your desk.",
+      "preset": "sage"
+    },
+    "liveRevision": 12,
+    "live": {
+      "number": 12,
+      "publishedAt": "2026-12-21T09:12:00.000Z",
+      "source": "publish",
+      "restoredFrom": null,
+      "name": "Northlight Manila",
+      "tagline": "Desk collection 12",
+      "introduction": "From Manila.\nFor your desk.",
+      "preset": "sage"
+    },
+    "differs": [],
+    "canPublish": true,
+    "canRestore": true,
+    "blockers": [],
+    "history": [
+      {
+        "number": 12,
+        "publishedAt": "2026-12-21T09:12:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      },
+      {
+        "number": 11,
+        "publishedAt": "2026-12-21T09:11:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      },
+      {
+        "number": 10,
+        "publishedAt": "2026-12-21T09:10:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      },
+      {
+        "number": 9,
+        "publishedAt": "2026-12-21T09:09:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      },
+      {
+        "number": 8,
+        "publishedAt": "2026-12-21T09:08:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      },
+      {
+        "number": 7,
+        "publishedAt": "2026-12-21T09:07:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      },
+      {
+        "number": 6,
+        "publishedAt": "2026-12-21T09:06:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      },
+      {
+        "number": 5,
+        "publishedAt": "2026-12-21T09:05:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      },
+      {
+        "number": 4,
+        "publishedAt": "2026-12-21T09:04:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      },
+      {
+        "number": 3,
+        "publishedAt": "2026-12-21T09:03:00.000Z",
+        "source": "publish",
+        "restoredFrom": null
+      }
+    ]
+  },
+  "requests": {
+    "first": {
+      "action": "publish",
+      "requestId": "c2120000-0000-4000-8000-000000000001",
+      "nameRevision": 1,
+      "draftRevision": 1,
+      "liveRevision": 0
+    },
+    "second": {
+      "action": "publish",
+      "requestId": "c2120000-0000-4000-8000-000000000002",
+      "nameRevision": 2,
+      "draftRevision": 2,
+      "liveRevision": 1
+    },
+    "restore": {
+      "action": "restore",
+      "requestId": "c2120000-0000-4000-8000-000000000003",
+      "number": 1,
+      "liveRevision": 2
+    },
+    "replayFirst": {
+      "action": "publish",
+      "requestId": "c2120000-0000-4000-8000-000000000001",
+      "nameRevision": 1,
+      "draftRevision": 1,
+      "liveRevision": 0
+    },
+    "reused": {
+      "action": "publish",
+      "requestId": "c2120000-0000-4000-8000-000000000001",
+      "nameRevision": 2,
+      "draftRevision": 2,
+      "liveRevision": 1
+    },
+    "stale": {
+      "action": "publish",
+      "requestId": "c2120000-0000-4000-8000-000000000004",
+      "nameRevision": 1,
+      "draftRevision": 1,
+      "liveRevision": 0
+    },
+    "equalPublish": {
+      "action": "publish",
+      "requestId": "c2120000-0000-4000-8000-000000000005",
+      "nameRevision": 1,
+      "draftRevision": 1,
+      "liveRevision": 1
+    },
+    "equalRestore": {
+      "action": "restore",
+      "requestId": "c2120000-0000-4000-8000-000000000006",
+      "number": 1,
+      "liveRevision": 3
+    }
+  },
+  "results": {
+    "first": {
+      "version": 1,
+      "action": "publish",
+      "number": 1
+    },
+    "second": {
+      "version": 1,
+      "action": "publish",
+      "number": 2
+    },
+    "restore": {
+      "version": 1,
+      "action": "restore",
+      "number": 3
+    }
+  },
+  "errors": [
+    {
+      "status": 400,
+      "body": {
+        "version": 1,
+        "code": "INVALID_INPUT"
+      }
+    },
+    {
+      "status": 401,
+      "body": {
+        "version": 1,
+        "code": "EXPIRED"
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "version": 1,
+        "code": "UNAVAILABLE"
+      }
+    },
+    {
+      "status": 404,
+      "body": {
+        "version": 1,
+        "code": "VERSION_NOT_FOUND"
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "version": 1,
+        "code": "REQUEST_REUSED"
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "version": 1,
+        "code": "REVISION_CONFLICT"
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "version": 1,
+        "code": "ALREADY_LIVE"
+      }
+    },
+    {
+      "status": 413,
+      "body": {
+        "version": 1,
+        "code": "TOO_LARGE"
+      }
+    },
+    {
+      "status": 503,
+      "body": {
+        "version": 1,
+        "code": "SERVICE_UNAVAILABLE"
+      }
+    },
+    {
+      "status": 422,
+      "body": {
+        "version": 1,
+        "code": "NOT_READY",
+        "blockers": [
+          "POLICY_UNVERIFIED"
+        ]
+      }
+    }
+  ]
+}
