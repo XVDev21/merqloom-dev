@@ -25,6 +25,16 @@ async page => {
   const proxy = async (path, method = 'GET') => (await fetch(control + path, { method })).json()
   const counts = async () => (await proxy('/state')).counts
   const natives = () => proxy('/natives')
+  // A navigation that never arrives reports where the page is and what it says, on one line, plus the call counters.
+  const arrive = async (surface, target) => {
+    try { await surface.waitForURL(target) } catch (error) {
+      const state = await surface.evaluate(() => ({
+        alert: [...document.querySelectorAll('[role=alert]')].map(el => el.innerText.trim().slice(0, 120)).join(' / '),
+        status: [...document.querySelectorAll('[role=status]')].map(el => el.innerText.trim().slice(0, 80)).join(' / '),
+        heading: document.querySelector('h1')?.innerText.trim().slice(0, 60) ?? '' })).catch(() => ({}))
+      throw new Error(`waitForURL ${String(target).slice(0, 60)} never arrived: at ${surface.url()} heading=${JSON.stringify(state.heading)} alert=${JSON.stringify(state.alert)} status=${JSON.stringify(state.status)} counts=${JSON.stringify(await counts().catch(() => null))}`)
+    }
+  }
   const text = async surface => (await surface.locator('main').innerText()).replaceAll('\u00a0', ' ')
   const everything = async surface => (await surface.locator('main').textContent()).replaceAll('\u00a0', ' ')
   const heading = (surface, name) => surface.getByRole('heading', { name, exact: true })
@@ -36,7 +46,7 @@ async page => {
     await surface.getByLabel('Email address').fill(who.email)
     await surface.getByLabel('Password').fill(who.password)
     await surface.getByRole('button', { name: 'Sign in', exact: true }).click()
-    await surface.waitForURL('**/onboarding')
+    await arrive(surface, '**/onboarding')
   }
   const visit = (surface, path) => surface.goto(base + path)
   const open = async (surface, path) => { await visit(surface, path); await surface.locator('main h1').first().waitFor() }
@@ -179,7 +189,7 @@ async page => {
       expect((await everything(page)).includes('Private preview'), 'workspace: private preview row missing')
       await proxy('/reset', 'POST')
       await entry.click()
-      await page.waitForURL('**/onboarding/presentation')
+      await arrive(page, '**/onboarding/presentation')
       await heading(page, 'Edit presentation').waitFor()
       const now = await counts()
       expect(now.presentationGet === 1 && now.presentationPost === 0 && now.previewGet === 0, 'editor view made calls ' + JSON.stringify(now))
@@ -204,7 +214,7 @@ async page => {
       await shot('editor-390')
       await page.setViewportSize({ width: 1280, height: 900 })
       await page.getByRole('link', { name: 'Back to setup' }).click()
-      await page.waitForURL('**/onboarding')
+      await arrive(page, '**/onboarding')
       expect(await shown(page, 'Shop checks'), 'Back to setup: checklist missing')
     },
 
@@ -214,7 +224,7 @@ async page => {
       expect(await page.locator('#presentation-tagline-hint').innerText() === 'Up to 120 characters. Currently 13.', 'save: counter did not follow typing')
       await proxy('/reset', 'POST')
       await page.getByRole('button', { name: 'Save', exact: true }).click()
-      await page.waitForURL('**/onboarding/presentation?saved=1')
+      await arrive(page, '**/onboarding/presentation?saved=1')
       await page.locator('main [role=status]').waitFor()
       expect((await page.locator('main [role=status]').innerText()) === 'Presentation saved.', 'save: confirmation')
       let now = await counts()
@@ -226,7 +236,7 @@ async page => {
       // Unsaved edits never reach the preview, and the preview is private, saved details only.
       await tag(page).fill('Unsaved words')
       await page.getByRole('link', { name: 'Preview saved details' }).click()
-      await page.waitForURL('**/onboarding/preview')
+      await arrive(page, '**/onboarding/preview')
       await page.locator('main h1').waitFor()
       let main = await text(page)
       expect(!main.includes('Unsaved words'), 'preview: shows unsaved text')
@@ -241,12 +251,12 @@ async page => {
       // Save and preview with the same saved content is a no-op that lands on the preview.
       await open(page, '/onboarding/presentation')
       await page.getByRole('button', { name: 'Save and preview', exact: true }).click()
-      await page.waitForURL('**/onboarding/preview')
+      await arrive(page, '**/onboarding/preview')
       privateHeaders(await page.reload(), 'preview')
 
       // Sign-out from the preview clears the shop from this browser, including history.
       await page.getByRole('button', { name: 'Sign out', exact: true }).click()
-      await page.waitForURL('**/sign-in')
+      await arrive(page, '**/sign-in')
       await page.goBack()
       await page.waitForTimeout(1500)
       await leaks(page, 'Back after sign-out')
@@ -265,7 +275,7 @@ async page => {
         await open(surface, '/onboarding/presentation')
         await fill(surface, '  ' + tagline + '  ', intro)
         await surface.getByRole('button', { name: 'Save', exact: true }).click()
-        await surface.waitForURL('**/onboarding/presentation?saved=1')
+        await arrive(surface, '**/onboarding/presentation?saved=1')
         expect(await tag(surface).inputValue() === tagline, 'no JS: tagline not trimmed')
         expect((await body(surface).inputValue()).replaceAll('\r\n', '\n') === intro, 'no JS: introduction newlines')
         // The server counts code points and keeps the typed input beside the field.
@@ -277,7 +287,7 @@ async page => {
         expect(new URL(surface.url()).pathname === '/onboarding/presentation' && !new URL(surface.url()).search, 'no JS: left the editor on an error')
         await tag(surface).fill(tagline)
         await surface.getByRole('button', { name: 'Save and preview', exact: true }).click()
-        await surface.waitForURL('**/onboarding/preview')
+        await arrive(surface, '**/onboarding/preview')
         expect((await text(surface)).includes(tagline), 'no JS: preview missing saved text')
       } finally { await context.close() }
     },
@@ -341,7 +351,7 @@ async page => {
       await shot('empty-390')
       for (const link of ['Edit presentation', 'Back to setup']) expect(await page.getByRole('link', { name: link, exact: true }).count() === 1, 'empty: no ' + link)
       await page.getByRole('link', { name: 'Back to setup', exact: true }).click()
-      await page.waitForURL('**/onboarding')
+      await arrive(page, '**/onboarding')
       await page.setViewportSize({ width: 1280, height: 900 })
     },
 
@@ -394,7 +404,7 @@ async page => {
         await open(b, '/onboarding/presentation')
         await a.getByRole('textbox', { name: 'Tagline (optional)' }).fill('A one')
         await a.getByRole('button', { name: 'Save', exact: true }).click()
-        await a.waitForURL('**/onboarding/presentation?saved=1')
+        await arrive(a, '**/onboarding/presentation?saved=1')
 
         // B edits an older draft: the saved text is shown, B's text stays, and the choice is explicit.
         await fill(b, 'B one', 'B introduction')
@@ -413,7 +423,7 @@ async page => {
         // Another edit lands first: Save my version conflicts again and still keeps B's text.
         await a.getByRole('textbox', { name: 'Tagline (optional)' }).fill('A two')
         await a.getByRole('button', { name: 'Save', exact: true }).click()
-        await a.waitForURL('**/onboarding/presentation?saved=1')
+        await arrive(a, '**/onboarding/presentation?saved=1')
         await b.getByRole('button', { name: 'Save my version', exact: true }).click()
         await b.waitForFunction(() => document.querySelector('main')?.innerText.includes('A two'))
         expect(await tag(b).inputValue() === 'B one' && await body(b).inputValue() === 'B introduction', 'second conflict: typed input lost')
@@ -422,21 +432,21 @@ async page => {
         await open(a, '/onboarding?edit=1')
         await a.getByRole('textbox', { name: 'Shop name', exact: true }).fill(shop + ' North')
         await a.getByRole('button', { name: 'Save shop name' }).click()
-        await a.waitForURL(url => !url.search)
+        await arrive(a, url => !url.search)
         await b.getByRole('button', { name: 'Save my version', exact: true }).click()
-        await b.waitForURL('**/onboarding/presentation?saved=1')
+        await arrive(b, '**/onboarding/presentation?saved=1')
         expect(await tag(b).inputValue() === 'B one', 'retry: saved text missing')
         await open(a, '/onboarding?edit=1')
         await a.getByRole('textbox', { name: 'Shop name', exact: true }).fill(shop)
         await a.getByRole('button', { name: 'Save shop name' }).click()
-        await a.waitForURL(url => !url.search)
+        await arrive(a, url => !url.search)
         await open(a, '/onboarding/presentation')
         expect(await tag(a).inputValue() === 'B one', 'conflict: A does not see the retried save')
 
         // Restore the contract example so later phases have known content.
         await fill(a, tagline, intro)
         await a.getByRole('button', { name: 'Save', exact: true }).click()
-        await a.waitForURL('**/onboarding/presentation?saved=1')
+        await arrive(a, '**/onboarding/presentation?saved=1')
       } finally { await second.close() }
 
       // Without scripting the stale form keeps its input and names the saved version.
@@ -447,7 +457,7 @@ async page => {
         await open(y, '/onboarding/presentation')
         await tag(x).fill('Plain one')
         await x.getByRole('button', { name: 'Save', exact: true }).click()
-        await x.waitForURL('**/onboarding/presentation?saved=1')
+        await arrive(x, '**/onboarding/presentation?saved=1')
         await tag(y).fill('Plain two')
         await y.getByRole('button', { name: 'Save', exact: true }).click()
         await alerts(y).first().waitFor()
@@ -455,7 +465,7 @@ async page => {
         await tag(y).fill(tagline)
         await body(y).fill(intro)
         await y.getByRole('button', { name: 'Save my version', exact: true }).click()
-        await y.waitForURL('**/onboarding/presentation?saved=1')
+        await arrive(y, '**/onboarding/presentation?saved=1')
       } finally { await one.close(); await two.close() }
     },
 
@@ -485,14 +495,14 @@ async page => {
           await open(page, path)
           await proxy('/mode?name=pass', 'POST')
           await page.getByRole('link', { name: 'Try again', exact: true }).click()
-          await page.waitForURL('**' + path)
+          await arrive(page, '**' + path)
           expect(await shown(page, route === 'preview' ? shop : 'Edit presentation'), `${route}: retry did not recover`)
         }
         // A failed preview can still be left: Sign out works and Back shows nothing.
         await proxy('/mode?name=preview503', 'POST')
         await open(page, '/onboarding/preview')
         await page.getByRole('button', { name: 'Sign out', exact: true }).click()
-        await page.waitForURL('**/sign-in')
+        await arrive(page, '**/sign-in')
         await page.goBack()
         await page.waitForTimeout(1500)
         await leaks(page, 'Back after a failed preview')
@@ -517,7 +527,7 @@ async page => {
         await store.locator('main h1').first().waitFor()
         const walnut = store.getByRole('link', { name: 'Walnut', exact: true })
         await walnut.click()
-        await store.waitForURL(/variant=/)
+        await arrive(store, /variant=/)
         const choice = store.url()
         const before = await snapshot()
         expect(before.cards.some(card => card.title === 'Desk Tray'), 'parity: Desk Tray not in the public store')
@@ -532,7 +542,7 @@ async page => {
         const retail = {}
         for (const label of ['Natural', 'Walnut']) {
           await store.getByRole('link', { name: label, exact: true }).click()
-          await store.waitForURL(/variant=/)
+          await arrive(store, /variant=/)
           retail[label] = (await text(store)).match(/USD\s[\d,]+\.\d{2}/)?.[0]
         }
         for (const [label, amount] of previewPrices) expect(retail[label] === amount, `parity: ${label} preview ${amount} versus retail ${retail[label]}`)
@@ -618,7 +628,7 @@ async page => {
         const surface = holder.pages()[0]
         expect(await tag(surface).inputValue() === typed[0], 'expired: typed text missing before the save')
         await surface.getByRole('button', { name: 'Save', exact: true }).click()
-        await surface.waitForURL('**/onboarding/presentation?expired=1')
+        await arrive(surface, '**/onboarding/presentation?expired=1')
         expect(await shown(surface, 'Your session expired.'), 'expired: notice missing')
         expect((await text(surface)).includes('Your changes were not saved'), 'expired: unsaved notice missing')
         await leaks(surface, 'expired notice', [shop, ...typed])
