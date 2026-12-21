@@ -13,41 +13,24 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const cwd = fileURLToPath(new URL('../', import.meta.url))
-const base = 'e0da0f2adfd80790fb55d4b1e241909996318291'
-// Each candidate may change only its reserved paths from the C2-PRODUCT.md v1 writer table (dated START
-// 20261221T0505Z-C2-PRODUCT-START.md): app is Astra's P1-I, browser is Sonnet's P1-U.
+const base = '1b3cf60b7520acf5de3e43b7cb8e744733267037'
+// Each candidate may change only its reserved paths from the P1 hardening START
+// (20261221T0800Z-C2-PRODUCT-P1H-START.md): app is a no-change candidate at the base; browser is Sonnet's P1-H-U.
 const reserved = {
-  app:[
-    'apps/storefront/src/app/(merchant)/onboarding/page.tsx',
-    'apps/storefront/src/app/(merchant)/onboarding/setup-panel.tsx',
-    'apps/storefront/src/app/(preview)/onboarding/preview/page.tsx',
-    'scripts/merchant-setup-panel.test.mjs',
-    'scripts/merchant-presentation-read.test.mjs',
-    'apps/storefront/src/app/(merchant)/onboarding/setup-panel.module.css',
-  ],
+  app:[],
   browser:[
-    'apps/storefront/src/app/(merchant)/onboarding/product-guide.tsx',
-    'apps/storefront/src/app/(merchant)/onboarding/product-guide.module.css',
-    'apps/storefront/src/app/(preview)/onboarding/preview/preview-catalog.tsx',
-    'scripts/merchant-product-guide.test.mjs',
     'scripts/merchant-product-browser.js',
-    'scripts/merchant-setup-browser.js',
-    'scripts/merchant-setup-integrated-browser.js',
-    'scripts/merchant-presentation-browser.js',
-    'scripts/merchant-presentation-panel.test.mjs',
     'docs/verification/C2-PRODUCT-BROWSER.md',
-    // Individually reserved by Xyrel's decision (common handoff 20261221-P1-opus-acting-for-astra.md).
-    'docs/verification/c2-product-browser/product-1280-dark.png',
-    'docs/verification/c2-product-browser/product-200-320.png',
-    'docs/verification/c2-product-browser/product-320-dark.png',
-    'docs/verification/c2-product-browser/product-390.png',
+    'apps/storefront/src/app/(merchant)/onboarding/setup-panel.module.css',
+    'apps/storefront/src/app/(preview)/onboarding/preview/preview.module.css',
+    'apps/storefront/src/app/(merchant)/onboarding/presentation/presentation-form.module.css',
   ],
 }
 const browserSpec = 'scripts/merchant-presentation-browser.js'
 const productSpec = 'scripts/merchant-product-browser.js'
 // Agreed with Sonnet (P1-U): one session, signed in during the first phase; revocation is final, so it runs last.
 const productPhases = ['guide-product', 'guide-nojs', 'guide-matrix', 'guide-env-set', 'guide-env-unset', 'guide-draft', 'guide-price',
-  'guide-unmanaged', 'guide-backorder', 'guide-nostock', 'guide-location', 'guide-source', 'guide-region', 'guide-shipping', 'guide-preview',
+  'guide-unmanaged', 'guide-backorder', 'guide-nostock', 'guide-location', 'guide-source', 'guide-region', 'guide-shipping-php', 'guide-shipping', 'guide-preview',
   'guide-unpublished', 'guide-failures', 'guide-setup-down', 'guide-setup-malformed', 'guide-operator-context', 'guide-expired', 'guide-revoked']
 // Agreed with Sonnet's browser spec (C2-P-U). Revocation is final for the single assignment, so expired and revoked
 // run last. Each phase's backend and storefront profile and preparation are in journey below.
@@ -135,7 +118,7 @@ async function main() {
   process.once('SIGTERM', stop)
   const results = []
   try {
-    writeFileSync(join(lock, 'owner'), `${namespace} opus C2-Products P1-S ${new Date().toISOString()}\n`)
+    writeFileSync(join(lock, 'owner'), `${namespace} opus C2-Products P1-H ${new Date().toISOString()}\n`)
     scratch = mkdtempSync(join(tmpdir(), 'merqloom-c2i-'))
     const archive = (ref, paths = []) => run('git', ['archive', ref, '--', ...paths], { encoding:'buffer', timeout:120_000 })
     const manifests = ['Dockerfile', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'apps/backend/package.json', 'apps/storefront/package.json']
@@ -233,8 +216,12 @@ async function main() {
     }
     await step('start-storefront', 'both')
     await step('product', 'actions')
+    // P1-H: public retail is the same with and without a merchant session (disposable USD retail with the scoped key).
+    await step('start-storefront', 'both-retail')
+    await step('product', 'retail')
+    await step('start-storefront', 'both')
     await step('product', 'api')
-    results.push('Products P1 boundary: documents, RSC, actions, headers and failures carry no Admin destination; origin-invariant output; actor and same-email isolation; operator transitions; published-only visibility; no writes; revocation')
+    results.push('Products P1 boundary: documents, RSC, actions, headers and failures carry no Admin destination; origin-invariant output; actor and same-email isolation; retail parity with and without a merchant session; operator transitions including PHP-only and USD delivery; published-only visibility; no writes; revocation')
 
     if (candidates.browser) {
       // C2-I regression first: the merged eight-phase onboarding spec from this harness, against the candidate app with
@@ -352,6 +339,7 @@ async function main() {
         'guide-location':() => prep('kit-p1-nolocation'),
         'guide-source':() => prep('kit-p1-source'),
         'guide-region':() => prep('kit-p1-region'),
+        'guide-shipping-php':() => prep('kit-p1-shipping-php'),
         'guide-shipping':() => prep('kit-clear', 'kit-ready'),
         'guide-unpublished':() => prep('op-unpublish'),
         'guide-setup-down':() => prep('kit'),
