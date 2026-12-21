@@ -33,3 +33,32 @@ test('normalize before counting, reject controls before trim',()=>{
   assert.equal(normalizeText('a\r\nb',true),'a\nb')
   for(const s of ['\na','a\u200d','\ud800','a\t']) assert.equal(normalizeText(s,false),null)
 })
+
+test('assignment loss during overview keeps sign-out without claiming expiry or leaking earlier data',async()=>{
+  const load = createRequire(new URL('../apps/storefront/package.json',import.meta.url))
+  const {renderToStaticMarkup} = load('react-dom/server')
+  const page = readFileSync(new URL('../apps/storefront/src/app/(merchant)/onboarding/page.tsx',import.meta.url),'utf8')
+  const js = ts.transpileModule(page,{compilerOptions:{esModuleInterop:false,jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
+  for(const status of ['unavailable','expired']){
+    const imports = {
+      'react/jsx-runtime':load('react/jsx-runtime'),
+      '../session':{
+        readActivation:async()=>({status:'assigned',name:'EarlierName',storeName:'EarlierStore',email:'EarlierEmail'}),
+        presentationEnabled:()=>true, readPresentation:async()=>({status}),
+      },
+      '../actions':{signOutApplicant:async()=>{}},
+      '../merchant.module.css':{default:{}},
+      'next/link':{default:'a'}, '../../store/pending-button':{default:'button'},
+    }
+    const exports = {}
+    new Function('require','exports',js)(id=>imports[id]??{},exports)
+    const html = renderToStaticMarkup(await exports.default({searchParams:Promise.resolve({})}))
+    assert.doesNotMatch(html,/Earlier/)
+    if(status==='expired') assert.match(html,/Your session expired/)
+    else {
+      assert.match(html,/Shop access is unavailable/)
+      assert.match(html,/Sign out/)
+      assert.doesNotMatch(html,/session expired/)
+    }
+  }
+})
