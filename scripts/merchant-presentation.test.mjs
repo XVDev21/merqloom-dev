@@ -7,11 +7,14 @@
 //   C2_P_STAGE=refuse     the built configuration refuses the proof on any other database
 //   C2_P_STAGE=api        the full producer suite against the real backend with both proofs and markers
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
+import { promisify } from 'node:util'
 import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
+
+const execFileAsync = promisify(execFile)
 
 const contract = JSON.parse(readFileSync(new URL('../docs/handoffs/C2-PRESENTATION.json', import.meta.url), 'utf8'))
 const origin = 'http://127.0.0.1:19000'
@@ -237,14 +240,10 @@ test('Presentation v1 against the real backend', { skip:stage !== 'api', timeout
       assert.ok(response.status >= 200 && response.status < 300, `${method} ${path} -> ${response.status} ${response.text.slice(0, 300)}`)
       return response.json
     }
-    const operate = (action, id) => {
-      try {
-        execFileSync('pnpm', ['--dir', 'apps/backend', 'exec', 'medusa', 'exec', './src/scripts/merchant-activation.ts'], {
-          env:{ ...process.env, MERQLOOM_ACTIVATION_ACTION:action, MERQLOOM_ACTIVATION_APPLICANT_ID:id,
-            MERQLOOM_ACTIVATION_STORE_ID:store.id, MERQLOOM_ACTIVATION_OWNER_ID:owner.id }, stdio:'ignore', timeout:180_000 })
-        return true
-      } catch { return false }
-    }
+    // Asynchronous, so pooled keep-alive sockets the backend closes meanwhile are noticed rather than reused.
+    const operate = (action, id) => execFileAsync('pnpm', ['--dir', 'apps/backend', 'exec', 'medusa', 'exec', './src/scripts/merchant-activation.ts'], {
+      env:{ ...process.env, MERQLOOM_ACTIVATION_ACTION:action, MERQLOOM_ACTIVATION_APPLICANT_ID:id,
+        MERQLOOM_ACTIVATION_STORE_ID:store.id, MERQLOOM_ACTIVATION_OWNER_ID:owner.id }, timeout:180_000 }).then(() => true, () => false)
     const a = await applicant('c2p-a')
     const b = await applicant('c2p-b')
     const nameSave = async (name, revision) => {
@@ -287,8 +286,8 @@ test('Presentation v1 against the real backend', { skip:stage !== 'api', timeout
       await expect(paths.presentation, a.token, 403, contract.forbidden, { body:contract.save })
     })
 
-    assert.equal(operate('assign', a.id), true)
-    assert.equal(operate('assign', b.id), false, 'B cannot claim the assigned Store')
+    assert.equal(await operate('assign', a.id), true)
+    assert.equal(await operate('assign', b.id), false, 'B cannot claim the assigned Store')
 
     await t.test('an unnamed shop requires the name first', async () => {
       await expect(paths.presentation, a.token, 200, contract.nameRequired)
@@ -639,14 +638,14 @@ test('Presentation v1 against the real backend', { skip:stage !== 'api', timeout
     })
 
     await t.test('native revocation during a paused read wins; the draft stays inert', async () => {
-      const revoked = await held('product', () => send(paths.preview, { token:a.token }), async () => assert.equal(operate('revoke', a.id), true))
+      const revoked = await held('product', () => send(paths.preview, { token:a.token }), async () => assert.equal(await operate('revoke', a.id), true))
       assert.equal(revoked.status, 200)
       assert.deepStrictEqual(revoked.json, contract.unavailable)
       await expect(paths.presentation, a.token, 200, contract.unavailable)
       await expect(paths.preview, a.token, 200, contract.unavailable)
       await expect(paths.presentation, a.token, 403, contract.forbidden, { body:{ ...contract.save, revision:7 } })
-      assert.equal(operate('assign', a.id), false, 'revocation is final for this binding')
-      assert.equal(operate('assign', b.id), false, 'the single slot stays bound; no draft can transfer')
+      assert.equal(await operate('assign', a.id), false, 'revocation is final for this binding')
+      assert.equal(await operate('assign', b.id), false, 'the single slot stays bound; no draft can transfer')
       assert.deepEqual(await query('select count(*)::int as n from merchant_presentation_draft'), [{ n:1 }], 'revoked data is kept, not deleted')
       await bWaits()
     })

@@ -5,12 +5,15 @@
 //   C2_I_ROLE=prep    one named preparation step for the browser journey (C2_I_STEP)
 //   otherwise         the HTTP suite; C2_I_STAGE=on | off | revoke selects the stage, unset only runs the guard
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, request as httpRequest } from 'node:http'
 import { createRequire } from 'node:module'
 import test from 'node:test'
+
+const execFileAsync = promisify(execFile)
 
 export const ports = { storefront:8000, backend:19000, proxy:19100, control:19101 }
 const backend = `http://127.0.0.1:${ports.backend}`
@@ -168,15 +171,11 @@ const proxy = {
 async function natives(db) {
   const query = async (text, values) => (await db.query(text, values)).rows
   const [store] = await query('select id from store where deleted_at is null order by created_at limit 1')
-  const operate = (action, applicantId, ownerId) => {
-    try {
-      execFileSync('pnpm', ['--dir', 'apps/backend', 'exec', 'medusa', 'exec', './src/scripts/merchant-activation.ts'], {
-        env:{ ...process.env, MERQLOOM_ACTIVATION_ACTION:action, MERQLOOM_ACTIVATION_APPLICANT_ID:applicantId,
-          MERQLOOM_ACTIVATION_STORE_ID:store.id, MERQLOOM_ACTIVATION_OWNER_ID:ownerId }, stdio:'ignore', timeout:180_000,
-      })
-      return true
-    } catch { return false }
-  }
+  // Asynchronous, so pooled keep-alive sockets the servers close meanwhile are noticed rather than reused.
+  const operate = (action, applicantId, ownerId) => execFileAsync('pnpm', ['--dir', 'apps/backend', 'exec', 'medusa', 'exec', './src/scripts/merchant-activation.ts'], {
+    env:{ ...process.env, MERQLOOM_ACTIVATION_ACTION:action, MERQLOOM_ACTIVATION_APPLICANT_ID:applicantId,
+      MERQLOOM_ACTIVATION_STORE_ID:store.id, MERQLOOM_ACTIVATION_OWNER_ID:ownerId }, timeout:180_000,
+  }).then(() => true, () => false)
   const ownerOf = async email => (await query('select id from "user" where email=$1 and deleted_at is null', [email]))[0]?.id
   return { query, store, operate, ownerOf }
 }
@@ -283,7 +282,7 @@ async function prep(step) {
     } else if (step === 'assign' || step === 'revoke') {
       const id = await applicantId()
       assert.ok(id, 'the journey applicant registered through /start')
-      assert.ok(operate(step, id, await ownerOf(journey.operator)), 'native operator ' + step)
+      assert.ok(await operate(step, id, await ownerOf(journey.operator)), 'native operator ' + step)
     } else if (step === 'kit') {
       const item = await seedKit(query, await operatorToken(), 'journey')
       writeFileSync('/tmp/c2-integration-kit', item)
@@ -399,8 +398,8 @@ if (role === 'proxy') {
         assert.equal(out.calls + waiting.calls, 0, 'no setup read before assignment')
       })
 
-      assert.ok(operate('assign', a.id, owner), 'native operator assigns applicant A')
-      assert.equal(operate('assign', b.id, owner), false, 'B cannot claim the assigned Store')
+      assert.ok(await operate('assign', a.id, owner), 'native operator assigns applicant A')
+      assert.equal(await operate('assign', b.id, owner), false, 'B cannot claim the assigned Store')
 
       await t.test('enabled: the unnamed assigned shop shows the checklist before the name form', async () => {
         await proxy.reset()
@@ -573,7 +572,7 @@ if (role === 'proxy') {
       await proxy.mode('pass')
       await t.test('native revocation: unavailable, without stale name, counts or Admin links', async () => {
         assert.ok(has((await page(saved.cookies.a)).html, 'Shop checks'), 'checklist before revocation')
-        assert.ok(operate('revoke', saved.a.id, saved.owner), 'native operator revokes')
+        assert.ok(await operate('revoke', saved.a.id, saved.owner), 'native operator revokes')
         const out = await calls(() => page(saved.cookies.a))
         assert.ok(has(out.result.html, 'Shop access is unavailable.'))
         assert.ok(!has(out.result.html, 'C2-I Hearth') && !checklist(out.result.html) && adminLinks(out.result.html).length === 0)
@@ -581,7 +580,7 @@ if (role === 'proxy') {
         const edit = await calls(() => page(saved.cookies.a, '/onboarding?edit=1'))
         assert.ok(has(edit.result.html, 'Shop access is unavailable.'), 'editing honors revocation')
         assert.ok(!nameInput(edit.result.html) && !has(edit.result.html, 'C2-I Hearth') && edit.calls === 0, 'no edit form or setup read after revocation')
-        assert.ok(operate('revoke', saved.a.id, saved.owner), 'a repeat stays revoked')
+        assert.ok(await operate('revoke', saved.a.id, saved.owner), 'a repeat stays revoked')
         assert.ok(has((await page(saved.cookies.a)).html, 'Shop access is unavailable.'))
       })
     }
