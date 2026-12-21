@@ -197,7 +197,7 @@ async page => {
     // Parsed from the serialized page, so it also works with scripting off.
     for (const match of html.matchAll(/\s(?:href|action|src)="([^"]*)"/g)) if (adminUrl(match[1].replaceAll('&amp;', '&'))) find(`${label}: link or form to ${match[1]}`)
     expect(!/\bAdmin\b/.test(await surface.locator('body').innerText()), `${label}: the word Admin is shown to the merchant`)
-    expect(!/mailto:|tel:/i.test(html), `${label}: a mailto or tel link`)
+    expect(!/(?:href|action)="(?:mailto|tel):/i.test(html), `${label}: a mailto or tel link`)
   }
   // Every request and every response header the merchant side makes or receives: nothing reaches Admin or another origin.
   const net = []
@@ -257,6 +257,7 @@ async page => {
     expect(words.split(lead).length === 2, `${label}: the lead line is not shown exactly once: ${words.slice(0, 160)}`)
     expect(words.split(wanted).length === 2, `${label}: the ${reason} request is not shown exactly once: ${words.slice(0, 200)}`)
     expect(!promises.test(words.replace(wanted, '')), `${label}: the next step promises a channel or a time: ${words.slice(0, 160)}`)
+    expect(!publishInstruction.test(words), `${label}: the next step instructs the merchant to publish: ${words.slice(0, 160)}`)
     const sent = (await surface.locator('main p').allInnerTexts()).map(squash).filter(item => /^Please /.test(item))
     expect(sent.length === 1 && sent[0] === wanted, `${label}: requests on the page ${JSON.stringify(sent)}`)
     const request = card.locator('p', { hasText: wanted }).last()
@@ -348,8 +349,13 @@ async page => {
       expect(await shown(page, 'Next step: Products'), 'product: next step is not Products')
       const main = squash(await text(page))
       expect(main.includes('Your operator adds products to this shop. Share the details below with them, then refresh your checks.'), 'product: the operator explanation is missing')
-      expect(main.includes('No product has been added yet.') && !/Create your first product|Open Products|Manage products|Publish/.test(main), 'product: old self-service wording is shown')
+      expect(main.includes('No product has been added yet.') && !/Create your first product|Open Products|Manage products/.test(main), 'product: old self-service wording is shown')
       expect(await shown(page, 'Ask your operator'), 'product: no Ask your operator heading')
+      // Publication instructions are checked only where they could be given: the next-step card (bare word, since this card has no disclosure)
+      // and every control. The checklist's own "Publishing" row and "do not publish" sentence are disclosures and are not instructions.
+      expect(!/publish/i.test(squash(await nextCard(page).innerText())), 'product: the next step mentions publishing')
+      const controls = (await page.locator('main a, main button').allInnerTexts()).map(squash)
+      expect(!controls.some(label => /publish/i.test(label)), 'product: a control offers publishing: ' + JSON.stringify(controls))
       await guide(page, 'PRODUCT_REQUIRED', 'product')
       await page.setViewportSize({ width: 390, height: 844 })
       await shot('product-390')
