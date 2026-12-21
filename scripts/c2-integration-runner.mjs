@@ -327,7 +327,7 @@ async function main() {
       await step('migrate-presentation', 'applied')
       await step('start-backend', 'both')
       await step('start-proxy')
-      await step('start-storefront', 'both')
+      await step('start-storefront', 'both-retail')
       for (const name of ['operator', 'applicant', 'other', 'assign', 'name']) await step('prep', name)
       docker(['run', '--detach', '--label', label, '--name', browser, '--network', 'container:' + worker, '--memory', '2g',
         '--entrypoint', 'sleep', namespace + ':browser', 'infinity'])
@@ -338,8 +338,8 @@ async function main() {
       // The phase interface agreed with Sonnet: each fixture starts from kit-clear, which restores region and location.
       const prepare = {
         'guide-product':() => prep('kit-clear'),
-        'guide-env-unset':() => step('start-storefront', 'both-admin-unset'),
-        'guide-draft':async () => { await step('start-storefront', 'both'); await prep('kit-p1-draft') },
+        'guide-env-unset':() => step('start-storefront', 'both-retail-admin-unset'),
+        'guide-draft':async () => { await step('start-storefront', 'both-retail'); await prep('kit-p1-draft') },
         'guide-price':() => prep('op-publish'),
         'guide-unmanaged':() => prep('kit-p1-unmanaged'),
         'guide-backorder':() => prep('kit-p1-backorder'),
@@ -438,6 +438,13 @@ sql() { # database, statement
     })().catch(error => { console.error(error.message); process.exit(1) })
   ' "$1" "$2"
 }
+publishable_key() { # the single scoped disposable publishable key
+  node -e '
+          const { Client } = require("./apps/storefront/node_modules/pg");
+          (async () => { const db = new Client({ connectionString:process.env.DATABASE_URL }); await db.connect();
+            try { const { rows } = await db.query("select token from api_key where type = $1 and deleted_at is null and revoked_at is null", ["publishable"]);
+              if (rows.length !== 1) process.exit(1); process.stdout.write(rows[0].token) } finally { await db.end() } })().catch(() => process.exit(1))'
+}
 install() {
   node scripts/container/wait-dependencies.cjs
   node scripts/container/bootstrap-preflight.cjs
@@ -513,12 +520,12 @@ case "$1" in
       presentation-only) flag="-u MERQLOOM_C2_SETUP_PROOF MERQLOOM_C2_PRESENTATION_PROOF=yes" ;;
       account-usd)
         # Public retail parity: commercial disposable account mode with the scoped publishable key, no buyer issuer.
-        key=$(node -e '
-          const { Client } = require("./apps/storefront/node_modules/pg");
-          (async () => { const db = new Client({ connectionString:process.env.DATABASE_URL }); await db.connect();
-            try { const { rows } = await db.query("select token from api_key where type = $1 and deleted_at is null and revoked_at is null", ["publishable"]);
-              if (rows.length !== 1) process.exit(1); process.stdout.write(rows[0].token) } finally { await db.end() } })().catch(() => process.exit(1))')
+        key=$(publishable_key)
         flag="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_CHECKOUT_MODE=account MERQLOOM_TEST_DISPOSABLE=yes MEDUSA_PUBLISHABLE_KEY=$key" ;;
+      # P1 browser block: retail reads the native Store API with the scoped key (no checkout mode change), so a
+      # draft or withdrawn product is a confirmed 404 rather than an unverified fall-through.
+      both-retail) flag="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MEDUSA_PUBLISHABLE_KEY=$(publishable_key)" ;;
+      both-retail-admin-unset) flag="-u MERQLOOM_MERCHANT_ADMIN_ORIGIN MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MEDUSA_PUBLISHABLE_KEY=$(publishable_key)" ;;
       *) echo "unknown storefront profile"; exit 1 ;;
     esac
     # shellcheck disable=SC2086
