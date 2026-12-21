@@ -47,7 +47,7 @@ const legacyPhases = ['register', 'onboard', 'setup-down', 'recovered', 'setup-m
 // disposable install; selection, availability and restore carry their state (and the guest cart) in order.
 const publicationSpec = 'scripts/merchant-publish-browser.js'
 const publicationPhases = ['pub-gate', 'pub-ready', 'pub-selection', 'pub-availability', 'pub-restore', 'pub-restore-blocked', 'pub-history',
-  'pub-replay', 'pub-stale', 'pub-nojs', 'pub-matrix', 'pub-expired', 'pub-revoke']
+  'pub-replay', 'pub-stale', 'pub-nojs', 'pub-matrix', 'pub-failures', 'pub-off', 'pub-expired', 'pub-revoke']
 const freshPhases = new Set(['pub-gate', 'pub-replay', 'pub-stale', 'pub-nojs'])
 const phases = ['off-both-off', 'off-setup-only', 'off-presentation-only', 'editor-empty', 'save-and-preview', 'save-nojs',
   'validation', 'preview-empty', 'preview-ready', 'preview-caps', 'conflict', 'proxy-failures', 'public-parity', 'matrix',
@@ -453,7 +453,9 @@ async function main() {
         'pub-stale':policyOn,
         'pub-nojs':policyOn,
         'pub-matrix':() => prep('kit-pub-history12'),
-        'pub-expired':() => prep('expire'),
+        // pub-failures selects its own proxy modes from the pub-matrix state (live 12, policy on).
+        'pub-off':() => step('start-storefront', 'publish-off'),
+        'pub-expired':async () => { await step('start-storefront', 'publish-retail'); await prep('expire') },
         'pub-revoke':() => prep('kit-pub-revoke'),
       }
       try {

@@ -393,7 +393,7 @@ async function publicationKit(step, { query, operate, ownerOf, applicantId, oper
       if (view.liveRevision >= 12) break
       const next = view.liveRevision + 1
       const saved = await call(backend, presentationPath, { token:merchant, body:{ revision:view.draft.revision,
-        tagline:'Version ' + next + ' tagline', introduction:'Introduction for version ' + next + '.', preset:'sage' } })
+        tagline:'Desk collection ' + next, introduction:'Introduction for version ' + next + '.', preset:'sage' } })
       assert.equal(saved.status, 200, 'presentation saved: ' + saved.text)
       const fresh = (await call(backend, publicationPath, { token:merchant })).json
       const published = await call(backend, publicationPath, { token:merchant, body:{ action:'publish', requestId:randomUUID(),

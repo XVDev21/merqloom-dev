@@ -552,7 +552,7 @@ test('Publication v1 against the real backend', { skip:stage !== 'api', timeout:
 
     await t.test('restore: policy blocks, lapsed stock does not; the working fields are never written', async () => {
       const stockItems = Object.values(kit.variants).map(row => row.item)
-      await query(`update inventory_level set stocked_quantity = 0 where inventory_item_id = any($1)`, stockItems)
+      await query(`update inventory_level set stocked_quantity = 0 where inventory_item_id = any($1)`, [stockItems])
       const lapsed = await overview(a.token)
       assert.deepEqual([lapsed.canPublish, lapsed.canRestore, lapsed.blockers], [false, true, ['STOCK_NONE']])
       const draftsBefore = await query('select * from merchant_presentation_draft')
@@ -578,7 +578,7 @@ test('Publication v1 against the real backend', { skip:stage !== 'api', timeout:
       const [{ token:key }] = await query(`select k.token from api_key k join publishable_api_key_sales_channel l on l.publishable_key_id = k.id
         and l.deleted_at is null where k.type = 'publishable' and k.revoked_at is null and l.sales_channel_id = $1 limit 1`, [f.store.channel])
       assert.deepStrictEqual((await call(paths.public, { key })).json, contract.public)
-      await query(`update inventory_level set stocked_quantity = 5 where inventory_item_id = any($1)`, stockItems)
+      await query(`update inventory_level set stocked_quantity = 5 where inventory_item_id = any($1)`, [stockItems])
     })
 
     await t.test('snapshots are immutable in the database', async () => {
