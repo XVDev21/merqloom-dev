@@ -1,0 +1,39 @@
+# C2-PUB-U · browser acceptance for publish, versions, restore and the public introduction
+
+Status: **written, not yet run.** The spec (`scripts/merchant-publish-browser.js`) and the component tests exist at the candidate heads below; it has not been executed in the disposable runtime because the runner phases, the publish profile and Astra's pages are not integrated yet. Nothing here is a pass until a runner run records one. Contract: [C2-PUBLICATION.md](../handoffs/C2-PUBLICATION.md), examples [C2-PUBLICATION.json](../handoffs/C2-PUBLICATION.json). Synthetic data only; captures stay private in the dated handoff directory unless a path is individually reserved.
+
+## What runs and where
+The spec runs only under Opus's guarded runner (`scripts/c2-integration-runner.mjs`) with `playwright-cli run-code`, one persistent browser session, storefront profile `publish-retail` (account-USD retail plus `MERQLOOM_C2_PUBLICATION_PROOF=yes`). Browsers: **M** the merchant (the main page), **B** a fresh guest context whose cookies are kept in `/work/out/pub-buyer.json` between phases so its Walnut x2 cart survives, and the operator as runner prep only. A "### Result" is a pass; a "### Error" lists the findings.
+
+## Phases and preparation (each starts from `kit-pub-ready`)
+| Phase | Prep | What it proves |
+| --- | --- | --- |
+| pub-gate | policy off | Review opens and shows the saved text; the policy sentence; no publish control and no form; "Not published yet."; products and purchasing described as separate; no raw codes or request internals; versions page says nothing is published; a guest sees no introduction on `/store` |
+| pub-ready | policy on | "Synthetic policy approval for testing only." is shown; one publish control with consequence text; publish gives "Version 1 is live." as a status with focus on it; the matching sentence; the guest sees name, tagline and introduction under one `h2`, a single `h1`, and no public cache header |
+| pub-selection | policy on | B adds Walnut x2 as a guest and keeps the finish in the URL; M edits the draft and publishes version 2; B reloads: same URL, Walnut still selected, same cart line and total |
+| pub-availability | walnut stock 0, new Walnut USD price | PDP says "Out of stock" with no add form; the cart line is preserved; an over-stock update shows the unavailable alert and leaves quantity 2; M's review lists the stock reason, one operator request at most, the live-stays-visible sentence and no publish control; the live introduction is unchanged |
+| pub-restore | (state from above) | Restoring version 1 makes version 3 live ("It restores version 1."); the working draft is unchanged; B sees the earlier text, the cart is intact and availability is current; restore is not offered for text already live |
+| pub-restore-blocked | policy off | Version detail shows the text and the policy sentence and no restore control; the live introduction is unchanged |
+| pub-history | 12 versions | Ten entries 12 to 3, text-free, one "Live now", the limit sentence, "View version 7" accessible name, own-text detail without neighbours, version 2 refused cleanly |
+| pub-replay | policy on | Back after publishing and submitting again creates no second version (same request id, or no control) |
+| pub-stale | policy on | Two tabs: the second publish gives a conflict explanation, no retry control, versions `[2,1]` |
+| pub-nojs | policy on | Review, publish, list and detail with scripting off |
+| pub-matrix | 12 versions | Review, versions and detail at 320/390/768/1280/1440, light/dark/system, 200% text, reduced motion, overflow, contrast, keyboard focus walk |
+| pub-expired, pub-revoke | expire, revoke (last) | Expiry shows no private data or controls; revoke fails closed on all three private routes and the guest loses the introduction |
+
+Every phase also runs the shared Admin matcher and the network check (nothing leaves the storefront, no Admin destination).
+
+## Assumptions the first run will test (not facts)
+- Astra's pages render my components inside the existing merchant panel, use the routes the components link to, redirect success to a page whose `notice` produces "Version N is live.", and use the existing fail-closed wording "Shop access is unavailable." and "Your session expired.".
+- Retail has `/store/desk-tray` with finishes Natural and Walnut (`aria-label` is the finish name), the cart line's button is named "Update" and totals sit in a `strong`.
+- The contract-mandated hidden field named `action` works with Next server-action forms with and without JavaScript, and `autofocus` on the status banner gives it focus.
+- Version detail for a number outside the ten refuses without showing any version text; wording is matched loosely (`cannot be restored|not found|unavailable`).
+
+## Not covered yet
+- Proxy failure modes (503, malformed, slow, lost response) for publish, history, detail, restore and the public read; Opus supplies the mode names. A lost response is covered here only by the browser Back resubmission in `pub-replay`.
+- `pub-env` (Admin origin set versus unset) and the publication-off phases (`publish-off`): waiting for the profile names.
+- Revoke-then-regrant is out: revocation is terminal (contract); Opus covers a reopened assignment in disposable SQL.
+- Concurrent first publish and the pre-first revoke are backend vectors (Opus).
+
+## Limitations and rollback
+No browser, build or full test run has been done for this record. Component tests (`scripts/merchant-publish-panel.test.mjs`) pass 17/17 in the pinned image against the contract JSON at base `0a2253a`. Roll back by removing the branch; nothing here touches product, price, stock, cart or policy data.
