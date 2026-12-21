@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, request as httpRequest } from 'node:http'
 import { createRequire } from 'node:module'
@@ -97,6 +97,59 @@ const presentationRewrites = {
   Unavailable:() => ({ status:200, body:presentationContract.unavailable }),
   Waiting:() => ({ status:200, body:presentationContract.waiting }),
 }
+// C2-PUB: faults on one publication exchange, selected as pub<Target><Kind>. Targets: Overview (the review and history
+// read), Publish and Restore (the write, told apart by its action), Detail (a version read) and Public (the Store read).
+// Kinds: 503 (not forwarded; nothing commits), Malformed (forwarded, then a truncated 200 body), Slow (forwarded, the
+// real answer held for publicationDelay ms) and Lost (a read is not forwarded; a write is forwarded and commits, then the
+// connection closes with no answer).
+const publicationPath = '/merchant/applicant/publication'
+const publicPresentationPath = '/store/shop-presentation'
+const publicationDelay = 15_000
+const publicationModes = Object.fromEntries(['Overview', 'Publish', 'Restore', 'Detail', 'Public'].flatMap(target =>
+  ['503', 'Malformed', 'Slow', 'Lost'].map(kind => ['pub' + target + kind, { target:target.toLowerCase(), kind }])))
+const publicationTarget = (pathname, read) => pathname === publicationPath ? (read ? 'overview' : 'write')
+  : read && /^\/merchant\/applicant\/publication\/[^/]+$/.test(pathname) ? 'detail' : read && pathname === publicPresentationPath ? 'public' : null
+const collect = stream => new Promise((resolve, reject) => {
+  const chunks = []
+  stream.on('data', chunk => chunks.push(chunk))
+  stream.on('end', () => resolve(Buffer.concat(chunks)))
+  stream.on('error', reject)
+})
+const forward = (req, body) => new Promise((resolve, reject) => {
+  const upstream = httpRequest({ host:'127.0.0.1', port:ports.backend, path:req.url, method:req.method, headers:req.headers }, async answer => {
+    resolve({ status:answer.statusCode, headers:answer.headers, raw:await collect(answer) })
+  })
+  upstream.on('error', reject)
+  upstream.end(body)
+})
+async function publicationFault(req, res, target, fault) {
+  const body = req.method === 'GET' || req.method === 'HEAD' ? Buffer.alloc(0) : await collect(req)
+  if (target === 'write') {
+    let action = null
+    try { action = JSON.parse(body.toString()).action } catch {}
+    target = action === 'restore' ? 'restore' : 'publish'
+  }
+  const headers = target === 'public' ? { 'cache-control':'no-store', 'referrer-policy':'no-referrer' }
+    : { 'cache-control':'private, no-store', 'x-robots-tag':'noindex, nofollow', 'referrer-policy':'no-referrer' }
+  const reply = (status, text, extra = {}) => {
+    res.writeHead(status, { ...headers, ...extra, 'content-length':Buffer.byteLength(text) })
+    res.end(req.method === 'HEAD' ? undefined : text)
+  }
+  if (target !== fault.target) {
+    const answer = await forward(req, body)
+    res.writeHead(answer.status, answer.headers)
+    return res.end(answer.raw)
+  }
+  if (fault.kind === '503') return reply(503, target === 'public' ? '' : JSON.stringify({ version:1, code:'SERVICE_UNAVAILABLE' }),
+    target === 'public' ? {} : { 'content-type':'application/json' })
+  if (fault.kind === 'Lost' && (target === 'overview' || target === 'detail' || target === 'public')) return req.socket.destroy()
+  const answer = await forward(req, body)
+  if (fault.kind === 'Lost') return req.socket.destroy()
+  if (fault.kind === 'Malformed') return reply(200, '{"version":1,"status":', { 'content-type':'application/json' })
+  await new Promise(resolve => setTimeout(resolve, publicationDelay))
+  res.writeHead(answer.status, answer.headers)
+  res.end(answer.raw)
+}
 const routeModes = Object.fromEntries([['presentation', presentationPath], ['preview', previewPath]].flatMap(([prefix, path]) =>
   Object.entries(presentationRewrites).map(([suffix, rewrite]) => [prefix + suffix, { path, rewrite }])))
 const nativeCounts = `select (select count(*)::int from product where deleted_at is null) products,
@@ -109,7 +162,8 @@ function serveProxy() {
   let mode = 'pass'
   let setupCalls = 0
   const seen = []
-  const zero = () => ({ setupGet:0, presentationGet:0, presentationPost:0, previewGet:0 })
+  const zero = () => ({ setupGet:0, presentationGet:0, presentationPost:0, previewGet:0, publicationGet:0, publicationPost:0, publicationDetailGet:0,
+    publicGet:0 })
   let counts = zero()
   createServer((req, res) => {
     const pathname = new URL(req.url, backend).pathname
@@ -122,6 +176,12 @@ function serveProxy() {
     if (isSetup && read) counts.setupGet++
     if (pathname === presentationPath) counts[read ? 'presentationGet' : 'presentationPost']++
     if (pathname === previewPath && read) counts.previewGet++
+    const publication = publicationTarget(pathname, read)
+    if (publication) counts[{ overview:'publicationGet', write:'publicationPost', detail:'publicationDetailGet', public:'publicGet' }[publication]]++
+    if (publication && publicationModes[mode]) {
+      publicationFault(req, res, publication, publicationModes[mode]).catch(() => { if (!res.headersSent) { res.writeHead(502); res.end() } })
+      return
+    }
     const upstream = httpRequest({ host:'127.0.0.1', port:ports.backend, path:req.url, method:req.method, headers:req.headers }, answer => {
       const chunks = []
       answer.on('data', chunk => chunks.push(chunk))
@@ -153,7 +213,7 @@ function serveProxy() {
         finally { await db.end() }
       } catch { res.writeHead(503); return res.end() }
     }
-    if (req.method === 'POST' && url.pathname === '/mode' && (Object.hasOwn(rewrites, name) || Object.hasOwn(routeModes, name))) mode = name
+    if (req.method === 'POST' && url.pathname === '/mode' && (Object.hasOwn(rewrites, name) || Object.hasOwn(routeModes, name) || Object.hasOwn(publicationModes, name))) mode = name
     else if (req.method === 'POST' && url.pathname === '/reset') { setupCalls = 0; seen.length = 0; counts = zero() }
     else if (!(req.method === 'GET' && url.pathname === '/state')) { res.writeHead(404); return res.end() }
     res.writeHead(200, { 'content-type':'application/json' })
@@ -269,6 +329,83 @@ const breakKit = async (query, item) => {
     'the component link stays active')
 }
 
+// C2-PUB browser fixtures (agreed with Sonnet). kit-pub-ready: the Desk Tray with Natural and Walnut (USD, 5 each) on
+// one channel-linked location, a USD delivery option to PH, and no policy. Policy is the synthetic proof-only database
+// fixture: "Synthetic policy approval for testing only." walnut-zero sets Walnut to 0; stock-zero also sets Natural to
+// 0 (readiness narrows across variants, so the stock reason appears only when no variant qualifies); walnut-price moves
+// Walnut's USD price; history12 restores stock and policy and publishes through the API until version 12 is live.
+const publicationKitFile = '/tmp/c2-pub-kit.json'
+async function publicationKit(step, { query, operate, ownerOf, applicantId, operatorToken }) {
+  const token = await operatorToken()
+  const admin = async (method, path, body) => {
+    const response = await call(backend, path, { token, method, body })
+    assert.ok(response.status >= 200 && response.status < 300, `${method} ${path} -> ${response.status} ${response.text.slice(0, 200)}`)
+    return response.json
+  }
+  const catalog = operatorCatalog({ query, admin })
+  const kit = () => JSON.parse(readFileSync(publicationKitFile, 'utf8'))
+  const policy = async on => {
+    await query('alter database mq_c2_setup reset merqloom.c2_policy_fixture')
+    if (!on) return
+    const [row] = await query(`select store_id, ((extract(epoch from assigned_at) * 1000000)::bigint)::text as us from merchant_activation
+      where revoked_at is null`)
+    assert.ok(row && /^[A-Za-z0-9_]+$/.test(row.store_id) && /^\d+$/.test(row.us), 'an unrevoked assignment for the policy fixture')
+    await query(`alter database mq_c2_setup set merqloom.c2_policy_fixture = 'attested:${row.store_id}:${row.us}'`)
+  }
+  const stock = async (finish, quantity) => { const { location, items } = kit(); await catalog.stock(items[finish], location, quantity) }
+  if (step === 'kit-pub-ready') {
+    await policy(false)
+    await catalog.clear()
+    await catalog.shipping([{ currency_code:'usd', amount:5 }])
+    const [store] = await query('select default_sales_channel_id as channel from store where deleted_at is null order by created_at limit 1')
+    const [{ id:location }] = await query("select id from stock_location where name = 'C2-P1 location' and deleted_at is null")
+    const [profile] = await query("select id from shipping_profile where type='default' and deleted_at is null")
+    const { product } = await admin('POST', '/admin/products', { title:'Desk Tray', handle:'desk-tray', status:'published', metadata:{ source:'direct' },
+      shipping_profile_id:profile.id, sales_channels:[{ id:store.channel }], options:[{ title:'Finish', values:['Natural', 'Walnut'] }],
+      variants:[['Natural', 12.34], ['Walnut', 18.5]].map(([title, amount]) => ({ title, options:{ Finish:title }, manage_inventory:true,
+        allow_backorder:false, prices:[{ currency_code:'usd', amount }] })) })
+    const rows = await query(`select v.id, v.title, l.inventory_item_id as item from product_variant v join product_variant_inventory_item l
+      on l.variant_id = v.id and l.deleted_at is null where v.product_id = $1 and v.deleted_at is null`, [product.id])
+    for (const { item } of rows) await admin('POST', `/admin/inventory-items/${item}/location-levels`, { location_id:location, stocked_quantity:5 })
+    writeFileSync(publicationKitFile, JSON.stringify({ product:product.id, location, variants:Object.fromEntries(rows.map(row => [row.title, row.id])),
+      items:Object.fromEntries(rows.map(row => [row.title, row.item])) }))
+  } else if (step === 'kit-pub-policy-on' || step === 'kit-pub-policy-off') {
+    await policy(step === 'kit-pub-policy-on')
+  } else if (step === 'kit-pub-walnut-zero') {
+    await stock('Walnut', 0)
+  } else if (step === 'kit-pub-stock-zero') {
+    await stock('Walnut', 0)
+    await stock('Natural', 0)
+  } else if (step === 'kit-pub-walnut-price') {
+    const { product, variants } = kit()
+    await admin('POST', `/admin/products/${product}/variants/${variants.Walnut}`, { prices:[{ currency_code:'usd', amount:21 }] })
+  } else if (step === 'kit-pub-history12') {
+    await stock('Walnut', 5)
+    await stock('Natural', 5)
+    await policy(true)
+    const login = await call(backend, applicantLogin, { body:{ email:journey.applicant, password:journey.applicantPassword } })
+    assert.equal(login.status, 200, 'journey applicant login')
+    const merchant = login.json.token
+    for (let round = 0; ; round++) {
+      assert.ok(round < 12, 'version 12 was not reached')
+      const view = (await call(backend, publicationPath, { token:merchant })).json
+      assert.equal(view?.status, 'assigned', 'the publication overview')
+      if (view.liveRevision >= 12) break
+      const next = view.liveRevision + 1
+      const saved = await call(backend, presentationPath, { token:merchant, body:{ revision:view.draft.revision,
+        tagline:'Version ' + next + ' tagline', introduction:'Introduction for version ' + next + '.', preset:'sage' } })
+      assert.equal(saved.status, 200, 'presentation saved: ' + saved.text)
+      const fresh = (await call(backend, publicationPath, { token:merchant })).json
+      const published = await call(backend, publicationPath, { token:merchant, body:{ action:'publish', requestId:randomUUID(),
+        nameRevision:fresh.draft.nameRevision, draftRevision:fresh.draft.revision, liveRevision:fresh.liveRevision } })
+      assert.equal(published.status, 200, 'publish: ' + published.text)
+    }
+  } else if (step === 'kit-pub-revoke') {
+    const id = await applicantId()
+    assert.ok(id && await operate('revoke', id, await ownerOf(journey.operator)), 'native operator revoke')
+  } else throw new Error('Unknown preparation step')
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Prep role: the runner's preparation before each browser phase (agreed interface with Sonnet).
 async function prep(step) {
@@ -341,6 +478,8 @@ async function prep(step) {
         if (step !== 'kit-clear') await catalog.clear()
         await kits[step]()
       } else throw new Error('Unknown preparation step')
+    } else if (step.startsWith('kit-pub-')) {
+      await publicationKit(step, { query, operate, ownerOf, applicantId, operatorToken })
     } else if (step === 'expire') {
       const client = redis()
       try {

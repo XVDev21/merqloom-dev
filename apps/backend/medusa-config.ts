@@ -24,6 +24,13 @@ if (presentationRequested) {
   }
 }
 const presentationProof = presentationRequested && process.env.MERQLOOM_C2_SETUP_PROOF === 'yes'
+// C2-PUB v1: the publication module (and its guarded migration) loads only with all three disposable proofs. Requesting
+// it on any other database, or without the presentation proof, refuses to start.
+const publicationRequested = process.env.MERQLOOM_C2_PUBLICATION_PROOF === 'yes'
+if (publicationRequested && (!presentationRequested || process.env.MERQLOOM_C2_SETUP_PROOF !== 'yes')) {
+  throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Publication proof requires the setup and presentation proofs')
+}
+const publicationProof = publicationRequested && presentationProof
 
 module.exports = defineConfig({
   logger: safeLogger,
@@ -32,6 +39,7 @@ module.exports = defineConfig({
     { resolve:'./src/modules/merchant-applicant' },
     ...(bindingProof ? [{ resolve:'./src/modules/buyer-ownership' }] : []),
     ...(presentationProof ? [{ resolve:'./src/modules/merchant-presentation' }] : []),
+    ...(publicationProof ? [{ resolve:'./src/modules/merchant-publication' }] : []),
     { resolve:'@medusajs/medusa/auth', options: { providers: [
       { resolve:'@medusajs/medusa/auth-emailpass', id:'emailpass' },
       { resolve:'./src/providers/merchant-emailpass', id:'merchant-emailpass' },

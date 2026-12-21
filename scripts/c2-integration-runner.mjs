@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// C2-I-S and C2-P-S combined proof: real Medusa production backend with Admin, real Next production storefront, a
+// C2-I-S, C2-P-S, C2-Products P1 and C2-PUB-S combined proof: real Medusa production backend with Admin, real Next production storefront, a
 // pass-through test proxy and a headless browser, on one disposable internal network with no published ports.
 //   node scripts/c2-integration-runner.mjs                                   harness at HEAD only (no candidates)
 //   node scripts/c2-integration-runner.mjs --app <sha> --browser <sha>       HEAD plus the candidates' reserved files
+//   ... --focus publication    iteration only: prepare, the publication API stages and the publication browser phases
 // Candidates are overlaid only inside the disposable worker; no checkout is changed. Every resource carries a unique
 // label and is removed at the end, and the shared heavy lock is taken atomically and released.
 import { spawn, spawnSync } from 'node:child_process'
@@ -13,19 +14,22 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const cwd = fileURLToPath(new URL('../', import.meta.url))
-const base = '1b3cf60b7520acf5de3e43b7cb8e744733267037'
-// Each candidate may change only its reserved paths from the P1 hardening START
-// (20261221T0800Z-C2-PRODUCT-P1H-START.md): app is a no-change candidate at the base; browser is Sonnet's P1-H-U.
+const base = '0a2253aa044a87db33b8f03b9d3c936b758f51fc'
+// Each candidate may change only its paths in the C2-PUBLICATION contract v1 writer table (docs/handoffs/C2-PUBLICATION.md):
+// app is Astra's C2-PUB-I, browser is Sonnet's C2-PUB-U.
+const merchant = 'apps/storefront/src/app/(merchant)'
+const publish = merchant + '/onboarding/publish'
 const reserved = {
-  app:[],
+  app:[
+    'apps/storefront/src/proxy.ts', merchant + '/actions.ts', merchant + '/session.ts', merchant + '/onboarding/page.tsx',
+    merchant + '/onboarding/setup-panel.tsx', publish + '/page.tsx', publish + '/view.ts', publish + '/versions/page.tsx',
+    publish + '/versions/[number]/page.tsx', 'apps/storefront/src/app/(preview)/onboarding/preview/page.tsx',
+    'apps/storefront/src/app/store/page.tsx', 'apps/storefront/src/app/store/shop-identity.ts', 'scripts/merchant-publication-read.test.mjs',
+  ],
   browser:[
-    'scripts/merchant-product-browser.js',
-    'docs/verification/C2-PRODUCT-BROWSER.md',
-    'apps/storefront/src/app/(merchant)/onboarding/setup-panel.module.css',
-    'apps/storefront/src/app/(preview)/onboarding/preview/preview.module.css',
-    'apps/storefront/src/app/(merchant)/onboarding/presentation/presentation-form.module.css',
-    // Reassigned from Astra for P1-H with Xyrel's approval (acting record, P1-H scope extension).
-    'apps/storefront/src/app/(preview)/preview-shell.module.css',
+    publish + '/publish-review.tsx', publish + '/version-list.tsx', publish + '/version-detail.tsx', publish + '/publish-review.module.css',
+    'apps/storefront/src/app/store/shop-introduction.tsx', 'apps/storefront/src/app/store/shop-introduction.module.css',
+    'scripts/merchant-publish-panel.test.mjs', 'scripts/merchant-publish-browser.js', 'docs/verification/C2-PUBLICATION-BROWSER.md',
   ],
 }
 const browserSpec = 'scripts/merchant-presentation-browser.js'
@@ -39,6 +43,12 @@ const productPhases = ['guide-product', 'guide-nojs', 'guide-matrix', 'guide-env
 // The merged C2-I onboarding spec and its phases, rerun unchanged as a regression of the candidate app.
 const legacySpec = 'scripts/merchant-setup-integrated-browser.js'
 const legacyPhases = ['register', 'onboard', 'setup-down', 'recovered', 'setup-malformed', 'expired', 'off', 'revoked']
+// Agreed with Sonnet (C2-PUB-U). Snapshots are immutable, so phases that need an unpublished shop start from a fresh
+// disposable install; selection, availability and restore carry their state (and the guest cart) in order.
+const publicationSpec = 'scripts/merchant-publish-browser.js'
+const publicationPhases = ['pub-gate', 'pub-ready', 'pub-selection', 'pub-availability', 'pub-restore', 'pub-restore-blocked', 'pub-history',
+  'pub-replay', 'pub-stale', 'pub-nojs', 'pub-matrix', 'pub-expired', 'pub-revoke']
+const freshPhases = new Set(['pub-gate', 'pub-replay', 'pub-stale', 'pub-nojs'])
 const phases = ['off-both-off', 'off-setup-only', 'off-presentation-only', 'editor-empty', 'save-and-preview', 'save-nojs',
   'validation', 'preview-empty', 'preview-ready', 'preview-caps', 'conflict', 'proxy-failures', 'public-parity', 'matrix',
   'expired', 'revoked']
@@ -72,9 +82,12 @@ function candidate(kind, sha) {
 }
 
 function parse(argv) {
-  if (argv.length === 0) return {}
-  if (argv.length !== 4 || argv[0] !== '--app' || argv[2] !== '--browser') throw new Error('Usage: [--app <sha> --browser <sha>]')
-  return { app:candidate('app', argv[1]), browser:candidate('browser', argv[3]) }
+  const focus = argv.length >= 2 && argv.at(-2) === '--focus' ? argv.at(-1) : null
+  if (focus !== null && focus !== 'publication') throw new Error('Only --focus publication is supported')
+  const rest = focus ? argv.slice(0, -2) : argv
+  if (rest.length === 0) return { focus }
+  if (rest.length !== 4 || rest[0] !== '--app' || rest[2] !== '--browser') throw new Error('Usage: [--app <sha> --browser <sha>] [--focus publication]')
+  return { focus, app:candidate('app', rest[1]), browser:candidate('browser', rest[3]) }
 }
 
 // Long steps stream their output; the worker script is the only thing that runs inside the containers.
@@ -104,11 +117,12 @@ const step = (name, ...args) => {
 const cli = (...args) => stream(['exec', '-w', '/work', browser, 'playwright-cli', ...args], { timeout:900_000, capture:true })
 
 async function main() {
-  const candidates = parse(process.argv.slice(2))
+  const { focus, ...candidates } = parse(process.argv.slice(2))
+  const full = focus === null
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only HEAD.')
   const head = git('rev-parse', 'HEAD')
   git('merge-base', '--is-ancestor', base, head)
-  console.log(`Inputs: harness HEAD ${head}; base ${base}`)
+  console.log(`Inputs: harness HEAD ${head}; base ${base}${full ? '' : '; FOCUS ' + focus + ' (iteration only, not acceptance evidence)'}`)
   for (const [kind, value] of Object.entries(candidates)) {
     console.log(`Inputs: ${kind} candidate ${value.sha}`)
     for (const path of value.files) console.log(`  ${git('rev-parse', `${value.sha}:${path}`)}  ${path}`)
@@ -120,7 +134,7 @@ async function main() {
   process.once('SIGTERM', stop)
   const results = []
   try {
-    writeFileSync(join(lock, 'owner'), `${namespace} opus C2-Products P1-H ${new Date().toISOString()}\n`)
+    writeFileSync(join(lock, 'owner'), `${namespace} opus C2-PUB-S ${new Date().toISOString()}\n`)
     scratch = mkdtempSync(join(tmpdir(), 'merqloom-c2i-'))
     const archive = (ref, paths = []) => run('git', ['archive', ref, '--', ...paths], { encoding:'buffer', timeout:120_000 })
     const manifests = ['Dockerfile', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'apps/backend/package.json', 'apps/storefront/package.json']
@@ -174,58 +188,90 @@ async function main() {
     docker(['cp', join(scratch, 'c2-integration.sh'), worker + ':/tmp/c2-integration.sh'])
 
     await step('prepare')
-    await step('start-backend')
-    await step('presentation', 'absent')
-    await step('presentation', 'closed')
-    await step('start-proxy')
-    await step('start-storefront', 'on')
-    await step('suite')
-    await step('suite', 'on')
-    await step('start-storefront', 'off')
-    await step('suite', 'off')
-    await step('start-storefront', 'on')
-    await step('suite', 'revoke')
-    results.push('HTTP suite: guard, on, off and revoke stages passed')
-
-    // C2-P-S: a fresh install, the default-off and refusal checks, the guarded migration, then the producer suite.
-    await step('reset')
-    await step('presentation', 'absent')
-    for (const profile of ['none', 'presentation-only', 'setup']) {
-      await step('start-backend', profile)
+    if (full) {
+      await step('start-backend')
+      await step('presentation', 'absent')
       await step('presentation', 'closed')
+      await step('start-proxy')
+      await step('start-storefront', 'on')
+      await step('suite')
+      await step('suite', 'on')
+      await step('start-storefront', 'off')
+      await step('suite', 'off')
+      await step('start-storefront', 'on')
+      await step('suite', 'revoke')
+      results.push('HTTP suite: guard, on, off and revoke stages passed')
+
+      // C2-P-S: a fresh install, the default-off and refusal checks, the guarded migration, then the producer suite.
+      await step('reset')
+      await step('presentation', 'absent')
+      for (const profile of ['none', 'presentation-only', 'setup']) {
+        await step('start-backend', profile)
+        await step('presentation', 'closed')
+      }
+      await step('halt-backend')
+      await step('migrate-presentation', 'refused')
+      await step('presentation', 'absent')
+      await step('mark-presentation')
+      await step('migrate-presentation', 'applied')
+      await step('presentation', 'refuse')
+      await step('start-backend', 'both')
+      await step('presentation', 'api')
+      await step('start-backend', 'setup')
+      await step('presentation', 'closed', '1')
+      results.push('Presentation API: absent by default, closed in four profiles, guarded migration, refusal, producer suite, data preserved when disabled')
+
+      // C2-Products P1-S on a fresh install with both proofs: the configured Admin origin is an adversarial input.
+      await step('reset')
+      await step('mark-presentation')
+      await step('migrate-presentation', 'applied')
+      await step('start-backend', 'both')
+      await step('start-proxy')
+      for (const [storefront, label] of [['both', 'configured'], ['both-admin-sentinel', 'sentinel'], ['both-admin-unset', 'unset']]) {
+        await step('start-storefront', storefront)
+        await step('product', 'surfaces', label)
+      }
+      await step('start-storefront', 'both')
+      await step('product', 'actions')
+      // P1-H: public retail is the same with and without a merchant session (disposable USD retail with the scoped key).
+      await step('start-storefront', 'both-retail')
+      await step('product', 'retail')
+      await step('start-storefront', 'both')
+      await step('product', 'api')
+      results.push('Products P1 boundary: documents, RSC, actions, headers and failures carry no Admin destination; origin-invariant output; actor and same-email isolation; retail parity with and without a merchant session; operator transitions including PHP-only and USD delivery; published-only visibility; no writes; revocation')
+    }
+
+    // C2-PUB-S on a fresh install: absent by default; an empty 404 in every profile without the proof or without the
+    // marker; the guarded migration refuses without the marker; refusal of invalid configurations; the producer suite;
+    // snapshots preserved when disabled; then the revoke fence on its own fresh install.
+    await step('reset')
+    await step('mark-presentation')
+    await step('migrate-presentation', 'applied')
+    await step('publication', 'absent')
+    for (const profile of ['none', 'setup', 'both', 'publish']) {
+      await step('start-backend', profile)
+      await step('publication', 'closed')
     }
     await step('halt-backend')
-    await step('migrate-presentation', 'refused')
-    await step('presentation', 'absent')
-    await step('mark-presentation')
-    await step('migrate-presentation', 'applied')
-    await step('presentation', 'refuse')
+    await step('migrate-publication', 'refused')
+    await step('publication', 'absent')
+    await step('mark-publication')
+    await step('migrate-publication', 'applied')
+    await step('publication', 'refuse')
+    await step('start-backend', 'publish')
+    await step('publication', 'api')
     await step('start-backend', 'both')
-    await step('presentation', 'api')
-    await step('start-backend', 'setup')
-    await step('presentation', 'closed', '1')
-    results.push('Presentation API: absent by default, closed in four profiles, guarded migration, refusal, producer suite, data preserved when disabled')
-
-    // C2-Products P1-S on a fresh install with both proofs: the configured Admin origin is an adversarial input.
+    await step('publication', 'closed', '14')
     await step('reset')
     await step('mark-presentation')
     await step('migrate-presentation', 'applied')
-    await step('start-backend', 'both')
-    await step('start-proxy')
-    for (const [storefront, label] of [['both', 'configured'], ['both-admin-sentinel', 'sentinel'], ['both-admin-unset', 'unset']]) {
-      await step('start-storefront', storefront)
-      await step('product', 'surfaces', label)
-    }
-    await step('start-storefront', 'both')
-    await step('product', 'actions')
-    // P1-H: public retail is the same with and without a merchant session (disposable USD retail with the scoped key).
-    await step('start-storefront', 'both-retail')
-    await step('product', 'retail')
-    await step('start-storefront', 'both')
-    await step('product', 'api')
-    results.push('Products P1 boundary: documents, RSC, actions, headers and failures carry no Admin destination; origin-invariant output; actor and same-email isolation; retail parity with and without a merchant session; operator transitions including PHP-only and USD delivery; published-only visibility; no writes; revocation')
+    await step('mark-publication')
+    await step('migrate-publication', 'applied')
+    await step('start-backend', 'publish')
+    await step('publication', 'fence')
+    results.push('Publication API: absent by default, closed in four profiles and without the marker, guarded migration, refusal, producer suite (vectors, replay, conflicts, readiness, policy scope, drift, restore, immutability, history, byte bound, revocation), snapshots preserved when disabled, revoke fence before a first publication and after a synthetic reopen')
 
-    if (candidates.browser) {
+    if (full && candidates.browser) {
       // C2-I regression first: the merged eight-phase onboarding spec from this harness, against the candidate app with
       // the presentation proof off, on its own fresh install and browser session.
       await step('reset')
@@ -314,7 +360,7 @@ async function main() {
         console.log(copied.status === 0 ? `Browser captures copied to ${captures}` : 'No browser captures to copy')
       }
     }
-    if (candidates.browser) {
+    if (full && candidates.browser) {
       docker(['rm', '--force', browser])
       await step('reset')
       await step('mark-presentation')
@@ -367,6 +413,70 @@ async function main() {
         mkdirSync(captures)
         const copied = spawnSync('docker', ['cp', browser + ':/work/out/.', captures], { cwd, encoding:'utf8', timeout:120_000 })
         console.log(copied.status === 0 ? `P1 browser captures copied to ${captures}` : 'No P1 browser captures to copy')
+      }
+    }
+    if (candidates.browser) {
+      // C2-PUB-U phases on publish-retail with Astra's pages: one merchant session (signed in again after each fresh
+      // install), a guest buyer context whose cookies persist in /work/out between phases, operator changes as prep only.
+      docker(['rm', '--force', browser])
+      const prep = (...names) => names.reduce((done, name) => done.then(() => step('prep', name)), Promise.resolve())
+      let signedOut = true
+      const fresh = async () => {
+        await step('reset')
+        await step('mark-presentation')
+        await step('migrate-presentation', 'applied')
+        await step('mark-publication')
+        await step('migrate-publication', 'applied')
+        await step('start-backend', 'publish')
+        await step('start-proxy')
+        await prep('operator', 'applicant', 'other', 'assign', 'name', 'present', 'kit-pub-ready')
+        await step('start-storefront', 'publish-retail')
+        spawnSync('docker', ['exec', browser, 'rm', '-f', '/work/out/pub-buyer.json'], { cwd, timeout:60_000 })
+        signedOut = true
+      }
+      await fresh()
+      docker(['run', '--detach', '--label', label, '--name', browser, '--network', 'container:' + worker, '--memory', '2g',
+        '--entrypoint', 'sleep', namespace + ':browser', 'infinity'])
+      docker(['cp', '-', browser + ':/work'], { input:archive(candidates.browser.sha, [publicationSpec]) })
+      docker(['exec', browser, 'mkdir', '-p', ...publicationPhases.map(phase => '/work/out/' + phase)])
+      await cli('open')
+      const policyOn = () => prep('kit-pub-policy-on')
+      const prepare = {
+        'pub-gate':() => prep('kit-pub-policy-off'),
+        'pub-ready':policyOn,
+        'pub-selection':policyOn,
+        // Readiness narrows across variants: the stock reason appears only once Natural is also at zero.
+        'pub-availability':() => prep('kit-pub-walnut-zero', 'kit-pub-walnut-price', 'kit-pub-stock-zero'),
+        'pub-restore-blocked':() => prep('kit-pub-policy-off'),
+        'pub-history':() => prep('kit-pub-history12'),
+        'pub-replay':policyOn,
+        'pub-stale':policyOn,
+        'pub-nojs':policyOn,
+        'pub-matrix':() => prep('kit-pub-history12'),
+        'pub-expired':() => prep('expire'),
+        'pub-revoke':() => prep('kit-pub-revoke'),
+      }
+      try {
+        for (const phase of publicationPhases) {
+          await step('proxy', 'pass')
+          if (freshPhases.has(phase) && phase !== publicationPhases[0]) await fresh()
+          await prepare[phase]?.()
+          await step('proxy-reset')
+          // A signed-out browser would be redirected from /onboarding and lose the phase; the spec signs in itself.
+          const path = signedOut ? '/sign-in' : '/onboarding'
+          signedOut = false
+          console.log(`\n== publication browser phase: ${phase}`)
+          await cli('goto', `http://127.0.0.1:8000${path}?phase=${phase}`)
+          const output = await cli('run-code', '--filename=' + publicationSpec).catch(error => error.output ?? '')
+          if (!output.includes('### Result') || output.includes('### Error')) throw new Error(`Publication browser phase ${phase} failed`)
+          results.push(`publication browser phase ${phase} passed`)
+        }
+      } finally {
+        await cli('close').catch(() => {})
+        const captures = join(handoffs, `c2-pub-captures-${id}`)
+        mkdirSync(captures)
+        const copied = spawnSync('docker', ['cp', browser + ':/work/out/.', captures], { cwd, encoding:'utf8', timeout:120_000 })
+        console.log(copied.status === 0 ? `Publication browser captures copied to ${captures}` : 'No publication browser captures to copy')
       }
     }
     console.log('\n' + results.map(line => 'PASS ' + line).join('\n'))
@@ -461,10 +571,13 @@ case "$1" in
     [ -f apps/backend/.medusa/server/src/modules/merchant-presentation/presentation.js ] || { echo "Presentation module was not built"; exit 1; }
     node --test --test-reporter=spec scripts/merchant-presentation.test.mjs
     for file in scripts/merchant-presentation-panel.test.mjs scripts/merchant-presentation-read.test.mjs scripts/merchant-product-guide.test.mjs; do [ ! -f $file ] || node --test $file; done
+    [ -f apps/backend/.medusa/server/src/modules/merchant-publication/publication.js ] || { echo "Publication module was not built"; exit 1; }
+    node --test --test-reporter=spec scripts/merchant-publication.test.mjs
+    for file in scripts/merchant-publish-panel.test.mjs scripts/merchant-publication-read.test.mjs; do [ ! -f $file ] || node --test $file; done
     node --test --test-reporter=spec scripts/merchant-product-boundary.test.mjs
     NODE_OPTIONS=--max-old-space-size=2048 pnpm --dir apps/storefront build
     ;;
-  start-backend) # profile: setup (default) | both | presentation-only | none
+  start-backend) # profile: setup (default) | both | presentation-only | none | publish
     halt backend
     profile=setup; [ $# -lt 2 ] || profile=$2
     case "$profile" in
@@ -472,6 +585,7 @@ case "$1" in
       both) flags="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes" ;;
       presentation-only) flags="-u MERQLOOM_C2_SETUP_PROOF MERQLOOM_C2_PRESENTATION_PROOF=yes" ;;
       none) flags="-u MERQLOOM_C2_SETUP_PROOF -u MERQLOOM_C2_PRESENTATION_PROOF" ;;
+      publish) flags="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_C2_PUBLICATION_PROOF=yes" ;;
       *) echo "unknown backend profile"; exit 1 ;;
     esac
     # shellcheck disable=SC2086
@@ -493,6 +607,21 @@ case "$1" in
       # identical command succeeds once only the database marker is added (the runner's next steps).
       [ "$2" = refused ] || { tail -20 /tmp/migrate-presentation.log; exit 1; }
     fi
+    ;;
+  mark-publication)
+    sql mq_c2_setup "alter database mq_c2_setup set merqloom.c2_publication = enabled"
+    ;;
+  migrate-publication) # expected: refused | applied
+    if env MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_C2_PUBLICATION_PROOF=yes pnpm --dir apps/backend exec medusa db:migrate >/tmp/migrate-publication.log 2>&1; then
+      [ "$2" = applied ] || { echo "the publication migration ran without the database marker"; exit 1; }
+    else
+      # As for presentation: proven by difference (the tables stay absent; the same command succeeds once marked).
+      [ "$2" = refused ] || { tail -20 /tmp/migrate-publication.log; exit 1; }
+    fi
+    ;;
+  publication) # stage [stored snapshots expected]
+    rows=; [ $# -lt 3 ] || rows=$3
+    C2_PUB_STAGE=$2 C2_PUB_ROWS=$rows node --test --test-reporter=spec scripts/merchant-publication.test.mjs
     ;;
   presentation) # stage [stored drafts expected]
     rows=; [ $# -lt 3 ] || rows=$3
@@ -520,6 +649,10 @@ case "$1" in
       # P1 browser block: the same disposable USD retail as account-usd, so retail reads the native Store API in the
       # PH USD region: a draft or withdrawn product is a confirmed 404, a published one renders its details.
       both-retail) flag="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_CHECKOUT_MODE=account MERQLOOM_TEST_DISPOSABLE=yes MEDUSA_PUBLISHABLE_KEY=$(publishable_key)" ;;
+      # C2-PUB: all three proofs (publish), with disposable USD retail (publish-retail), and retail with publication off.
+      publish) flag="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_C2_PUBLICATION_PROOF=yes" ;;
+      publish-retail) flag="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_C2_PUBLICATION_PROOF=yes MERQLOOM_CHECKOUT_MODE=account MERQLOOM_TEST_DISPOSABLE=yes MEDUSA_PUBLISHABLE_KEY=$(publishable_key)" ;;
+      publish-off) flag="-u MERQLOOM_C2_PUBLICATION_PROOF MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_CHECKOUT_MODE=account MERQLOOM_TEST_DISPOSABLE=yes MEDUSA_PUBLISHABLE_KEY=$(publishable_key)" ;;
       both-retail-admin-unset) flag="-u MERQLOOM_MERCHANT_ADMIN_ORIGIN MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_CHECKOUT_MODE=account MERQLOOM_TEST_DISPOSABLE=yes MEDUSA_PUBLISHABLE_KEY=$(publishable_key)" ;;
       *) echo "unknown storefront profile"; exit 1 ;;
     esac
@@ -549,7 +682,7 @@ case "$1" in
     sql postgres "drop database mq_c2_setup with (force)"
     sql postgres "create database mq_c2_setup"
     node -e 'const R = require("./apps/storefront/node_modules/ioredis"); const r = new R(process.env.REDIS_URL); r.flushall().then(() => r.disconnect())'
-    rm -f /tmp/c2-integration-state.json /tmp/c2-integration-kit /tmp/c2-p1-state.json /tmp/c2-p1-catalog.json /tmp/c2-p1-surfaces-*.json
+    rm -f /tmp/c2-pub-kit.json /tmp/c2-integration-state.json /tmp/c2-integration-kit /tmp/c2-p1-state.json /tmp/c2-p1-catalog.json /tmp/c2-p1-surfaces-*.json
     install
     ;;
   logs)

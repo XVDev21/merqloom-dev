@@ -8,6 +8,7 @@ import { checkoutUnavailable, completionPath } from './store/carts/completion-ac
 import { orderUnavailable, privateOrderResponse } from './store/orders/access'
 import { setupDatabaseVerified, setupProofEnabled } from '../modules/merchant-applicant/setup-view'
 import { presentationEnabled, presentationProofEnabled } from '../modules/merchant-presentation/presentation'
+import { publicationEnabled, publicationProofEnabled } from '../modules/merchant-publication/publication'
 
 const buyerOrderListPath = /^\/store\/orders\/?$/i
 const buyerOrderPath = /^\/store\/orders(?:\/[^/]+(?:\/transfer\/[^/]+)?)?\/?$/i
@@ -33,6 +34,28 @@ async function presentationGate(req:MedusaRequest, res:MedusaResponse, next:Medu
   res.status(404).end()
 }
 
+const publicationPath = /^\/merchant\/applicant\/publication(?:\/[^/]*)?\/?$/i
+const publicPresentationPath = /^\/store\/shop-presentation\/?$/i
+// C2-PUB v1 private headers on every status, including disabled 404s and errors (the presentation set).
+const publicationHeaders = presentationHeaders
+// Outside the verified proof: an empty 404 before authentication or any read. The version detail has no write method.
+async function publicationGate(req:MedusaRequest, res:MedusaResponse, next:MedusaNextFunction) {
+  publicationHeaders(res)
+  const detail = !/\/publication\/?$/i.test(req.path)
+  if (!(detail && req.method === 'POST') && await publicationEnabled(req.scope)) { next(); return }
+  res.status(404).end()
+}
+// The public shop introduction is uncached and sends no referrer; outside the proof an empty 404 before any read.
+function publicPresentationHeaders(res:MedusaResponse) {
+  res.setHeader('Cache-Control', 'no-store')
+  res.setHeader('Referrer-Policy', 'no-referrer')
+}
+async function publicPresentationGate(req:MedusaRequest, res:MedusaResponse, next:MedusaNextFunction) {
+  publicPresentationHeaders(res)
+  if (await publicationEnabled(req.scope)) { next(); return }
+  res.status(404).end()
+}
+
 // Only fixed strings may leave this mapping: paths and query strings can contain
 // cart IDs, payment IDs, or arbitrary customer-supplied data.
 const routes: [RegExp, string][] = [
@@ -47,6 +70,7 @@ const routes: [RegExp, string][] = [
   [completionPath, '/store/carts/:id/complete'],
   [/^\/store\/supplier-proof\/carts\/[^/]+\/complete$/, '/store/supplier-proof/carts/:id/complete'],
   [/^\/store\/shipping-options$/, '/store/shipping-options'],
+  [/^\/store\/shop-presentation$/, '/store/shop-presentation'],
   [/^\/store\/payment-collections$/, '/store/payment-collections'],
   [/^\/store\/payment-collections\/[^/]+\/payment-sessions$/, '/store/payment-collections/:id/payment-sessions'],
   [buyerOrderListPath, '/store/orders'],
@@ -112,6 +136,13 @@ export default defineMiddlewares({
     { matcher: '/merchant/applicant/preview', method:['GET','HEAD','POST'], middlewares:[
       presentationGate, authenticate('merchant_applicant', ['bearer'], { allowUnauthenticated:true }),
     ] },
+    { matcher: '/merchant/applicant/publication', method:['GET','HEAD','POST'], bodyParser:{sizeLimit:'16kb'}, middlewares:[
+      publicationGate, authenticate('merchant_applicant', ['bearer'], { allowUnauthenticated:true }),
+    ] },
+    { matcher: '/merchant/applicant/publication/:number', method:['GET','HEAD','POST'], bodyParser:{sizeLimit:'1kb'}, middlewares:[
+      publicationGate, authenticate('merchant_applicant', ['bearer'], { allowUnauthenticated:true }),
+    ] },
+    { matcher: '/store/shop-presentation', method:['GET','HEAD'], middlewares:[publicPresentationGate] },
     { matcher: '/store/{*splat}', middlewares: [(req, res, next) => { attachDiagnostic(req, res); next() }] },
     { matcher: buyerOrderPath, middlewares:[(_req, res, next) => { privateOrderResponse(res); next() }] },
     { matcher: '/store/orders/:id', method:['GET','HEAD'], middlewares:[
@@ -147,7 +178,32 @@ export default defineMiddlewares({
       res.status(503).json({code:'PREVIEW_UNAVAILABLE'})
       return
     }
+    if (publicationPath.test(req.path)) {
+      // Body-parser failures can precede the gate, so the gate is rechecked here. Only fixed codes leave.
+      publicationHeaders(res)
+      const enabled = req.scope ? await publicationEnabled(req.scope).catch(() => false) : publicationProofEnabled()
+      if (!enabled) { res.status(404).end(); return }
+      const { statusCode } = getHttpResponseFromError(error)
+      const type = (error as { type?:unknown } | null)?.type
+      if (statusCode === 413 || type === 'entity.too.large') { res.status(413).json({version:1, code:'TOO_LARGE'}); return }
+      if (type === 'entity.parse.failed' || (statusCode === 400 && type !== undefined)) {
+        res.status(400).json({version:1, code:'INVALID_INPUT'})
+        return
+      }
+      res.status(503).json({version:1, code:'SERVICE_UNAVAILABLE'})
+      return
+    }
     if (req.originalUrl.startsWith('/store/')) attachDiagnostic(req, res)
+    if (publicPresentationPath.test(req.path)) {
+      // Native Store rules answer an invalid publishable key; any other failure is an empty 503, never a body.
+      publicPresentationHeaders(res)
+      const enabled = req.scope ? await publicationEnabled(req.scope).catch(() => false) : publicationProofEnabled()
+      if (!enabled) { res.status(404).end(); return }
+      const { statusCode } = getHttpResponseFromError(error)
+      if (statusCode < 500 && req.scope) { nativeErrorHandler(error, req, res, next); return }
+      res.status(503).end()
+      return
+    }
     if (buyerTransferPath.test(req.path)) {
       res.setHeader('Cache-Control','private, no-store')
       res.status(404).json({code:'BUYER_TRANSFER_UNAVAILABLE'})

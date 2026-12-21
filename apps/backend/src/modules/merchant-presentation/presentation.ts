@@ -20,7 +20,7 @@ export const displayVariants = 4
 const saveKeys = ['introduction', 'preset', 'revision', 'tagline']
 
 export type Fields = { tagline:string; introduction:string; preset:typeof presets[number] }
-type Status = { version:1; status:'waiting' | 'unavailable' | 'name-required' }
+export type Status = { version:1; status:'waiting' | 'unavailable' | 'name-required' }
 export type Draft = { version:1; status:'assigned'; name:string; nameRevision:number; revision:number } & Fields
 export type PreviewProduct = { title:string; total:number; shown:number;
   variants:{ title:string; currency:'usd'; amount:number; available:true }[] }
@@ -85,12 +85,13 @@ export function parseSave(body:unknown):{ ok:true; revision:number; fields:Field
   return { ok:true, revision, fields:{ tagline, introduction, preset:input.preset as Fields['preset'] } }
 }
 
-type Live = Extract<Awaited<ReturnType<typeof liveAssignment>>, { status:'assigned' }>
+export type Live = Extract<Awaited<ReturnType<typeof liveAssignment>>, { status:'assigned' }>
 const empty:Fields & { revision:number } = { revision:0, tagline:'', introduction:'', preset:'sage' }
 const bindingOf = (live:Live) => ({ applicant_id:live.row.applicant_id, store_id:live.row.store_id, owner_id:live.row.owner_id })
 const drafts = (db:any) => db('merchant_presentation_draft')
 
-async function readDraft(db:any, live:Live) {
+// Exported for C2-PUB (docs/handoffs/C2-PUBLICATION.md), with guardedRead and sameBinding below.
+export async function readDraft(db:any, live:Live) {
   const row = await drafts(db).where(bindingOf(live)).whereNull('deleted_at').first('revision', 'tagline', 'introduction', 'preset')
   if (!row) return { ...empty }
   if (!Number.isSafeInteger(row.revision) || row.revision < 1 || !presets.includes(row.preset)) unavailable('stored draft')
@@ -102,12 +103,12 @@ const draftView = (live:Live, draft:Fields & { revision:number }):Draft => ({
   tagline:draft.tagline, introduction:draft.introduction, preset:draft.preset,
 })
 
-const sameBinding = (before:Live, after:Live) => after.row.applicant_id === before.row.applicant_id &&
+export const sameBinding = (before:Live, after:Live) => after.row.applicant_id === before.row.applicant_id &&
   after.row.store_id === before.row.store_id && after.row.owner_id === before.row.owner_id &&
   after.row.name === before.row.name && after.row.revision === before.row.revision
 
 // Resolve live access before and after the scoped read. Revocation wins; any other change is a fresh-read 503.
-async function guardedRead<T>(container:MedusaContainer, applicantId:string, read:(live:Live) => Promise<T>,
+export async function guardedRead<T>(container:MedusaContainer, applicantId:string, read:(live:Live) => Promise<T>,
   finish:(live:Live, value:T) => Promise<void>):Promise<Status | { live:Live; value:T }> {
   const before = await liveAssignment(container, applicantId)
   if (before.status !== 'assigned') return { version:1, status:before.status }
