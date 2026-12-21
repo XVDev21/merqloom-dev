@@ -457,7 +457,9 @@ if (role === 'proxy') {
         assert.equal(save.status, 200)
         const { html } = await page(sa.cookie)
         assert.ok(has(html, 'C2-I Hearth') && has(html, 'Next step: Products') && has(html, 'Ask your operator'))
-        assert.equal(html.split(firstProductRequest).length, 2, 'the first-product request once')
+        // Visible markup only: Next repeats rendered text in its inline RSC payload scripts.
+        const visible = html.replace(/<script\b[\s\S]*?<\/script>/g, '')
+        assert.equal(visible.split(firstProductRequest).length, 2, 'the first-product request once')
         assert.deepEqual(adminLinks(html), [], 'no Admin origin, /app or /admin destination, even with the origin configured')
         assert.ok(has(html, 'Edit shop name'))
       })
