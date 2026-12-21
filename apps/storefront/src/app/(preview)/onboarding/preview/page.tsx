@@ -3,6 +3,9 @@ import { readPresentation } from '../../../(merchant)/session'
 import PreviewCatalog from './preview-catalog'
 import styles from '../../preview-shell.module.css'
 
+// Proof flags are runtime-only. Never prerender a disabled result before reading the applicant session.
+export const dynamic = 'force-dynamic'
+
 export default async function Preview() {
   const view = await readPresentation(true).catch(()=>null)
   if (view?.status === 'signed-out') redirect('/sign-in')
