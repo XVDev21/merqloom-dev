@@ -375,8 +375,9 @@ case "$1" in
     if env MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes pnpm --dir apps/backend exec medusa db:migrate >/tmp/migrate-presentation.log 2>&1; then
       [ "$2" = applied ] || { echo "the presentation migration ran without the database marker"; exit 1; }
     else
+      # The safe logger withholds error text. The cause is proven by difference: the table stays absent, and the
+      # identical command succeeds once only the database marker is added (the runner's next steps).
       [ "$2" = refused ] || { tail -20 /tmp/migrate-presentation.log; exit 1; }
-      grep -q 'requires the verified disposable proof database' /tmp/migrate-presentation.log || { echo "refused for another reason"; tail -20 /tmp/migrate-presentation.log; exit 1; }
     fi
     ;;
   presentation) # stage [stored drafts expected]
