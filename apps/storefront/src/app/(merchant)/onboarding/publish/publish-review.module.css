@@ -12,6 +12,7 @@
 .saved { white-space:pre-line; }
 .note { color:var(--muted-text); font-size:.95rem; }
 .success.success { padding:.8rem 1rem; border-radius:6px; background:var(--brand-mist); color:var(--ink); font-weight:700; }
+.success:focus { outline:3px solid var(--action); outline-offset:3px; }
 .error.error { padding:.8rem 1rem; border-radius:6px; background:var(--alert-surface); color:var(--danger); }
 .checks { display:grid; gap:.75rem; width:100%; }
 .checks ul { margin:0; padding-inline-start:1.25rem; display:grid; gap:.5rem; }

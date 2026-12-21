@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import ProductGuide from '../product-guide'
+import PublicationStatus from './publication-status'
 import styles from './publish-review.module.css'
 
 // C2-PUB-U. Server-rendered, no client code: every action is a form posting to a server action supplied by the page.
@@ -56,7 +57,7 @@ export function NoticeBanner({ notice, live, retry, scope }: { notice?: Notice; 
   const verb = scope === 'publish' ? 'publish' : 'restore'
   if (notice === 'published' || notice === 'restored') {
     if (!live || (notice === 'published') !== (live.source === 'publish')) return null
-    return <p role="status" className={styles.success} tabIndex={-1} autoFocus>Version {live.number} is live.{live.restoredFrom ? ` It restores version ${live.restoredFrom}.` : ''}</p>
+    return <PublicationStatus version={live.number} className={styles.success}>Version {live.number} is live.{live.restoredFrom ? ` It restores version ${live.restoredFrom}.` : ''}</PublicationStatus>
   }
   const message: Record<string, string> = {
     service: retry

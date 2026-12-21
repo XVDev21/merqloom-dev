@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { blockerText, CheckPrevious, Expired, Fields, HiddenRequest, manila, NoticeBanner, sameAsLive, type Notice, type Overview, type PublishAction, type PublishRequest, type RestoreRequest, type Snapshot } from './publish-review'
+import { blockerText, CheckPrevious, syntheticPolicy, Expired, Fields, HiddenRequest, manila, NoticeBanner, sameAsLive, type Notice, type Overview, type PublishAction, type PublishRequest, type RestoreRequest, type Snapshot } from './publish-review'
 import styles from './publish-review.module.css'
 
 // One selected version, read privately. Restore is offered only when the overview allows it and the text differs from live.
@@ -20,6 +20,7 @@ export default function VersionDetail({ view, snapshot, requestId, action, notic
     <Fields shown={snapshot} />
     {isLive ? <p className={styles.note}>This is the live version.</p> : matches && <p className={styles.note}>This presentation matches the live version.</p>}
     {policy && <p className={styles.error}>{blockerText.POLICY_UNVERIFIED}</p>}
+    {!policy && <p className={styles.note}>{syntheticPolicy}</p>}
     {restoreRetry ? <CheckPrevious retry={restoreRetry} action={action} />
       : offer && <form action={action} className={styles.form}>
         <HiddenRequest request={{ action: 'restore', requestId, number: snapshot.number, liveRevision: view.liveRevision }} />

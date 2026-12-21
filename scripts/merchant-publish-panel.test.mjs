@@ -27,7 +27,8 @@ function compile(dir, file, stubs = {}) {
 const base = { 'react/jsx-runtime': load('react/jsx-runtime'), 'next/link': { __esModule: true, default: ({ prefetch: _, ...props }) => h('a', props) } }
 const esm = module => ({ __esModule: true, ...module })
 const guide = esm(compile(merchant, 'product-guide.tsx', { 'react/jsx-runtime': base['react/jsx-runtime'] }))
-const review = () => compile(publish, 'publish-review.tsx', { ...base, '../product-guide': guide })
+const review = () => compile(publish, 'publish-review.tsx', { ...base, '../product-guide': guide, './publication-status': status() })
+const status = () => esm(compile(publish, 'publication-status.tsx', { ...base, react: React }))
 const shared = () => ({ ...base, './publish-review': esm(review()) })
 const list = () => compile(publish, 'version-list.tsx', shared()).default
 const detail = () => compile(publish, 'version-detail.tsx', shared()).default
@@ -78,6 +79,12 @@ test('a verified policy is labelled synthetic; an unverified one is not', () => 
   const sentence = 'Synthetic policy approval for testing only.'
   for (const view of [fx.ready, fx.published, fx.edited, fx.stockLapsed]) assert.match(text(pr(view)), new RegExp(sentence.replaceAll('.', '\\.')))
   for (const view of [fx.blocked, fx.policyLapsed]) assert.doesNotMatch(text(pr(view)), /Synthetic policy/)
+  // Other blockers do not hide it while policy is approved, and the restore review follows the same rule.
+  assert.match(text(pr({ ...fx.ready, canPublish: false, blockers: ['STOCK_NONE'] })), /Synthetic policy approval for testing only\./)
+  assert.match(text(dt(fx.stockLapsed, fx.detail.snapshot)), /Synthetic policy approval for testing only\./)
+  assert.match(text(dt(fx.second, fx.detail.snapshot)), /Synthetic policy approval for testing only\./)
+  for (const view of [fx.blocked, fx.policyLapsed]) assert.doesNotMatch(text(dt(view, fx.detail.snapshot)), /Synthetic policy/)
+  assert.doesNotMatch(renderToStaticMarkup(h(intro(), { presentation: fx.public })), /Synthetic/)
   assert.equal(review().syntheticPolicy, sentence)
 })
 
@@ -108,7 +115,7 @@ test('manila time is absolute and named', () => {
 
 test('notices: success needs the fresh read, failures are alerts, and expired renders nothing private', () => {
   const ok = pr(fx.published, { notice: 'published' })
-  assert.match(ok, /role="status"/); assert.match(text(ok), /Version 1 is live\./)
+  assert.match(ok, /role="status"/); assert.match(ok, /tabindex="-1"/i); assert.match(text(ok), /Version 1 is live\./)
   assert.doesNotMatch(pr(fx.ready, { notice: 'published' }), /is live\./)
   assert.match(text(pr(fx.restored, { notice: 'restored' })), /Version 3 is live\. It restores version 1\./)
   for (const n of ['service', 'conflict', 'reused', 'already-live', 'not-ready']) assert.match(pr(fx.ready, { notice: n }), /role="alert"/, n)
@@ -186,7 +193,13 @@ test('the public introduction renders the validated fields with an h2 and nothin
   assert.match(text(multi), /Northlight Studio/); assert.doesNotMatch(multi, /<p[^>]*><\/p>/)
 })
 
-test('source hygiene: no client code, storage, Admin destinations or timers in the new components', () => {
+test('the status banner is the only client component and it only focuses itself', () => {
+  const s = readFileSync(new URL('src/app/' + publish + '/publication-status.tsx', storefront), 'utf8')
+  assert.match(s, /^'use client'/); assert.match(s, /\.focus\(\)/)
+  assert.doesNotMatch(s, /localStorage|sessionStorage|document\.cookie|fetch\(|setTimeout|setInterval|\/admin/)
+})
+
+test('source hygiene: no client code, storage, Admin destinations or timers in the server components', () => {
   for (const [dir, file] of [[publish, 'publish-review.tsx'], [publish, 'version-list.tsx'], [publish, 'version-detail.tsx'], [storeDir, 'shop-introduction.tsx']]) {
     const s = readFileSync(new URL('src/app/' + dir + '/' + file, storefront), 'utf8')
     assert.doesNotMatch(s, /'use client'|localStorage|sessionStorage|document\.cookie|\/app\b|\/admin|setTimeout|setInterval|fetch\(/, file)
