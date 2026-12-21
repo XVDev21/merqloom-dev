@@ -605,15 +605,23 @@ async page => {
       expect(await liveNotice(page, /Version 14 is live\./, 'publish lost check') !== null, 'publish lost: the check did not return version 14')
       const numbers = await versionNumbers(page)
       expect(numbers[0] === 14 && numbers.length === 10, 'publish lost: versions ' + JSON.stringify(numbers))
-      // Restore, not committed, then checked.
+      // Restore, not committed (503 is not forwarded): history is unchanged as seen from a second tab, then the original request is
+      // retried from this page and applied exactly once.
+      const check = page.getByRole('button', { name: 'Check previous submission', exact: true })
       await open(page, versionsPath + '/5'); await mode('pubRestore503'); await confirm(page, 'Restore this version')
-      await page.getByRole('button', { name: 'Check previous submission', exact: true }).waitFor()
-      await mode('pass')
-      expect((await versionNumbers(page))[0] === 14, 'restore 503: a version appeared')
-      await open(page, versionsPath + '/5'); await mode('pubRestoreLost'); await confirm(page, 'Restore this version')
-      await page.getByRole('button', { name: 'Check previous submission', exact: true }).waitFor(); await mode('pass')
-      await page.getByRole('button', { name: 'Check previous submission', exact: true }).click()
-      expect(await liveNotice(page, /Version 15 is live\. It restores version 5\./, 'restore lost check') !== null, 'restore lost: the check did not return version 15')
+      await check.waitFor(); await mode('pass')
+      const second = await page.context().newPage(); watch(second)
+      expect(JSON.stringify(await versionNumbers(second)) === JSON.stringify([14, 13, 12, 11, 10, 9, 8, 7, 6, 5]), 'restore 503: history changed before the retry')
+      await second.close(); focus = page
+      await check.click()
+      expect(await liveNotice(page, /Version 15 is live\. It restores version 5\./, 'restore 503 check') !== null, 'restore 503: the retry did not apply the request once')
+      expect((await versionNumbers(page)).slice(0, 2).join() === '15,14', 'restore 503: versions ' + (await versionNumbers(page)).join())
+      // Restore whose answer is lost after commit, from a different source (version 5 now matches the live text): the retry returns the receipt.
+      await open(page, versionsPath + '/6'); await mode('pubRestoreLost'); await confirm(page, 'Restore this version')
+      await check.waitFor(); await mode('pass')
+      await check.click()
+      expect(await liveNotice(page, /Version 16 is live\. It restores version 6\./, 'restore lost check') !== null, 'restore lost: the retry did not return version 16')
+      expect((await versionNumbers(page)).slice(0, 2).join() === '16,15', 'restore lost: exactly one version was not created: ' + (await versionNumbers(page)).join())
       await noAdmin(page, 'failures'); networkCheck('failures')
     },
 
@@ -621,8 +629,13 @@ async page => {
       // Storefront profile publish-off, started with a live version present: every publication surface is an empty 404, data is kept.
       await ensureSignedIn()
       for (const path of [reviewPath, versionsPath, versionsPath + '/1']) await emptyNotFound(page, path, 'off')
-      await open(page, '/onboarding')
-      expect(!/Publish your shop|Previous versions|Live now|Version \d+ is live/.test(squash(await text(page))), 'off: the workspace links to publication')
+      for (const path of ['/onboarding', '/onboarding/preview']) {
+        await open(page, path)
+        const links = await page.evaluate(() => [...document.querySelectorAll('a[href], form[action]')].map(el => el.getAttribute('href') ?? el.getAttribute('action'))
+          .filter(raw => { try { const p = new URL(raw, location.href).pathname; return p === '/onboarding/publish' || p.startsWith('/onboarding/publish/') } catch { return false } }))
+        expect(links.length === 0, `off: ${path} has links or forms to publication: ${links.join(', ')}`)
+        expect(!/Publish your shop|Review publication|Previous versions|Live now|Version \d+ is live/.test(squash(await text(page))), `off: ${path} mentions publication`)
+      }
       await asBuyer(async buyer => introOnStore(buyer, null, 'off guest'))
       networkCheck('off')
     },
