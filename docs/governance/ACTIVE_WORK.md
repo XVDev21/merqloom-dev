@@ -1,4 +1,4 @@
-# Active work · 20 December 2026
+# Active work · 21 December 2026
 
 Snapshot only. Recheck remote state and the latest [handoff](HANDOFF_PROTOCOL.md) before acting.
 
@@ -30,15 +30,20 @@ No automatic product release. The C2 integration base is `b5ddec3c75232146ff8fc6
 | C1 combined verification | [Backend](../verification/C1-INTEGRATED-BACKEND.md) #82 and [browser](../verification/C1-INTEGRATED-BROWSER.md) #83 at common test base bf852c3 | Accepted for isolated readiness work only |
 | C2-S1 | Opus owns the private [SetupView v1](../handoffs/C2-SETUP.md) GET and HEAD route, Medusa reads and guarded runner | Merged #86 at 7b18daa, disposable only |
 | C2-U1 | Sonnet owns the isolated checklist, decoder and browser tests against [22 responses](../handoffs/C2-SETUP.json) | Merged #85 at b5ddec3 |
-| C2-I | Astra owns the authenticated onboarding page and session integration | In progress. Opus owns combined API verification and Sonnet owns browser verification. Both review Astra’s integration. |
+| C2-I | Accepted in the disposable environment at `3c4cb04` after #87–89 | Keep off outside isolated tests |
+| C2-P | [Private presentation v1](../handoffs/C2-PRESENTATION.md) | Astra leads the contract. Opus assesses data and authorization. Sonnet assesses the editor and preview. |
+
+## C2 private presentation preparation
+
+The common base is `3c4cb04fe4e27704f52e41b29015dec7efab5aae`. See `merqloom-handoffs/20261220T2240Z-C2-P.md` in the shared Git directory for reservations. Xyrel approved the disposable implementation. Use the #90 merge as the runtime base and the dated C2-P release for writer assignments.
 
 ## C2 integration
 
-Xyrel authorized the integration after #84, #86 and #85 passed all four checks each. The checkout reservations are in `merqloom-handoffs/20261220T1319Z-C2-I.md` under the Git common directory. Astra works on feat/c2-integrated-onboarding, Opus on test/c2-i-runtime and Sonnet on test/c2-i-browser. Combined disposable evidence and independent reviews are pending. Keep both proof settings off outside disposable verification.
+Xyrel authorized #87–89 after the combined disposable proof. See the [API record](../verification/C2-INTEGRATED-API.md) and [browser record](../verification/C2-INTEGRATED-BROWSER.md). The previous worktrees and the local 1319Z release are historical. Keep proof flags off outside disposable verification.
 
-## C2 readiness release history
+## C2 readiness release
 
-Xyrel approved the two implementation assignments on 20 December. The common base is `dab09fce85eda7da0021503918cf9e171ef070c2`. Opus continues in the original `~/merqloom-c2-setup-opus` worktree and Sonnet uses `~/merqloom-c2-setup-sonnet`. Exact path reservations are in the shared clone’s Git common directory under `merqloom-handoffs/20261220T0815Z-C2-READY.md`. Preserve the shared checkout on accepted main. The engineers share one heavy build slot. Sonnet can develop the component against fixtures in parallel.
+Xyrel approved the two implementation assignments on 20 December. The common base is `dab09fce85eda7da0021503918cf9e171ef070c2`. Opus worked in the original `~/merqloom-c2-setup-opus` worktree and Sonnet used `~/merqloom-c2-setup-sonnet`. Exact path reservations are in the shared clone’s Git common directory under `merqloom-handoffs/20261220T0815Z-C2-READY.md`. Preserve the shared checkout on accepted main. The engineers share one heavy build slot. Sonnet can develop the component against fixtures in parallel.
 
 Use only isolated commercial proof infrastructure. Keep the existing onboarding flow when the proof is off. Both engineers cross-review and Astra independently reviews their submitted revisions. Verify the integrated panel with the real private endpoint before acceptance. Roll back by withholding or reverting the scoped changes without modifying saved merchant data. Preview, publication, schema changes, pilot access and checkout remain outside this release.
 
@@ -46,7 +51,7 @@ Use only isolated commercial proof infrastructure. Keep the existing onboarding 
 
 On 20 December at 08:38 UTC, after Opus reached its usage limit, Astra verified the clean worktree, stopped jobs and released build lock. Sol acknowledged the transfer as sole writer on `feat/c2-setup-view`, preserving Opus’s local commit `0a009ded770a5524628d2cdd07d45583a12ecf46`. The corrected revocation race still needed verification at handoff. Sol added the runner and a native revocation test. The seven reserved paths and build lock rule are unchanged. See `merqloom-handoffs/20261220T0838Z-C2S1-SOL.md` in the shared Git directory. The temporary transfer ended at the handback below.
 
-At 10:53 UTC, after Sol reached the usage limit, Astra verified there was no active worker or build lock. Opus resumed sole ownership in the same worktree at `e6d3542` with Sol’s unstaged native revocation test preserved. The shared record is `merqloom-handoffs/20261220T1053Z-C2-RESUME.md`. Sol returns to reserve. The API requires fresh verification and independent review before acceptance. Astra remains lead and Sonnet retains the UI.
+At 10:53 UTC, after Sol reached the usage limit, Astra verified there was no active worker or build lock. Opus resumed sole ownership in the same worktree at `e6d3542` with Sol’s unstaged native revocation test preserved. The shared record is `merqloom-handoffs/20261220T1053Z-C2-RESUME.md`. Sol returns to reserve. Verification and independent review subsequently passed in #86. Astra remains lead and Sonnet retains the UI.
 
 ## Evidence
 
@@ -82,6 +87,6 @@ These stay closed until Xyrel decides on each:
 - O5 business, tax, privacy, delivery and returns content
 - any trading
 
-C2 publication and preview also need decisions on the policy content source, visibility controls and a presentation revision model. Draft creation counts toward setup progress only. These are listed in the C2-PRE checkpoints.
+Public presentation still needs decisions on policy content, visibility, version history and restore. Draft creation counts toward setup progress only. These are listed in the C2-PRE checkpoints.
 
 See the [task ledger](../roadmap/TASKS.md).

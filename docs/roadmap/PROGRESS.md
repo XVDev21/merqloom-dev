@@ -289,3 +289,18 @@ Astra merged the approved PRs after independent review and four successful hoste
 Opus recorded 26 transfer scenarios and 28 audit checks passing. Sonnet recorded 50 browser steps including setup steps and restart helpers. The PHP ownership and commercial USD journeys used separate disposable stacks. Neither exercise used live sign-in. The combined results support [isolated merchant readiness](../governance/ACTIVE_WORK.md#c2-readiness-release), with no commercial sign-off.
 
 Foundation and Compose passed on each of the six merge commits above, 12 post-merge jobs in total. The C2 implementation branches start at the final merge.
+
+## 21 December 2026 · Merchant workspace
+
+Xyrel approved both merge groups. Astra checked the reviewed revisions, four hosted checks per PR and the merge parents. The integration extends the existing applicant session. The public Store remains unchanged.
+
+| PR | Reviewed head | Merge | Scope |
+| --- | --- | --- | --- |
+| #84 | d69621c | 9f72695 | Readiness contract clarification |
+| #86 | 0ca93c0 | 7b18daa | [Private Medusa read model](../verification/C2-SETUP-API.md) |
+| #85 | b375ea1 | b5ddec3 | [Checklist and decoder](../verification/C2-SETUP-UI.md) |
+| #87 | 648574f | 713b080 | Authenticated onboarding |
+| #88 | df2c8f7 | de608bd | [Combined API proof](../verification/C2-INTEGRATED-API.md) |
+| #89 | b590a0c | 3c4cb04 | [Browser proof](../verification/C2-INTEGRATED-BROWSER.md) |
+
+Run 7 passed 24 unit checks, the combined API suite (guard, enabled 9/9, disabled 1/1 and revoked 1/1) and eight browser phases, including sign-out during a setup outage, name-edit conflicts, revocation and 320 px reflow. Long words can break at 200% text. Hosted checks do not run the combined proof. C2 remains open for private presentation and subsequent publication decisions.

@@ -1,0 +1,125 @@
+{
+  "waiting": {
+    "version": 1,
+    "status": "waiting"
+  },
+  "unavailable": {
+    "version": 1,
+    "status": "unavailable"
+  },
+  "nameRequired": {
+    "version": 1,
+    "status": "name-required"
+  },
+  "emptyDraft": {
+    "version": 1,
+    "status": "assigned",
+    "name": "Northlight Studio",
+    "nameRevision": 2,
+    "revision": 0,
+    "tagline": "",
+    "introduction": "",
+    "preset": "sage"
+  },
+  "save": {
+    "revision": 0,
+    "tagline": "Room to think",
+    "introduction": "Desk essentials.\nMade for everyday use.",
+    "preset": "sage"
+  },
+  "saved": {
+    "version": 1,
+    "status": "assigned",
+    "name": "Northlight Studio",
+    "nameRevision": 2,
+    "revision": 1,
+    "tagline": "Room to think",
+    "introduction": "Desk essentials.\nMade for everyday use.",
+    "preset": "sage"
+  },
+  "emptyPreview": {
+    "version": 1,
+    "status": "assigned",
+    "name": "Northlight Studio",
+    "nameRevision": 2,
+    "revision": 1,
+    "tagline": "Room to think",
+    "introduction": "Desk essentials.\nMade for everyday use.",
+    "preset": "sage",
+    "catalog": {
+      "eligibleProducts": 0,
+      "eligibleVariants": 0,
+      "shown": 0,
+      "firstStep": "product",
+      "reason": "PRODUCT_REQUIRED",
+      "products": []
+    }
+  },
+  "populatedPreview": {
+    "version": 1,
+    "status": "assigned",
+    "name": "Northlight Studio",
+    "nameRevision": 2,
+    "revision": 1,
+    "tagline": "Room to think",
+    "introduction": "Desk essentials.\nMade for everyday use.",
+    "preset": "sage",
+    "catalog": {
+      "eligibleProducts": 1,
+      "eligibleVariants": 2,
+      "shown": 1,
+      "firstStep": null,
+      "reason": null,
+      "products": [
+        {
+          "title": "Desk Tray",
+          "total": 2,
+          "shown": 2,
+          "variants": [
+            {
+              "title": "Natural",
+              "currency": "usd",
+              "amount": 12.34,
+              "available": true
+            },
+            {
+              "title": "Walnut",
+              "currency": "usd",
+              "amount": 18.5,
+              "available": true
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "invalid": {
+    "code": "INVALID_PRESENTATION",
+    "field": "tagline"
+  },
+  "expired": {
+    "code": "APPLICANT_UNAUTHORIZED"
+  },
+  "forbidden": {
+    "code": "ASSIGNMENT_UNAVAILABLE"
+  },
+  "conflict": {
+    "code": "STALE_PRESENTATION",
+    "current": {
+      "version": 1,
+      "status": "assigned",
+      "name": "Northlight Studio",
+      "nameRevision": 2,
+      "revision": 1,
+      "tagline": "Room to think",
+      "introduction": "Desk essentials.\nMade for everyday use.",
+      "preset": "sage"
+    }
+  },
+  "tooLarge": {
+    "code": "PRESENTATION_TOO_LARGE"
+  },
+  "failure": {
+    "code": "PREVIEW_UNAVAILABLE"
+  }
+}
