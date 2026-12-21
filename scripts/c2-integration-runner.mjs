@@ -13,38 +13,37 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const cwd = fileURLToPath(new URL('../', import.meta.url))
-const base = '38918b5baa0a662e4a6dbe88f497e8ec173c3242'
-// Each candidate may change only its reserved paths from the C2-PRESENTATION.md v1 writer table and the dated
-// C2-P release (20261221T0020Z-C2-P-RELEASE.md).
+const base = 'e0da0f2adfd80790fb55d4b1e241909996318291'
+// Each candidate may change only its reserved paths from the C2-PRODUCT.md v1 writer table (dated START
+// 20261221T0505Z-C2-PRODUCT-START.md): app is Astra's P1-I, browser is Sonnet's P1-U.
 const reserved = {
   app:[
-    'apps/storefront/src/proxy.ts',
-    'apps/storefront/src/app/(preview)/layout.tsx',
-    'apps/storefront/src/app/(preview)/onboarding/preview/page.tsx',
-    'apps/storefront/src/app/(preview)/preview-shell.module.css',
-    'apps/storefront/src/app/(merchant)/session.ts',
-    'apps/storefront/src/app/(merchant)/actions.ts',
     'apps/storefront/src/app/(merchant)/onboarding/page.tsx',
     'apps/storefront/src/app/(merchant)/onboarding/setup-panel.tsx',
-    'apps/storefront/src/app/(merchant)/onboarding/presentation/page.tsx',
-    'apps/storefront/src/app/(merchant)/onboarding/presentation/view.ts',
+    'apps/storefront/src/app/(preview)/onboarding/preview/page.tsx',
+    'scripts/merchant-setup-panel.test.mjs',
     'scripts/merchant-presentation-read.test.mjs',
-    'docs/handoffs/C2-PRESENTATION.md',
-    'docs/handoffs/C2-PRESENTATION.json',
+    'apps/storefront/src/app/(merchant)/onboarding/setup-panel.module.css',
   ],
   browser:[
-    'apps/storefront/src/app/(merchant)/onboarding/presentation/presentation-form.tsx',
-    'apps/storefront/src/app/(merchant)/onboarding/presentation/presentation-form.module.css',
+    'apps/storefront/src/app/(merchant)/onboarding/product-guide.tsx',
+    'apps/storefront/src/app/(merchant)/onboarding/product-guide.module.css',
     'apps/storefront/src/app/(preview)/onboarding/preview/preview-catalog.tsx',
-    'apps/storefront/src/app/(preview)/onboarding/preview/preview.module.css',
-    'apps/storefront/src/app/(preview)/onboarding/preview/preview-money.ts',
-    'scripts/merchant-presentation-panel.test.mjs',
+    'scripts/merchant-product-guide.test.mjs',
+    'scripts/merchant-product-browser.js',
+    'scripts/merchant-setup-browser.js',
+    'scripts/merchant-setup-integrated-browser.js',
     'scripts/merchant-presentation-browser.js',
-    'docs/verification/C2-PRESENTATION-BROWSER.md',
+    'scripts/merchant-presentation-panel.test.mjs',
+    'docs/verification/C2-PRODUCT-BROWSER.md',
   ],
 }
-const browserPrefix = 'docs/verification/c2-presentation-browser/'
 const browserSpec = 'scripts/merchant-presentation-browser.js'
+const productSpec = 'scripts/merchant-product-browser.js'
+// Agreed with Sonnet (P1-U): one session, signed in during the first phase; revocation is final, so it runs last.
+const productPhases = ['guide-product', 'guide-nojs', 'guide-matrix', 'guide-env-set', 'guide-env-unset', 'guide-draft', 'guide-price',
+  'guide-unmanaged', 'guide-backorder', 'guide-nostock', 'guide-location', 'guide-source', 'guide-region', 'guide-shipping', 'guide-preview',
+  'guide-unpublished', 'guide-failures', 'guide-setup-down', 'guide-setup-malformed', 'guide-operator-context', 'guide-expired', 'guide-revoked']
 // Agreed with Sonnet's browser spec (C2-P-U). Revocation is final for the single assignment, so expired and revoked
 // run last. Each phase's backend and storefront profile and preparation are in journey below.
 // The merged C2-I onboarding spec and its phases, rerun unchanged as a regression of the candidate app.
@@ -76,8 +75,7 @@ function candidate(kind, sha) {
   git('merge-base', '--is-ancestor', base, sha)
   const changes = git('diff', '--name-status', '--no-renames', base, sha).split('\n').filter(Boolean).map(line => line.split('\t'))
   for (const [status, path] of changes) {
-    const allowed = reserved[kind].includes(path) || (kind === 'browser' && path.startsWith(browserPrefix))
-    if (!allowed) throw new Error(`${kind} candidate ${sha.slice(0, 7)} changes ${path}, outside its reservation`)
+    if (!reserved[kind].includes(path)) throw new Error(`${kind} candidate ${sha.slice(0, 7)} changes ${path}, outside its reservation`)
     if (status === 'D') throw new Error(`${kind} candidate ${sha.slice(0, 7)} deletes ${path}`)
   }
   return { sha, files:changes.map(([, path]) => path).filter(path => !path.startsWith('docs/')) }
@@ -132,7 +130,7 @@ async function main() {
   process.once('SIGTERM', stop)
   const results = []
   try {
-    writeFileSync(join(lock, 'owner'), `${namespace} opus C2-P-S ${new Date().toISOString()}\n`)
+    writeFileSync(join(lock, 'owner'), `${namespace} opus C2-Products P1-S ${new Date().toISOString()}\n`)
     scratch = mkdtempSync(join(tmpdir(), 'merqloom-c2i-'))
     const archive = (ref, paths = []) => run('git', ['archive', ref, '--', ...paths], { encoding:'buffer', timeout:120_000 })
     const manifests = ['Dockerfile', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'apps/backend/package.json', 'apps/storefront/package.json']
@@ -218,6 +216,21 @@ async function main() {
     await step('presentation', 'closed', '1')
     results.push('Presentation API: absent by default, closed in four profiles, guarded migration, refusal, producer suite, data preserved when disabled')
 
+    // C2-Products P1-S on a fresh install with both proofs: the configured Admin origin is an adversarial input.
+    await step('reset')
+    await step('mark-presentation')
+    await step('migrate-presentation', 'applied')
+    await step('start-backend', 'both')
+    await step('start-proxy')
+    for (const [storefront, label] of [['both', 'configured'], ['both-admin-sentinel', 'sentinel'], ['both-admin-unset', 'unset']]) {
+      await step('start-storefront', storefront)
+      await step('product', 'surfaces', label)
+    }
+    await step('start-storefront', 'both')
+    await step('product', 'actions')
+    await step('product', 'api')
+    results.push('Products P1 boundary: documents, RSC, actions, headers and failures carry no Admin destination; origin-invariant output; actor and same-email isolation; operator transitions; published-only visibility; no writes; revocation')
+
     if (candidates.browser) {
       // C2-I regression first: the merged eight-phase onboarding spec from this harness, against the candidate app with
       // the presentation proof off, on its own fresh install and browser session.
@@ -228,7 +241,8 @@ async function main() {
       await step('prep', 'operator')
       docker(['run', '--detach', '--label', label, '--name', browser, '--network', 'container:' + worker, '--memory', '2g',
         '--entrypoint', 'sleep', namespace + ':browser', 'infinity'])
-      docker(['cp', '-', browser + ':/work'], { input:archive('HEAD', [legacySpec]) })
+      // Under P1 the browser specs are Sonnet's reserved files: always the browser candidate's revision.
+      docker(['cp', '-', browser + ':/work'], { input:archive(candidates.browser.sha, [legacySpec]) })
       await cli('open')
       const legacyPrepare = {
         onboard:() => step('prep', 'assign'),
@@ -304,6 +318,60 @@ async function main() {
         mkdirSync(captures)
         const copied = spawnSync('docker', ['cp', browser + ':/work/out/.', captures], { cwd, encoding:'utf8', timeout:120_000 })
         console.log(copied.status === 0 ? `Browser captures copied to ${captures}` : 'No browser captures to copy')
+      }
+    }
+    if (candidates.browser) {
+      docker(['rm', '--force', browser])
+      await step('reset')
+      await step('mark-presentation')
+      await step('migrate-presentation', 'applied')
+      await step('start-backend', 'both')
+      await step('start-proxy')
+      await step('start-storefront', 'both')
+      for (const name of ['operator', 'applicant', 'other', 'assign', 'name']) await step('prep', name)
+      docker(['run', '--detach', '--label', label, '--name', browser, '--network', 'container:' + worker, '--memory', '2g',
+        '--entrypoint', 'sleep', namespace + ':browser', 'infinity'])
+      docker(['cp', '-', browser + ':/work'], { input:archive(candidates.browser.sha, [productSpec]) })
+      docker(['exec', browser, 'mkdir', '-p', ...productPhases.map(phase => '/work/out/' + phase)])
+      await cli('open')
+      const prep = (...names) => names.reduce((done, name) => done.then(() => step('prep', name)), Promise.resolve())
+      // The phase interface agreed with Sonnet: each fixture starts from kit-clear, which restores region and location.
+      const prepare = {
+        'guide-product':() => prep('kit-clear'),
+        'guide-env-unset':() => step('start-storefront', 'both-admin-unset'),
+        'guide-draft':async () => { await step('start-storefront', 'both'); await prep('kit-p1-draft') },
+        'guide-price':() => prep('op-publish'),
+        'guide-unmanaged':() => prep('kit-p1-unmanaged'),
+        'guide-backorder':() => prep('kit-p1-backorder'),
+        'guide-nostock':() => prep('kit-p1-nostock'),
+        'guide-location':() => prep('kit-p1-nolocation'),
+        'guide-source':() => prep('kit-p1-source'),
+        'guide-region':() => prep('kit-p1-region'),
+        'guide-shipping':() => prep('kit-clear', 'kit-ready'),
+        'guide-unpublished':() => prep('op-unpublish'),
+        'guide-setup-down':() => prep('kit'),
+        'guide-setup-malformed':async () => { await prep('restore'); await step('proxy', 'version2') },
+        'guide-expired':() => prep('expire'),
+        'guide-revoked':() => prep('revoke'),
+      }
+      try {
+        for (const phase of productPhases) {
+          await step('proxy', 'pass')
+          await prepare[phase]?.()
+          await step('proxy-reset')
+          const path = phase === productPhases[0] ? '/sign-in' : '/onboarding'
+          console.log(`\n== P1 browser phase: ${phase}`)
+          await cli('goto', `http://127.0.0.1:8000${path}?phase=${phase}`)
+          const output = await cli('run-code', '--filename=' + productSpec).catch(error => error.output ?? '')
+          if (!output.includes('### Result') || output.includes('### Error')) throw new Error(`P1 browser phase ${phase} failed`)
+          results.push(`P1 browser phase ${phase} passed`)
+        }
+      } finally {
+        await cli('close').catch(() => {})
+        const captures = join(handoffs, `c2-product-captures-${id}`)
+        mkdirSync(captures)
+        const copied = spawnSync('docker', ['cp', browser + ':/work/out/.', captures], { cwd, encoding:'utf8', timeout:120_000 })
+        console.log(copied.status === 0 ? `P1 browser captures copied to ${captures}` : 'No P1 browser captures to copy')
       }
     }
     console.log('\n' + results.map(line => 'PASS ' + line).join('\n'))
@@ -390,7 +458,8 @@ case "$1" in
     [ -f apps/backend/.medusa/server/public/admin/index.html ] || { echo "Admin was not built"; exit 1; }
     [ -f apps/backend/.medusa/server/src/modules/merchant-presentation/presentation.js ] || { echo "Presentation module was not built"; exit 1; }
     node --test --test-reporter=spec scripts/merchant-presentation.test.mjs
-    for file in scripts/merchant-presentation-panel.test.mjs scripts/merchant-presentation-read.test.mjs; do [ ! -f $file ] || node --test $file; done
+    for file in scripts/merchant-presentation-panel.test.mjs scripts/merchant-presentation-read.test.mjs scripts/merchant-product-guide.test.mjs; do [ ! -f $file ] || node --test $file; done
+    node --test --test-reporter=spec scripts/merchant-product-boundary.test.mjs
     NODE_OPTIONS=--max-old-space-size=2048 pnpm --dir apps/storefront build
     ;;
   start-backend) # profile: setup (default) | both | presentation-only | none
@@ -438,6 +507,9 @@ case "$1" in
       on|setup-only) flag="-u MERQLOOM_C2_PRESENTATION_PROOF MERQLOOM_C2_SETUP_PROOF=yes" ;;
       off|both-off) flag="-u MERQLOOM_C2_SETUP_PROOF -u MERQLOOM_C2_PRESENTATION_PROOF" ;;
       both) flag="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes" ;;
+      # P1: a distinct sentinel Admin origin, and none at all; merchant output must not change.
+      both-admin-sentinel) flag="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_MERCHANT_ADMIN_ORIGIN=https://operator-console.c2.example.test" ;;
+      both-admin-unset) flag="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes -u MERQLOOM_MERCHANT_ADMIN_ORIGIN" ;;
       presentation-only) flag="-u MERQLOOM_C2_SETUP_PROOF MERQLOOM_C2_PRESENTATION_PROOF=yes" ;;
       account-usd)
         # Public retail parity: commercial disposable account mode with the scoped publishable key, no buyer issuer.
@@ -452,6 +524,10 @@ case "$1" in
     # shellcheck disable=SC2086
     launch storefront apps/storefront env $flag node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 8000
     ready http://127.0.0.1:8000/sign-in storefront
+    ;;
+  product) # stage [label]
+    label=; [ $# -lt 3 ] || label=$3
+    C2_P1_STAGE=$2 C2_P1_LABEL=$label node --test --test-reporter=spec scripts/merchant-product-boundary.test.mjs
     ;;
   suite)
     stage=; [ $# -lt 2 ] || stage=$2
@@ -471,7 +547,7 @@ case "$1" in
     sql postgres "drop database mq_c2_setup with (force)"
     sql postgres "create database mq_c2_setup"
     node -e 'const R = require("./apps/storefront/node_modules/ioredis"); const r = new R(process.env.REDIS_URL); r.flushall().then(() => r.disconnect())'
-    rm -f /tmp/c2-integration-state.json /tmp/c2-integration-kit
+    rm -f /tmp/c2-integration-state.json /tmp/c2-integration-kit /tmp/c2-p1-state.json /tmp/c2-p1-catalog.json /tmp/c2-p1-surfaces-*.json
     install
     ;;
   logs)
