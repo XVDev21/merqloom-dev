@@ -650,6 +650,8 @@ async page => {
     },
 
     async 'pub-revoke'() {
+      // The runner starts this phase in a new browser session (pub-expired deletes the old one), so sign in as the revoked merchant first.
+      await ensureSignedIn()
       for (const path of [reviewPath, versionsPath, versionsPath + '/1']) {
         await open(page, path)
         expect(await shown(page, 'Shop access is unavailable.'), `revoke: ${path} did not fail closed`)
