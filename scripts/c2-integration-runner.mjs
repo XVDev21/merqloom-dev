@@ -30,6 +30,8 @@ const reserved = {
     publish + '/publish-review.tsx', publish + '/version-list.tsx', publish + '/version-detail.tsx', publish + '/publish-review.module.css',
     'apps/storefront/src/app/store/shop-introduction.tsx', 'apps/storefront/src/app/store/shop-introduction.module.css',
     'scripts/merchant-publish-panel.test.mjs', 'scripts/merchant-publish-browser.js', 'docs/verification/C2-PUBLICATION-BROWSER.md',
+    // Run 2 addendum (Astra 09:46 UTC, Xyrel): the client success banner that takes focus after server-action navigation.
+    publish + '/publication-status.tsx',
   ],
 }
 const browserSpec = 'scripts/merchant-presentation-browser.js'
