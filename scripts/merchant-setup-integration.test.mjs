@@ -28,6 +28,7 @@ export const journey = { applicant:'merchant@c2.example.test', operator:'admin@c
   applicantPassword:'c2-synthetic-merchant-pass', other:'other@c2.example.test', otherPassword:'c2-synthetic-other-pass' }
 const presentationPath = '/merchant/applicant/presentation'
 const previewPath = '/merchant/applicant/preview'
+import { exposures, operatorCatalog } from './merchant-product-boundary.test.mjs'
 const presentationContract = JSON.parse(readFileSync(new URL('../docs/handoffs/C2-PRESENTATION.json', import.meta.url), 'utf8'))
 
 // The proof database and its database-level marker, never a session setting.
@@ -310,6 +311,35 @@ async function prep(step) {
       }
     } else if (step === 'kit-ready' || step === 'kit-big' || step === 'kit-mixed') {
       await seedCatalog(query, await operatorToken(), step)
+    } else if (step === 'kit-clear' || step.startsWith('kit-p1-') || step.startsWith('op-')) {
+      // C2-Products P1 browser fixtures: native Admin API writes with the operator's token; every kit starts clean.
+      const token = await operatorToken()
+      const admin = async (method, path, body) => {
+        const response = await call(backend, path, { token, method, body })
+        assert.ok(response.status >= 200 && response.status < 300, `${method} ${path} -> ${response.status} ${response.text.slice(0, 200)}`)
+        return response.json
+      }
+      const catalog = operatorCatalog({ query, admin })
+      const usd = [{ currency_code:'usd', amount:12 }]
+      const kits = {
+        'kit-clear':() => catalog.clear(),
+        'kit-p1-draft':() => catalog.product({ status:'draft', prices:[{ currency_code:'php', amount:500 }] }),
+        'kit-p1-published-nousd':() => catalog.product({ prices:[{ currency_code:'php', amount:500 }] }),
+        'kit-p1-unmanaged':() => catalog.product({ prices:usd, manage:false }),
+        'kit-p1-backorder':() => catalog.product({ prices:usd, backorder:true }),
+        'kit-p1-nostock':() => catalog.product({ prices:usd, stock:0 }),
+        'kit-p1-nolocation':async () => { await catalog.product({ prices:usd }); await catalog.unlinkLocations() },
+        'kit-p1-source':() => catalog.product({ prices:usd, source:'supplier' }),
+        'kit-p1-region':async () => { await catalog.product({ prices:usd }); await catalog.nullRegion() },
+        'kit-p1-ready':() => catalog.product({ prices:usd }),
+      }
+      if (step === 'op-publish') await catalog.status('draft', 'published')
+      else if (step === 'op-unpublish') await catalog.status('published', 'draft')
+      else if (step === 'op-region-restore') await catalog.restoreRegion()
+      else if (kits[step]) {
+        if (step !== 'kit-clear') await catalog.clear()
+        await kits[step]()
+      } else throw new Error('Unknown preparation step')
     } else if (step === 'expire') {
       const client = redis()
       try {
@@ -334,7 +364,9 @@ const privateNoStore = headers => {
   const value = headers.get('cache-control') ?? ''
   return /\bprivate\b/.test(value) && /\bno-store\b/.test(value)
 }
-const adminLinks = html => (html.match(/href="http:\/\/127\.0\.0\.1:19000[^"]*"/g) ?? [])
+// C2-Products P1: the contract's single Admin destination matcher (merchant-product-boundary.test.mjs).
+const adminLinks = html => exposures(html)
+const firstProductRequest = 'Please prepare my first product. Product name: __. Variant: __. Price in USD: __. Available quantity: __.'
 // The recovery controls: the workspace rail with Sign out, and the name editor link.
 const signOut = html => {
   const rail = html.match(/<aside[^>]*aria-label="Merchant workspace"[\s\S]*?<\/aside>/)?.[0] ?? ''
@@ -420,12 +452,15 @@ if (role === 'proxy') {
         assert.equal(edit.calls, 0, 'editing uses live activation alone')
       })
 
-      await t.test('enabled: after saving the name the next step is Products in the validated Admin origin', async () => {
+      await t.test('enabled: after saving the name the next step asks the operator for a first product, with no Admin destination', async () => {
         const save = await call(backend, '/merchant/applicant/activation', { token:a.token, body:{ name:'C2-I Hearth', revision:0 } })
         assert.equal(save.status, 200)
         const { html } = await page(sa.cookie)
-        assert.ok(has(html, 'C2-I Hearth') && has(html, 'Next step: Products'))
-        assert.deepEqual([...new Set(adminLinks(html))], ['href="http://127.0.0.1:19000/app/products"'])
+        assert.ok(has(html, 'C2-I Hearth') && has(html, 'Next step: Products') && has(html, 'Ask your operator'))
+        // Visible markup only: Next repeats rendered text in its inline RSC payload scripts.
+        const visible = html.replace(/<script\b[\s\S]*?<\/script>/g, '')
+        assert.equal(visible.split(firstProductRequest).length, 2, 'the first-product request once')
+        assert.deepEqual(adminLinks(html), [], 'no Admin origin, /app or /admin destination, even with the origin configured')
         assert.ok(has(html, 'Edit shop name'))
       })
 
@@ -557,7 +592,8 @@ if (role === 'proxy') {
         await proxy.mode('status503')
         await proxy.reset()
         const named = await page(saved.cookies.a)
-        assert.ok(has(named.html, 'C2-I Hearth') && has(named.html, 'Manage products'), 'the existing workspace')
+        assert.ok(has(named.html, 'C2-I Hearth') && has(named.html, 'Your operator'), 'the existing workspace with the operator explanation')
+        assert.ok(!has(named.html, 'Manage products') && adminLinks(named.html).length === 0, 'no Admin link with setup off')
         assert.ok(!checklist(named.html) && !has(named.html, 'Setup is temporarily unavailable.'))
         const edit = await page(saved.cookies.a, '/onboarding?edit=1')
         assert.ok(nameInput(edit.html) && !checklist(edit.html), 'the existing edit form')
