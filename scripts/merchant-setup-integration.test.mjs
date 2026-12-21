@@ -5,12 +5,15 @@
 //   C2_I_ROLE=prep    one named preparation step for the browser journey (C2_I_STEP)
 //   otherwise         the HTTP suite; C2_I_STAGE=on | off | revoke selects the stage, unset only runs the guard
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, request as httpRequest } from 'node:http'
 import { createRequire } from 'node:module'
 import test from 'node:test'
+
+const execFileAsync = promisify(execFile)
 
 export const ports = { storefront:8000, backend:19000, proxy:19100, control:19101 }
 const backend = `http://127.0.0.1:${ports.backend}`
@@ -20,7 +23,12 @@ const setupPath = '/merchant/applicant/setup'
 const applicantLogin = '/auth/merchant_applicant/merchant-emailpass'
 const statePath = '/tmp/c2-integration-state.json'
 // The browser journey's synthetic identities, agreed with Sonnet's scripts/merchant-setup-integrated-browser.js.
-export const journey = { applicant:'merchant@c2.example.test', operator:'admin@c2.example.test', operatorPassword:'c2-synthetic-admin-pass' }
+export const journey = { applicant:'merchant@c2.example.test', operator:'admin@c2.example.test', operatorPassword:'c2-synthetic-admin-pass',
+  // C2-P: the journey applicant is registered by the prep step; the second applicant never holds the single assignment.
+  applicantPassword:'c2-synthetic-merchant-pass', other:'other@c2.example.test', otherPassword:'c2-synthetic-other-pass' }
+const presentationPath = '/merchant/applicant/presentation'
+const previewPath = '/merchant/applicant/preview'
+const presentationContract = JSON.parse(readFileSync(new URL('../docs/handoffs/C2-PRESENTATION.json', import.meta.url), 'utf8'))
 
 // The proof database and its database-level marker, never a session setting.
 export function integrationTarget(env) {
@@ -78,41 +86,77 @@ const rewrites = {
   // Setup passes through; the activation read itself fails.
   activation503:null,
 }
+// C2-P: GET (and HEAD) rewrites of the presentation or preview read only, selected by a prefixed mode name.
+const presentationRewrites = {
+  503:() => ({ status:503, body:presentationContract.failure }),
+  Malformed:() => ({ status:200, raw:'{"version":1,"status":' }),
+  Version2:view => ({ status:200, body:{ ...view, version:2 } }),
+  ExtraKey:view => ({ status:200, body:{ ...view, storeName:'Leaked' } }),
+  Revision:view => ({ status:200, body:view?.status === 'assigned' ? { ...view, nameRevision:view.nameRevision + 1, revision:view.revision + 1 } : view }),
+  Unavailable:() => ({ status:200, body:presentationContract.unavailable }),
+  Waiting:() => ({ status:200, body:presentationContract.waiting }),
+}
+const routeModes = Object.fromEntries([['presentation', presentationPath], ['preview', previewPath]].flatMap(([prefix, path]) =>
+  Object.entries(presentationRewrites).map(([suffix, rewrite]) => [prefix + suffix, { path, rewrite }])))
+const nativeCounts = `select (select count(*)::int from product where deleted_at is null) products,
+  (select count(*)::int from product_variant where deleted_at is null) variants, (select count(*)::int from cart) carts,
+  (select count(*)::int from cart_line_item) "lineItems", (select count(*)::int from "order") orders,
+  (select count(*)::int from reservation_item) reservations, (select count(*)::int from inventory_level) "inventoryLevels",
+  (select coalesce(sum(stocked_quantity), 0)::int from inventory_level) "stockedTotal"`
 
 function serveProxy() {
   let mode = 'pass'
   let setupCalls = 0
   const seen = []
+  const zero = () => ({ setupGet:0, presentationGet:0, presentationPost:0, previewGet:0 })
+  let counts = zero()
   createServer((req, res) => {
-    const isSetup = new URL(req.url, backend).pathname === setupPath
-    const failActivation = mode === 'activation503' && new URL(req.url, backend).pathname === '/merchant/applicant/activation'
+    const pathname = new URL(req.url, backend).pathname
+    const isSetup = pathname === setupPath
+    const read = req.method === 'GET' || req.method === 'HEAD'
+    const failActivation = mode === 'activation503' && pathname === '/merchant/applicant/activation'
+    const routed = routeModes[mode]
+    const isRouted = !!routed && read && pathname === routed.path
     if (isSetup) setupCalls++
+    if (isSetup && read) counts.setupGet++
+    if (pathname === presentationPath) counts[read ? 'presentationGet' : 'presentationPost']++
+    if (pathname === previewPath && read) counts.previewGet++
     const upstream = httpRequest({ host:'127.0.0.1', port:ports.backend, path:req.url, method:req.method, headers:req.headers }, answer => {
       const chunks = []
       answer.on('data', chunk => chunks.push(chunk))
       answer.on('end', () => {
         const raw = Buffer.concat(chunks)
         if (isSetup) seen.push({ status:answer.statusCode, cacheControl:answer.headers['cache-control'] ?? null })
-        const rewrite = failActivation ? () => ({ status:503, raw:'' }) : isSetup && rewrites[mode]
+        const rewrite = failActivation ? () => ({ status:503, raw:'' }) : isRouted ? routed.rewrite : isSetup && rewrites[mode]
         if (!rewrite) { res.writeHead(answer.statusCode, answer.headers); return res.end(raw) }
         let view = null
         try { view = JSON.parse(raw.toString()) } catch {}
         const out = rewrite(view)
         const body = out.raw ?? JSON.stringify(out.body)
-        res.writeHead(out.status, { 'content-type':'application/json', 'cache-control':'private, no-store', 'content-length':Buffer.byteLength(body) })
-        res.end(body)
+        res.writeHead(out.status, { 'content-type':'application/json', 'cache-control':'private, no-store', 'content-length':Buffer.byteLength(body),
+          ...(isRouted && { 'x-robots-tag':'noindex, nofollow', 'referrer-policy':'no-referrer' }) })
+        res.end(req.method === 'HEAD' ? undefined : body)
       })
     })
     upstream.on('error', () => { res.writeHead(502); res.end() })
     req.pipe(upstream)
   }).listen(ports.proxy, '127.0.0.1')
-  createServer((req, res) => {
+  createServer(async (req, res) => {
     const url = new URL(req.url, control)
-    if (req.method === 'POST' && url.pathname === '/mode' && Object.hasOwn(rewrites, url.searchParams.get('name'))) mode = url.searchParams.get('name')
-    else if (req.method === 'POST' && url.pathname === '/reset') { setupCalls = 0; seen.length = 0 }
+    const name = url.searchParams.get('name')
+    if (req.method === 'GET' && url.pathname === '/natives') {
+      // Native record counts from the proof database, for before and after comparisons around a preview.
+      try {
+        const db = await database()
+        try { res.writeHead(200, { 'content-type':'application/json' }); return res.end(JSON.stringify((await db.query(nativeCounts)).rows[0])) }
+        finally { await db.end() }
+      } catch { res.writeHead(503); return res.end() }
+    }
+    if (req.method === 'POST' && url.pathname === '/mode' && (Object.hasOwn(rewrites, name) || Object.hasOwn(routeModes, name))) mode = name
+    else if (req.method === 'POST' && url.pathname === '/reset') { setupCalls = 0; seen.length = 0; counts = zero() }
     else if (!(req.method === 'GET' && url.pathname === '/state')) { res.writeHead(404); return res.end() }
     res.writeHead(200, { 'content-type':'application/json' })
-    res.end(JSON.stringify({ mode, setupCalls, seen:seen.slice(-20) }))
+    res.end(JSON.stringify({ mode, setupCalls, counts, seen:seen.slice(-20) }))
   }).listen(ports.control, '127.0.0.1')
 }
 
@@ -127,15 +171,11 @@ const proxy = {
 async function natives(db) {
   const query = async (text, values) => (await db.query(text, values)).rows
   const [store] = await query('select id from store where deleted_at is null order by created_at limit 1')
-  const operate = (action, applicantId, ownerId) => {
-    try {
-      execFileSync('pnpm', ['--dir', 'apps/backend', 'exec', 'medusa', 'exec', './src/scripts/merchant-activation.ts'], {
-        env:{ ...process.env, MERQLOOM_ACTIVATION_ACTION:action, MERQLOOM_ACTIVATION_APPLICANT_ID:applicantId,
-          MERQLOOM_ACTIVATION_STORE_ID:store.id, MERQLOOM_ACTIVATION_OWNER_ID:ownerId }, stdio:'ignore', timeout:180_000,
-      })
-      return true
-    } catch { return false }
-  }
+  // Asynchronous, so pooled keep-alive sockets the servers close meanwhile are noticed rather than reused.
+  const operate = (action, applicantId, ownerId) => execFileAsync('pnpm', ['--dir', 'apps/backend', 'exec', 'medusa', 'exec', './src/scripts/merchant-activation.ts'], {
+    env:{ ...process.env, MERQLOOM_ACTIVATION_ACTION:action, MERQLOOM_ACTIVATION_APPLICANT_ID:applicantId,
+      MERQLOOM_ACTIVATION_STORE_ID:store.id, MERQLOOM_ACTIVATION_OWNER_ID:ownerId }, timeout:180_000,
+  }).then(() => true, () => false)
   const ownerOf = async email => (await query('select id from "user" where email=$1 and deleted_at is null', [email]))[0]?.id
   return { query, store, operate, ownerOf }
 }
@@ -181,6 +221,47 @@ async function seedKit(query, token, suffix) {
       inventory_items:items.map(inventory_item_id => ({ inventory_item_id, required_quantity:1 })) }] })
   return items[1]
 }
+// C2-P eligible direct USD catalog fixtures on one channel-linked location: kit-ready is the populated contract example,
+// kit-big adds 23 one-variant products and a five-variant product (25 eligible), kit-mixed adds a partly eligible product.
+async function seedCatalog(query, token, step) {
+  const admin = async (path, body) => {
+    const response = await call(backend, path, { token, body })
+    assert.ok(response.status >= 200 && response.status < 300, `${path} -> ${response.status} ${response.text.slice(0, 200)}`)
+    return response.json
+  }
+  const [store] = await query('select default_sales_channel_id as channel from store where deleted_at is null order by created_at limit 1')
+  const [profile] = await query("select id from shipping_profile where type='default' and deleted_at is null")
+  let [location] = await query("select id from stock_location where name='C2-P location' and deleted_at is null")
+  if (!location) {
+    location = (await admin('/admin/stock-locations', { name:'C2-P location' })).stock_location
+    await admin(`/admin/stock-locations/${location.id}/sales-channels`, { add:[store.channel] })
+  }
+  const product = async (title, handle, variants) => {
+    const { product:created } = await admin('/admin/products', { title, handle, status:'published', metadata:{ source:'direct' },
+      shipping_profile_id:profile.id, sales_channels:[{ id:store.channel }], options:[{ title:'Finish', values:variants.map(variant => variant.title) }],
+      variants:variants.map(({ title, prices }) => ({ title, options:{ Finish:title }, manage_inventory:true, allow_backorder:false, prices })) })
+    const items = await query(`select v.title, l.inventory_item_id as item from product_variant v join product_variant_inventory_item l
+      on l.variant_id = v.id and l.deleted_at is null where v.product_id=$1 and v.deleted_at is null`, [created.id])
+    for (const { title, item } of items) {
+      if (variants.find(variant => variant.title === title).stocked) {
+        await admin(`/admin/inventory-items/${item}/location-levels`, { location_id:location.id, stocked_quantity:5 })
+      }
+    }
+  }
+  const usd = (amount, stocked = true) => ({ prices:[{ currency_code:'usd', amount }], stocked })
+  if (step === 'kit-ready') {
+    await product('Desk Tray', 'desk-tray', [{ title:'Natural', ...usd(12.34) }, { title:'Walnut', ...usd(18.5) }])
+  } else if (step === 'kit-big') {
+    // Preview order is by handle: rack-wide sorts inside the first 24, so the 25th (excluded) product is shelf-22.
+    await product('Wide Rack', 'rack-wide', ['A', 'B', 'C', 'D', 'E'].map(title => ({ title, ...usd(20) })))
+    for (let index = 0; index < 23; index++) {
+      await product('Shelf ' + String(index).padStart(2, '0'), 'shelf-' + String(index).padStart(2, '0'), [{ title:'One', ...usd(5) }])
+    }
+  } else {
+    await product('Mixed Organizer', 'mixed-organizer', [{ title:'Priced', ...usd(4) },
+      { title:'Peso', prices:[{ currency_code:'php', amount:100 }], stocked:true }, { title:'Unstocked', ...usd(3, false) }])
+  }
+}
 const breakKit = async (query, item) => {
   await query('update inventory_item set deleted_at=now() where id=$1', [item])
   assert.equal((await query('select count(*)::int as n from product_variant_inventory_item where inventory_item_id=$1 and deleted_at is null', [item]))[0].n, 1,
@@ -202,13 +283,33 @@ async function prep(step) {
     } else if (step === 'assign' || step === 'revoke') {
       const id = await applicantId()
       assert.ok(id, 'the journey applicant registered through /start')
-      assert.ok(operate(step, id, await ownerOf(journey.operator)), 'native operator ' + step)
+      assert.ok(await operate(step, id, await ownerOf(journey.operator)), 'native operator ' + step)
     } else if (step === 'kit') {
       const item = await seedKit(query, await operatorToken(), 'journey')
       writeFileSync('/tmp/c2-integration-kit', item)
       await breakKit(query, item)
     } else if (step === 'restore') {
       await query('update inventory_item set deleted_at=null where id=$1', [readFileSync('/tmp/c2-integration-kit', 'utf8')])
+    } else if (step === 'applicant' || step === 'other') {
+      const [email, password] = step === 'applicant' ? [journey.applicant, journey.applicantPassword] : [journey.other, journey.otherPassword]
+      await registerApplicant(email, password)
+    } else if (step === 'name' || step === 'present') {
+      const login = await call(backend, applicantLogin, { body:{ email:journey.applicant, password:journey.applicantPassword } })
+      assert.equal(login.status, 200, 'journey applicant login')
+      const token = login.json.token
+      if (step === 'name') {
+        const current = await call(backend, '/merchant/applicant/activation', { token })
+        assert.equal(current.json.status, 'assigned', 'name requires the assignment')
+        const saved = await call(backend, '/merchant/applicant/activation', { token, body:{ name:presentationContract.emptyDraft.name, revision:current.json.revision } })
+        assert.equal(saved.status, 200, 'name saved')
+      } else {
+        const current = await call(backend, presentationPath, { token })
+        assert.equal(current.json.status, 'assigned', 'presentation requires the assignment and name')
+        const saved = await call(backend, presentationPath, { token, body:{ ...presentationContract.save, revision:current.json.revision } })
+        assert.equal(saved.status, 200, 'presentation saved')
+      }
+    } else if (step === 'kit-ready' || step === 'kit-big' || step === 'kit-mixed') {
+      await seedCatalog(query, await operatorToken(), step)
     } else if (step === 'expire') {
       const client = redis()
       try {
@@ -298,8 +399,8 @@ if (role === 'proxy') {
         assert.equal(out.calls + waiting.calls, 0, 'no setup read before assignment')
       })
 
-      assert.ok(operate('assign', a.id, owner), 'native operator assigns applicant A')
-      assert.equal(operate('assign', b.id, owner), false, 'B cannot claim the assigned Store')
+      assert.ok(await operate('assign', a.id, owner), 'native operator assigns applicant A')
+      assert.equal(await operate('assign', b.id, owner), false, 'B cannot claim the assigned Store')
 
       await t.test('enabled: the unnamed assigned shop shows the checklist before the name form', async () => {
         await proxy.reset()
@@ -472,7 +573,7 @@ if (role === 'proxy') {
       await proxy.mode('pass')
       await t.test('native revocation: unavailable, without stale name, counts or Admin links', async () => {
         assert.ok(has((await page(saved.cookies.a)).html, 'Shop checks'), 'checklist before revocation')
-        assert.ok(operate('revoke', saved.a.id, saved.owner), 'native operator revokes')
+        assert.ok(await operate('revoke', saved.a.id, saved.owner), 'native operator revokes')
         const out = await calls(() => page(saved.cookies.a))
         assert.ok(has(out.result.html, 'Shop access is unavailable.'))
         assert.ok(!has(out.result.html, 'C2-I Hearth') && !checklist(out.result.html) && adminLinks(out.result.html).length === 0)
@@ -480,7 +581,7 @@ if (role === 'proxy') {
         const edit = await calls(() => page(saved.cookies.a, '/onboarding?edit=1'))
         assert.ok(has(edit.result.html, 'Shop access is unavailable.'), 'editing honors revocation')
         assert.ok(!nameInput(edit.result.html) && !has(edit.result.html, 'C2-I Hearth') && edit.calls === 0, 'no edit form or setup read after revocation')
-        assert.ok(operate('revoke', saved.a.id, saved.owner), 'a repeat stays revoked')
+        assert.ok(await operate('revoke', saved.a.id, saved.owner), 'a repeat stays revoked')
         assert.ok(has((await page(saved.cookies.a)).html, 'Shop access is unavailable.'))
       })
     }
