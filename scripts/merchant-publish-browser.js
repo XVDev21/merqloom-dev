@@ -8,8 +8,9 @@
 // Storefront profile publish-retail (both-retail plus MERQLOOM_C2_PUBLICATION_PROOF=yes); publish-off for pub-off.
 // Phases (runner prep in brackets, each starts from kit-pub-ready): pub-gate [kit-pub-policy-off], pub-ready [kit-pub-policy-on],
 // pub-selection [kit-pub-policy-on], pub-availability [kit-pub-walnut-zero, kit-pub-walnut-price], pub-restore, pub-restore-blocked
-// [kit-pub-policy-off], pub-history [kit-pub-history12], pub-replay [kit-pub-ready, policy-on], pub-stale [same], pub-nojs [same],
-// pub-matrix [kit-pub-history12], pub-expired [expire], pub-revoke [kit-pub-revoke]. Revocation is final, so expired and revoked run
+// [kit-pub-policy-off], pub-history [kit-pub-history12], pub-replay [fresh install, policy-on], pub-stale [same], pub-nojs [same],
+// pub-matrix [kit-pub-history12], pub-failures [state as pub-matrix, proxy modes set by the spec], pub-off [storefront publish-off, live
+// version present], pub-expired [expire], pub-revoke [kit-pub-revoke]. Revocation is final, so expired and revoked run
 // last. Exact copy and routes: docs/handoffs/C2-PUBLICATION.md. Preparation per phase: docs/verification/C2-PUBLICATION-BROWSER.md.
 async page => {
   const start = new URL(page.url())
@@ -371,6 +372,7 @@ async page => {
       await asBuyer(async buyer => {
         url = await walnut(buyer)
         expect(await buyer.getByRole('link', { name: 'Walnut', exact: true }).getAttribute('aria-current') === 'true', 'selection: Walnut is not marked selected')
+        expect(/USD\s?18\.50/.test(squash(await status(buyer).first().innerText())), 'selection: Walnut is not USD 18.50')
         await buyer.getByLabel('Quantity').fill('2')
         await buyer.getByRole('button', { name: /^Add .* to cart$/ }).click()
         await buyer.waitForURL('**/store/cart**')
@@ -402,6 +404,7 @@ async page => {
         await buyer.getByRole('link', { name: 'Walnut', exact: true }).click(); await buyer.waitForURL(/variant=/)
         const facts = squash(await status(buyer).first().innerText())
         expect(/Out of stock/.test(facts), 'availability: the PDP does not say Out of stock: ' + facts)
+        expect(/USD\s?21\.00/.test(facts), 'availability: the PDP does not show the new USD 21.00 price: ' + facts)
         expect(await buyer.getByRole('button', { name: /^Add .* to cart$/ }).count() === 0, 'availability: an add control is shown at zero stock')
         const line = await cartLine(buyer)
         expect(line?.quantity === '2', 'availability: the Walnut line is gone or changed: ' + JSON.stringify(line))
@@ -468,15 +471,15 @@ async page => {
       expect(JSON.stringify(numbers) === JSON.stringify([12, 11, 10, 9, 8, 7, 6, 5, 4, 3]), 'history: versions ' + JSON.stringify(numbers))
       const words = squash(await text(page))
       expect(/most recent 10 versions/.test(words) && (words.match(/Live now/g) ?? []).length === 1, 'history: limit sentence or live label wrong')
-      expect(!/Desk collection|Northlight/.test(words), 'history: the list shows version text')
+      expect(!/Version \d+ tagline|Introduction for version|Northlight/.test(words), 'history: the list shows version text')
       expect(await page.getByRole('link', { name: 'View version 7', exact: true }).count() === 1, 'history: no accessible "View version 7" link')
       await page.getByRole('link', { name: 'View version 7', exact: true }).click()
       expect(await shown(page, 'Version 7'), 'history: version 7 did not open')
-      expect(squash(await text(page)).includes('Desk collection 7'), 'history: the detail does not show its own text')
-      expect(!/Desk collection 8|Desk collection 6/.test(squash(await text(page))), 'history: the detail shows a neighbour')
+      expect(squash(await text(page)).includes('Version 7 tagline') && squash(await text(page)).includes('Introduction for version 7.'), 'history: the detail does not show its own text')
+      expect(!/Version (6|8) tagline|Introduction for version (6|8)\./.test(squash(await text(page))), 'history: the detail shows a neighbour')
       await noAdmin(page, 'history detail')
       await open(page, versionsPath + '/2')
-      expect(/cannot be restored|not found|unavailable/i.test(squash(await text(page))) && !/Desk collection/.test(await page.locator('body').innerText()), 'history: version 2 (outside the ten) is not refused cleanly')
+      expect(/cannot be restored|not found|unavailable/i.test(squash(await text(page))) && !/Version 2 tagline|Introduction for version 2\./.test(await page.locator('body').innerText()), 'history: version 2 (outside the ten) is not refused cleanly')
       networkCheck('history')
     },
 
@@ -548,6 +551,75 @@ async page => {
       await open(page, versionsPath)
       await focusWalk(page, 'Version 12')
       networkCheck('matrix')
+    },
+
+    async 'pub-failures'() {
+      // Run with live version 12 and policy on (after kit-pub-history12). Modes are set here through the proxy control and cleared after each case.
+      const mode = name => proxy('/mode?name=' + name, 'POST')
+      const guestStore = async (label, expectIntro) => asBuyer(async buyer => {
+        const started = Date.now()
+        await buyer.goto(base + '/store'); await buyer.locator('main h1').first().waitFor()
+        expect(Date.now() - started < 18000, `${label}: /store took ${Date.now() - started} ms`)
+        const body = await buyer.locator('body').innerText()
+        expect(expectIntro || !/Version \d+ tagline|Northlight/.test(body), `${label}: /store shows merchant text`)
+        expect(await buyer.locator('section[aria-labelledby="shop-introduction-heading"]').count() === (expectIntro ? 1 : 0), `${label}: introduction count`)
+        expect(!/temporarily unavailable|SERVICE_UNAVAILABLE/i.test(body), `${label}: /store shows an error banner`)
+      })
+      await ensureSignedIn()
+      for (const kind of ['503', 'Malformed', 'Lost', 'Slow']) { await mode('pubPublic' + kind); await guestStore('public ' + kind, false); await mode('pass') }
+      await guestStore('public clear', true)
+      for (const [target, path] of [['Overview', reviewPath], ['Overview', versionsPath], ['Detail', versionsPath + '/7']]) {
+        for (const kind of ['503', 'Malformed']) {
+          await mode('pub' + target + kind)
+          await visit(page, path); await page.locator('main h1').first().waitFor()
+          const words = squash(await text(page))
+          expect(/Publication is temporarily unavailable\./.test(words), `${target} ${kind} ${path}: no unavailable heading: ${words.slice(0, 120)}`)
+          expect(!/Introduction for version|Version \d+ tagline|Publish to buyers|Restore this version/.test(words), `${target} ${kind} ${path}: shows stale content or a control`)
+          await noRaw(page, `${target} ${kind} ${path}`)
+          await mode('pass')
+        }
+      }
+      const before = (await versionNumbers(page))[0]
+      expect(before === 12, 'failures: live version is ' + before)
+      // A write that does not commit: 503 is not forwarded. The same request is checked, then applied once.
+      await saveDraft('Failure tagline one', 'Failure introduction one.')
+      await open(page, reviewPath); await mode('pubPublish503'); await confirm(page, 'Publish to buyers')
+      await page.getByRole('button', { name: 'Check previous submission', exact: true }).waitFor()
+      expect(/couldn.t confirm the result/.test(await alerts(page).first().innerText()), 'publish 503: no service alert')
+      await mode('pass')
+      // Nothing was forwarded, so nothing committed; checking the same request then applies it exactly once.
+      await page.getByRole('button', { name: 'Check previous submission', exact: true }).click()
+      expect(await liveNotice(page, /Version 13 is live\./, 'publish 503 check') !== null, 'publish 503: the check did not apply the request once')
+      // A write that commits and loses its answer: the check returns the receipt, and exactly one version is created.
+      await saveDraft('Failure tagline two', 'Failure introduction two.')
+      await open(page, reviewPath); await mode('pubPublishLost'); await confirm(page, 'Publish to buyers')
+      await page.getByRole('button', { name: 'Check previous submission', exact: true }).waitFor()
+      expect(/may still take effect/.test(await text(page)), 'publish lost: no explanation')
+      await mode('pass')
+      await page.getByRole('button', { name: 'Check previous submission', exact: true }).click()
+      expect(await liveNotice(page, /Version 14 is live\./, 'publish lost check') !== null, 'publish lost: the check did not return version 14')
+      const numbers = await versionNumbers(page)
+      expect(numbers[0] === 14 && numbers.length === 10, 'publish lost: versions ' + JSON.stringify(numbers))
+      // Restore, not committed, then checked.
+      await open(page, versionsPath + '/5'); await mode('pubRestore503'); await confirm(page, 'Restore this version')
+      await page.getByRole('button', { name: 'Check previous submission', exact: true }).waitFor()
+      await mode('pass')
+      expect((await versionNumbers(page))[0] === 14, 'restore 503: a version appeared')
+      await open(page, versionsPath + '/5'); await mode('pubRestoreLost'); await confirm(page, 'Restore this version')
+      await page.getByRole('button', { name: 'Check previous submission', exact: true }).waitFor(); await mode('pass')
+      await page.getByRole('button', { name: 'Check previous submission', exact: true }).click()
+      expect(await liveNotice(page, /Version 15 is live\. It restores version 5\./, 'restore lost check') !== null, 'restore lost: the check did not return version 15')
+      await noAdmin(page, 'failures'); networkCheck('failures')
+    },
+
+    async 'pub-off'() {
+      // Storefront profile publish-off, started with a live version present: every publication surface is an empty 404, data is kept.
+      await ensureSignedIn()
+      for (const path of [reviewPath, versionsPath, versionsPath + '/1']) await emptyNotFound(page, path, 'off')
+      await open(page, '/onboarding')
+      expect(!/Publish your shop|Previous versions|Live now|Version \d+ is live/.test(squash(await text(page))), 'off: the workspace links to publication')
+      await asBuyer(async buyer => introOnStore(buyer, null, 'off guest'))
+      networkCheck('off')
     },
 
     async 'pub-expired'() {

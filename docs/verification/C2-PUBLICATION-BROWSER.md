@@ -1,6 +1,6 @@
 # C2-PUB-U · browser acceptance for publish, versions, restore and the public introduction
 
-Status: **written, not yet run.** The spec (`scripts/merchant-publish-browser.js`) and the component tests exist at the candidate heads below; it has not been executed in the disposable runtime because the runner phases, the publish profile and Astra's pages are not integrated yet. Nothing here is a pass until a runner run records one. Contract: [C2-PUBLICATION.md](../handoffs/C2-PUBLICATION.md), examples [C2-PUBLICATION.json](../handoffs/C2-PUBLICATION.json). Synthetic data only; captures stay private in the dated handoff directory unless a path is individually reserved.
+Status: **written, not yet run.** Fixture facts from the runner (Opus): Desk Tray `desk-tray` with Natural USD 12.34 and Walnut USD 18.50, five each; Walnut moves to USD 21; `kit-pub-stock-zero` also zeroes Natural; history12 texts are "Version N tagline" and "Introduction for version N.". The spec (`scripts/merchant-publish-browser.js`) and the component tests exist at the candidate heads below; it has not been executed in the disposable runtime because the runner phases, the publish profile and Astra's pages are not integrated yet. Nothing here is a pass until a runner run records one. Contract: [C2-PUBLICATION.md](../handoffs/C2-PUBLICATION.md), examples [C2-PUBLICATION.json](../handoffs/C2-PUBLICATION.json). Synthetic data only; captures stay private in the dated handoff directory unless a path is individually reserved.
 
 ## What runs and where
 The spec runs only under Opus's guarded runner (`scripts/c2-integration-runner.mjs`) with `playwright-cli run-code`, one persistent browser session, storefront profile `publish-retail` (account-USD retail plus `MERQLOOM_C2_PUBLICATION_PROOF=yes`). Browsers: **M** the merchant (the main page), **B** a fresh guest context whose cookies are kept in `/work/out/pub-buyer.json` between phases so its Walnut x2 cart survives, and the operator as runner prep only. A "### Result" is a pass; a "### Error" lists the findings.
@@ -19,6 +19,8 @@ The spec runs only under Opus's guarded runner (`scripts/c2-integration-runner.m
 | pub-stale | policy on | Two tabs: the second publish gives a conflict explanation, no retry control, versions `[2,1]` |
 | pub-nojs | policy on | Review, publish, list and detail with scripting off |
 | pub-matrix | 12 versions | Review, versions and detail at 320/390/768/1280/1440, light/dark/system, 200% text, reduced motion, overflow, contrast, keyboard focus walk |
+| pub-failures | state of pub-matrix (live 12, policy on) | Proxy modes set by the spec: the public read failing in each of 503, malformed, lost and slow keeps the neutral catalog with no banner and no merchant text; overview and detail 503 or malformed give "Publication is temporarily unavailable." with no stale text, control or raw code; a publish and a restore answered 503 (not committed) are applied exactly once by "Check previous submission"; a publish and a restore whose answer is lost after commit return the receipt, one version each (14 then 15) |
+| pub-off | storefront `publish-off`, a live version present | Every publication route is an empty 404 (GET, POST, HEAD), the workspace has no publication link, the guest sees no introduction, data is kept |
 | pub-expired, pub-revoke | expire, revoke (last) | Expiry shows no private data or controls; revoke fails closed on all three private routes and the guest loses the introduction |
 
 Every phase also runs the shared Admin matcher and the network check (nothing leaves the storefront, no Admin destination).
@@ -30,8 +32,7 @@ Every phase also runs the shared Admin matcher and the network check (nothing le
 - Version detail for a number outside the ten refuses without showing any version text; wording is matched loosely (`cannot be restored|not found|unavailable`).
 
 ## Not covered yet
-- Proxy failure modes (503, malformed, slow, lost response) for publish, history, detail, restore and the public read; Opus supplies the mode names. A lost response is covered here only by the browser Back resubmission in `pub-replay`.
-- `pub-env` (Admin origin set versus unset) and the publication-off phases (`publish-off`): waiting for the profile names.
+- Slow answers on the private routes and the slow publish (only the slow public read is covered); `pub-env` (Admin origin set versus unset), pending a decision whether it is wanted for publication.
 - Revoke-then-regrant is out: revocation is terminal (contract); Opus covers a reopened assignment in disposable SQL.
 - Concurrent first publish and the pre-first revoke are backend vectors (Opus).
 
