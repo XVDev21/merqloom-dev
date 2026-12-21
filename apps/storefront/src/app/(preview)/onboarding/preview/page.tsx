@@ -15,6 +15,7 @@ export default async function Preview() {
   return <>
     <div className={styles.notice}>
       <strong>Saved details</strong> · Unsaved edits are excluded. Nothing has been published from this preview. Buying is off in preview.
+      <p>Your shop introduction is private.{view.catalog.eligibleProducts > 0 && ' Products shown here are already published and may be visible to buyers.'}</p>
     </div>
     <PreviewCatalog view={{...view,catalog:view.catalog}} />
   </>

@@ -22,7 +22,8 @@
 .setup .action:hover { background: var(--brand-emerald); }
 .setup .action:active { background: var(--ink); }
 .setup .note { color: var(--muted-text); font-size: .9rem; }
-.next .note { color: var(--ink); }
+.next h3 { margin-block-start: 1.25rem; }
+.setup .next blockquote { background: var(--surface); border-inline-start: 3px solid var(--action); }
 .counts { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: 1rem 0; }
 .counts div { display: grid; }
 .counts dt { color: var(--muted-text); font-size: .875rem; }
