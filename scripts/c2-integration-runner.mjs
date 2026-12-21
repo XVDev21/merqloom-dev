@@ -36,6 +36,11 @@ const reserved = {
     'scripts/merchant-presentation-browser.js',
     'scripts/merchant-presentation-panel.test.mjs',
     'docs/verification/C2-PRODUCT-BROWSER.md',
+    // Individually reserved by Xyrel's decision (common handoff 20261221-P1-opus-acting-for-astra.md).
+    'docs/verification/c2-product-browser/product-1280-dark.png',
+    'docs/verification/c2-product-browser/product-200-320.png',
+    'docs/verification/c2-product-browser/product-320-dark.png',
+    'docs/verification/c2-product-browser/product-390.png',
   ],
 }
 const browserSpec = 'scripts/merchant-presentation-browser.js'
