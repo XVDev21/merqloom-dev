@@ -319,9 +319,23 @@ async page => {
     for (const path of envRoutes) { await open(page, path); out[path] = normalize(await page.content()) }
     return out
   }
-  const retailShows = async (title, handle = 'desk-tray') => {
+  // Retail product pages. A missing product is a confirmed 404 from the proxy's own page (proxy.ts missingPage): HTML, private no-store,
+  // the "Product not found" heading, its message and one recovery link, and nothing about the product. A 503, a redirect or a generic 200
+  // outage page is not absence and is reported as such. The published control is a real 200 for the same route.
+  const retailMissing = async (handle, title, label) => {
     const response = await page.request.get(base + '/store/' + handle, { maxRedirects: 0 })
-    return response.status() === 200 && (await response.text()).includes(title)
+    const html = await response.text()
+    expect(response.status() === 404, `${label}: /store/${handle} answered ${response.status()}, not a confirmed 404`)
+    expect(/text\/html/.test(response.headers()['content-type'] ?? ''), `${label}: /store/${handle} 404 is not an HTML page`)
+    expect(/private/.test(response.headers()['cache-control'] ?? '') && /no-store/.test(response.headers()['cache-control'] ?? ''), `${label}: /store/${handle} 404 is cacheable`)
+    expect(/<h1>Product not found<\/h1>/.test(html) && html.includes('That product is unavailable in the catalog.'), `${label}: /store/${handle} is not the Product not found page`)
+    expect(/<a href="\/store">Browse the catalog<\/a>/.test(html), `${label}: /store/${handle} has no readable recovery link to the catalog`)
+    expect(!html.includes(title) && !/USD\s?\d|Buying is off|Add to cart/i.test(html), `${label}: /store/${handle} 404 shows product details`)
+  }
+  const retailPublished = async (handle, title, label) => {
+    const response = await page.request.get(base + '/store/' + handle, { maxRedirects: 0 })
+    const html = await response.text()
+    expect(response.status() === 200 && html.includes(title) && !html.includes('Product not found'), `${label}: /store/${handle} answered ${response.status()} without ${title}`)
   }
   const failureStates = [['presentation', '/onboarding/presentation', 'Presentation is temporarily unavailable.'], ['preview', '/onboarding/preview', 'Preview is temporarily unavailable.']]
   watchContext(page.context())
@@ -423,7 +437,7 @@ async page => {
     async 'guide-draft'() {
       await reasonPhase('DRAFT_ONLY', ['USD price'])()
       // A draft counts toward setup but is absent from retail (and from the preview, checked above).
-      expect(!await retailShows('P1 Lamp', 'p1-lamp'), 'draft: the draft P1 Lamp is visible in retail')
+      await retailMissing('p1-lamp', 'P1 Lamp', 'draft')
       // Leave a second browser on the stale setup page for the Refresh journey in the next phase.
       const held = await fresh({ storageState: await page.context().storageState() })
       watchContext(held)
@@ -471,7 +485,7 @@ async page => {
       expect(main.split('Your shop introduction is private.').length === 2, 'preview: the privacy notice is not shown once')
       expect(main.includes('Desk Tray') && main.includes('USD 12.34') && main.includes('Buying is off in preview') && !main.includes('Nothing to preview yet'), 'preview: populated catalog missing')
       expect(!/^Please /m.test(await text(page)), 'preview: a request template on a populated preview')
-      expect(await retailShows('Desk Tray'), 'preview: the published product is not visible in retail')
+      await retailPublished('desk-tray', 'Desk Tray', 'preview')
       await noAdmin(page, 'populated preview')
       const held = await fresh({ storageState: await page.context().storageState() })
       watchContext(held)
@@ -493,7 +507,7 @@ async page => {
         await other.close()
       }
       await emptyPreview(page, 'DRAFT_ONLY', 'unpublished')
-      expect(!await retailShows('Desk Tray'), 'unpublished: the withdrawn product is still visible in retail')
+      await retailMissing('desk-tray', 'Desk Tray', 'unpublished')
       await open(page, '/onboarding')
       await guide(page, 'DRAFT_ONLY', 'unpublished')
       networkCheck('unpublished')

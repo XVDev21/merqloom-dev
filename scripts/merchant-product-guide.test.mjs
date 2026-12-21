@@ -89,3 +89,17 @@ test('the browser spec carries the contract request table and the preview explan
   assert.ok(explanations.length >= 11, 'explanations found in preview-catalog.tsx')
   for (const [, reason, sentence] of explanations) if (reason !== 'PRICE_REQUIRED' && reason !== 'STOCK_REQUIRED') assert.ok(spec.includes(`${reason}: '${sentence}'`), reason + ' explanation is in the browser spec')
 })
+
+test('the browser spec expects the real missing-product page, not mere absence', () => {
+  const spec = readFileSync(new URL('./merchant-product-browser.js', import.meta.url), 'utf8')
+  const unavailable = readFileSync(new URL('src/app/store/product-unavailable.ts', storefront), 'utf8')
+  for (const key of ['title', 'message', 'href', 'label']) {
+    const value = unavailable.match(new RegExp(`${key}: "([^"]+)"`))?.[1]
+    assert.ok(value && spec.includes(value), `product-unavailable ${key} "${value}" is asserted by the spec`)
+  }
+  const proxy = readFileSync(new URL('src/proxy.ts', storefront), 'utf8')
+  assert.match(proxy, /status: 404/)
+  assert.doesNotMatch(spec, /retailShows/, 'no boolean absence check remains')
+  assert.match(spec, /not a confirmed 404/)
+  assert.match(spec, /retailPublished\('desk-tray'/)
+})
