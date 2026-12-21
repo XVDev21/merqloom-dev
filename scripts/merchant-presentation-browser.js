@@ -372,7 +372,12 @@ async page => {
       expect(now.previewGet === 1 && now.presentationGet === 0, 'preview view made calls ' + JSON.stringify(now))
       expect(await shown(page, 'Nothing to preview yet'), 'empty: guidance missing')
       const main = await text(page)
-      expect(/Add a product/.test(main) && !/publish/i.test(main) && !/PRODUCT_REQUIRED/.test(main), 'empty: guidance wording')
+      // The contract notice says "Nothing has been published from this preview", so publishing is checked in the guidance block
+      // only, and as an instruction or control anywhere on the page.
+      const guidance = (await page.getByRole('heading', { name: 'Nothing to preview yet', exact: true }).locator('xpath=..').innerText())
+      expect(/Add a product/.test(guidance) && !/publish/i.test(guidance) && !/PRODUCT_REQUIRED/.test(guidance), 'empty: guidance wording ' + JSON.stringify(guidance.slice(0, 120)))
+      expect(main.includes('Nothing has been published from this preview'), 'empty: the contract notice changed')
+      expect(!/\bpublish (it|them|your|a|the|this)\b/i.test(main) && !await page.getByRole('button', { name: /publish/i }).count() && !await page.getByRole('link', { name: /publish/i }).count(), 'empty: a publish instruction or control')
       expect(!await page.locator('main li').count(), 'empty: products or demonstrations shown')
       expect(main.includes(shop) && main.includes(tagline), 'empty: saved details missing')
       await page.setViewportSize({ width: 390, height: 844 })
