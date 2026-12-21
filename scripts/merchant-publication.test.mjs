@@ -326,6 +326,7 @@ async function fixture(db) {
     (select count(*)::int from merchant_publication_pointer) pointers`))[0]
   return { query, store, applicant, operator, owner, admin, operate, policyValue, policy, catalog, delivery, queued, activationRow, snapshotTable, nativeCounts, publicationRows }
 }
+const serverVersion = async query => Number((await query("select current_setting('server_version_num') as v"))[0].v)
 async function waitFor(query, text, count) {
   for (let check = 0; ; check++) {
     const [{ waiting }] = await query(`select count(*)::int as waiting from pg_stat_activity
@@ -347,6 +348,7 @@ test('Publication v1 against the real backend', { skip:stage !== 'api', timeout:
       assert.ok(markers[0].settings.includes(marker), marker)
     }
     assert.deepEqual(await f.publicationRows(), { snapshots:0, pointers:0 }, 'needs a fresh install')
+    assert.ok(await serverVersion(query) >= 140000, 'epoch microseconds from extract() are exact only from PostgreSQL 14')
     console.log(synthetic)
 
     const send = async (path, options) => { const response = await call(path, options); privateHeaders(response); return response }
@@ -630,20 +632,41 @@ test('Publication v1 against the real backend', { skip:stage !== 'api', timeout:
       assert.ok(detail.bytes <= 16384)
     })
 
-    // Revocation after a committed publication. The opposite order, revoke queued before a first publish, is the fence
-    // stage; a revoke arriving while a publish holds the activation lock is not timed here (the CLI boots for longer
-    // than the writer's lock timeout) and rests on both taking the activation row for update.
-    await t.test('revocation after a publication: the live pointer is stamped and everything closes', async () => {
+    // A revoke arriving while a publish holds the activation lock: the publish is held at its snapshot insert (holding the
+    // activation row), the revoke's own activation statements queue behind it on a second connection, then both are
+    // released. The native CLI boots for longer than the writer's 5 s lock timeout, so it runs afterwards as the repeat
+    // revoke that the contract also requires to fence, and applies the fence through the application code. The opposite
+    // order, revoke queued before a first publish, is the fence stage.
+    await t.test('revocation queued behind an in-flight publish: the publish commits first, then the fence closes everything', async () => {
       let view = await overview(a.token)
       await draftSave({ tagline:'Before revoke', introduction:'', preset:'sage' }, view.draft.revision)
       view = await overview(a.token)
       const body = { action:'publish', requestId:randomUUID(), nameRevision:view.draft.nameRevision, draftRevision:view.draft.revision, liveRevision:view.liveRevision }
-      const committed = await write(a.token, body)
+      const { Client } = requireStorefront('pg')
+      const revoker = new Client({ connectionString:publicationTarget(process.env) })
+      await revoker.connect()
+      let revoking
+      let committed
+      try {
+        [committed] = await f.queued(f.snapshotTable, 'merchant_publication_snapshot', [() => write(a.token, body)], async () => {
+          revoking = (async () => {
+            await revoker.query('begin')
+            await revoker.query('select 1 from merchant_activation for update')
+            await revoker.query('update merchant_activation set revoked_at = now() where revoked_at is null')
+            await revoker.query('commit')
+          })()
+          await waitFor(query, 'merchant_activation', 1)
+        })
+        await revoking
+      } finally { await revoker.end() }
       assert.equal(committed.status, 200, committed.text)
-      assert.equal(await f.operate('revoke', a.id), true)
+      const [before] = await query('select live_number, withdrawn_at from merchant_publication_pointer')
+      assert.deepEqual([before.live_number, before.withdrawn_at], [committed.json.number, null], 'the publish committed before the revoke')
+      await expect(paths.overview, a.token, 200, contract.unavailable)
+      assert.equal(await f.operate('revoke', a.id), true, 'the repeat revoke is accepted')
       const [pointer] = await query('select live_number, revision, withdrawn_at from merchant_publication_pointer')
       assert.equal(pointer.live_number, committed.json.number)
-      assert.ok(pointer.withdrawn_at, 'the revoke fence stamped the live pointer')
+      assert.ok(pointer.withdrawn_at, 'the application fence stamped the live pointer on the repeat revoke')
       await expect(paths.overview, a.token, 200, contract.unavailable)
       await expect(paths.detail(1), a.token, 403, error('UNAVAILABLE'))
       const replay = await write(a.token, body)
@@ -664,6 +687,7 @@ test('revoke fence before a first publication, with the proof off, and after a s
     const f = await fixture(db)
     const { query } = f
     assert.deepEqual(await f.publicationRows(), { snapshots:0, pointers:0 }, 'needs a fresh install')
+    assert.ok(await serverVersion(query) >= 140000, 'epoch microseconds from extract() are exact only from PostgreSQL 14')
     console.log(synthetic)
     const a = await f.applicant('c2pub-fence')
     assert.equal(await f.operate('assign', a.id), true)

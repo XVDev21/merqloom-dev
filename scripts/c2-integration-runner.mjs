@@ -463,7 +463,8 @@ async function main() {
         // pub-failures selects its own proxy modes from the pub-matrix state (live 12, policy on).
         'pub-off':() => step('start-storefront', 'publish-off'),
         'pub-expired':async () => { await step('start-storefront', 'publish-retail'); await prep('expire') },
-        'pub-revoke':() => prep('kit-pub-revoke'),
+        // pub-expired removed the merchant session: a new browser session lets the spec sign in as the revoked merchant.
+        'pub-revoke':async () => { await cli('close').catch(() => {}); await cli('open'); signedOut = true; await prep('kit-pub-revoke') },
       }
       try {
         for (const phase of publicationPhases) {

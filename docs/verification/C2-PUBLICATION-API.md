@@ -30,7 +30,9 @@ Opus, 21 December 2026. Contract [C2-PUBLICATION.md](../handoffs/C2-PUBLICATION.
 
 ## Known limitations
 
-- A revoke arriving while a publish holds the activation lock is not timed in the suite: the native CLI boots for longer than the writer's 5 s lock timeout. The ordering rests on both taking the activation row `FOR UPDATE`. The suite covers revoke after a committed publish (api stage) and revoke queued before a first publish (fence stage).
+- A revoke arriving while a publish holds the activation lock is timed with the revoke's activation statements on a second connection, because the native CLI boots for longer than the writer's 5 s lock timeout. The CLI then runs as the repeat revoke, and the application fence stamps the live pointer. The fence stage times the opposite order through the CLI: revoke queued before a first publish.
+- Epoch microseconds from `extract(epoch from assigned_at)` are exact only from PostgreSQL 14 (numeric result). The proof uses PostgreSQL 16, and the api and fence stages assert at least 14.
+- The public read resolves the store through the single activation slot (v1 has exactly one assignment per deployment). A design with several assignments would need an explicit store-to-assignment selection.
 - A residual window remains between the final pre-commit recheck and the commit, as recorded in the contract.
 - The policy fixture is synthetic and proof-only. There is no production attestation mechanism.
 
