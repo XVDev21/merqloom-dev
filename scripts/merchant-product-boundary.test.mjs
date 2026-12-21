@@ -4,6 +4,8 @@
 //   C2_P1_STAGE=surfaces        every merchant document and RSC payload, with C2_P1_LABEL naming the storefront's Admin
 //                               origin profile (configured | sentinel | unset); the last label compares normalized output
 //   C2_P1_STAGE=actions         scriptless server-action responses, redirects, cookies and every proxied failure state
+//   C2_P1_STAGE=retail          a published product page is identical for a buyer and a signed-in merchant; a draft is the
+//                               confirmed miss (P1-H H-2)
 //   C2_P1_STAGE=api             actor isolation, same-email separation, native operator transitions, published-only
 //                               visibility, no-write fingerprints and revocation
 // The operator catalog fixtures are exported for the runner's browser preparation in merchant-setup-integration.test.mjs.
@@ -74,11 +76,28 @@ export function operatorCatalog({ query, admin, stateFile = '/tmp/c2-p1-catalog.
   const products = async (channel, status) => (await query(`select distinct p.id from product p join product_sales_channel l on l.product_id = p.id
     and l.deleted_at is null where l.sales_channel_id = $1 and p.deleted_at is null and ($2::text is null or p.status = $2) order by p.id`,
   [channel, status ?? null])).map(row => row.id)
+  // A PH country service zone on the fixture location, created once (native fulfillment provider, set and zone).
+  const zone = async at => {
+    const [found] = await query(`select z.id from service_zone z join location_fulfillment_set l on l.fulfillment_set_id = z.fulfillment_set_id
+      and l.deleted_at is null where l.stock_location_id = $1 and z.name = 'C2-P1 Philippines' and z.deleted_at is null`, [at])
+    if (found) return found.id
+    await admin('POST', `/admin/stock-locations/${at}/fulfillment-providers`, { add:['manual_manual'] })
+    const { stock_location:withSet } = await admin('POST', `/admin/stock-locations/${at}/fulfillment-sets?fields=id,*fulfillment_sets`,
+      { name:'C2-P1 delivery', type:'shipping' })
+    const set = withSet.fulfillment_sets[0].id
+    const { fulfillment_set } = await admin('POST', `/admin/fulfillment-sets/${set}/service-zones?fields=id,*service_zones`,
+      { name:'C2-P1 Philippines', geo_zones:[{ type:'country', country_code:'ph' }] })
+    return fulfillment_set.service_zones.find(item => item.name === 'C2-P1 Philippines').id
+  }
+  const options = async () => (await query(`select o.id from shipping_option o join service_zone z on z.id = o.service_zone_id
+    where z.name = 'C2-P1 Philippines' and o.deleted_at is null and z.deleted_at is null`)).map(row => row.id)
   return {
-    // Removes every catalog product and restores the region and location links any earlier fixture changed.
+    // Removes every catalog product and fixture delivery option, and restores the region and location links any
+    // earlier fixture changed.
     async clear() {
       const { id, channel } = await store()
       for (const product of await products(channel)) await admin('DELETE', `/admin/products/${product}`)
+      for (const option of await options()) await admin('DELETE', `/admin/shipping-options/${option}`)
       const state = load()
       if (state.region) await admin('POST', `/admin/stores/${id}`, { default_region_id:state.region })
       for (const unlinked of state.unlinked ?? []) await admin('POST', `/admin/stock-locations/${unlinked}/sales-channels`, { add:[channel] })
@@ -114,6 +133,15 @@ export function operatorCatalog({ query, admin, stateFile = '/tmp/c2-p1-catalog.
       const ids = await linked(channel)
       for (const id of ids) await admin('POST', `/admin/stock-locations/${id}/sales-channels`, { remove:[channel] })
       save({ ...state, unlinked:[...new Set([...(state.unlinked ?? []), ...ids])] })
+    },
+    // A flat PH delivery option in the store context (enabled in store, not a return) with the given prices.
+    async shipping(prices) {
+      const { channel } = await store()
+      const at = await location(channel)
+      const [profile] = await query("select id from shipping_profile where type = 'default' and deleted_at is null")
+      await admin('POST', '/admin/shipping-options', { name:'C2-P1 delivery ' + randomBytes(4).toString('hex'), service_zone_id:await zone(at),
+        shipping_profile_id:profile.id, provider_id:'manual_manual', price_type:'flat', type:{ label:'Standard', description:'Fixture', code:'standard' },
+        prices, rules:[{ attribute:'enabled_in_store', value:'true', operator:'eq' }, { attribute:'is_return', value:'false', operator:'eq' }] })
     },
     async nullRegion() {
       const { id, region } = await store()
@@ -374,6 +402,51 @@ if (isMain && stage) {
       })
     }
 
+    if (stage === 'retail') {
+      // H-2: the run 6 finding was a published product page answering 200 without its title when read inside the
+      // signed-in merchant context. Read the same public page with and without each merchant credential, repeatedly,
+      // and record what was served and how long it took.
+      const catalog = operatorCatalog({ query, admin:adminWith(await operatorLogin(state)) })
+      const facts = response => {
+        const text = response.text.replace(/<script\b[\s\S]*?<\/script>/g, '').replace(/<style\b[\s\S]*?<\/style>/g, '')
+        const strip = value => (value ?? '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
+        return { status:response.status, ms:response.ms, type:response.headers.get('content-type'), cache:response.headers.get('cache-control'),
+          title:strip(text.match(/<title>([\s\S]*?)<\/title>/)?.[1]), h1:strip(text.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/)?.[1]),
+          body:strip(text.match(/<main\b[\s\S]*?<\/main>/)?.[0] ?? text).slice(0, 240) }
+      }
+      const read = async (path, cookie, accept) => {
+        const started = Date.now()
+        const response = await call(storefront, path, { cookie, headers:accept ? { accept } : {} })
+        return { ...response, ms:Date.now() - started }
+      }
+      const variants = [['buyer', undefined, undefined], ['buyer html', undefined, 'text/html'], ['merchant', sa.cookie, undefined],
+        ['merchant html', sa.cookie, 'text/html'], ['waiting merchant', sb.cookie, undefined]]
+      await catalog.clear()
+      await catalog.product()
+      const seen = []
+      await t.test('a published product page is the same with and without a merchant session', async () => {
+        for (let round = 0; round < 3; round++) {
+          for (const [label, cookie, accept] of variants) {
+            const got = facts(await read('/store/p1-lamp', cookie, accept))
+            seen.push({ round, label, ...got })
+            assert.ok(got.status === 200 && got.h1 === 'P1 Lamp' && !/temporarily unavailable/i.test(got.body),
+              `${label}, round ${round}: ${JSON.stringify(got)}`)
+          }
+        }
+      })
+      await catalog.status('published', 'draft')
+      await t.test('a draft product page is the confirmed miss with and without a merchant session', async () => {
+        for (const [label, cookie, accept] of variants) {
+          const got = facts(await read('/store/p1-lamp', cookie, accept))
+          seen.push({ round:'draft', label, ...got })
+          assert.ok(got.status === 404 && got.h1 === 'Product not found' && /private/.test(got.cache ?? '') && !got.body.includes('P1 Lamp'),
+            `draft ${label}: ${JSON.stringify(got)}`)
+        }
+      })
+      console.log('retail reads: ' + JSON.stringify(seen.map(({ round, label, status, ms, h1 }) => ({ round, label, status, ms, h1 }))))
+      await catalog.clear()
+    }
+
     if (stage === 'api') {
       const operatorToken = await operatorLogin(state)
       const admin = adminWith(operatorToken)
@@ -509,6 +582,13 @@ if (isMain && stage) {
         assert.equal(view.setup.counts.eligibleVariants, 1)
         assert.deepEqual(titles(view.preview), ['P1 Lamp'], 'the published eligible product shows in preview')
         assert.equal(view.store.products.length, 1, 'and in retail')
+        assert.deepEqual(view.first, ['shipping', 'SHIPPING_NONE_PH'], 'no delivery option for the Philippines')
+        await catalog.shipping([{ currency_code:'php', amount:250 }])
+        assert.deepEqual((await observe('delivery priced in PHP only')).first, ['shipping', 'SHIPPING_PRICE_NOT_USD'])
+        await catalog.shipping([{ currency_code:'usd', amount:5 }])
+        view = await observe('delivery priced in USD')
+        assert.equal(view.setup.steps.find(step => step.id === 'shipping').state, 'done', 'a qualifying USD delivery price completes the step')
+        assert.deepEqual(view.first, ['policy', 'POLICY_UNVERIFIED'])
         await catalog.nullRegion()
         assert.deepEqual((await observe('region')).first, ['region', 'REGION_NOT_PH_USD'])
         await catalog.restoreRegion()

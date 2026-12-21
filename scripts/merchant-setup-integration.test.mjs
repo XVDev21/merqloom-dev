@@ -332,6 +332,7 @@ async function prep(step) {
         'kit-p1-source':() => catalog.product({ prices:usd, source:'supplier' }),
         'kit-p1-region':async () => { await catalog.product({ prices:usd }); await catalog.nullRegion() },
         'kit-p1-ready':() => catalog.product({ prices:usd }),
+        'kit-p1-shipping-php':async () => { await catalog.product({ prices:usd }); await catalog.shipping([{ currency_code:'php', amount:250 }]) },
       }
       if (step === 'op-publish') await catalog.status('draft', 'published')
       else if (step === 'op-unpublish') await catalog.status('published', 'draft')
