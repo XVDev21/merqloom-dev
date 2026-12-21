@@ -24,3 +24,8 @@
 .toolbar :focus-visible, .notice :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
 .content { overflow-wrap: anywhere; }
 .notice { background: var(--ivory); }
+/* The shell's text uses the brand face, like the workspace. */
+.toolbar, .notice { font-family: var(--font-brand); }
+/* A notice heading is a page title in a short notice, not a display heading: the same serif as the workspace, at a size that fits one screen. */
+h1.notice, .notice h1 { margin: 0 0 .5rem; font: 500 clamp(1.6rem, 4vw, 2.25rem)/1.2 Georgia, serif; letter-spacing: -.02em; }
+h1.notice { margin: 0; }

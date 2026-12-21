@@ -524,6 +524,8 @@ async page => {
       // The preview sets its text in the brand face, like the workspace, and from 64rem the shop's words sit beside the catalog.
       const face = await page.locator('main section[aria-labelledby="preview-products"] p').first().evaluate(el => getComputedStyle(el).fontFamily)
       expect(/Manrope/.test(face), 'preview: text is not set in the brand face: ' + face)
+      const bar = await page.locator('header a').first().evaluate(el => getComputedStyle(el).fontFamily)
+      expect(/Manrope/.test(bar), 'preview: the toolbar is not set in the brand face: ' + bar)
       for (const width of [768, 1280, 1440]) {
         await page.setViewportSize({ width, height: 900 })
         const boxes = await page.evaluate(() => {
@@ -642,6 +644,12 @@ async page => {
         await open(page, path)
         expect(await shown(page, 'Shop access is unavailable.'), `revoked: ${path} did not fail closed`)
         await noGuidance(page, 'revoked ' + path)
+        if (path === '/onboarding/preview') {
+          // The access-lost heading is a page title, not a display heading: a readable size and a tight line height, in the notice's face.
+          const title = await page.locator('main h1').first().evaluate(el => { const css = getComputedStyle(el); return { size: parseFloat(css.fontSize), line: parseFloat(css.lineHeight) / parseFloat(css.fontSize), face: css.fontFamily } })
+          expect(title.size <= 40 && title.line <= 1.3, `revoked: the access-lost heading is ${title.size}px with line height ${title.line.toFixed(2)}`)
+          await shot('revoked-preview-1280')
+        }
         expect(!await page.getByRole('textbox').count(), `revoked: ${path} shows an editor`)
       }
       await waitingSeesNothing('applicant waiting after revoke')
