@@ -323,20 +323,33 @@ async page => {
   // Retail product pages. A missing product is a confirmed 404 from the proxy's own page (proxy.ts missingPage): HTML, private no-store,
   // the "Product not found" heading, its message and one recovery link, and nothing about the product. A 503, a redirect or a generic 200
   // outage page is not absence and is reported as such. The published control is a real 200 for the same route.
+  const plain = html => html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
+  const facts = (status, headers, html) => `status=${status} type=${headers['content-type'] ?? ''} title=${JSON.stringify((html.match(/<title>([^<]*)<\/title>/) ?? [])[1] ?? '')} h1=${JSON.stringify((html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/) ?? [])[1]?.replace(/<[^>]+>/g, '').trim() ?? '')} body=${JSON.stringify(plain(html).slice(0, 300))}`
   const retailMissing = async (handle, title, label) => {
     const response = await page.request.get(base + '/store/' + handle, { maxRedirects: 0 })
     const html = await response.text()
-    expect(response.status() === 404, `${label}: /store/${handle} answered ${response.status()}, not a confirmed 404`)
-    expect(/text\/html/.test(response.headers()['content-type'] ?? ''), `${label}: /store/${handle} 404 is not an HTML page`)
+    const seen = facts(response.status(), response.headers(), html)
+    expect(response.status() === 404, `${label}: /store/${handle} answered ${response.status()}, not a confirmed 404: ${seen}`)
+    expect(/text\/html/.test(response.headers()['content-type'] ?? ''), `${label}: /store/${handle} 404 is not an HTML page: ${seen}`)
     expect(/private/.test(response.headers()['cache-control'] ?? '') && /no-store/.test(response.headers()['cache-control'] ?? ''), `${label}: /store/${handle} 404 is cacheable`)
-    expect(/<h1>Product not found<\/h1>/.test(html) && html.includes('That product is unavailable in the catalog.'), `${label}: /store/${handle} is not the Product not found page`)
+    expect(/<h1>Product not found<\/h1>/.test(html) && html.includes('That product is unavailable in the catalog.'), `${label}: /store/${handle} is not the Product not found page: ${seen}`)
     expect(/<a href="\/store">Browse the catalog<\/a>/.test(html), `${label}: /store/${handle} has no readable recovery link to the catalog`)
     expect(!html.includes(title) && !/USD\s?\d|Buying is off|Add to cart/i.test(html), `${label}: /store/${handle} 404 shows product details`)
   }
+  // The published control is read the way a buyer does: a fresh context with no merchant session, a real navigation, and the rendered
+  // heading (the same way C2-P public-parity reads it), so streaming and hydration are not mistaken for absence or presence.
   const retailPublished = async (handle, title, label) => {
-    const response = await page.request.get(base + '/store/' + handle, { maxRedirects: 0 })
-    const html = await response.text()
-    expect(response.status() === 200 && html.includes(title) && !html.includes('Product not found'), `${label}: /store/${handle} answered ${response.status()} without ${title}`)
+    // Not watched: the buyer's public pages are not merchant surfaces, so they stay out of the merchant network log.
+    const buyer = await page.context().browser().newContext({ viewport: { width: 1280, height: 900 } })
+    try {
+      const store = await buyer.newPage()
+      const response = await store.goto(base + '/store/' + handle)
+      let shownTitle = ''
+      try { await store.locator('main h1').first().waitFor({ timeout: 15000 }); shownTitle = squash(await store.locator('main h1').first().innerText()) } catch {}
+      const seen = facts(response?.status() ?? 0, response?.headers() ?? {}, await store.content().catch(() => ''))
+      expect(response?.status() === 200 && shownTitle === title, `${label}: /store/${handle} does not show the heading ${JSON.stringify(title)} (heading ${JSON.stringify(shownTitle)}): ${seen}`)
+      expect(!/Product not found|temporarily unavailable/.test(squash(await store.locator('main').innerText().catch(() => ''))), `${label}: /store/${handle} shows an error state`)
+    } finally { await buyer.close() }
   }
   const failureStates = [['presentation', '/onboarding/presentation', 'Presentation is temporarily unavailable.'], ['preview', '/onboarding/preview', 'Preview is temporarily unavailable.']]
   watchContext(page.context())
