@@ -23,7 +23,7 @@ async page => {
   // before a phase closes it, so the diagnostic describes the page that failed rather than only the main one.
   let focus = page
   const evidence = []
-  const snap = async surface => {
+  const snap = async (surface, retry = true) => {
     try {
       const seen = await surface.evaluate(() => ({ h1: document.querySelector('h1')?.innerText.trim().slice(0, 80) ?? '',
         alert: [...document.querySelectorAll('[role=alert]')].map(el => el.innerText.trim().slice(0, 100)).join(' / '),
@@ -31,7 +31,7 @@ async page => {
         main: (document.querySelector('main')?.innerText ?? document.body.innerText).replace(/\s+/g, ' ').slice(0, 300) }))
       await surface.screenshot({ path: `/work/out/${phase}/fail-${phase}-surface.png`, fullPage: true }).catch(() => {})
       return `surface: url=${surface.url()} h1=${JSON.stringify(seen.h1)} alert=${JSON.stringify(seen.alert)} status=${JSON.stringify(seen.status)} main=${JSON.stringify(seen.main)}`
-    } catch { return 'surface: unreadable' }
+    } catch { if (retry) { await surface.waitForTimeout(500).catch(() => {}); return snap(surface, false) } return 'surface: unreadable' }
   }
   const find = message => { findings.push(message); if (!evidence.length) evidence.push(snap(focus)) }
   const expect = (value, message) => { if (!value) find(message) }
