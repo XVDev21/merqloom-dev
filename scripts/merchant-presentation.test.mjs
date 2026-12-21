@@ -476,7 +476,8 @@ test('Presentation v1 against the real backend', { skip:stage !== 'api', timeout
       assert.ok(!view.catalog.products.some(product => product.title === 'Shelf zz'), 'stable handle order keeps the last product unshown')
     })
 
-    await t.test('the shared 200 product and 1,000 variant read bound gives 503 with no partial catalog', async () => {
+    // The shared readCatalog bound; its 1,000/1,001 variant case runs in the C2-S1 SetupView suite (scripts/c2-setup-runner.mjs).
+    await t.test('the shared 200 product read bound: 201 gives 503 with no partial catalog', async () => {
       const count = async () => (await query(`select count(distinct p.id)::int as n from product p join product_sales_channel l on l.product_id = p.id
         where l.sales_channel_id=$1 and l.deleted_at is null and p.deleted_at is null and p.status in ('draft','published')`, [store.channel]))[0].n
       const batch = async total => {
