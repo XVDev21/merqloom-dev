@@ -32,6 +32,7 @@ Opus, 21 December 2026. Contract [C2-PRESENTATION.md](../handoffs/C2-PRESENTATIO
 - Native product and variant titles must be nonempty plain text without `\p{Cc}` or `\p{Cf}`. A title containing, for example, a ZWJ emoji or ZWNJ makes every preview read a 503 `PREVIEW_UNAVAILABLE` until the title is edited in Admin; retrying does not help. The public store would still show that title. Relaxing the title rule to reject only control characters is a possible follow-up for Astra to decide (Sonnet's cross-review).
 - The single activation slot means a revoked merchant's draft stays inert and no other applicant can be assigned in v1, so "inaccessible to a new assignment" is shown by the refused assignment rather than by a second binding.
 - A request carrying the highest revision is refused, so a draft at 2147483647 can no longer change. This is unreachable in practice and preferred over wrapping.
+- Native titles containing U+2028 or U+2029 inside are accepted here but refused by the storefront decoder, so the preview shows its failure state. This is a recorded follow-up with Astra, together with the native-title Unicode review.
 - Body-parser failures (413 and malformed JSON) are answered before authentication. They reveal nothing and are covered for both signed-in and anonymous callers.
 
 ## Evidence
@@ -74,7 +75,26 @@ Producer suite (both flags and both markers, production backend with Admin):
 
 **Earlier runs**, same harness, fixed in later commits: run 1 env option order; runs 2–3 a C2-I check reused a keep-alive socket the storefront closed while a synchronous CLI call blocked the event loop (the operator CLI is now asynchronous); run 4 the refusal check looked for text the safe logger withholds (now proven by difference); runs 5–6 the configuration check environment and directory; run 7 at `f8ae235` passed before a test title correction.
 
-The browser journey and the integrated storefront run with Sonnet's and Astra's candidates are separate evidence in their records.
+**Combined integration, run 14 (accepted).** Command: `node scripts/c2-integration-runner.mjs --app 2c8f57f475b3e018900b0727a78ef94983aab95f --browser 0021f20cab819af5e6ffde65d4aadfa6f1dbe1f2`. Harness and API head `273efd3a18a6627dcc0baaefa7c3b82e8de8f6e8`, base `38918b5`. Exit 0, cleanup verified. All passed:
+- **Prepare** with both candidates overlaid: lint, typecheck, panel and read tests, backend and storefront builds. The route table lists `/onboarding/presentation` and `/onboarding/preview` as dynamic.
+- **C2-I HTTP suite and the presentation API sequence** as in run 8.
+- **The merged C2-I browser spec, unchanged, 8/8 with the presentation proof off:** register, onboard, setup-down, recovered, setup-malformed, expired, off, revoked.
+- **The C2-P browser journey 16/16:** off-both-off, off-setup-only, off-presentation-only, editor-empty, save-and-preview, save-nojs, validation, preview-empty, preview-ready, preview-caps, conflict, proxy-failures, public-parity, matrix, expired, revoked.
+
+Captures are kept outside the repository in the handoff folder (`c2-i-captures-e6c72313c221b9b8`, `c2-p-captures-e6c72313c221b9b8`). Sonnet selects and redacts the tracked ones on #91.
+
+Runs 1–13 of the combined proof, all at harness 23ad966–273efd3, found and fixed:
+- spec issues (Sonnet): navigation to an empty 404, timing races, an over-broad text check, diagnostics;
+- app defects (Astra):
+  - React action keys rejected by the form check;
+  - the preview prerendered as a static page;
+  - `Referrer-Policy: no-referrer` on storefront HTML gave scriptless posts a null Origin. The contract addendum (2de26a1) now requires `same-origin` on storefront pages and keeps `no-referrer` on these APIs;
+  - a stale saved notice;
+  - a hidden conflict on an unchanged re-save;
+  - Router Cache restore after expiry;
+- a harness seed error (Opus): the five-variant product sorted outside the 24 cap.
+
+A control run with the base app passed all 8 C2-I browser phases, which isolated the Referrer-Policy regression to the candidate. The full log is in `20261221T0030Z-opus-C2PS-impl.md` in the handoff folder. No assertion was relaxed.
 
 ## Rollback
 
