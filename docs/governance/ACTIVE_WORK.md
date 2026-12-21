@@ -8,7 +8,7 @@ Roles, as Xyrel approved on 20 December 2026 ([roles](AGENT_ROLES.md), [decision
 - Sonnet is the primary frontend and browser engineer.
 - Sol is reserve.
 
-No automatic product release. The C2 integration base is `b5ddec3c75232146ff8fc688b7c6035476da7c24`, including the #84 contract clarification at 9f72695.
+No automatic product release. The historical C2 integration base is `b5ddec3c75232146ff8fc688b7c6035476da7c24`, including the #84 contract clarification at 9f72695.
 
 | Scope | Disposition | Next owner |
 | --- | --- | --- |
@@ -31,11 +31,12 @@ No automatic product release. The C2 integration base is `b5ddec3c75232146ff8fc6
 | C2-S1 | Opus owns the private [SetupView v1](../handoffs/C2-SETUP.md) GET and HEAD route, Medusa reads and guarded runner | Merged #86 at 7b18daa, disposable only |
 | C2-U1 | Sonnet owns the isolated checklist, decoder and browser tests against [22 responses](../handoffs/C2-SETUP.json) | Merged #85 at b5ddec3 |
 | C2-I | Accepted in the disposable environment at `3c4cb04` after #87–89 | Keep off outside isolated tests |
-| C2-P | [Private presentation v1](../handoffs/C2-PRESENTATION.md) | Astra leads the contract. Opus assesses data and authorization. Sonnet assesses the editor and preview. |
+| C2-P | Accepted in isolation at `5011d0a` after #92, #91 and #93 | Preserve private flags and run 14 evidence |
+| C2-Products P1 | [Operator-assisted product setup](../handoffs/C2-PRODUCT.md) · delegation approved | Opus tests native boundaries, Sonnet owns guidance, Astra integrates |
 
-## C2 private presentation preparation
+## C2 product setup
 
-The common base is `3c4cb04fe4e27704f52e41b29015dec7efab5aae`. See `merqloom-handoffs/20261220T2240Z-C2-P.md` in the shared Git directory for reservations. Xyrel approved the disposable implementation. Use the #90 merge as the runtime base and the dated C2-P release for writer assignments.
+Current planning base `5011d0a763b00763c24cf1c6c2dcc51d9bfe1b07`. See common Git handoff `20261221T0449Z-C2-PRODUCT-P1.md`. Test design and review first. Pin the accepted contract commit in a dated START before concurrent implementation. The [presentation API](../verification/C2-PRESENTATION-API.md) and [browser record](../verification/C2-PRESENTATION-BROWSER.md) cover disposable verification only.
 
 ## C2 integration
 
