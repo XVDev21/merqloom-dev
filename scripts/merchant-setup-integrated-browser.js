@@ -28,6 +28,30 @@ async page => {
     expect(!await checklist(surface), label + ': checklist shown')
     expect(!body.includes(shop) && !/Draft products|Published products|Next step/.test(body), label + ': shop data shown')
     expect(!await surface.locator('main a[href*="/app/"]').count(), label + ': Admin link shown')
+    await noAdmin(surface, label)
+  }
+  // C2-Products P1: a merchant is never shown an Admin destination, whatever the configured origin. One matcher, the contract's:
+  // the Admin origin, or a path equal to /app or /admin or below either. Next framework assets such as /_next/static/chunks/app/
+  // are not Admin routes. The serialized page (including its RSC payload) is searched as well as links and form targets.
+  const adminText = /:19000\b|(?<![\w.\-/])\/(?:app|admin)(?=[\/"'\\?#\s<)]|$)/i
+  const adminControl = () => {
+    for (const bad of ['<a href="/app/products">', 'http://127.0.0.1:19000/app/login', '\\"/admin\\"', '"/app?x=1"', '/app'])
+      expect(adminText.test(bad), 'Admin matcher missed ' + bad)
+    for (const fine of ['/_next/static/chunks/app/layout-1.js', '"/onboarding/presentation"', 'Open the app today', '/onboarding?app=1', '/store/app', '/_next/static/css/app/x.css'])
+      expect(!adminText.test(fine), 'Admin matcher flagged ' + fine)
+  }
+  const noAdmin = async (surface, label) => {
+    const html = await surface.content()
+    const hit = html.match(adminText)
+    expect(!hit, `${label}: Admin destination in the page or its serialized data (${hit ? JSON.stringify(html.slice(Math.max(0, hit.index - 30), hit.index + 40)) : ''})`)
+    const targets = await surface.evaluate(() => [...document.querySelectorAll('a[href], form[action], iframe[src], link[href], script[src]')]
+      .map(el => el.getAttribute('href') ?? el.getAttribute('action') ?? el.getAttribute('src')))
+    for (const target of targets) {
+      try {
+        const url = new URL(target, base)
+        if (url.origin === admin || /^\/(app|admin)(\/|$)/.test(url.pathname)) find(`${label}: link or form to ${url.origin}${url.pathname}`)
+      } catch { /* not a URL */ }
+    }
   }
   const signIn = async surface => {
     await surface.goto(base + '/sign-in')
@@ -165,7 +189,7 @@ async page => {
       await page.setViewportSize({ width: 1280, height: 900 })
       await appearance('System')
       await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
-      const motion = await page.getByRole('link', { name: 'Open Products' }).evaluate(el => getComputedStyle(el).transitionDuration)
+      const motion = await page.getByRole('button', { name: 'Refresh checks' }).evaluate(el => getComputedStyle(el).transitionDuration)
       expect(parseFloat(motion) <= .001, 'reduced motion: action still animates ' + motion)
 
       // 200% text: header, side rail and page content fit, and so does the open Appearance menu.
@@ -192,7 +216,7 @@ async page => {
       await page.setViewportSize({ width: 1280, height: 900 })
       await open(page)
       const reached = []
-      for (let presses = 0; presses < 20 && !reached.some(name => name.startsWith('Open Products')); presses++) {
+      for (let presses = 0; presses < 20 && !reached.some(name => name.startsWith('Refresh checks')); presses++) {
         await page.keyboard.press('Tab')
         const focus = await page.evaluate(() => {
           const css = getComputedStyle(document.activeElement)
@@ -201,7 +225,7 @@ async page => {
         reached.push(focus.name)
         if (!focus.ring) find('keyboard: no visible focus on ' + focus.name.slice(0, 30))
       }
-      expect(reached.some(name => name.startsWith('Open Products')), 'keyboard: next action not reached')
+      expect(reached.some(name => name.startsWith('Refresh checks')), 'keyboard: Refresh checks not reached')
 
       // No JavaScript, same session.
       const bare = await page.context().browser().newContext({ javaScriptEnabled: false, storageState: await page.context().storageState(), viewport: { width: 390, height: 844 } })
@@ -215,20 +239,28 @@ async page => {
         expect(await shown(surface, 'Shop checks'), 'no JS: refresh lost the checklist')
       } finally { await bare.close() }
 
-      // Admin is a separate sign-in: the merchant session gives no access there.
+      // C2-Products P1: the workspace shows no Admin destination, the old action is gone, and Admin stays a separate sign-in that the
+      // merchant session cannot use. Operator sign-in is covered in its own browser context.
+      adminControl()
       await open(page)
-      const link = page.getByRole('link', { name: 'Open Products' })
-      expect(await link.getAttribute('href') === admin + '/app/products', 'Products link is not the validated Admin origin')
-      await link.click()
+      await noAdmin(page, 'workspace')
+      expect(!await page.getByRole('link', { name: /^Open (Products|Inventory)|^Manage products/ }).count(), 'workspace: an Admin action is still shown')
+      expect(!/Admin/.test(await text(page)), 'workspace: the word Admin is shown to the merchant')
+      await page.goto(admin + '/app/products')
       await page.waitForURL('**/app/login**')
-      await page.locator('input[name="email"]').fill(operator.email)
-      await page.locator('input[name="password"]').fill(operator.password)
-      await page.locator('button[type="submit"]').click()
-      await page.waitForURL(url => url.pathname.startsWith('/app/') && url.pathname !== '/app/login')
-      for (const path of ['/app/products', '/app/inventory']) {
-        await page.goto(admin + path)
-        await page.getByRole('heading', { name: path.endsWith('products') ? 'Products' : 'Inventory' }).first().waitFor()
-      }
+      const operatorSide = await page.context().browser().newContext({ viewport: { width: 1280, height: 900 } })
+      try {
+        const desk = await operatorSide.newPage()
+        await desk.goto(admin + '/app/login')
+        await desk.locator('input[name="email"]').fill(operator.email)
+        await desk.locator('input[name="password"]').fill(operator.password)
+        await desk.locator('button[type="submit"]').click()
+        await desk.waitForURL(url => url.pathname.startsWith('/app/') && url.pathname !== '/app/login')
+        for (const path of ['/app/products', '/app/inventory']) {
+          await desk.goto(admin + path)
+          await desk.getByRole('heading', { name: path.endsWith('products') ? 'Products' : 'Inventory' }).first().waitFor()
+        }
+      } finally { await operatorSide.close() }
 
       // Signing out clears the shop from this browser, including history.
       await open(page)
@@ -350,7 +382,10 @@ async page => {
       if (new URL(page.url()).pathname === '/sign-in') await signIn(page)
       expect(!await checklist(page), 'off: checklist shown')
       expect(!/Next step|Shop checks/.test(await text(page)), 'off: setup wording shown')
-      expect(await page.getByRole('link', { name: 'Manage products' }).count(), 'off: existing workspace missing')
+      expect(await page.getByRole('link', { name: 'Edit shop name' }).count(), 'off: existing workspace missing')
+      expect(!await page.getByRole('link', { name: 'Manage products' }).count(), 'off: Manage products is still a link')
+      expect(/operator/i.test(await text(page)), 'off: no short operator explanation')
+      await noAdmin(page, 'off')
       await shot('off')
     },
   }

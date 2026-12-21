@@ -95,7 +95,7 @@ async page => {
   await page.setViewportSize({ width: 1280, height: 900 })
   await open(page, 'missingLevel')
   await page.locator('main h1').click()
-  for (const expected of ['Open Inventory', 'Completed checks', 'Refresh checks']) {
+  for (const expected of ['Completed checks', 'Refresh checks']) {
     await page.keyboard.press('Tab')
     const focus = await page.evaluate(() => {
       const css = getComputedStyle(document.activeElement)
@@ -110,13 +110,26 @@ async page => {
   }
 
   // Motion follows the preference.
-  const duration = () => page.locator('main section a').first().evaluate(el => getComputedStyle(el).transitionDuration)
+  const duration = () => page.getByRole('button', { name: 'Refresh checks' }).evaluate(el => getComputedStyle(el).transitionDuration)
   if (parseFloat(await duration()) > .001) find('reduced motion: action still animates ' + await duration())
 
-  // Without an Admin origin there is no Admin link.
-  await open(page, 'missingLevel', '&admin=none')
-  if (await page.locator('main a[href*="/app/"]').count()) find('no origin: Admin link shown')
-  if (!await page.getByText('configure access to Admin').count()) find('no origin: no explanation')
+  // C2-Products P1: no merchant body shows an Admin destination, with or without an origin in the environment. The old action
+  // links are gone, and an operator step carries exactly one request (the guide text), never a form or a link.
+  const adminText = /:19000\b|(?<![\w.\-/])\/(?:app|admin)(?=[\/"'\\?#\s<)]|$)/i
+  for (const bad of ['<a href="/app/products">', 'http://127.0.0.1:19000/app/login', '/admin']) if (!adminText.test(bad)) find('Admin matcher missed ' + bad)
+  for (const fine of ['/_next/static/chunks/app/layout-1.js', 'Open the app today', '/onboarding?app=1']) if (adminText.test(fine)) find('Admin matcher flagged ' + fine)
+  for (const name of cases) {
+    for (const extra of ['', '&admin=none']) {
+      await open(page, name, extra)
+      const html = await page.content()
+      const hit = html.match(adminText)
+      if (hit) find(`${name}${extra}: Admin destination ${JSON.stringify(html.slice(Math.max(0, hit.index - 30), hit.index + 40))}`)
+      if (await page.locator('main a[href*="/app/"], main a[href^="http"]').count()) find(`${name}${extra}: external or Admin link shown`)
+      if (await page.getByRole('link', { name: /^Open (Products|Inventory)|^Manage products/ }).count()) find(`${name}${extra}: old Admin action shown`)
+      if (/Admin/.test(await page.locator('main').innerText())) find(`${name}${extra}: the word Admin is shown to the merchant`)
+      if (await page.locator('main form').count() !== 1) find(`${name}${extra}: expected only the Refresh checks form`)
+    }
+  }
 
   // No JavaScript: the next step reads and the completed checks open natively.
   const context = await page.context().browser().newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } })
