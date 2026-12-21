@@ -341,14 +341,14 @@ case "$1" in
     halt backend
     profile=setup; [ $# -lt 2 ] || profile=$2
     case "$profile" in
-      setup) flags="MERQLOOM_C2_SETUP_PROOF=yes -u MERQLOOM_C2_PRESENTATION_PROOF" ;;
+      setup) flags="-u MERQLOOM_C2_PRESENTATION_PROOF MERQLOOM_C2_SETUP_PROOF=yes" ;;
       both) flags="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes" ;;
       presentation-only) flags="-u MERQLOOM_C2_SETUP_PROOF MERQLOOM_C2_PRESENTATION_PROOF=yes" ;;
       none) flags="-u MERQLOOM_C2_SETUP_PROOF -u MERQLOOM_C2_PRESENTATION_PROOF" ;;
       *) echo "unknown backend profile"; exit 1 ;;
     esac
     # shellcheck disable=SC2086
-    launch backend apps/backend/.medusa/server env NODE_ENV=production $flags node ../../node_modules/@medusajs/cli/cli.js start --host 127.0.0.1 --port 19000
+    launch backend apps/backend/.medusa/server env $flags NODE_ENV=production node ../../node_modules/@medusajs/cli/cli.js start --host 127.0.0.1 --port 19000
     ready http://127.0.0.1:19000/health backend
     ready http://127.0.0.1:19000/app backend
     ;;
