@@ -248,7 +248,8 @@ async function main() {
           await step('proxy', 'pass')
           await prepare[phase]?.()
           await step('proxy-reset')
-          const path = '/onboarding'
+          // The spec signs in during the first phase; /onboarding would redirect a signed-out browser and drop the query.
+          const path = phase === phases[0] ? '/sign-in' : '/onboarding'
           console.log(`\n== browser phase: ${phase}`)
           await cli('goto', `http://127.0.0.1:8000${path}?phase=${phase}`)
           const output = await cli('run-code', '--filename=' + browserSpec).catch(error => error.output ?? '')
@@ -257,7 +258,7 @@ async function main() {
         }
       } finally {
         await cli('close').catch(() => {})
-        const captures = join(handoffs, `c2-i-captures-${id}`)
+        const captures = join(handoffs, `c2-p-captures-${id}`)
         mkdirSync(captures)
         const copied = spawnSync('docker', ['cp', browser + ':/work/out/.', captures], { cwd, encoding:'utf8', timeout:120_000 })
         console.log(copied.status === 0 ? `Browser captures copied to ${captures}` : 'No browser captures to copy')
