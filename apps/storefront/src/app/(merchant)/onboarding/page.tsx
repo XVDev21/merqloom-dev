@@ -9,16 +9,6 @@ import styles from '../merchant.module.css'
 
 export const metadata = {title:'Merchant workspace | Merqloom',robots:{index:false,follow:false}}
 
-function adminOrigin() {
-  const local = process.env.MERQLOOM_LOOPBACK_HTTP === 'true'
-  const configured = process.env.MERQLOOM_MERCHANT_ADMIN_ORIGIN ?? (local ? 'http://127.0.0.1:19000' : '')
-  const origin = URL.parse(configured)
-  if (!origin || origin.href !== origin.origin + '/') return null
-  if (origin.protocol !== 'https:' &&
-      !(local && origin.protocol === 'http:' && ['127.0.0.1','localhost','[::1]'].includes(origin.hostname))) return null
-  return origin.origin
-}
-
 function Refresh({children}:{children:React.ReactNode}) {
   return <form action="/onboarding"><PendingButton pending="Checking…">{children}</PendingButton></form>
 }
@@ -38,7 +28,6 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
   const shop = activation?.status === 'assigned' ? activation : null
   const hasOverview = !!shop && (!!shop.name || setupProofEnabled())
   const showWorkspace = hasOverview && !editing
-  const admin = showWorkspace ? adminOrigin() : null
   const signedIn = activation && 'email' in activation
   const setupFailed = activation?.status === 'setup-failed'
   const showRail = activation?.status === 'access-lost' || signedIn || setupFailed || activation === undefined
@@ -65,12 +54,8 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
         <Link className={styles.primary} href="/sign-in">Sign in</Link>
       </> : shop ? showWorkspace ? <>
         <h1 id="activation-title">{shop.name ?? 'Set up your shop'}</h1>
-        {shop.setup ? <SetupPanel presentation={presentation} view={shop.setup} adminOrigin={admin} /> : <>
-          <p>Your shop name is saved. Open Products to review items, finishes and stock.</p>
-          {admin ? <>
-            <a className={styles.primary} href={new URL('/app/products',admin).href} aria-describedby="product-access">Manage products <span aria-hidden="true">↗</span></a>
-            <p className={styles.linkNote} id="product-access">Products opens in Admin and requires your authorized Admin sign-in.</p>
-          </> : <p role="status">Your operator needs to configure access to Admin before you can open Products here.</p>}
+        {shop.setup ? <SetupPanel presentation={presentation} view={shop.setup} /> : <>
+          <p>Your shop name is saved. Your operator manages products, prices and stock for this shop.</p>
         </>}
         <div className={styles.details}>
           <strong>Shop details</strong>

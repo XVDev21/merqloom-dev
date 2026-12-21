@@ -116,3 +116,21 @@ test('both save actions invalidate prior workspace navigation before redirecting
     }
   }
 })
+
+test('privacy disclosure distinguishes empty and populated previews and is absent on failure', async () => {
+  const load = createRequire(new URL('../apps/storefront/package.json',import.meta.url))
+  const src = readFileSync(new URL('../apps/storefront/src/app/(preview)/onboarding/preview/page.tsx',import.meta.url),'utf8')
+  const js = ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText
+  for (const body of [cases.populatedPreview,cases.emptyPreview,cases.unavailable,null]) {
+    const exports = {}
+    const imports = {
+      'react/jsx-runtime': load('react/jsx-runtime'), 'next/navigation': {},
+      '../../../(merchant)/session': {readPresentation:async()=>body},
+      './preview-catalog': {__esModule:true,default:()=>null}, '../../preview-shell.module.css': {__esModule:true,default:{}},
+    }
+    new Function('exports','require',js)(exports,id=>imports[id])
+    const html = load('react-dom/server').renderToStaticMarkup(await exports.default())
+    assert.equal(html.split('Your shop introduction is private.').length,body?.catalog ? 2 : 1)
+    assert.equal(html.includes('Products shown here are already published and may be visible to buyers.'),body===cases.populatedPreview)
+  }
+})

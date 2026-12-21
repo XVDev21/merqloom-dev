@@ -30,6 +30,7 @@ const panel = () => compile('setup-panel.tsx', {
   'next/link': { __esModule: true, default: ({ prefetch: _, ...props }) => h('a', props) },
   '../../store/pending-button': { __esModule: true, default: ({ children, pending: _, ...props }) => h('button', { type: 'submit', ...props }, children) },
   './setup-view': decoder(),
+  './product-guide': compile('product-guide.tsx', { 'react/jsx-runtime': load('react/jsx-runtime') }),
 }).default
 
 test('every contract body decodes, and error bodies do not', () => {
@@ -91,28 +92,20 @@ test('a published product with no published variant may report DRAFT_ONLY', () =
 })
 
 const titles = ['Shop name', 'Selling region', 'Products', 'USD price', 'Stock', 'Delivery settings', 'Policies', 'Preview', 'Publishing']
+const contract = readFileSync(new URL('../docs/handoffs/C2-PRODUCT.md', import.meta.url), 'utf8')
+const requests = Object.fromEntries([...contract.matchAll(/^\| ([A-Z_]+) \| (.+) \|$/gm)].map(m => [m[1], m[2]]))
+const renderedRequests = html => [...html.matchAll(/<p class="request">(.*?)<\/p>/g)].map(m => m[1])
 const origin = 'https://admin.example.test'
 const none = 'No shop tasks for you right now'
-// What the next-step card must say, and the single action it may offer.
 const next = {
-  empty: ['Name your shop', '/onboarding?edit=1'],
-  draft: ['There are no published variants', null],
-  phpOnly: ['USD price', origin + '/app/products'],
-  splitPriceStock: ['at a location linked to this shop', origin + '/app/inventory'],
-  unverifiedShipping: [none, null],
-  catalogConfigured: [none, null],
-  operatorRegion: ['operator', null],
-  sourceUnknown: ['operator', null],
-  unmanaged: ['inventory tracking', origin + '/app/products'],
-  backorder: ['backorder', origin + '/app/products'],
-  noLocation: ['operator', null],
-  noDelivery: ['operator', null],
-  deliveryCurrency: ['operator', null],
-  groupOnlyPrice: ['USD price', origin + '/app/products'],
-  unlinkedStock: ['at a location linked to this shop', origin + '/app/inventory'],
-  supplierMappingConflict: ['operator', null],
-  conditionalDelivery: [none, null],
-  missingLevel: ['at a location linked to this shop', origin + '/app/inventory'],
+  empty: 'Save your shop name to continue setup.',
+  draft: 'There are no published variants',
+  phpOnly: 'USD price', groupOnlyPrice: 'USD price',
+  splitPriceStock: 'available stock', unlinkedStock: 'available stock', missingLevel: 'available stock',
+  unverifiedShipping: none, catalogConfigured: none, conditionalDelivery: none,
+  operatorRegion: 'Philippines', sourceUnknown: 'inventory', supplierMappingConflict: 'inventory',
+  unmanaged: 'inventory tracking', backorder: 'backorder', noLocation: 'stock location',
+  noDelivery: 'delivery option', deliveryCurrency: 'USD delivery price',
 }
 const links = html => [...html.matchAll(/<a [^>]*href="([^"]*)"/g)].map(match => match[1])
 const nextCard = html => html.match(/<section[^>]*aria-labelledby="setup-next"[\s\S]*?<\/section>/)?.[0]
@@ -122,14 +115,18 @@ test('each assigned body renders one next step, every check, and no internal cod
   assert.deepEqual(assigned.map(([name]) => name).sort(), Object.keys(next).sort())
   for (const [name, view] of assigned) {
     const html = renderToStaticMarkup(h(SetupPanel, { view, adminOrigin: origin }))
-    const [copy, href] = next[name]
+    const copy = next[name]
+    const href = name === 'empty' ? '/onboarding?edit=1' : null
+    const reason = view.steps.find(s => s.state === 'blocked')?.reason
+    const expected = href || !reason ? [] : [requests[reason]]
+    assert.deepEqual(renderedRequests(html), expected, name)
     const card = nextCard(html)
     assert.ok(card?.includes(copy), `${name}: next step should say "${copy}": ${card}`)
     assert.deepEqual(links(card), href ? [href] : [], name + ': next-step action')
     for (const title of titles) assert.equal(html.split(`>${title}</h3>`).length, 2, `${name}: ${title}`)
     assert.doesNotMatch(html, /\b[A-Z]{3,}_[A-Z_]+\b/, name + ': internal code shown')
     assert.doesNotMatch(html, /ready to sell|is live|mailto:/i, name)
-    assert.ok(links(html).every(link => ['/onboarding?edit=1', origin + '/app/products', origin + '/app/inventory'].includes(link)), name)
+    assert.ok(links(html).every(link => ['/onboarding?edit=1'].includes(link)), name)
     assert.match(html, /<form [^>]*action="\/onboarding"/, name + ': refresh')
     assert.doesNotMatch(html, /method="post"/i, name + ': the panel writes nothing')
   }
@@ -137,7 +134,7 @@ test('each assigned body renders one next step, every check, and no internal cod
 
 test('DRAFT_ONLY guidance assumes no saved draft, with or without a draft product', () => {
   const SetupPanel = panel()
-  const sentence = 'There are no published variants to check for a USD price. Publishing a product can make it visible to buyers.'
+  const sentence = 'There are no published variants to check for a USD price.'
   const published = structuredClone(fixtures.draft)
   Object.assign(published.counts, { drafts: 0, published: 1 })
   for (const [name, view] of [['draft only', fixtures.draft], ['published without variants', published]]) {
@@ -159,11 +156,20 @@ test('unresolved checks stay open; only completed ones sit in the disclosure', (
   }
 })
 
-test('without a validated Admin origin there are no Admin links', () => {
+test('named shop gets one operator request even with downstream dependencies', () => {
+  const view = structuredClone(fixtures.empty)
+  Object.assign(view.steps[0], { state: 'done', reason: null })
   const SetupPanel = panel()
-  for (const [name, view] of assigned) {
-    const html = renderToStaticMarkup(h(SetupPanel, { view, adminOrigin: null }))
-    assert.ok(links(html).every(link => link === '/onboarding?edit=1'), name)
-    if (next[name][1]?.startsWith(origin)) assert.match(nextCard(html), /configure access to Admin/, name)
+  const html = renderToStaticMarkup(h(SetupPanel, { view }))
+  assert.match(nextCard(html), /Your operator adds products to this shop. Share the details below with them, then refresh your checks\./)
+  assert.match(nextCard(html), /Ask your operator/)
+  assert.deepEqual(renderedRequests(html), [requests.PRODUCT_REQUIRED])
+  assert.deepEqual(renderedRequests(nextCard(html)), [requests.PRODUCT_REQUIRED])
+})
+
+test('merchant workspace never reads the operator origin or offers native access', () => {
+  for (const file of ['page.tsx','setup-panel.tsx']) {
+    const code = readFileSync(new URL('src/app/(merchant)/onboarding/' + file, storefront), 'utf8')
+    assert.doesNotMatch(code, /adminOrigin|MERQLOOM_MERCHANT_ADMIN_ORIGIN|Manage products|Open Products|Open Inventory|\/app\//i)
   }
 })
