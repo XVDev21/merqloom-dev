@@ -252,7 +252,8 @@ async function seedCatalog(query, token, step) {
   if (step === 'kit-ready') {
     await product('Desk Tray', 'desk-tray', [{ title:'Natural', ...usd(12.34) }, { title:'Walnut', ...usd(18.5) }])
   } else if (step === 'kit-big') {
-    await product('Wide Rack', 'wide-rack', ['A', 'B', 'C', 'D', 'E'].map(title => ({ title, ...usd(20) })))
+    // Preview order is by handle: rack-wide sorts inside the first 24, so the 25th (excluded) product is shelf-22.
+    await product('Wide Rack', 'rack-wide', ['A', 'B', 'C', 'D', 'E'].map(title => ({ title, ...usd(20) })))
     for (let index = 0; index < 23; index++) {
       await product('Shelf ' + String(index).padStart(2, '0'), 'shelf-' + String(index).padStart(2, '0'), [{ title:'One', ...usd(5) }])
     }
