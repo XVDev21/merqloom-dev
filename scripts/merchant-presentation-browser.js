@@ -19,7 +19,21 @@ async page => {
   const tagline = 'Room to think'
   const intro = 'Desk essentials.\nMade for everyday use.'
   const findings = []
-  const find = message => findings.push(message)
+  // The surface last used (the main page, or a scriptless or second browser) is photographed at the first finding,
+  // before a phase closes it, so the diagnostic describes the page that failed rather than only the main one.
+  let focus = page
+  const evidence = []
+  const snap = async surface => {
+    try {
+      const seen = await surface.evaluate(() => ({ h1: document.querySelector('h1')?.innerText.trim().slice(0, 80) ?? '',
+        alert: [...document.querySelectorAll('[role=alert]')].map(el => el.innerText.trim().slice(0, 100)).join(' / '),
+        status: [...document.querySelectorAll('[role=status]')].map(el => el.innerText.trim().slice(0, 60)).join(' / '),
+        main: (document.querySelector('main')?.innerText ?? document.body.innerText).replace(/\s+/g, ' ').slice(0, 300) }))
+      await surface.screenshot({ path: `/work/out/${phase}/fail-${phase}-surface.png`, fullPage: true }).catch(() => {})
+      return `surface: url=${surface.url()} h1=${JSON.stringify(seen.h1)} alert=${JSON.stringify(seen.alert)} status=${JSON.stringify(seen.status)} main=${JSON.stringify(seen.main)}`
+    } catch { return 'surface: unreadable' }
+  }
+  const find = message => { findings.push(message); if (!evidence.length) evidence.push(snap(focus)) }
   const expect = (value, message) => { if (!value) find(message) }
 
   const proxy = async (path, method = 'GET') => (await fetch(control + path, { method })).json()
@@ -48,7 +62,7 @@ async page => {
     await surface.getByRole('button', { name: 'Sign in', exact: true }).click()
     await arrive(surface, '**/onboarding')
   }
-  const visit = (surface, path) => surface.goto(base + path)
+  const visit = (surface, path) => { focus = surface; return surface.goto(base + path) }
   const open = async (surface, path) => { await visit(surface, path); await surface.locator('main h1').first().waitFor() }
   const privateHeaders = (response, label) => {
     const headers = response.headers()
@@ -686,6 +700,7 @@ async page => {
     const seen = await page.evaluate(() => ({ h1: document.querySelector('h1')?.innerText.trim().slice(0, 80) ?? '',
       main: (document.querySelector('main')?.innerText ?? document.body.innerText).replace(/\s+/g, ' ').slice(0, 400) })).catch(() => ({ h1: '?', main: '?' }))
     await page.screenshot({ path: `/work/out/${phase}/fail-${phase}.png`, fullPage: true }).catch(() => {})
+    if (evidence.length) findings.push(await evidence[0])
     find(`diag: url=${page.url()} served=${JSON.stringify(served.slice(-4))} h1=${JSON.stringify(seen.h1)} main=${JSON.stringify(seen.main)} counts=${JSON.stringify(await counts().catch(() => null))}`)
   }
   if (findings.length) throw new Error(`${phase}: ${findings.length} findings\n` + findings.slice(0, 25).join('\n'))
