@@ -332,7 +332,11 @@ async page => {
       for (const piece of [draftText.name, draftText.tagline, 'Desk essentials.']) expect(words.includes(piece), `gate: the review does not show the saved "${piece}"`)
       expect(words.includes(policySentence), 'gate: the policy sentence is missing')
       expect(await page.getByRole('button', { name: 'Publish to buyers', exact: true }).count() === 0, 'gate: a publish control is shown while policy is unverified')
-      expect(await page.locator('main form').count() === 0, 'gate: the blocked review has a form')
+      // The rail's Sign out form stays (shared devices); no other form, and no publish, restore or retry control, may exist.
+      const publication = page.locator('main form').filter({ hasNot: page.getByRole('button', { name: 'Sign out', exact: true }) })
+      expect(await publication.count() === 0, 'gate: the blocked review has ' + await publication.count() + ' publication forms')
+      expect(await page.getByRole('button', { name: /Publish|Restore|Check previous submission/ }).count() === 0, 'gate: a publish, restore or retry control is shown')
+      expect(await page.getByRole('button', { name: 'Sign out', exact: true }).count() === 1, 'gate: Sign out is missing')
       expect(/Not published yet\./.test(words), 'gate: the unpublished state is not named')
       expect(/purchasing are managed separately/.test(words), 'gate: products and purchasing are not described as separate')
       await noRaw(page, 'gate review'); await noAdmin(page, 'gate review')
