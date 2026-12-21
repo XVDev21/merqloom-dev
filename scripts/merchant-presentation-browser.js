@@ -372,7 +372,12 @@ async page => {
       expect(now.previewGet === 1 && now.presentationGet === 0, 'preview view made calls ' + JSON.stringify(now))
       expect(await shown(page, 'Nothing to preview yet'), 'empty: guidance missing')
       const main = await text(page)
-      expect(/Add a product/.test(main) && !/publish/i.test(main) && !/PRODUCT_REQUIRED/.test(main), 'empty: guidance wording')
+      // The contract notice says "Nothing has been published from this preview", so publishing is checked in the guidance block
+      // only, and as an instruction or control anywhere on the page.
+      const guidance = (await page.getByRole('heading', { name: 'Nothing to preview yet', exact: true }).locator('xpath=..').innerText())
+      expect(/Add a product/.test(guidance) && !/publish/i.test(guidance) && !/PRODUCT_REQUIRED/.test(guidance), 'empty: guidance wording ' + JSON.stringify(guidance.slice(0, 120)))
+      expect(main.includes('Nothing has been published from this preview'), 'empty: the contract notice changed')
+      expect(!/\bpublish (it|them|your|a|the|this)\b/i.test(main) && !await page.getByRole('button', { name: /publish/i }).count() && !await page.getByRole('link', { name: /publish/i }).count(), 'empty: a publish instruction or control')
       expect(!await page.locator('main li').count(), 'empty: products or demonstrations shown')
       expect(main.includes(shop) && main.includes(tagline), 'empty: saved details missing')
       await page.setViewportSize({ width: 390, height: 844 })
@@ -477,6 +482,25 @@ async page => {
         await fill(a, tagline, intro)
         await a.getByRole('button', { name: 'Save', exact: true }).click()
         await arrive(a, '**/onboarding/presentation?saved=1')
+
+        // An unchanged re-save that meets a newer draft shows the conflict, never the saved confirmation.
+        const third = await fresh()
+        try {
+          const c = await third.newPage()
+          await signIn(c)
+          await open(c, '/onboarding/presentation?saved=1')
+          await tag(a).fill('Changed elsewhere')
+          await a.getByRole('button', { name: 'Save', exact: true }).click()
+          await arrive(a, '**/onboarding/presentation?saved=1')
+          await c.getByRole('button', { name: 'Save', exact: true }).click()
+          await alerts(c).first().waitFor()
+          expect((await text(c)).includes('Changed elsewhere'), 'unchanged re-save: the newer saved version is not shown')
+          expect(!await c.locator('main [role=status]').count(), 'unchanged re-save: saved confirmation beside a conflict')
+          await c.getByRole('button', { name: 'Save my version', exact: true }).click()
+          await arrive(c, '**/onboarding/presentation?saved=1')
+          await c.locator('main [role=status]').waitFor()
+          expect(await tag(c).inputValue() === tagline, 'unchanged re-save: example not restored')
+        } finally { await third.close() }
       } finally { await second.close() }
 
       // Without scripting the stale form keeps its input and names the saved version.
