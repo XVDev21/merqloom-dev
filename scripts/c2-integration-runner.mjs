@@ -522,10 +522,10 @@ case "$1" in
         # Public retail parity: commercial disposable account mode with the scoped publishable key, no buyer issuer.
         key=$(publishable_key)
         flag="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_CHECKOUT_MODE=account MERQLOOM_TEST_DISPOSABLE=yes MEDUSA_PUBLISHABLE_KEY=$key" ;;
-      # P1 browser block: retail reads the native Store API with the scoped key (no checkout mode change), so a
-      # draft or withdrawn product is a confirmed 404 rather than an unverified fall-through.
-      both-retail) flag="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MEDUSA_PUBLISHABLE_KEY=$(publishable_key)" ;;
-      both-retail-admin-unset) flag="-u MERQLOOM_MERCHANT_ADMIN_ORIGIN MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MEDUSA_PUBLISHABLE_KEY=$(publishable_key)" ;;
+      # P1 browser block: the same disposable USD retail as account-usd, so retail reads the native Store API in the
+      # PH USD region: a draft or withdrawn product is a confirmed 404, a published one renders its details.
+      both-retail) flag="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_CHECKOUT_MODE=account MERQLOOM_TEST_DISPOSABLE=yes MEDUSA_PUBLISHABLE_KEY=$(publishable_key)" ;;
+      both-retail-admin-unset) flag="-u MERQLOOM_MERCHANT_ADMIN_ORIGIN MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_CHECKOUT_MODE=account MERQLOOM_TEST_DISPOSABLE=yes MEDUSA_PUBLISHABLE_KEY=$(publishable_key)" ;;
       *) echo "unknown storefront profile"; exit 1 ;;
     esac
     # shellcheck disable=SC2086
