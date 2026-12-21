@@ -174,7 +174,11 @@ async page => {
     async 'off-both-off'() {
       if (new URL(page.url()).pathname === '/sign-in') await signIn(page)
       await open(page, '/onboarding')
-      expect(await page.getByRole('link', { name: 'Manage products' }).count(), 'both off: existing workspace missing')
+      // C2-Products P1: with setup off the workspace keeps the shop details and name editing and gives a short operator
+      // explanation instead of an Admin link.
+      expect(await page.getByRole('link', { name: 'Edit shop name' }).count(), 'both off: existing workspace missing')
+      expect(!await page.getByRole('link', { name: 'Manage products' }).count() && !await page.locator('main a[href*="/app/"]').count(), 'both off: an Admin link is shown')
+      expect(/operator/i.test(await text(page)), 'both off: no short operator explanation')
       expect(!await page.getByRole('link', { name: 'Edit presentation' }).count(), 'both off: presentation entry shown')
       await emptyNotFound(page, '/onboarding/presentation', 'both off')
       await emptyNotFound(page, '/onboarding/preview', 'both off')
@@ -375,7 +379,10 @@ async page => {
       // The contract notice says "Nothing has been published from this preview", so publishing is checked in the guidance block
       // only, and as an instruction or control anywhere on the page.
       const guidance = (await page.getByRole('heading', { name: 'Nothing to preview yet', exact: true }).locator('xpath=..').innerText())
-      expect(/Add a product/.test(guidance) && !/publish/i.test(guidance) && !/PRODUCT_REQUIRED/.test(guidance), 'empty: guidance wording ' + JSON.stringify(guidance.slice(0, 120)))
+      // C2-Products P1: operator wording, one explanation, a pointer to Back to setup, no template, no code, no instruction to publish.
+      expect(guidance.includes('No product has been added to this shop yet. Your operator adds products.') && guidance.includes('Back to setup has a request you can share with your operator.'), 'empty: guidance wording ' + JSON.stringify(guidance.slice(0, 160)))
+      expect(!/publish/i.test(guidance) && !/PRODUCT_REQUIRED|Add a product|Product name: __|\bin Products\b|Admin/.test(guidance), 'empty: guidance has a code, a template, Admin or a publish word')
+      expect(main.includes('Your shop introduction is private.') && !main.includes('Products shown here are already published'), 'empty: the privacy notice is not the short empty form')
       expect(main.includes('Nothing has been published from this preview'), 'empty: the contract notice changed')
       expect(!/\bpublish (it|them|your|a|the|this)\b/i.test(main) && !await page.getByRole('button', { name: /publish/i }).count() && !await page.getByRole('link', { name: /publish/i }).count(), 'empty: a publish instruction or control')
       expect(!await page.locator('main li').count(), 'empty: products or demonstrations shown')
@@ -397,6 +404,8 @@ async page => {
       expect((main.match(/Available/g) ?? []).length === 2, 'ready: availability labels')
       expect(!/\d+ in stock|units?\b/i.test(main), 'ready: exact units shown')
       expect(main.includes('Buying is off in preview'), 'ready: buying notice missing')
+      // C2-Products P1: a populated preview says its products are already published; the private introduction stays private.
+      expect(main.includes('Your shop introduction is private. Products shown here are already published and may be visible to buyers.'), 'ready: populated privacy notice missing')
       expect(!await page.locator('main a, main button, main input, main form').count(), 'ready: links or controls inside the retail composition')
       expect(!await page.locator('main img').count(), 'ready: images shown before rights are approved')
       privateHeaders(await page.reload(), 'ready')
