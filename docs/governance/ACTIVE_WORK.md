@@ -31,11 +31,11 @@ No automatic product release. The C2 integration base is `b5ddec3c75232146ff8fc6
 | C2-S1 | Opus owns the private [SetupView v1](../handoffs/C2-SETUP.md) GET and HEAD route, Medusa reads and guarded runner | Merged #86 at 7b18daa, disposable only |
 | C2-U1 | Sonnet owns the isolated checklist, decoder and browser tests against [22 responses](../handoffs/C2-SETUP.json) | Merged #85 at b5ddec3 |
 | C2-I | Accepted in the disposable environment at `3c4cb04` after #87–89 | Keep off outside isolated tests |
-| C2-P | [Private presentation proposal](../handoffs/C2-PRESENTATION.md) | Astra leads the contract. Opus assesses data and authorization. Sonnet assesses the editor and preview. |
+| C2-P | [Private presentation v1](../handoffs/C2-PRESENTATION.md) | Astra leads the contract. Opus assesses data and authorization. Sonnet assesses the editor and preview. |
 
 ## C2 private presentation preparation
 
-The common base is `3c4cb04fe4e27704f52e41b29015dec7efab5aae`. See `merqloom-handoffs/20261220T2240Z-C2-P.md` in the shared Git directory for reservations. Read-only engineering proposals and the contract draft may proceed. No runtime changes until owner decisions and independent review.
+The common base is `3c4cb04fe4e27704f52e41b29015dec7efab5aae`. See `merqloom-handoffs/20261220T2240Z-C2-P.md` in the shared Git directory for reservations. Xyrel approved the disposable implementation. Use the #90 merge as the runtime base and the dated C2-P release for writer assignments.
 
 ## C2 integration
 
@@ -87,6 +87,6 @@ These stay closed until Xyrel decides on each:
 - O5 business, tax, privacy, delivery and returns content
 - any trading
 
-C2 publication and preview also need decisions on the policy content source, visibility controls and a presentation revision model. Draft creation counts toward setup progress only. These are listed in the C2-PRE checkpoints.
+Public presentation still needs decisions on policy content, visibility, version history and restore. Draft creation counts toward setup progress only. These are listed in the C2-PRE checkpoints.
 
 See the [task ledger](../roadmap/TASKS.md).
