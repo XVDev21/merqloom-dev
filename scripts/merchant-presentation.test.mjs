@@ -179,12 +179,13 @@ test('outside the verified proof every presentation route is an empty private 40
 
 test('the built configuration refuses the presentation proof on any other database', { skip:stage !== 'refuse' }, () => {
   presentationTarget(process.env)
-  const config = 'apps/backend/.medusa/server/medusa-config.js'
+  // Module paths in the configuration resolve from the built server directory, as `medusa start` runs there.
+  const config = new URL('../apps/backend/.medusa/server/', import.meta.url).pathname
   // The worker's own environment with only the keys under test changed; the reason is kept for a failure message.
   const load = env => {
     const merged = Object.fromEntries(Object.entries({ ...process.env, ...env }).filter(([, value]) => value !== undefined))
     try {
-      execFileSync('node', ['-e', `require(${JSON.stringify('./' + config)})`], { env:merged, encoding:'utf8', stdio:['ignore', 'pipe', 'pipe'], timeout:60_000 })
+      execFileSync('node', ['-e', "require('./medusa-config.js')"], { cwd:config, env:merged, encoding:'utf8', stdio:['ignore', 'pipe', 'pipe'], timeout:60_000 })
       return true
     } catch (error) {
       load.last = String(error.stderr ?? '').split('\n').find(line => /Error|error/.test(line)) ?? ''
