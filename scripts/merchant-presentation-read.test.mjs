@@ -93,3 +93,26 @@ test('hydrated action metadata stays out of the native save payload',async()=>{
   await assert.rejects(submit('save'),/presentation\?saved=1/)
   assert.deepEqual(posts,[cases.save,cases.save,cases.save])
 })
+
+test('both save actions invalidate prior workspace navigation before redirecting on access loss',async()=>{
+  const actions = readFileSync(new URL('../apps/storefront/src/app/(merchant)/actions.ts',import.meta.url),'utf8')
+  const js = ts.transpileModule(actions,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
+  for(const status of ['expired','signed-out','unavailable']){
+    const events = []
+    const imports = {
+      'next/navigation':{redirect:()=>{events.push('redirect'); throw new Error('redirect')}},
+      'next/cache':{revalidatePath:(path,type)=>events.push([path,type])},
+      './session':{presentationEnabled:()=>true,readPresentation:async()=>({status}),saveActivation:async()=>({status})},
+    }
+    const exports = {}
+    new Function('require','exports',js)(id=>imports[id],exports)
+    const form = new FormData()
+    form.set('name','Private')
+    form.set('revision','1')
+    for(const submit of [exports.submitPresentation,exports.submitShopName]){
+      events.length=0
+      await assert.rejects(submit({},form),/redirect/)
+      assert.deepEqual(events,[['/onboarding','layout'],'redirect'])
+    }
+  }
+})
