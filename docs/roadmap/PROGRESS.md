@@ -308,3 +308,11 @@ Run 7 passed 24 unit checks, the combined API suite (guard, enabled 9/9, disable
 ## 21 December · Private presentation accepted and product guidance assigned
 
 Xyrel authorized #92, #91 and #93. Main `5011d0a` passed Foundation and Compose. Disposable run 14 passed [17 API cases](../verification/C2-PRESENTATION-API.md), [eight onboarding and sixteen presentation browser phases](../verification/C2-PRESENTATION-BROWSER.md). Astra ran 47 focused checks. No live activation. Xyrel selected operator-assisted products and preview of eligible published products only. [P1](../handoffs/C2-PRODUCT.md) starts with contract review. Restricted merchant editing and draft product previews remain future work.
+
+## 21 December · Operator-assisted products and hardening review
+
+With Xyrel’s approval, Opus coordinated the P1 merges during Astra’s absence. #95 added the guide, #97 integrated it after taking #95, and #96 added the boundary suite. Both main workflows passed at `1b3cf60`. Run 7 passed 46 browser phases. The merchant sees a selectable request. Nothing is sent automatically.
+
+Opus’s disposable hardening run H2 used runner `3b6b822`, main `1b3cf60` and UI `69bec41`. The team recorded 8 onboarding, 16 presentation and 23 product phases passing, including a Philippine delivery option priced only in PHP. The native sequence distinguishes absent delivery, missing USD pricing and qualifying USD delivery. All 15 retail parity reads passed. That evidence does not establish why the earlier Playwright request returned 200 without the product title.
+
+Astra checked the candidate diffs and syntax, verified that only evidence changed after H2, and reviewed phone and desktop captures. The wide preview still has a blank image placeholder. Chromium did not exercise the CSS fallback for browsers without `:has()`. #98 and #99 were submitted for merge review. No live rollout or change to title handling.
