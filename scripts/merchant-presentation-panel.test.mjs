@@ -211,3 +211,13 @@ test('typed text only counts as an edit when it differs from what the server wou
   assert.equal(presentationDirty(saved, { tagline: 'Room to think!' }), true)
   assert.equal(presentationDirty(saved, { introduction: '' }), true)
 })
+
+test('new feedback after an unchanged re-save is never swallowed by the saved confirmation', () => {
+  const unchanged = { tagline: draft.tagline, introduction: draft.introduction, preset: 'sage' }
+  for (const feedback of [{ error: 'service', input: unchanged },
+    { error: 'conflict', field: 'revision', input: unchanged, current: { ...fixtures.conflict.current, tagline: 'Theirs', revision: 4 } }]) {
+    const out = renderToStaticMarkup(h(form(), { draft, action: async () => ({}), saved: true, initialFeedback: feedback }, null))
+    assert.match(out, /role="alert"/, feedback.error)
+    assert.doesNotMatch(text(out), /Presentation saved/, feedback.error)
+  }
+})

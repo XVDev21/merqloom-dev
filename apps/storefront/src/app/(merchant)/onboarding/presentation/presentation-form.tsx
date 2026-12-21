@@ -54,10 +54,13 @@ export default function PresentationForm({ draft, action, initialFeedback, saved
   const [latest, submit, pending] = useActionState<PresentationFeedback, FormData>(action, initialFeedback ?? {}, '/onboarding/presentation')
   const [edited, setEdited] = useState<Partial<Record<Field, string>>>({})
   const [ignored, setIgnored] = useState<PresentationFeedback>()
+  // The feedback that was already on screen when the last submit started. A successful save redirects and never returns,
+  // so feedback still equal to this is history; anything the action returned is a different object and must show.
+  const [submittedWith, setSubmittedWith] = useState<PresentationFeedback>()
   // A successful save redirects, which keeps this component (and its last feedback) alive. Once the saved draft arrives
   // and nothing differs from it, the earlier feedback is history, so it stops showing and the confirmation can.
   const dirty = presentationDirty(draft, { tagline: latest.input?.tagline, introduction: latest.input?.introduction, ...edited })
-  if (saved && !pending && !dirty && latest !== ignored && (latest.error || latest.input)) setIgnored(latest)
+  if (saved && !pending && !dirty && latest === submittedWith && latest !== ignored && (latest.error || latest.input)) setIgnored(latest)
   const feedback = latest === ignored ? {} : latest
   const value = (field: Field) => edited[field] ?? feedback.input?.[field] ?? draft[field]
   const conflict = feedback.error === 'conflict' && feedback.current
@@ -74,7 +77,7 @@ export default function PresentationForm({ draft, action, initialFeedback, saved
     onChange: (event: { target: { value: string } }) => setEdited(current => ({ ...current, [field]: event.target.value })),
   })
   const confirmed = !!saved && !pending && !feedback.error && !dirty
-  return <form action={submit} className={styles.form}>
+  return <form action={submit} onSubmit={() => setSubmittedWith(latest)} className={styles.form}>
     {confirmed && <p role="status" className={styles.confirmed}>Presentation saved.</p>}
     {fields.map(({ field, check, text }) => <div key={field} className={styles.field}>
       <label htmlFor={'presentation-' + field}>{field === 'tagline' ? 'Tagline (optional)' : 'Introduction (optional)'}</label>

@@ -477,6 +477,25 @@ async page => {
         await fill(a, tagline, intro)
         await a.getByRole('button', { name: 'Save', exact: true }).click()
         await arrive(a, '**/onboarding/presentation?saved=1')
+
+        // An unchanged re-save that meets a newer draft shows the conflict, never the saved confirmation.
+        const third = await fresh()
+        try {
+          const c = await third.newPage()
+          await signIn(c)
+          await open(c, '/onboarding/presentation?saved=1')
+          await tag(a).fill('Changed elsewhere')
+          await a.getByRole('button', { name: 'Save', exact: true }).click()
+          await arrive(a, '**/onboarding/presentation?saved=1')
+          await c.getByRole('button', { name: 'Save', exact: true }).click()
+          await alerts(c).first().waitFor()
+          expect((await text(c)).includes('Changed elsewhere'), 'unchanged re-save: the newer saved version is not shown')
+          expect(!await c.locator('main [role=status]').count(), 'unchanged re-save: saved confirmation beside a conflict')
+          await c.getByRole('button', { name: 'Save my version', exact: true }).click()
+          await arrive(c, '**/onboarding/presentation?saved=1')
+          await c.locator('main [role=status]').waitFor()
+          expect(await tag(c).inputValue() === tagline, 'unchanged re-save: example not restored')
+        } finally { await third.close() }
       } finally { await second.close() }
 
       // Without scripting the stale form keeps its input and names the saved version.
