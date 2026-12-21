@@ -19,7 +19,8 @@ function load(name) {
   return exports
 }
 const presentation = load('presentation')
-const { decodeOverview, decodeDetail, decodePublic } = load('publish')
+const publication = load('publish')
+const { decodeOverview, decodeDetail, decodePublic } = publication
 
 test('all twelve merchant responses are accepted only on the private surface', () => {
   const views = Object.values(cases).filter(value => typeof value.status === 'string')
@@ -79,7 +80,7 @@ test('public text uses saved presentation limits and rejects hidden formatting',
 })
 
 test('the byte limit applies to the actual response stream even without a length header', async () => {
-  const { readPublicationJson } = load('publish')
+  const { readPublicationJson } = publication
   const body = JSON.stringify({...cases.public,introduction:'🟢'.repeat(600)})
   const exact = body + ' '.repeat(16384 - Buffer.byteLength(body))
   const bytes = new TextEncoder().encode(exact)
@@ -98,4 +99,62 @@ test('the byte limit applies to the actual response stream even without a length
   await assert.rejects(readPublicationJson(response(Uint8Array.of(34,255,34))))
   await assert.rejects(readPublicationJson(response('{')))
   await assert.rejects(readPublicationJson(new Response(body)))
+})
+
+const proof = {
+  MERQLOOM_BOOTSTRAP_PROFILE:'commercial', MERQLOOM_C2_SETUP_PROOF:'yes',
+  MERQLOOM_C2_PRESENTATION_PROOF:'yes', MERQLOOM_C2_PUBLICATION_PROOF:'yes',
+  MEDUSA_BACKEND_URL:'http://store.invalid', MEDUSA_PUBLISHABLE_KEY:'synthetic',
+}
+function shop(env, fetch) {
+  const source = readFileSync(new URL('src/app/store/shop-identity.ts', root), 'utf8')
+  const { outputText } = ts.transpileModule(source, {compilerOptions:{
+    module:ts.ModuleKind.CommonJS, target:ts.ScriptTarget.ES2022,
+  }})
+  const exports = {}
+  new Function('exports','require','process','fetch',outputText)(exports, path => {
+    assert.equal(path,'../(merchant)/onboarding/publish/view')
+    return publication
+  }, {env}, fetch)
+  return exports.readShopIdentity
+}
+
+test('retail skips the identity read when any proof prerequisite is missing', async () => {
+  let calls = 0
+  for (const key of Object.keys(proof)) {
+    const read = shop({...proof,[key]:undefined},()=>{ calls++; return Response.json(cases.public) })
+    assert.equal(await read(),null)
+  }
+  assert.equal(calls,0)
+})
+
+test('fresh reads use only the Store key, never applicant or buyer credentials', async () => {
+  const calls = []
+  const read = shop(proof,(url,init)=>{
+    calls.push([url,init])
+    return calls.length === 1 ? Response.json(cases.public) : new Response(null,{status:404})
+  })
+  assert.deepEqual(await read(),cases.public)
+  assert.equal(await read(),null)
+  assert.equal(calls.length,2)
+  for (const [url,init] of calls) {
+    assert.equal(String(url),'http://store.invalid/store/shop-presentation')
+    assert.deepEqual(Object.fromEntries(new Headers(init.headers)),{'x-publishable-api-key':'synthetic'})
+    assert.equal(init.cache,'no-store')
+    assert.equal(init.redirect,'error')
+    assert.equal(init.credentials,'omit')
+    assert.ok(init.signal instanceof AbortSignal)
+  }
+})
+
+test('outage, malformed JSON, private responses and wrong status all fall back to neutral retail', async () => {
+  for (const result of [
+    () => Response.json(cases.published), () => Response.json({...cases.public,owner:'x'}),
+    () => Response.json(cases.public,{status:503}), () => new Response('{'),
+    () => {throw new Error('transport')},
+  ]) {
+    let calls = 0
+    assert.equal(await shop(proof,()=>{calls++;return result()})(),null)
+    assert.equal(calls,1)
+  }
 })
