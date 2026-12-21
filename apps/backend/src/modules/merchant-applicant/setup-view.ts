@@ -85,9 +85,22 @@ function unconditional(price:Row, rules:Row[], regionId:string) {
 type Catalog = {
   regionOk:boolean; drafts:number; published:number; eligible:number
   price:string | null; stock:string | null; shipping:{ state:State; reason:string | null } | null
+  // The eligible variants before the shipping check, with their products and calculated USD unit amounts.
+  candidates:EligibleVariant[]
 }
+export type EligibleVariant = {
+  id:string; title:string | null
+  product:{ id:string; handle:string; title:string | null }
+  amount:number
+}
+export type EligibleCatalog = Omit<Catalog, 'shipping'>
 
-async function readCatalog(container:MedusaContainer, storeId:string):Promise<Catalog> {
+// The exact SetupView eligibility (C2-SETUP native data rules) for the private presentation preview. It stops
+// before the shipping check, which never excludes a preview variant.
+export const readEligible = (container:MedusaContainer, storeId:string):Promise<EligibleCatalog> =>
+  readCatalog(container, storeId, false)
+
+async function readCatalog(container:MedusaContainer, storeId:string, withShipping = true):Promise<Catalog> {
   const pricing = container.resolve<IPricingModuleService>(Modules.PRICING)
   return database(container).transaction(async (db:any) => {
     const store = await db('store').where({ id:storeId }).whereNull('deleted_at')
@@ -108,16 +121,17 @@ async function readCatalog(container:MedusaContainer, storeId:string):Promise<Ca
     const products = await bounded<Row>(db('product as p').join('product_sales_channel as l', 'l.product_id', 'p.id')
       .where('l.sales_channel_id', channel.id).whereNull('l.deleted_at').whereNull('p.deleted_at')
       .whereIn('p.status', ['draft', 'published']).distinctOn('p.id').orderBy('p.id')
-      .select('p.id', 'p.status', 'p.metadata'), productLimit)
+      .select('p.id', 'p.status', 'p.metadata', 'p.handle', 'p.title'), productLimit)
     const drafts = products.filter(product => product.status === 'draft').length
     const publishedProducts = products.filter(product => product.status === 'published')
     const variants = products.length ? await bounded<Row>(db('product_variant')
       .whereIn('product_id', products.map(product => product.id)).whereNull('deleted_at').orderBy('id')
-      .select('id', 'product_id', 'manage_inventory', 'allow_backorder'), variantLimit) : []
+      .select('id', 'product_id', 'title', 'manage_inventory', 'allow_backorder'), variantLimit) : []
     const productOf = new Map(products.map(product => [product.id, product]))
     const publishedVariants = variants.filter(variant => productOf.get(variant.product_id)?.status === 'published')
 
-    const catalog:Catalog = { regionOk, drafts, published:publishedProducts.length, eligible:0, price:null, stock:null, shipping:null }
+    const catalog:Catalog = { regionOk, drafts, published:publishedProducts.length, eligible:0, price:null, stock:null, shipping:null,
+      candidates:[] }
     if (!regionOk) { catalog.price = 'REGION_NOT_PH_USD'; return catalog }
     if (!products.length) { catalog.price = 'PRODUCT_REQUIRED'; return catalog }
     if (!publishedVariants.length) { catalog.price = 'DRAFT_ONLY'; return catalog }
@@ -138,8 +152,9 @@ async function readCatalog(container:MedusaContainer, storeId:string):Promise<Ca
       .map(price => price.price_set_id))
     const calculated = baseSets.size ? await pricing.calculatePrices({ id:[...baseSets] },
       { context:{ currency_code:'usd', region_id:regionId!, quantity:1 } }) : []
-    const calculatedSets = new Set(calculated.filter(price => price.currency_code === 'usd' && amountValid(price.calculated_amount))
-      .map(price => price.id))
+    const amountOf = new Map(calculated.filter(price => price.currency_code === 'usd' && amountValid(price.calculated_amount))
+      .map(price => [price.id, Number(price.calculated_amount)]))
+    const calculatedSets = new Set(amountOf.keys())
     const priced = publishedVariants.filter(variant => {
       const set = setsOf.get(variant.id)?.[0]?.price_set_id
       return set && baseSets.has(set) && calculatedSets.has(set)
@@ -193,7 +208,12 @@ async function readCatalog(container:MedusaContainer, storeId:string):Promise<Ca
     }
     if (catalog.stock) return catalog
     catalog.eligible = candidates.length
-    catalog.shipping = await shippingState(db, candidates, qualifying, regionId!)
+    catalog.candidates = candidates.map(variant => {
+      const product = productOf.get(variant.product_id)!
+      return { id:variant.id, title:variant.title ?? null, amount:amountOf.get(setsOf.get(variant.id)![0].price_set_id)!,
+        product:{ id:product.id, handle:product.handle, title:product.title ?? null } }
+    })
+    if (withShipping) catalog.shipping = await shippingState(db, candidates, qualifying, regionId!)
     return catalog
   }, { isolationLevel:'repeatable read', readOnly:true })
 }
