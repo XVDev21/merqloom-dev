@@ -45,3 +45,43 @@ export async function submitShopName(_previous:ShopNameFeedback, form:FormData):
     case 'service': return {error:result.status,input}
   }
 }
+
+import { postPresentation, presentationEnabled, readPresentation } from './session'
+import { decode, exact, normalizeText } from './onboarding/presentation/view'
+import type { PresentationFeedback } from './onboarding/presentation/presentation-form'
+
+export async function submitPresentation(_previous:PresentationFeedback, form:FormData):Promise<PresentationFeedback> {
+  if (!presentationEnabled()) redirect('/onboarding')
+  const expired = '/onboarding/presentation?expired=1'
+  const live = await readPresentation(false).catch(()=>null)
+  if (!live) return {error:'service'}
+  if (live.status === 'signed-out' || live.status === 'expired') redirect(expired)
+  if (live.status !== 'assigned') redirect('/onboarding')
+  const fields = ['tagline','introduction','preset','revision','intent']
+  if ([...form.keys()].some(key=>!fields.includes(key)) || fields.some(key=>form.getAll(key).length !== 1 || typeof form.get(key) !== 'string'))
+    return {error:'invalid',field:'form'}
+  const input = {tagline:String(form.get('tagline')), introduction:String(form.get('introduction')), preset:'sage' as const}
+  const tagline = normalizeText(input.tagline,false)
+  const introduction = normalizeText(input.introduction,true)
+  const revision = String(form.get('revision'))
+  const intent = form.get('intent')
+  if (tagline === null) return {error:'invalid',field:'tagline',input}
+  if (introduction === null) return {error:'invalid',field:'introduction',input}
+  if (!/^(0|[1-9]\d{0,9})$/.test(revision) || Number(revision)>2147483646 || form.get('preset') !== 'sage' || !['save','preview'].includes(String(intent)))
+    return {error:'invalid',field:'form',input}
+  const response = await postPresentation({tagline,introduction,preset:'sage',revision:Number(revision)}).catch(()=>undefined)
+  if (response === null || response?.status === 401) redirect(expired)
+  if (response?.status === 403) redirect('/onboarding')
+  try {
+    const body:unknown = await response?.json()
+    if (response?.status === 409 && exact(body,'code current') && body.code === 'STALE_PRESENTATION') {
+      const current = decode(body.current,false)
+      if (current.status === 'assigned') return {error:'conflict',current,input}
+    }
+    if (response?.status !== 200) return {error:'service',input}
+    const saved = decode(body,false)
+    if (saved.status !== 'assigned' || saved.tagline !== tagline || saved.introduction !== introduction)
+      return {error:'service',input}
+  } catch { return {error:'service',input} }
+  redirect(intent === 'preview' ? '/onboarding/preview' : '/onboarding/presentation?saved=1')
+}
