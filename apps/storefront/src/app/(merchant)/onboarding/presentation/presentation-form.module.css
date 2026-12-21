@@ -1,0 +1,31 @@
+/* The merchant and panel stylesheets style bare form, input and button selectors, so each rule here is doubled
+   (.x.x) to win without !important: controls fill the form, the second action is outlined, and the form keeps room below. */
+.form.form { display:grid; gap:1.25rem; justify-items:stretch; max-width:38rem; margin:1.5rem 0 1.75rem; }
+.field { display:grid; gap:.35rem; min-width:0; width:100%; }
+.field label { font-weight:700; }
+.field input, .field textarea { box-sizing:border-box; width:100%; min-width:0; color:var(--ink); background:var(--surface); border:1px solid var(--edge-line); padding:.65rem; border-radius:6px; min-height:46px; font:inherit; }
+.field textarea { resize:vertical; min-height:9rem; line-height:1.5; }
+.field [aria-invalid=true] { border-color:var(--danger); }
+.field small, .style { color:var(--muted-text); font-size:.9rem; margin:0; }
+.style strong { color:var(--ink); }
+.confirmed { margin:0; padding:.8rem 1rem; border-radius:6px; background:var(--brand-mist); color:var(--ink); }
+.error { margin:0; background:var(--alert-surface); color:var(--danger); padding:.8rem 1rem; border-radius:6px; }
+.conflict { display:grid; gap:.5rem; background:var(--alert-surface); color:var(--ink); padding:1rem; border-radius:6px; }
+.conflict p { margin:0; }
+.conflict dl { display:grid; gap:.2rem; margin:0; }
+.conflict dt { font-weight:700; }
+.conflict dd { margin:0 0 .5rem; overflow-wrap:anywhere; }
+.saved { white-space:pre-line; }
+.actions { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem 1rem; min-width:0; }
+.form .primary.primary, .form .secondary.secondary { display:inline-flex; align-items:center; justify-content:center; min-height:46px; min-width:0; border-radius:6px; padding:.65rem 1.1rem; font:inherit; font-weight:750; border:2px solid var(--brand-forest); }
+.form .primary.primary { background:var(--brand-forest); color:var(--surface); }
+.form .secondary.secondary { background:transparent; color:var(--brand-forest); }
+.form .primary.primary:not(:disabled):hover { background:var(--brand-emerald); border-color:var(--brand-emerald); color:var(--surface); }
+.form .secondary.secondary:not(:disabled):hover { background:var(--brand-mist); color:var(--ink); border-color:var(--brand-forest); }
+.form .primary.primary:not(:disabled):active { background:var(--ink); border-color:var(--ink); color:var(--surface); }
+.form .secondary.secondary:not(:disabled):active { background:var(--brand-mist); color:var(--ink); border-color:var(--ink); }
+.form .primary.primary:disabled, .form .secondary.secondary:disabled { cursor:wait; opacity:.75; }
+.link { display:inline-flex; min-height:44px; align-items:center; color:var(--action); text-underline-offset:.2em; }
+.form :focus-visible { outline:3px solid var(--action); outline-offset:3px; }
+@media (max-width:30rem) { .actions > .primary.primary, .actions > .secondary.secondary { flex:1 1 100%; } }
+@media (prefers-reduced-motion: no-preference) { .form .primary.primary, .form .secondary.secondary { transition:background-color var(--motion-quick,120ms) var(--motion-ease,ease), color var(--motion-quick,120ms) var(--motion-ease,ease); } }
