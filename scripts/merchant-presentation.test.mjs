@@ -180,16 +180,20 @@ test('outside the verified proof every presentation route is an empty private 40
 test('the built configuration refuses the presentation proof on any other database', { skip:stage !== 'refuse' }, () => {
   presentationTarget(process.env)
   const config = 'apps/backend/.medusa/server/medusa-config.js'
+  // The worker's own environment with only the keys under test changed; the reason is kept for a failure message.
   const load = env => {
+    const merged = Object.fromEntries(Object.entries({ ...process.env, ...env }).filter(([, value]) => value !== undefined))
     try {
-      execFileSync('node', ['-e', `require(${JSON.stringify('./' + config)})`], {
-        env:Object.fromEntries(Object.entries({ PATH:process.env.PATH, ...env }).filter(([, value]) => value !== undefined)), stdio:'ignore', timeout:60_000 })
+      execFileSync('node', ['-e', `require(${JSON.stringify('./' + config)})`], { env:merged, encoding:'utf8', stdio:['ignore', 'pipe', 'pipe'], timeout:60_000 })
       return true
-    } catch { return false }
+    } catch (error) {
+      load.last = String(error.stderr ?? '').split('\n').find(line => /Error|error/.test(line)) ?? ''
+      return false
+    }
   }
   const good = { DATABASE_URL:process.env.DATABASE_URL, MERQLOOM_BOOTSTRAP_PROFILE:'commercial', MERQLOOM_C2_SETUP_PROOF:'yes', MERQLOOM_C2_PRESENTATION_PROOF:'yes' }
-  assert.equal(load(good), true)
-  assert.equal(load({ ...good, MERQLOOM_C2_PRESENTATION_PROOF:undefined }), true)
+  assert.equal(load(good), true, load.last)
+  assert.equal(load({ ...good, MERQLOOM_C2_PRESENTATION_PROOF:undefined }), true, load.last)
   assert.equal(load({ ...good, DATABASE_URL:process.env.DATABASE_URL.replace('/mq_c2_setup', '/merqloom') }), false)
   assert.equal(load({ ...good, DATABASE_URL:'mysql://postgres/mq_c2_setup' }), false)
   assert.equal(load({ ...good, MERQLOOM_BOOTSTRAP_PROFILE:'demo' }), false)
