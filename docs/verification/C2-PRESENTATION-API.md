@@ -35,7 +35,45 @@ Opus, 21 December 2026. Contract [C2-PRESENTATION.md](../handoffs/C2-PRESENTATIO
 
 ## Evidence
 
-Pending the final run.
+All runs used disposable containers on an internal network with no published ports, a fresh tmpfs `mq_c2_setup` database, synthetic identities and Node 22.23.4 with pnpm 10.11.1 from the repository's `dependencies` image. Each run took the shared heavy lock, removed every labelled container, network and image, and verified cleanup.
+
+**Accepted run 8.** `node scripts/c2-integration-runner.mjs` at harness HEAD `f7847d8054b3173d17cffefc731f34c6bcac11ff`, base `38918b5`, no candidate overlays. Exit 0.
+
+| Step | Result |
+| --- | --- |
+| Prepare | Backend and storefront lint 0 errors (warnings only in unchanged older files), both typechecks pass, setup panel 8/8, setup read 16/16, backend build with Admin, presentation module built, presentation unit checks 2/2 (examples; built text rules, save body, catalog shaping and consistency), storefront build |
+| C2-I regression | Guard, enabled 9/9, disabled 1/1, revoked 1/1 with the setup proof only |
+| Default absent | No `merchant_presentation_draft` table and no `Migration20261221000100` ledger entry, before and after a reset |
+| Disabled | Empty private 404 for presentation GET, HEAD, POST, malformed and 17 KB bodies and preview GET, HEAD, POST, signed out and with a bearer, in four backend profiles: setup only, none, presentation without setup, and setup after the proof was disabled |
+| Guarded migration | With both flags and no presentation marker the migration is refused and the table stays absent; the identical command applies once the runner adds only the database marker |
+| Refusal | The built configuration loads with both flags on `mq_c2_setup` and without the flag; it refuses another database name, a non-Postgres URL and a non-commercial profile |
+| Producer suite | 17/17 below |
+| Disable preserves | After the suite, restarting with only the setup proof gives empty 404s and the one stored draft remains |
+
+Producer suite (both flags and both markers, production backend with Admin):
+1. Missing, malformed, expired, operator and customer credentials: 401 on GET, HEAD and POST.
+2. Waiting applicants: version and status only; POST 403.
+3. Unnamed shop: `nameRequired`; POST 403; applicant B stays waiting throughout.
+4. `emptyDraft`, an identical empty no-op with no row, `save` to `saved`, a lost-response replay returning `saved`, `emptyPreview`, all exact.
+5. `conflict` for stale and future revisions; `invalid`; 121 code points of ASCII, emoji and decomposed é; 601 in the introduction; tab, U+202E, U+200B, U+200D, U+2028 and U+FEFF at either edge; LF in the tagline; revision −1, 1.5, "1" and 2147483647; Ink; extra, missing and array bodies; malformed, `null` and string JSON; text/plain; 16 KiB accepted and 16 KiB + 1 `tooLarge`, also when signed out. The stored row, including `updated_at`, is unchanged.
+6. CRLF to LF, NFC and blank lines; equality on the normalized value.
+7. First prerequisite equals SetupView for product, region, draft only, PHP only, supplier source, unmanaged, backorder, no location and no or zero stock, with no products listed.
+8. `populatedPreview` exact: USD 12.34 round-trips in major units, no handle, identifier, SKU, quantity, metadata or email, eligible without any delivery option.
+9. Four of five variants by title, 24 of 25 products by handle, excluded draft, PHP-only, unmanaged, unstocked and mixed variants never listed, totals equal to SetupView.
+10. 201 products: 503 `failure` and HEAD 503 with no body.
+11. Ten reads per actor and route write no rows (pg_stat counters and per-table hashes unchanged); a save changes only `merchant_presentation_draft`.
+12. Parallel name and presentation saves both succeed; a stale save conflicts with only the current draft; "Save my version" with the displayed revision succeeds; a third save on the old revision conflicts again.
+13. Simultaneous different first saves: one 200 at revision 1, one 409 with that draft, one row; identical replays are no-ops.
+14. Revision 2147483646 saves once to 2147483647; a request carrying 2147483647 is invalid.
+15. A presentation or preview read held on an exclusive table lock while the name or the draft changes returns 503 `failure`; a fresh read succeeds.
+16. A save waiting on the activation lock while the revoke statement commits is refused 403 with the row unchanged.
+17. Native revocation during a held preview read answers `unavailable`; both routes stay unavailable, POST 403, reassignment and a second assignment are refused, and the draft row is kept.
+
+**SetupView regression.** `node scripts/c2-setup-runner.mjs` (unchanged C2-S1 runner and suite) at `f7847d8`: exit 0, refusal checks, closed and spoofed-marker probes, and all 33 enabled subtests, including the 22 canonical responses, the 200/201 product and 1,000/1,001 variant bounds, write checks, revision drift and revocation during a read.
+
+**Earlier runs**, same harness, fixed in later commits: run 1 env option order; runs 2–3 a C2-I check reused a keep-alive socket the storefront closed while a synchronous CLI call blocked the event loop (the operator CLI is now asynchronous); run 4 the refusal check looked for text the safe logger withholds (now proven by difference); runs 5–6 the configuration check environment and directory; run 7 at `f8ae235` passed before a test title correction.
+
+The browser journey and the integrated storefront run with Sonnet's and Astra's candidates are separate evidence in their records.
 
 ## Rollback
 
