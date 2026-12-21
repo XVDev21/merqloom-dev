@@ -26,8 +26,7 @@ export default async function Editor({searchParams}:{searchParams:Promise<{saved
           <h1>Edit presentation</h1>
           <p>Shop name: <strong>{draft.name}</strong></p>
           <p>Introduce your shop to buyers. Saving here keeps your changes private.</p>
-          {query.saved === '1' && <p role="status">Presentation saved.</p>}
-          <PresentationForm draft={draft} action={submitPresentation} />
+          <PresentationForm key={draft.revision} saved={query.saved === '1'} draft={draft} action={submitPresentation} />
           <a href="/onboarding/preview">Preview saved details</a>
         </>}
     </section>
