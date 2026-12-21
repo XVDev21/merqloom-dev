@@ -24,6 +24,8 @@ const reserved = {
     'apps/storefront/src/app/(merchant)/onboarding/setup-panel.module.css',
     'apps/storefront/src/app/(preview)/onboarding/preview/preview.module.css',
     'apps/storefront/src/app/(merchant)/onboarding/presentation/presentation-form.module.css',
+    // Reassigned from Astra for P1-H with Xyrel's approval (acting record, P1-H scope extension).
+    'apps/storefront/src/app/(preview)/preview-shell.module.css',
   ],
 }
 const browserSpec = 'scripts/merchant-presentation-browser.js'
