@@ -8,6 +8,7 @@
 .field [aria-invalid=true] { border-color:var(--danger); }
 .field small, .style { color:var(--muted-text); font-size:.9rem; margin:0; }
 .style strong { color:var(--ink); }
+.confirmed { margin:0; padding:.8rem 1rem; border-radius:6px; background:var(--brand-mist); color:var(--ink); }
 .error { margin:0; background:var(--alert-surface); color:var(--danger); padding:.8rem 1rem; border-radius:6px; }
 .conflict { display:grid; gap:.5rem; background:var(--alert-surface); color:var(--ink); padding:1rem; border-radius:6px; }
 .conflict p { margin:0; }

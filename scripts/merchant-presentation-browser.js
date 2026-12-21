@@ -258,6 +258,7 @@ async page => {
 
       // Unsaved edits never reach the preview, and the preview is private, saved details only.
       await tag(page).fill('Unsaved words')
+      expect(!await page.locator('main [role=status]').count(), 'save: the saved notice stayed after editing')
       await page.getByRole('link', { name: 'Preview saved details' }).click()
       await arrive(page, '**/onboarding/preview')
       await page.locator('main h1').waitFor()
@@ -310,6 +311,7 @@ async page => {
         await alerts(surface).first().waitFor()
         expect(await tag(surface).inputValue() === 'x'.repeat(121), 'no JS: typed tagline lost')
         expect(await tag(surface).getAttribute('aria-invalid') === 'true', 'no JS: field not marked invalid')
+        expect(!await surface.locator('main [role=status]').count(), 'no JS: success shown beside an error')
         expect(new URL(surface.url()).pathname === '/onboarding/presentation' && !new URL(surface.url()).search, 'no JS: left the editor on an error')
         await tag(surface).fill(tagline)
         await surface.getByRole('button', { name: 'Save and preview', exact: true }).click()
@@ -462,6 +464,8 @@ async page => {
         await b.getByRole('button', { name: 'Save my version', exact: true }).click()
         await arrive(b, '**/onboarding/presentation?saved=1')
         expect(await tag(b).inputValue() === 'B one', 'retry: saved text missing')
+        await b.locator('main [role=status]').waitFor()
+        expect(!await alerts(b).count(), 'retry: the conflict stayed after Save my version succeeded')
         await open(a, '/onboarding?edit=1')
         await a.getByRole('textbox', { name: 'Shop name', exact: true }).fill(shop)
         await a.getByRole('button', { name: 'Save shop name' }).click()

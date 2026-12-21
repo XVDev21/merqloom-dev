@@ -177,3 +177,37 @@ test('a service failure keeps input and offers retry; nothing leaks internals', 
   assert.match(out, /value="Keep"/)
   assert.doesNotMatch(out, /503|STALE|PREVIEW_UNAVAILABLE|INVALID_PRESENTATION/)
 })
+
+test('the saved confirmation lives inside the form and never sits beside an error', () => {
+  const plainText = markup => text(markup)
+  const withSaved = renderToStaticMarkup(h(form(), { draft, action: async () => ({}), saved: true }, null))
+  assert.match(withSaved, /<form[^>]*>\s*<p[^>]*role="status"[^>]*>Presentation saved\.<\/p>/)
+  assert.equal(withSaved.match(/role="status"/g).length, 1)
+  assert.doesNotMatch(plainText(renderToStaticMarkup(h(form(), { draft, action: async () => ({}) }, null))), /Presentation saved/)
+  for (const feedback of [{ error: 'invalid', field: 'tagline', input: { tagline: 'a\u200bb', introduction: '', preset: 'sage' } },
+    { error: 'service', input: { tagline: 'x', introduction: '', preset: 'sage' } },
+    { error: 'conflict', field: 'revision', input: { tagline: 'x', introduction: '', preset: 'sage' }, current: { ...fixtures.conflict.current, revision: 4 } }]) {
+    const out = renderToStaticMarkup(h(form(), { draft, action: async () => ({}), saved: true, initialFeedback: feedback }, null))
+    assert.doesNotMatch(plainText(out), /Presentation saved/, feedback.error)
+  }
+})
+
+test('the form posts scriptless submissions to the clean editor URL', () => {
+  const calls = []
+  const stubs = { ...formStubs, react: { ...React, useActionState: (...args) => { calls.push(args); return React.useActionState(...args) } } }
+  const Form = compile(editor, 'presentation-form.tsx', stubs).default
+  renderToStaticMarkup(h(Form, { draft, action: async () => ({}) }, null))
+  assert.equal(calls[0][2], '/onboarding/presentation')
+})
+
+test('typed text only counts as an edit when it differs from what the server would store', () => {
+  const { presentationDirty } = compile(editor, 'presentation-form.tsx', formStubs)
+  const saved = { tagline: 'Room to think', introduction: 'Desk essentials.\nMade for everyday use.' }
+  assert.equal(presentationDirty(saved, {}), false)
+  assert.equal(presentationDirty(saved, { tagline: '  Room to think  ' }), false)
+  assert.equal(presentationDirty(saved, { introduction: 'Desk essentials.\r\nMade for everyday use.' }), false)
+  assert.equal(presentationDirty(saved, { tagline: 'e\u0301' }), true)
+  assert.equal(presentationDirty({ tagline: 'é', introduction: '' }, { tagline: 'e\u0301' }), false)
+  assert.equal(presentationDirty(saved, { tagline: 'Room to think!' }), true)
+  assert.equal(presentationDirty(saved, { introduction: '' }), true)
+})
