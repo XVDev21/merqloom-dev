@@ -509,7 +509,7 @@ case "$1" in
       both) flag="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes" ;;
       # P1: a distinct sentinel Admin origin, and none at all; merchant output must not change.
       both-admin-sentinel) flag="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_MERCHANT_ADMIN_ORIGIN=https://operator-console.c2.example.test" ;;
-      both-admin-unset) flag="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes -u MERQLOOM_MERCHANT_ADMIN_ORIGIN" ;;
+      both-admin-unset) flag="-u MERQLOOM_MERCHANT_ADMIN_ORIGIN MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes" ;;
       presentation-only) flag="-u MERQLOOM_C2_SETUP_PROOF MERQLOOM_C2_PRESENTATION_PROOF=yes" ;;
       account-usd)
         # Public retail parity: commercial disposable account mode with the scoped publishable key, no buyer issuer.
