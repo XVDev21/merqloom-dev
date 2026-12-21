@@ -16,21 +16,28 @@ export type PreviewView = {
   }
 }
 
-// Guidance for a catalog with nothing to show. Never a publish instruction, never an internal code.
+// A valid preview with nothing to show: the one unmet prerequisite, in operator wording. Never an instruction to publish, an
+// internal code, a link or a request template (the request lives in the setup page, which Back to setup opens).
+const explanations: Record<string, string> = {
+  REGION_NOT_PH_USD: 'This shop’s Philippine USD setup is not ready. Your operator checks it.',
+  PRODUCT_REQUIRED: 'No product has been added to this shop yet. Your operator adds products.',
+  DRAFT_ONLY: 'There are no published variants to check yet.',
+  PRICE_MISSING_USD: 'A product variant needs a base price in USD before it can appear here.',
+  PRICE_REQUIRED: 'Waiting for a USD price. Stock is checked after that.',
+  SOURCE_NOT_DIRECT: 'A variant’s inventory is not verified as this shop’s own yet.',
+  STOCK_UNMANAGED: 'A priced variant is not tracking inventory yet.',
+  STOCK_BACKORDER: 'A priced variant still allows backorders. Preview needs tracked stock without them.',
+  STOCK_NO_LOCATION: 'No stock location is linked to this shop’s sales channel yet.',
+  STOCK_NONE: 'A priced variant has no available quantity at a linked stock location yet.',
+  STOCK_REQUIRED: 'Waiting for the earlier checks to finish.',
+}
+// Reasons whose setup step carries a request for the operator; the waiting reasons and the fallback do not.
+const hasRequest = new Set(['REGION_NOT_PH_USD', 'PRODUCT_REQUIRED', 'DRAFT_ONLY', 'PRICE_MISSING_USD', 'SOURCE_NOT_DIRECT',
+  'STOCK_UNMANAGED', 'STOCK_BACKORDER', 'STOCK_NO_LOCATION', 'STOCK_NONE'])
+
 function guidance(reason: string | null) {
-  switch (reason) {
-    case 'REGION_NOT_PH_USD': return 'This shop’s Philippine USD setup needs operator help. Ask the operator to check the region; nothing for you to change here.'
-    case 'PRODUCT_REQUIRED': return 'Add a product in Products, with a variant, to see it here.'
-    case 'DRAFT_ONLY': return 'There are no published variants to check for a USD price. Publishing a product can make it visible to buyers.'
-    case 'PRICE_MISSING_USD': return 'Add a USD price to a variant in Products so it can appear here.'
-    case 'PRICE_REQUIRED': return 'Finish the USD price first; stock is checked after that.'
-    case 'SOURCE_NOT_DIRECT': return 'The product’s source needs operator help. Ask the operator to check it; nothing for you to change here.'
-    case 'STOCK_UNMANAGED': case 'STOCK_BACKORDER': return 'Review inventory tracking and backorder settings on the variant in Products. Preview needs tracked stock with no backorders.'
-    case 'STOCK_NO_LOCATION': return 'The stock location link needs operator help. Ask the operator to link a location to this shop.'
-    case 'STOCK_NONE': return 'Add stock for the variant you priced in USD, in Inventory.'
-    case 'STOCK_REQUIRED': return 'Finish the stock check first.'
-    default: return 'Add a product with a USD price and stock to see it here.'
-  }
+  if (reason === null || !Object.hasOwn(explanations, reason)) return 'No product with a USD price and stock is ready to show yet.'
+  return explanations[reason] + (hasRequest.has(reason) ? ' Back to setup has a request you can share with your operator.' : '')
 }
 
 export default function PreviewCatalog({ view }: { view: PreviewView }) {

@@ -47,32 +47,59 @@ test('populated preview shows name, tagline, introduction, variants and the buyi
   assert.doesNotMatch(out, /<form|<button|<input|href=|\sid="[^"]*[0-9a-f]{8}|revision|Add to cart|checkout/i)
 })
 
-test('empty preview explains the first unfinished step and never says publish or shows demo products', () => {
-  const out = rendered(fixtures.emptyPreview), plain = text(out)
-  assert.match(plain, /Add a product/i)
-  assert.doesNotMatch(plain, /publish|PRODUCT_REQUIRED|Desk Tray/i)
+// C2-P1-U: copy for a valid preview with nothing to show. The request itself lives in ProductGuide on the setup page; here the
+// preview explains the one unmet prerequisite and points to Back to setup. Wording is Astra's contract, kept in one table.
+const emptyCopy = {
+  REGION_NOT_PH_USD: 'This shop’s Philippine USD setup is not ready. Your operator checks it.',
+  PRODUCT_REQUIRED: 'No product has been added to this shop yet. Your operator adds products.',
+  DRAFT_ONLY: 'There are no published variants to check yet.',
+  PRICE_MISSING_USD: 'A product variant needs a base price in USD before it can appear here.',
+  PRICE_REQUIRED: 'Waiting for a USD price. Stock is checked after that.',
+  SOURCE_NOT_DIRECT: 'A variant’s inventory is not verified as this shop’s own yet.',
+  STOCK_UNMANAGED: 'A priced variant is not tracking inventory yet.',
+  STOCK_BACKORDER: 'A priced variant still allows backorders. Preview needs tracked stock without them.',
+  STOCK_NO_LOCATION: 'No stock location is linked to this shop’s sales channel yet.',
+  STOCK_NONE: 'A priced variant has no available quantity at a linked stock location yet.',
+  STOCK_REQUIRED: 'Waiting for the earlier checks to finish.',
+}
+const pointer = 'Back to setup has a request you can share with your operator.'
+const withRequest = ['REGION_NOT_PH_USD', 'PRODUCT_REQUIRED', 'DRAFT_ONLY', 'PRICE_MISSING_USD', 'SOURCE_NOT_DIRECT', 'STOCK_UNMANAGED', 'STOCK_BACKORDER', 'STOCK_NO_LOCATION', 'STOCK_NONE']
+const fallback = 'No product with a USD price and stock is ready to show yet.'
+// The shared instruction matcher: an instruction to publish. Disclosure sentences such as "no published variants" are not instructions.
+const publishInstruction = /\b(un)?publish (it|them|your|a|the|this|that)\b/i
+const stepFor = reason => reason.startsWith('REGION') ? 'region' : reason.startsWith('PRODUCT') || reason === 'DRAFT_ONLY' ? 'product' : reason.startsWith('PRICE') ? 'price' : 'stock'
+
+test('empty preview explains the one unmet prerequisite in operator wording, without a template or instruction to publish', () => {
+  const out = rendered(fixtures.emptyPreview)
+  assert.doesNotMatch(text(out), /Desk Tray/)
   assert.doesNotMatch(out, /<li/)
-  const reasons = ['REGION_NOT_PH_USD', 'PRODUCT_REQUIRED', 'DRAFT_ONLY', 'PRICE_MISSING_USD', 'PRICE_REQUIRED', 'SOURCE_NOT_DIRECT', 'STOCK_UNMANAGED', 'STOCK_BACKORDER', 'STOCK_NO_LOCATION', 'STOCK_NONE', 'STOCK_REQUIRED']
+  assert.match(text(rendered(fixtures.emptyPreview)), /Nothing to preview yet/)
   const seen = new Set()
-  for (const reason of reasons) {
-    const step = reason.startsWith('REGION') ? 'region' : reason.startsWith('PRODUCT') || reason === 'DRAFT_ONLY' ? 'product' : reason.startsWith('PRICE') ? 'price' : 'stock'
-    const view = structuredClone(fixtures.emptyPreview); view.catalog.firstStep = step; view.catalog.reason = reason
-    const words = text(rendered(view))
+  for (const [reason, sentence] of Object.entries(emptyCopy)) {
+    const view = structuredClone(fixtures.emptyPreview); view.catalog.firstStep = stepFor(reason); view.catalog.reason = reason
+    const markup = rendered(view), words = text(markup)
+    const guidance = words.replace(/^.*Nothing to preview yet\s*/, '').trim()
+    assert.equal(guidance, sentence + (withRequest.includes(reason) ? ' ' + pointer : ''), reason)
     assert.doesNotMatch(words, new RegExp(reason.replaceAll('_', '[_ ]')), reason)
-    assert.doesNotMatch(words, /publish (a|the|your) product|publish to/i, reason)
-    assert.match(words, /Nothing to preview yet/, reason)
-    seen.add(words.replace(/^.*Nothing to preview yet/, ''))
+    assert.doesNotMatch(guidance, publishInstruction, reason)
+    assert.doesNotMatch(guidance, /Add a product|\bin (Products|Inventory)\b|Admin|Open Products|Open Inventory|support|within|hours|ticket|contact/i, reason)
+    assert.doesNotMatch(markup, /<(a|form|button|input|textarea)\b|href=|mailto:|tel:|\/app\//i, reason)
+    seen.add(sentence)
   }
-  assert.ok(seen.size >= 7, 'guidance differs by reason')
-  const draft = structuredClone(fixtures.emptyPreview); draft.catalog.reason = 'DRAFT_ONLY'
-  assert.match(text(rendered(draft)), /Publishing a product can make it visible to buyers/)
+  assert.equal(seen.size, 11, 'guidance differs by reason')
+  for (const reason of [null, 'SHIPPING_NONE_PH', 'UNKNOWN']) {
+    const view = structuredClone(fixtures.emptyPreview); view.catalog.reason = reason
+    assert.equal(text(rendered(view)).replace(/^.*Nothing to preview yet\s*/, '').trim(), fallback, String(reason))
+  }
 })
 
-test('operator dependencies never become merchant actions', () => {
-  for (const reason of ['REGION_NOT_PH_USD', 'SOURCE_NOT_DIRECT', 'STOCK_NO_LOCATION']) {
-    const view = structuredClone(fixtures.emptyPreview); view.catalog.reason = reason
-    assert.match(text(rendered(view)), /operator|support/i, reason)
-  }
+test('the publish-instruction matcher rejects instructions and allows disclosures', () => {
+  for (const bad of ['Publish it to see it here.', 'Please publish your product.', 'You can unpublish a product.', 'Go and publish the product.'])
+    assert.match(bad, publishInstruction, bad)
+  for (const fine of ['There are no published variants to check yet.', 'Nothing has been published from this preview.',
+    'Your shop introduction is private. Products shown here are already published and may be visible to buyers.',
+    'Publishing a product can make it visible to buyers.'])
+    assert.doesNotMatch(fine, publishInstruction, fine)
 })
 
 test('display limits are explained with shown and total counts', () => {
