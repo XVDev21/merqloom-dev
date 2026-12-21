@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// C2-I-S combined proof: real Medusa production backend with Admin, real Next production storefront, a pass-through
-// test proxy and a headless browser, on one disposable internal network with no published ports.
+// C2-I-S and C2-P-S combined proof: real Medusa production backend with Admin, real Next production storefront, a
+// pass-through test proxy and a headless browser, on one disposable internal network with no published ports.
 //   node scripts/c2-integration-runner.mjs                                   harness at HEAD only (no candidates)
 //   node scripts/c2-integration-runner.mjs --app <sha> --browser <sha>       HEAD plus the candidates' reserved files
 // Candidates are overlaid only inside the disposable worker; no checkout is changed. Every resource carries a unique
@@ -13,25 +13,46 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const cwd = fileURLToPath(new URL('../', import.meta.url))
-const base = 'b5ddec3c75232146ff8fc688b7c6035476da7c24'
-// Each candidate may change only its reserved paths from the C2-I release (20261220T1319Z-C2-I.md).
+const base = '38918b5baa0a662e4a6dbe88f497e8ec173c3242'
+// Each candidate may change only its reserved paths from the C2-PRESENTATION.md v1 writer table and the dated
+// C2-P release (20261221T0020Z-C2-P-RELEASE.md).
 const reserved = {
   app:[
+    'apps/storefront/src/proxy.ts',
+    'apps/storefront/src/app/(preview)/layout.tsx',
+    'apps/storefront/src/app/(preview)/onboarding/preview/page.tsx',
+    'apps/storefront/src/app/(preview)/preview-shell.module.css',
     'apps/storefront/src/app/(merchant)/session.ts',
+    'apps/storefront/src/app/(merchant)/actions.ts',
     'apps/storefront/src/app/(merchant)/onboarding/page.tsx',
-    'apps/storefront/src/app/(merchant)/onboarding/setup-read.ts',
-    'apps/storefront/src/app/(merchant)/onboarding/name-form.tsx',
-    'apps/storefront/src/app/(merchant)/merchant.module.css',
-    'scripts/merchant-setup-read.test.mjs',
-    'docs/governance/ACTIVE_WORK.md',
+    'apps/storefront/src/app/(merchant)/onboarding/setup-panel.tsx',
+    'apps/storefront/src/app/(merchant)/onboarding/presentation/page.tsx',
+    'apps/storefront/src/app/(merchant)/onboarding/presentation/view.ts',
+    'scripts/merchant-presentation-read.test.mjs',
+    'docs/handoffs/C2-PRESENTATION.md',
+    'docs/handoffs/C2-PRESENTATION.json',
   ],
   browser:[
-    'scripts/merchant-setup-integrated-browser.js',
-    'docs/verification/C2-INTEGRATED-BROWSER.md',
+    'apps/storefront/src/app/(merchant)/onboarding/presentation/presentation-form.tsx',
+    'apps/storefront/src/app/(merchant)/onboarding/presentation/presentation-form.module.css',
+    'apps/storefront/src/app/(preview)/onboarding/preview/preview-catalog.tsx',
+    'apps/storefront/src/app/(preview)/onboarding/preview/preview.module.css',
+    'apps/storefront/src/app/(preview)/onboarding/preview/preview-money.ts',
+    'scripts/merchant-presentation-panel.test.mjs',
+    'scripts/merchant-presentation-browser.js',
+    'docs/verification/C2-PRESENTATION-BROWSER.md',
   ],
 }
-const browserPrefix = 'docs/verification/c2-integrated-browser/'
-const phases = ['register', 'onboard', 'setup-down', 'recovered', 'setup-malformed', 'expired', 'off', 'revoked']
+const browserPrefix = 'docs/verification/c2-presentation-browser/'
+const browserSpec = 'scripts/merchant-presentation-browser.js'
+// Agreed with Sonnet's browser spec (C2-P-U). Revocation is final for the single assignment, so expired and revoked
+// run last. Each phase's backend and storefront profile and preparation are in journey below.
+// The merged C2-I onboarding spec and its phases, rerun unchanged as a regression of the candidate app.
+const legacySpec = 'scripts/merchant-setup-integrated-browser.js'
+const legacyPhases = ['register', 'onboard', 'setup-down', 'recovered', 'setup-malformed', 'expired', 'off', 'revoked']
+const phases = ['off-both-off', 'off-setup-only', 'off-presentation-only', 'editor-empty', 'save-and-preview', 'save-nojs',
+  'validation', 'preview-empty', 'preview-ready', 'preview-caps', 'conflict', 'proxy-failures', 'public-parity', 'matrix',
+  'expired', 'revoked']
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { cwd, encoding:'utf8', timeout:60_000, maxBuffer:64 * 1024 ** 2, ...options })
@@ -111,7 +132,7 @@ async function main() {
   process.once('SIGTERM', stop)
   const results = []
   try {
-    writeFileSync(join(lock, 'owner'), `${namespace} opus C2-I-S ${new Date().toISOString()}\n`)
+    writeFileSync(join(lock, 'owner'), `${namespace} opus C2-P-S ${new Date().toISOString()}\n`)
     scratch = mkdtempSync(join(tmpdir(), 'merqloom-c2i-'))
     const archive = (ref, paths = []) => run('git', ['archive', ref, '--', ...paths], { encoding:'buffer', timeout:120_000 })
     const manifests = ['Dockerfile', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'apps/backend/package.json', 'apps/storefront/package.json']
@@ -166,6 +187,8 @@ async function main() {
 
     await step('prepare')
     await step('start-backend')
+    await step('presentation', 'absent')
+    await step('presentation', 'closed')
     await step('start-proxy')
     await step('start-storefront', 'on')
     await step('suite')
@@ -176,39 +199,108 @@ async function main() {
     await step('suite', 'revoke')
     results.push('HTTP suite: guard, on, off and revoke stages passed')
 
+    // C2-P-S: a fresh install, the default-off and refusal checks, the guarded migration, then the producer suite.
+    await step('reset')
+    await step('presentation', 'absent')
+    for (const profile of ['none', 'presentation-only', 'setup']) {
+      await step('start-backend', profile)
+      await step('presentation', 'closed')
+    }
+    await step('halt-backend')
+    await step('migrate-presentation', 'refused')
+    await step('presentation', 'absent')
+    await step('mark-presentation')
+    await step('migrate-presentation', 'applied')
+    await step('presentation', 'refuse')
+    await step('start-backend', 'both')
+    await step('presentation', 'api')
+    await step('start-backend', 'setup')
+    await step('presentation', 'closed', '1')
+    results.push('Presentation API: absent by default, closed in four profiles, guarded migration, refusal, producer suite, data preserved when disabled')
+
     if (candidates.browser) {
-      // A fresh commercial install for the journey: the HTTP suite's revocation keeps its Store binding.
+      // C2-I regression first: the merged eight-phase onboarding spec from this harness, against the candidate app with
+      // the presentation proof off, on its own fresh install and browser session.
       await step('reset')
-      await step('start-backend')
+      await step('start-backend', 'setup')
       await step('start-proxy')
-      await step('start-storefront', 'on')
+      await step('start-storefront', 'setup-only')
       await step('prep', 'operator')
       docker(['run', '--detach', '--label', label, '--name', browser, '--network', 'container:' + worker, '--memory', '2g',
         '--entrypoint', 'sleep', namespace + ':browser', 'infinity'])
-      docker(['cp', '-', browser + ':/work'], { input:archive(candidates.browser.sha, ['scripts/merchant-setup-integrated-browser.js']) })
+      docker(['cp', '-', browser + ':/work'], { input:archive('HEAD', [legacySpec]) })
       await cli('open')
-      const prepare = {
+      const legacyPrepare = {
         onboard:() => step('prep', 'assign'),
         'setup-down':() => step('prep', 'kit'),
         recovered:() => step('prep', 'restore'),
         'setup-malformed':() => step('proxy', 'version2'),
         expired:async () => { await step('proxy', 'pass'); await step('prep', 'expire') },
-        off:() => step('start-storefront', 'off'),
-        revoked:async () => { await step('start-storefront', 'on'); await step('prep', 'revoke') },
+        off:() => step('start-storefront', 'both-off'),
+        revoked:async () => { await step('start-storefront', 'setup-only'); await step('prep', 'revoke') },
+      }
+      try {
+        for (const phase of legacyPhases) {
+          await legacyPrepare[phase]?.()
+          const path = phase === 'register' ? '/sign-in' : '/onboarding'
+          console.log(`\n== C2-I browser phase: ${phase}`)
+          await cli('goto', `http://127.0.0.1:8000${path}?phase=${phase}`)
+          const output = await cli('run-code', '--filename=' + legacySpec).catch(error => error.output ?? '')
+          if (!output.includes('### Result') || output.includes('### Error')) throw new Error(`C2-I browser phase ${phase} failed`)
+          results.push(`C2-I browser phase ${phase} passed (presentation off)`)
+        }
+      } finally {
+        await cli('close').catch(() => {})
+        const captures = join(handoffs, `c2-i-captures-${id}`)
+        mkdirSync(captures)
+        const copied = spawnSync('docker', ['cp', browser + ':/work/out/.', captures], { cwd, encoding:'utf8', timeout:120_000 })
+        console.log(copied.status === 0 ? `C2-I browser captures copied to ${captures}` : 'No C2-I browser captures to copy')
+        docker(['rm', '--force', browser])
+      }
+
+      // A fresh commercial install for the journey, with the presentation table migrated under both markers.
+      await step('reset')
+      await step('mark-presentation')
+      await step('migrate-presentation', 'applied')
+      await step('start-backend', 'none')
+      await step('start-proxy')
+      await step('start-storefront', 'both-off')
+      for (const name of ['operator', 'applicant', 'other', 'assign', 'name']) await step('prep', name)
+      docker(['run', '--detach', '--label', label, '--name', browser, '--network', 'container:' + worker, '--memory', '2g',
+        '--entrypoint', 'sleep', namespace + ':browser', 'infinity'])
+      docker(['cp', '-', browser + ':/work'], { input:archive(candidates.browser.sha, [browserSpec]) })
+      await cli('open')
+      const profile = async (backend, storefront) => { await step('start-backend', backend); await step('start-storefront', storefront) }
+      const prep = (...names) => names.reduce((done, name) => done.then(() => step('prep', name)), Promise.resolve())
+      const prepare = {
+        'off-setup-only':() => profile('setup', 'setup-only'),
+        'off-presentation-only':() => profile('presentation-only', 'presentation-only'),
+        'editor-empty':() => profile('both', 'both'),
+        'preview-empty':() => prep('present'),
+        'preview-ready':() => prep('kit-ready'),
+        'preview-caps':() => prep('kit-big'),
+        conflict:() => prep('present'),
+        'public-parity':async () => { await prep('kit-mixed'); await step('start-storefront', 'account-usd') },
+        matrix:() => step('start-storefront', 'both'),
+        expired:async () => { await prep('present'); await prep('expire') },
+        revoked:() => prep('revoke'),
       }
       try {
         for (const phase of phases) {
+          await step('proxy', 'pass')
           await prepare[phase]?.()
-          const path = phase === 'register' ? '/sign-in' : '/onboarding'
+          await step('proxy-reset')
+          // The spec signs in during the first phase; /onboarding would redirect a signed-out browser and drop the query.
+          const path = phase === phases[0] ? '/sign-in' : '/onboarding'
           console.log(`\n== browser phase: ${phase}`)
           await cli('goto', `http://127.0.0.1:8000${path}?phase=${phase}`)
-          const output = await cli('run-code', '--filename=scripts/merchant-setup-integrated-browser.js').catch(error => error.output ?? '')
+          const output = await cli('run-code', '--filename=' + browserSpec).catch(error => error.output ?? '')
           if (!output.includes('### Result') || output.includes('### Error')) throw new Error(`Browser phase ${phase} failed`)
           results.push(`browser phase ${phase} passed`)
         }
       } finally {
         await cli('close').catch(() => {})
-        const captures = join(handoffs, `c2-i-captures-${id}`)
+        const captures = join(handoffs, `c2-p-captures-${id}`)
         mkdirSync(captures)
         const copied = spawnSync('docker', ['cp', browser + ':/work/out/.', captures], { cwd, encoding:'utf8', timeout:120_000 })
         console.log(copied.status === 0 ? `Browser captures copied to ${captures}` : 'No browser captures to copy')
@@ -290,26 +382,73 @@ case "$1" in
     install
     pnpm --dir apps/storefront lint
     pnpm --dir apps/storefront typecheck
+    pnpm --dir apps/backend lint
+    pnpm --dir apps/backend typecheck
     node --test scripts/merchant-setup-panel.test.mjs
     [ ! -f scripts/merchant-setup-read.test.mjs ] || node --test scripts/merchant-setup-read.test.mjs
     NODE_OPTIONS=--max-old-space-size=3072 pnpm --dir apps/backend build
     [ -f apps/backend/.medusa/server/public/admin/index.html ] || { echo "Admin was not built"; exit 1; }
+    [ -f apps/backend/.medusa/server/src/modules/merchant-presentation/presentation.js ] || { echo "Presentation module was not built"; exit 1; }
+    node --test --test-reporter=spec scripts/merchant-presentation.test.mjs
+    for file in scripts/merchant-presentation-panel.test.mjs scripts/merchant-presentation-read.test.mjs; do [ ! -f $file ] || node --test $file; done
     NODE_OPTIONS=--max-old-space-size=2048 pnpm --dir apps/storefront build
     ;;
-  start-backend)
+  start-backend) # profile: setup (default) | both | presentation-only | none
     halt backend
-    launch backend apps/backend/.medusa/server env NODE_ENV=production MERQLOOM_C2_SETUP_PROOF=yes node ../../node_modules/@medusajs/cli/cli.js start --host 127.0.0.1 --port 19000
+    profile=setup; [ $# -lt 2 ] || profile=$2
+    case "$profile" in
+      setup) flags="-u MERQLOOM_C2_PRESENTATION_PROOF MERQLOOM_C2_SETUP_PROOF=yes" ;;
+      both) flags="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes" ;;
+      presentation-only) flags="-u MERQLOOM_C2_SETUP_PROOF MERQLOOM_C2_PRESENTATION_PROOF=yes" ;;
+      none) flags="-u MERQLOOM_C2_SETUP_PROOF -u MERQLOOM_C2_PRESENTATION_PROOF" ;;
+      *) echo "unknown backend profile"; exit 1 ;;
+    esac
+    # shellcheck disable=SC2086
+    launch backend apps/backend/.medusa/server env $flags NODE_ENV=production node ../../node_modules/@medusajs/cli/cli.js start --host 127.0.0.1 --port 19000
     ready http://127.0.0.1:19000/health backend
     ready http://127.0.0.1:19000/app backend
+    ;;
+  halt-backend)
+    halt backend
+    ;;
+  mark-presentation)
+    sql mq_c2_setup "alter database mq_c2_setup set merqloom.c2_presentation = enabled"
+    ;;
+  migrate-presentation) # expected: refused | applied
+    if env MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes pnpm --dir apps/backend exec medusa db:migrate >/tmp/migrate-presentation.log 2>&1; then
+      [ "$2" = applied ] || { echo "the presentation migration ran without the database marker"; exit 1; }
+    else
+      # The safe logger withholds error text. The cause is proven by difference: the table stays absent, and the
+      # identical command succeeds once only the database marker is added (the runner's next steps).
+      [ "$2" = refused ] || { tail -20 /tmp/migrate-presentation.log; exit 1; }
+    fi
+    ;;
+  presentation) # stage [stored drafts expected]
+    rows=; [ $# -lt 3 ] || rows=$3
+    C2_P_STAGE=$2 C2_P_ROWS=$rows node --test --test-reporter=spec scripts/merchant-presentation.test.mjs
     ;;
   start-proxy)
     halt proxy
     launch proxy /workspace env C2_I_ROLE=proxy node $suite
     ready http://127.0.0.1:19101/state proxy
     ;;
-  start-storefront)
+  start-storefront) # profile: on | setup-only | off | both-off | both | presentation-only | account-usd
     halt storefront
-    if [ "$2" = on ]; then flag=MERQLOOM_C2_SETUP_PROOF=yes; else flag="-u MERQLOOM_C2_SETUP_PROOF"; fi
+    case "$2" in
+      on|setup-only) flag="-u MERQLOOM_C2_PRESENTATION_PROOF MERQLOOM_C2_SETUP_PROOF=yes" ;;
+      off|both-off) flag="-u MERQLOOM_C2_SETUP_PROOF -u MERQLOOM_C2_PRESENTATION_PROOF" ;;
+      both) flag="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes" ;;
+      presentation-only) flag="-u MERQLOOM_C2_SETUP_PROOF MERQLOOM_C2_PRESENTATION_PROOF=yes" ;;
+      account-usd)
+        # Public retail parity: commercial disposable account mode with the scoped publishable key, no buyer issuer.
+        key=$(node -e '
+          const { Client } = require("./apps/storefront/node_modules/pg");
+          (async () => { const db = new Client({ connectionString:process.env.DATABASE_URL }); await db.connect();
+            try { const { rows } = await db.query("select token from api_key where type = $1 and deleted_at is null and revoked_at is null", ["publishable"]);
+              if (rows.length !== 1) process.exit(1); process.stdout.write(rows[0].token) } finally { await db.end() } })().catch(() => process.exit(1))')
+        flag="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_CHECKOUT_MODE=account MERQLOOM_TEST_DISPOSABLE=yes MEDUSA_PUBLISHABLE_KEY=$key" ;;
+      *) echo "unknown storefront profile"; exit 1 ;;
+    esac
     # shellcheck disable=SC2086
     launch storefront apps/storefront env $flag node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 8000
     ready http://127.0.0.1:8000/sign-in storefront
@@ -320,6 +459,9 @@ case "$1" in
     ;;
   prep)
     C2_I_ROLE=prep C2_I_STEP=$2 node $suite
+    ;;
+  proxy-reset)
+    node -e 'fetch("http://127.0.0.1:19101/reset", { method:"POST" }).then(r => { if (!r.ok) process.exit(1) })'
     ;;
   proxy)
     node -e 'fetch("http://127.0.0.1:19101/mode?name=" + process.argv[1], { method:"POST" }).then(r => r.json()).then(s => { if (s.mode !== process.argv[1]) process.exit(1) })' "$2"

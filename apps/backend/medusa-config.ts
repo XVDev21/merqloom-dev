@@ -13,12 +13,25 @@ if (bindingProof) {
   }
 }
 
+// C2-P v1: the private presentation draft module (and its guarded migration) loads only alongside the disposable
+// setup proof. Requesting it on any other database refuses to start; without both flags the module and table are absent.
+const presentationRequested = process.env.MERQLOOM_C2_PRESENTATION_PROOF === 'yes'
+if (presentationRequested) {
+  const target = URL.parse(process.env.DATABASE_URL ?? '')
+  if (!target || !['postgres:', 'postgresql:'].includes(target.protocol) || target.pathname !== '/mq_c2_setup' ||
+      process.env.MERQLOOM_BOOTSTRAP_PROFILE !== 'commercial') {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Presentation proof requires the disposable setup proof database')
+  }
+}
+const presentationProof = presentationRequested && process.env.MERQLOOM_C2_SETUP_PROOF === 'yes'
+
 module.exports = defineConfig({
   logger: safeLogger,
   modules: [
     { resolve:'./src/modules/supplier' },
     { resolve:'./src/modules/merchant-applicant' },
     ...(bindingProof ? [{ resolve:'./src/modules/buyer-ownership' }] : []),
+    ...(presentationProof ? [{ resolve:'./src/modules/merchant-presentation' }] : []),
     { resolve:'@medusajs/medusa/auth', options: { providers: [
       { resolve:'@medusajs/medusa/auth-emailpass', id:'emailpass' },
       { resolve:'./src/providers/merchant-emailpass', id:'merchant-emailpass' },

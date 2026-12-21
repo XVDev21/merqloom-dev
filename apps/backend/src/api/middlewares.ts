@@ -7,6 +7,7 @@ import { supplierAuthentication } from './admin/supplier/access'
 import { checkoutUnavailable, completionPath } from './store/carts/completion-access'
 import { orderUnavailable, privateOrderResponse } from './store/orders/access'
 import { setupDatabaseVerified, setupProofEnabled } from '../modules/merchant-applicant/setup-view'
+import { presentationEnabled, presentationProofEnabled } from '../modules/merchant-presentation/presentation'
 
 const buyerOrderListPath = /^\/store\/orders\/?$/i
 const buyerOrderPath = /^\/store\/orders(?:\/[^/]+(?:\/transfer\/[^/]+)?)?\/?$/i
@@ -16,6 +17,21 @@ const buyerTransferPath = /^\/internal\/buyer\/transfer\/?$/i
 const buyerBindingPath = /^\/internal\/buyer\/session\/?$/i
 const activationPath = /^\/merchant\/applicant\/activation\/?$/i
 const setupPath = /^\/merchant\/applicant\/setup\/?$/i
+const presentationPath = /^\/merchant\/applicant\/(?:presentation|preview)\/?$/i
+
+// Presentation v1 private headers on every status, including disabled 404s and errors.
+function presentationHeaders(res:MedusaResponse) {
+  res.setHeader('Cache-Control', 'private, no-store')
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow')
+  res.setHeader('Referrer-Policy', 'no-referrer')
+}
+// Outside the verified proof: an empty 404 before authentication or any read. Preview has no write method.
+async function presentationGate(req:MedusaRequest, res:MedusaResponse, next:MedusaNextFunction) {
+  presentationHeaders(res)
+  const preview = /\/preview\/?$/i.test(req.path)
+  if (!(preview && req.method === 'POST') && await presentationEnabled(req.scope)) { next(); return }
+  res.status(404).end()
+}
 
 // Only fixed strings may leave this mapping: paths and query strings can contain
 // cart IDs, payment IDs, or arbitrary customer-supplied data.
@@ -90,6 +106,12 @@ export default defineMiddlewares({
       },
       authenticate('merchant_applicant', ['bearer'], { allowUnauthenticated:true }),
     ] },
+    { matcher: '/merchant/applicant/presentation', method:['GET','HEAD','POST'], bodyParser:{sizeLimit:'16kb'}, middlewares:[
+      presentationGate, authenticate('merchant_applicant', ['bearer'], { allowUnauthenticated:true }),
+    ] },
+    { matcher: '/merchant/applicant/preview', method:['GET','HEAD','POST'], middlewares:[
+      presentationGate, authenticate('merchant_applicant', ['bearer'], { allowUnauthenticated:true }),
+    ] },
     { matcher: '/store/{*splat}', middlewares: [(req, res, next) => { attachDiagnostic(req, res); next() }] },
     { matcher: buyerOrderPath, middlewares:[(_req, res, next) => { privateOrderResponse(res); next() }] },
     { matcher: '/store/orders/:id', method:['GET','HEAD'], middlewares:[
@@ -109,7 +131,22 @@ export default defineMiddlewares({
     { matcher: '/admin/supplier/requests/:id/retry', method:['POST'], bodyParser:{sizeLimit:'2kb'},
       middlewares:supplierAuthentication },
   ],
-  errorHandler: (error: unknown, req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
+  errorHandler: async (error: unknown, req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
+    if (presentationPath.test(req.path)) {
+      // Body-parser failures can precede the gate, so the gate is rechecked here. No error text leaves.
+      presentationHeaders(res)
+      const enabled = req.scope ? await presentationEnabled(req.scope).catch(() => false) : presentationProofEnabled()
+      if (!enabled) { res.status(404).end(); return }
+      const { statusCode } = getHttpResponseFromError(error)
+      const type = (error as { type?:unknown } | null)?.type
+      if (statusCode === 413 || type === 'entity.too.large') { res.status(413).json({code:'PRESENTATION_TOO_LARGE'}); return }
+      if (type === 'entity.parse.failed' || (statusCode === 400 && type !== undefined)) {
+        res.status(400).json({code:'INVALID_PRESENTATION', field:'form'})
+        return
+      }
+      res.status(503).json({code:'PREVIEW_UNAVAILABLE'})
+      return
+    }
     if (req.originalUrl.startsWith('/store/')) attachDiagnostic(req, res)
     if (buyerTransferPath.test(req.path)) {
       res.setHeader('Cache-Control','private, no-store')
