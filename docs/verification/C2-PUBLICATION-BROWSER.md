@@ -1,6 +1,6 @@
 # C2-PUB-U · browser acceptance for publish, versions, restore and the public introduction
 
-Status: **written, not yet run.** Fixture facts from the runner (Opus): Desk Tray `desk-tray` with Natural USD 12.34 and Walnut USD 18.50, five each; Walnut moves to USD 21; `kit-pub-stock-zero` also zeroes Natural; history12 taglines are "Desk collection N" for versions 4 to 12 (1 to 3 come from earlier phases). The spec (`scripts/merchant-publish-browser.js`) and the component tests exist at the candidate heads below; it has not been executed in the disposable runtime because the runner phases, the publish profile and Astra's pages are not integrated yet. Nothing here is a pass until a runner run records one. Contract: [C2-PUBLICATION.md](../handoffs/C2-PUBLICATION.md), examples [C2-PUBLICATION.json](../handoffs/C2-PUBLICATION.json). Synthetic data only; captures stay private in the dated handoff directory unless a path is individually reserved.
+Status: **passed in one combined disposable run.** Opus's full run (exit 0, cleanup verified) used harness `162408c`, app `1b640d0` (Astra's C2-PUB-I candidate) and browser `580bc0d` (this branch, the tested head; only this record follows it): C2-I 8/8, C2-P 16/16, P1 23/23 and **publication 15/15** browser phases, with the API stages and all unit tests (this branch's panel test 19/19, Astra's read test) passing in prepare. Captures are private in the handoff directory `c2-pub-captures-e96d1932b31871a7`; none is committed. Earlier iteration runs (run 2: pub-ready findings, fixed by the synthetic-policy sentence and `publication-status.tsx`; run 4: pub-revoke runner sequencing, fixed by a new browser session and a sign-in in the spec) are superseded. Fixture facts from the runner (Opus): Desk Tray `desk-tray` with Natural USD 12.34 and Walnut USD 18.50, five each; Walnut moves to USD 21; `kit-pub-stock-zero` also zeroes Natural; history12 taglines are "Desk collection N" for versions 4 to 12 (1 to 3 come from earlier phases). The `publish-off` storefront profile and the proxy failure modes are covered by `pub-off` and `pub-failures`.
 
 ## What runs and where
 The spec runs only under Opus's guarded runner (`scripts/c2-integration-runner.mjs`) with `playwright-cli run-code`, one persistent browser session, storefront profile `publish-retail` (account-USD retail plus `MERQLOOM_C2_PUBLICATION_PROOF=yes`). Browsers: **M** the merchant (the main page), **B** a fresh guest context whose cookies are kept in `/work/out/pub-buyer.json` between phases so its Walnut x2 cart survives, and the operator as runner prep only. A "### Result" is a pass; a "### Error" lists the findings.
@@ -25,10 +25,10 @@ The spec runs only under Opus's guarded runner (`scripts/c2-integration-runner.m
 
 Every phase also runs the shared Admin matcher and the network check (nothing leaves the storefront, no Admin destination).
 
-## Assumptions the first run will test (not facts)
+## Assumptions made before the first run (all exercised by the run above)
 - Astra's pages render my components inside the existing merchant panel, use the routes the components link to, redirect success to a page whose `notice` produces "Version N is live.", and use the existing fail-closed wording "Shop access is unavailable." and "Your session expired.".
 - Retail has `/store/desk-tray` with finishes Natural and Walnut (`aria-label` is the finish name), the cart line's button is named "Update" and totals sit in a `strong`.
-- The contract-mandated hidden field named `action` works with Next server-action forms with and without JavaScript, and `autofocus` on the status banner gives it focus.
+- The contract-mandated hidden field named `action` works with Next server-action forms with and without JavaScript (confirmed by pub-nojs and the publish phases), and the client status banner (`publication-status.tsx`, the one reserved extra path) takes focus after the server-action redirect (asserted in every publish and restore phase).
 - Version detail for a number outside the ten refuses without showing any version text; wording is matched loosely (`cannot be restored|not found|unavailable`).
 
 ## Not covered yet
@@ -37,4 +37,4 @@ Every phase also runs the shared Admin matcher and the network check (nothing le
 - Concurrent first publish and the pre-first revoke are backend vectors (Opus).
 
 ## Limitations and rollback
-No browser, build or full test run has been done for this record. Component tests (`scripts/merchant-publish-panel.test.mjs`) pass 17/17 in the pinned image against the contract JSON at base `0a2253a`. Roll back by removing the branch; nothing here touches product, price, stock, cart or policy data.
+Component tests (`scripts/merchant-publish-panel.test.mjs`) pass 19/19 in the pinned image against the contract JSON at base `0a2253a`; `tsc`, `eslint` and the CSS parse are clean on the publish folder. The browser phases ran only in Opus's guarded runner; I ran no browser locally. Roll back by removing the branch; nothing here touches product, price, stock, cart or policy data.
