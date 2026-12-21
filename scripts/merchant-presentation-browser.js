@@ -595,8 +595,12 @@ async page => {
         await store.goto(choice)
         const retail = {}
         for (const label of ['Natural', 'Walnut']) {
-          await store.getByRole('link', { name: label, exact: true }).click()
-          await arrive(store, /variant=/)
+          // The page already shows the previous finish's URL, so wait for this link's own target, not for any variant URL.
+          const link = store.getByRole('link', { name: label, exact: true })
+          const target = new URL(await link.getAttribute('href'), base)
+          await link.click()
+          await store.waitForURL(url => url.pathname === target.pathname && url.search === target.search, { timeout: 15000 }).catch(() => find(`parity: ${label} link never reached ${target.pathname}${target.search} (at ${store.url()})`))
+          await store.waitForLoadState('load')
           retail[label] = (await text(store)).match(/USD\s[\d,]+\.\d{2}/)?.[0]
         }
         for (const [label, amount] of previewPrices) expect(retail[label] === amount, `parity: ${label} preview ${amount} versus retail ${retail[label]}`)
