@@ -8,7 +8,7 @@
 // Phases, in order (prep in brackets): guide-product [kit-clear], guide-nojs, guide-matrix, guide-env-set, guide-env-unset
 // [storefront profile both-admin-unset], guide-draft [kit-draft], guide-price [op-publish], guide-unmanaged [kit-unmanaged],
 // guide-backorder [kit-backorder], guide-nostock [kit-nostock], guide-location [kit-nolocation], guide-source [kit-source],
-// guide-region [kit-region], guide-shipping [kit-region-restore, kit-ready], guide-preview, guide-unpublished [op-unpublish],
+// guide-region [kit-region], guide-shipping-php [kit-p1-shipping-php], guide-shipping [kit-clear, kit-ready], guide-preview, guide-unpublished [op-unpublish],
 // guide-failures, guide-setup-down [kit], guide-setup-malformed [restore, proxy version2], guide-operator-context,
 // guide-expired [expire], guide-revoked [revoke]. Revocation is final, so expired and revoked run last. Every kit-* step starts
 // with kit-clear. Preparation per phase is in docs/verification/C2-PRODUCT-BROWSER.md.
@@ -265,6 +265,9 @@ async page => {
     const picked = squash(await request.evaluate(() => getSelection().toString()))
     expect(picked === wanted, `${label}: one click selects ${JSON.stringify(picked.slice(0, 80))}`)
     expect(await request.evaluate(el => getComputedStyle(el).userSelect) === 'all', `${label}: the request is not user-select all`)
+    // The request must read as its own block inside the card, with or without :has() support: the card and the request never share a background.
+    const surfaces = await request.evaluate(el => ({ request: getComputedStyle(el).backgroundColor, card: getComputedStyle(el.closest('section')).backgroundColor }))
+    expect(surfaces.request !== surfaces.card, `${label}: the request and its card share the background ${surfaces.card}`)
     expect(await request.locator('xpath=..').locator('a, button, input, textarea, select, form').count() === 0, `${label}: a control sits in the guide`)
     expect(await surface.getByRole('button', { name: 'Refresh checks', exact: true }).count() === 1, `${label}: no Refresh checks`)
     await noAdmin(surface, label)
@@ -489,6 +492,18 @@ async page => {
     async 'guide-location'() { await reasonPhase('STOCK_NO_LOCATION', ['Stock'])() },
     async 'guide-source'() { await reasonPhase('SOURCE_NOT_DIRECT', ['Stock', 'Products', 'USD price'])() },
     async 'guide-region'() { await reasonPhase('REGION_NOT_PH_USD', ['Selling region'])() },
+    // A priced product that is eligible, and a Philippine delivery option priced only in PHP: delivery is the first unmet step and the request
+    // asks for a USD price. The preview is populated (the product is eligible), so it carries no empty-state explanation or request.
+    async 'guide-shipping-php'() {
+      await reasonPhase('SHIPPING_PRICE_NOT_USD', ['Delivery settings'], { preview: false })()
+      await open(page, '/onboarding/preview')
+      const main = squash(await text(page))
+      expect(!main.includes('Nothing to preview yet') && main.includes('P1 Lamp') && main.includes('USD 12.00'), 'shipping php: the preview is not populated with P1 Lamp USD 12.00')
+      expect(!/^Please /m.test(await text(page)), 'shipping php: a request template on the preview')
+      await open(page, '/onboarding')
+      expect(!squash(await text(page)).includes(requests.SHIPPING_NONE_PH), 'shipping php: the no-delivery request is shown beside a PHP-only option')
+    },
+
     // With the region restored and Desk Tray eligible, delivery is the primary step; the preview is populated, not empty.
     async 'guide-shipping'() {
       await reasonPhase('SHIPPING_NONE_PH', ['Delivery settings'], { preview: false })()
@@ -506,6 +521,22 @@ async page => {
       expect(!/^Please /m.test(await text(page)), 'preview: a request template on a populated preview')
       await retailPublished('desk-tray', 'Desk Tray', 'preview')
       await noAdmin(page, 'populated preview')
+      // The preview sets its text in the brand face, like the workspace, and from 64rem the shop's words sit beside the catalog.
+      const face = await page.locator('main section[aria-labelledby="preview-products"] p').first().evaluate(el => getComputedStyle(el).fontFamily)
+      expect(/Manrope/.test(face), 'preview: text is not set in the brand face: ' + face)
+      for (const width of [768, 1280, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        const boxes = await page.evaluate(() => {
+          const rect = el => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom } }
+          return { hero: rect(document.querySelector('main header')), catalog: rect(document.querySelector('main section[aria-labelledby="preview-products"]')),
+            width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }
+        })
+        expect(boxes.scroll <= boxes.width, `preview ${width}: the page scrolls sideways`)
+        if (width >= 1024) expect(boxes.hero.right <= boxes.catalog.left + 1 && Math.abs(boxes.hero.top - boxes.catalog.top) < 80, `preview ${width}: the shop's words are not beside the catalog ${JSON.stringify(boxes)}`)
+        else expect(boxes.catalog.top >= boxes.hero.bottom - 1, `preview ${width}: the catalog is not below the shop's words ${JSON.stringify(boxes)}`)
+        if (width === 1440) await shot('preview-1440')
+      }
+      await page.setViewportSize({ width: 1280, height: 900 })
       const held = await fresh({ storageState: await page.context().storageState() })
       watchContext(held)
       const surface = await held.newPage()
@@ -623,6 +654,8 @@ async page => {
   page.off('pageerror', onError)
   page.off('response', onResponse)
   if (pageErrors.length) find('page errors: ' + pageErrors.slice(0, 3).join(' | '))
+  // The count in the header is of real findings. The surface snapshot and the diag line below are evidence for them, not findings.
+  const real = findings.length
   if (findings.length) {
     // Evidence for the failing page: where it is, what it was served as, what it shows, and a capture.
     const seen = await page.evaluate(() => ({ h1: document.querySelector('h1')?.innerText.trim().slice(0, 80) ?? '',
@@ -631,6 +664,6 @@ async page => {
     if (evidence.length) findings.push(await evidence[0])
     find(`diag: url=${page.url()} served=${JSON.stringify(served.slice(-4))} h1=${JSON.stringify(seen.h1)} main=${JSON.stringify(seen.main)} counts=${JSON.stringify(await counts().catch(() => null))}`)
   }
-  if (findings.length) throw new Error(`${phase}: ${findings.length} findings\n` + findings.slice(0, 25).join('\n'))
+  if (findings.length) throw new Error(`${phase}: ${real} finding${real === 1 ? '' : 's'} (evidence lines follow)\n` + findings.slice(0, 25).join('\n'))
   return `${phase} passed`
 }

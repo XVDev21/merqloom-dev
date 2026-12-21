@@ -24,6 +24,11 @@
 .setup .note { color: var(--muted-text); font-size: .9rem; }
 .next h3 { margin-block-start: 1.25rem; }
 .next:has(> h3) { background: var(--surface); border: 1px solid var(--edge-line); border-inline-start: 3px solid var(--action); }
+/* Without :has() support the card cannot tell that it holds an operator request, so every next-step card takes the same surface. The request
+   keeps its own mist background, so the two stay distinct. Browsers that cannot evaluate selector() also skip this rule, and are far older. */
+@supports not selector(:has(*)) {
+  .next { background: var(--surface); border: 1px solid var(--edge-line); border-inline-start: 3px solid var(--action); }
+}
 .counts { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: 1rem 0; }
 .counts div { display: grid; }
 .counts dt { color: var(--muted-text); font-size: .875rem; }
