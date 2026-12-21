@@ -471,6 +471,19 @@
       "nameRevision": 1,
       "draftRevision": 1,
       "liveRevision": 0
+    },
+    "equalPublish": {
+      "action": "publish",
+      "requestId": "c2120000-0000-4000-8000-000000000005",
+      "nameRevision": 1,
+      "draftRevision": 1,
+      "liveRevision": 1
+    },
+    "equalRestore": {
+      "action": "restore",
+      "requestId": "c2120000-0000-4000-8000-000000000006",
+      "number": 1,
+      "liveRevision": 3
     }
   },
   "results": {
