@@ -26,13 +26,14 @@ function Refresh({children}:{children:React.ReactNode}) {
 export default async function Onboarding({searchParams}:{searchParams:Promise<{error?:string;edit?:string}>}) {
   const query = await searchParams
   const editing = query.edit === '1'
-  let activation = await readActivation(editing ? 'edit' : 'overview').catch(()=>undefined)
+  let activation:Awaited<ReturnType<typeof readActivation>> | {status:'access-lost'} | undefined = await readActivation(editing ? 'edit' : 'overview').catch(()=>undefined)
   if (activation?.status === 'signed-out') redirect('/sign-in')
   let presentation = false
   if (!editing && activation?.status === 'assigned' && activation.name && presentationEnabled()) {
     const result = await readPresentation(false,activation).catch(()=>null)
     presentation = result?.status === 'assigned'
-    if (result && !presentation) activation = {status:'expired'}
+    if (result?.status === 'signed-out') redirect('/sign-in')
+    if (result && !presentation) activation = {status:result.status === 'expired' ? 'expired' : 'access-lost'}
   }
   const shop = activation?.status === 'assigned' ? activation : null
   const hasOverview = !!shop && (!!shop.name || setupProofEnabled())
@@ -40,7 +41,7 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
   const admin = showWorkspace ? adminOrigin() : null
   const signedIn = activation && 'email' in activation
   const setupFailed = activation?.status === 'setup-failed'
-  const showRail = signedIn || setupFailed || activation === undefined
+  const showRail = activation?.status === 'access-lost' || signedIn || setupFailed || activation === undefined
 
   return <div className={styles.activation}>
     {showRail && <aside className={styles.rail} aria-label="Merchant workspace">
