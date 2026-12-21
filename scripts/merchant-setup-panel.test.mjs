@@ -30,7 +30,7 @@ const panel = () => compile('setup-panel.tsx', {
   'next/link': { __esModule: true, default: ({ prefetch: _, ...props }) => h('a', props) },
   '../../store/pending-button': { __esModule: true, default: ({ children, pending: _, ...props }) => h('button', { type: 'submit', ...props }, children) },
   './setup-view': decoder(),
-  './product-guide': { __esModule: true, default: ({ reason }) => h('blockquote', {}, reason.toLowerCase()) },
+  './product-guide': compile('product-guide.tsx', { 'react/jsx-runtime': load('react/jsx-runtime') }),
 }).default
 
 test('every contract body decodes, and error bodies do not', () => {
@@ -92,6 +92,9 @@ test('a published product with no published variant may report DRAFT_ONLY', () =
 })
 
 const titles = ['Shop name', 'Selling region', 'Products', 'USD price', 'Stock', 'Delivery settings', 'Policies', 'Preview', 'Publishing']
+const contract = readFileSync(new URL('../docs/handoffs/C2-PRODUCT.md', import.meta.url), 'utf8')
+const requests = Object.fromEntries([...contract.matchAll(/^\| ([A-Z_]+) \| (.+) \|$/gm)].map(m => [m[1], m[2]]))
+const renderedRequests = html => [...html.matchAll(/<p class="request">(.*?)<\/p>/g)].map(m => m[1])
 const origin = 'https://admin.example.test'
 const none = 'No shop tasks for you right now'
 const next = {
@@ -115,8 +118,8 @@ test('each assigned body renders one next step, every check, and no internal cod
     const copy = next[name]
     const href = name === 'empty' ? '/onboarding?edit=1' : null
     const reason = view.steps.find(s => s.state === 'blocked')?.reason
-    const expected = href || !reason ? [] : [reason.toLowerCase()]
-    assert.deepEqual([...html.matchAll(/<blockquote>(.*?)<\/blockquote>/g)].map(m => m[1]), expected, name)
+    const expected = href || !reason ? [] : [requests[reason]]
+    assert.deepEqual(renderedRequests(html), expected, name)
     const card = nextCard(html)
     assert.ok(card?.includes(copy), `${name}: next step should say "${copy}": ${card}`)
     assert.deepEqual(links(card), href ? [href] : [], name + ': next-step action')
@@ -160,8 +163,8 @@ test('named shop gets one operator request even with downstream dependencies', (
   const html = renderToStaticMarkup(h(SetupPanel, { view }))
   assert.match(nextCard(html), /Your operator adds products to this shop. Share the details below with them, then refresh your checks\./)
   assert.match(nextCard(html), /Ask your operator/)
-  assert.equal(html.match(/<blockquote>/g)?.length, 1)
-  assert.match(nextCard(html), /<blockquote>product_required/)
+  assert.deepEqual(renderedRequests(html), [requests.PRODUCT_REQUIRED])
+  assert.deepEqual(renderedRequests(nextCard(html)), [requests.PRODUCT_REQUIRED])
 })
 
 test('merchant workspace never reads the operator origin or offers native access', () => {
