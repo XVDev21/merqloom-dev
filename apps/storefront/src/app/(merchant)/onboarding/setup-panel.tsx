@@ -69,7 +69,7 @@ function nextStep(view: Assigned): { title: string; text: string; action?: Guida
   return { title: 'All caught up', text: 'No shop tasks for you right now. Publication is unavailable.' }
 }
 
-export default function SetupPanel({ view, adminOrigin }: { view: Assigned; adminOrigin: string | null }) {
+export default function SetupPanel({ view, adminOrigin, presentation }: { presentation?:boolean; view: Assigned; adminOrigin: string | null }) {
   const next = nextStep(view)
   const action = (target: NonNullable<Guidance['action']>) => {
     if (target.path === 'name') return <Link className={styles.action} href="/onboarding?edit=1" prefetch={false}>{target.label}</Link>
@@ -81,6 +81,11 @@ export default function SetupPanel({ view, adminOrigin }: { view: Assigned; admi
   }
   const row = (step: SetupStep) => {
     const item = guidance(step)
+    if (presentation && step.id === 'preview') return <li key={step.id} className={styles.row}>
+      <div className={styles.rowHead}><h3>Private preview</h3></div>
+      <p>Try a tagline and introduction before showing your shop to buyers.</p>
+      <a href="/onboarding/presentation">Edit presentation</a>
+    </li>
     return <li key={step.id} className={styles.row} data-state={step.state}>
       <div className={styles.rowHead}><h3>{titles[step.id]}</h3><span className={styles.status}>{status(step, item.who)}</span></div>
       <p>{item.text}</p>
