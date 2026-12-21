@@ -71,7 +71,7 @@ In [c2-product-browser](c2-product-browser/), from run 7. All data is synthetic:
 ## Limitations and open points
 
 - Chromium only. Synthetic identities, shop and catalog states. No live tenant, provider or retained data. Hosted CI does not run this journey.
-- SHIPPING_PRICE_NOT_USD has no browser phase, because no disposable fixture produces that state. It is covered by the unit tests only.
+- SHIPPING_PRICE_NOT_USD had no browser phase in P1, because no disposable fixture produced that state. P1-H below adds it.
 - The request is selectable by one click (`user-select: all`) but is plain text, not a control, so it is not in the keyboard tab order. A keyboard or screen-reader user reads it as ordinary text and can select it with the usual commands. This follows the contract, which allows no copy button or other control.
 - `product-200-320` shows the shop name "Northlight Studio" breaking inside a word at 200% text and 320 wide. That heading belongs to the existing workspace layout, not to the guide, and the overflow and contrast checks still pass.
 - The setup card's tinted background uses `:has()` in Astra's CSS, which needs a current browser (Chrome 105, Safari 15.4, Firefox 121). It is a visual enhancement. The text, selection and order do not depend on it.
@@ -80,6 +80,42 @@ In [c2-product-browser](c2-product-browser/), from run 7. All data is synthetic:
 - Missing-product checks rely on `hasPublishedProduct` confirming absence. Outside a profile with the publishable key and account mode the page falls through to a 200, and the spec reports that as an unconfirmed absence rather than passing it.
 - The reasons PRICE_REQUIRED and STOCK_REQUIRED (waiting states) and the fallback explanation have no request and no pointer by design. They are covered by the panel unit test, not the browser.
 - Operator contact, response time and any send-to-operator action remain open product decisions and are not decided here.
+
+## P1-H hardening (P1-H-U) · 21 December 2026
+
+Release: `20261221T0800Z-C2-PRODUCT-P1H-START.md` (Opus acting for Astra, with Xyrel's approval recorded in the acting record). Branch `feat/c2-product-hardening-ui`, base main `1b3cf60b7520acf5de3e43b7cb8e744733267037`. No contract, wire, copy or decision change.
+
+### Accepted run (H2)
+
+| Input | Revision |
+| --- | --- |
+| Runner | `3b6b822` |
+| App (no change, main) | `1b3cf60b7520acf5de3e43b7cb8e744733267037` |
+| Browser specs and CSS (this branch) | `69bec414462be33d8e0b729972cc8ecab34927da` |
+
+Exit 0 with verified cleanup. The HTTP, presentation API and boundary stages passed, C2-I browser 8/8, C2-P browser 16/16, and P1 browser 23/23 including the new `guide-shipping-php`. The only change after the run is this record, which is documentation, so H2 remains the browser evidence for the branch head.
+
+### What changed
+
+| Task | Change | Where it is checked |
+| --- | --- | --- |
+| U-1 | `setup-panel.module.css`: `@supports not selector(:has(*))` gives every next-step card the surface and border, so the request keeps its own block when `:has()` is unsupported | Every `guide()` asserts the request and its card have different backgrounds (Chromium, with `:has()`) |
+| U-2 | `preview.module.css`: the preview text uses the brand face, and from 64rem the shop's words sit beside the catalog in a two-column grid. `preview-shell.module.css` (reassigned by Xyrel for P1-H, CSS only): toolbar and notices use the brand face, and a notice heading is a page title (Georgia, up to 2.25rem, line height 1.2). No copy change | `guide-preview`: brand face on text and toolbar, no sideways scroll at 768, 1280 and 1440, the shop's words beside the catalog from 1024 and above it below. `guide-revoked`: the access-lost heading is at most 40px with a line height of at most 1.3 |
+| U-3 | `guide-shipping-php` before `guide-shipping`, on Opus's `kit-p1-shipping-php`: an eligible product (P1 Lamp, USD 12.00) and a Philippine delivery option priced only in PHP. Next step Delivery settings, the exact SHIPPING_PRICE_NOT_USD request, a populated preview with no template, and no SHIPPING_NONE_PH request. The spec's error header now counts real findings and says the evidence lines follow | The phase itself |
+
+`presentation-form.module.css` was reserved and not changed.
+
+### Captures
+
+The new captures stay private in the dated handoff directory `c2-product-captures-ebbc2b7e85510226` (guide-preview/preview-1440 and guide-revoked/revoked-preview-1280). The P1-H START reserves no capture path, and the earlier decision to keep four captures covers only the four P1 files. Synthetic data only.
+
+### Limitations and open points
+
+- The `:has()` fallback is not exercised in a browser. Chromium supports `:has()`, so the `@supports not selector(:has(*))` rule never applies there. It was checked for syntax only. The fallback and the surface assertion cover different cases.
+- `preview-1440` shows the intended composition but not a strong one. Content is 56rem wide because `globals.css` sets `main { max-width: 66rem; padding: up to 5rem }`, so the catalog column is about 26rem and a single product fills half of a two-column grid. The same stylesheet's `header { border-bottom; margin-bottom: 3rem }` draws a rule under the shop's name, and `p { max-width: 52ch }` most likely makes the notice's second paragraph wrap narrower than its first line. Both are global rules outside the P1-H paths. Within the reserved files, a later change could clear the hero's border and margin, and set the notice paragraph's width.
+- `revoked-preview-1280` shows the access-lost heading in one line at a readable size. The notice text is indented more than the heading's box suggests because the shell's padding applies to the heading itself, not to a wrapper.
+- Browser coverage is still Chromium only, synthetic data and disposable infrastructure. Hosted CI does not run these phases.
+- The run 6 request that returned a 200 without the title is investigated in Opus's H-2 stage and record, not here.
 
 ## Rollback
 
