@@ -147,6 +147,12 @@ async page => {
   const pageErrors = []
   const onError = error => pageErrors.push(String(error))
   page.on('pageerror', onError)
+  // Last document response of the main page, so a failure can say what status the page was served with.
+  const served = []
+  const onResponse = response => {
+    if (response.request().resourceType() === 'document' && response.frame() === page.mainFrame()) served.push(`${response.status()} ${new URL(response.url()).pathname}`)
+  }
+  page.on('response', onResponse)
   page.setDefaultTimeout(20000)
 
   const phases = {
@@ -667,7 +673,15 @@ async page => {
   if (!Object.hasOwn(phases, phase)) throw new Error('unknown phase ' + phase)
   try { await phases[phase]() } catch (error) { find('stopped: ' + String(error.message).split('\n')[0]) }
   page.off('pageerror', onError)
+  page.off('response', onResponse)
   if (pageErrors.length) find('page errors: ' + pageErrors.slice(0, 3).join(' | '))
+  if (findings.length) {
+    // Evidence for the failing page: where it is, what it was served as, what it shows, and a capture.
+    const seen = await page.evaluate(() => ({ h1: document.querySelector('h1')?.innerText.trim().slice(0, 80) ?? '',
+      main: (document.querySelector('main')?.innerText ?? document.body.innerText).replace(/\s+/g, ' ').slice(0, 400) })).catch(() => ({ h1: '?', main: '?' }))
+    await page.screenshot({ path: `/work/out/${phase}/fail-${phase}.png`, fullPage: true }).catch(() => {})
+    find(`diag: url=${page.url()} served=${JSON.stringify(served.slice(-4))} h1=${JSON.stringify(seen.h1)} main=${JSON.stringify(seen.main)} counts=${JSON.stringify(await counts().catch(() => null))}`)
+  }
   if (findings.length) throw new Error(`${phase}: ${findings.length} findings\n` + findings.slice(0, 25).join('\n'))
   return `${phase} passed`
 }
