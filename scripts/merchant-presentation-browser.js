@@ -54,7 +54,8 @@ async page => {
     const headers = response.headers()
     expect(/private/.test(headers['cache-control'] ?? '') && /no-store/.test(headers['cache-control'] ?? ''), label + ': not private no-store')
     expect(/noindex/.test(headers['x-robots-tag'] ?? ''), label + ': no noindex')
-    expect(headers['referrer-policy'] === 'no-referrer', label + ': referrer policy')
+    // Storefront documents are same-origin: no referrer leaves the site, and a scriptless form post keeps a real Origin (never null).
+    expect(headers['referrer-policy'] === 'same-origin', label + ': referrer policy ' + headers['referrer-policy'])
   }
   const emptyNotFound = async (surface, path, label) => {
     // Chromium turns an error status with an empty body into a failed navigation, so read it as a request with this session.
@@ -188,6 +189,8 @@ async page => {
 
     async 'editor-empty'() {
       await page.setViewportSize({ width: 1280, height: 900 })
+      privateHeaders(await visit(page, '/onboarding'), 'workspace')
+      privateHeaders(await visit(page, '/onboarding?edit=1'), 'name editor')
       await open(page, '/onboarding')
       expect(await shown(page, 'Shop checks'), 'workspace: checklist missing')
       const entry = page.getByRole('link', { name: 'Edit presentation' })
@@ -278,10 +281,13 @@ async page => {
       const context = await scriptless()
       try {
         const surface = await context.newPage()
+        const origins = []
+        surface.on('request', request => { if (request.method() === 'POST') origins.push(request.headers().origin) })
         await open(surface, '/onboarding/presentation')
         await fill(surface, '  ' + tagline + '  ', intro)
         await surface.getByRole('button', { name: 'Save', exact: true }).click()
         await arrive(surface, '**/onboarding/presentation?saved=1')
+        expect(origins.length > 0 && origins.every(origin => origin === base), 'no JS: form post Origin was ' + JSON.stringify(origins))
         expect(await tag(surface).inputValue() === tagline, 'no JS: tagline not trimmed')
         expect((await body(surface).inputValue()).replaceAll('\r\n', '\n') === intro, 'no JS: introduction newlines')
         // The server counts code points and keeps the typed input beside the field.
