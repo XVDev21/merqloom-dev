@@ -29,6 +29,7 @@ Opus, 21 December 2026. Contract [C2-PRESENTATION.md](../handoffs/C2-PRESENTATIO
 ## Known limitations
 
 - `\p{Cf}` rejects U+200D ZWJ and U+200C ZWNJ, so ZWJ emoji sequences and joiner-dependent scripts are refused in both fields. This matches the accepted shop-name rule. Variation selectors (for example ❤️) are accepted.
+- Native product and variant titles must be nonempty plain text without `\p{Cc}` or `\p{Cf}`. A title containing, for example, a ZWJ emoji or ZWNJ makes every preview read a 503 `PREVIEW_UNAVAILABLE` until the title is edited in Admin; retrying does not help. The public store would still show that title. Relaxing the title rule to reject only control characters is a possible follow-up for Astra to decide (Sonnet's cross-review).
 - The single activation slot means a revoked merchant's draft stays inert and no other applicant can be assigned in v1, so "inaccessible to a new assignment" is shown by the refused assignment rather than by a second binding.
 - A request carrying the highest revision is refused, so a draft at 2147483647 can no longer change. This is unreachable in practice and preferred over wrapping.
 - Body-parser failures (413 and malformed JSON) are answered before authentication. They reveal nothing and are covered for both signed-in and anonymous callers.
