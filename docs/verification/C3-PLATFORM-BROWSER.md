@@ -1,6 +1,6 @@
 # C3-U verification · Platform page and quote request interface
 
-Lane C3-U (Sonnet), branch `feat/c3-platform-ui`, built on the Amendment 1 head `c6669b7`. Contract: [C3-PLATFORM.md](../handoffs/C3-PLATFORM.md) with Amendment 1. Status: **draft, not yet run in the combined runner.** The head SHA, the four hosted checks and the runner results are recorded in the pull request when it opens.
+Lane C3-U (Sonnet), branch `feat/c3-platform-ui`, built on the Amendment 1 head `c6669b7`. Contract: [C3-PLATFORM.md](../handoffs/C3-PLATFORM.md) with Amendment 1. Status: **passed the combined acceptance run** (below). Hosted checks and review are recorded in the pull request. Green checks alone do not grant acceptance.
 
 ## What this lane changes
 
@@ -60,7 +60,7 @@ Every sweep covers 320, 390, 768, 1280 and 1440 px in light, dark and system the
 
 | Check | Result |
 | --- | --- |
-| `node --test scripts/merchant-quote-panel.test.mjs` in the pinned Node 22 image, `--network none` | Red baselines first. The quote interface had 0 of 20 passing before the files existed. The Platform page had 11 failing, the help links 1 and the claims register 1. Now **34 of 34 pass**. |
+| `node --test scripts/merchant-quote-panel.test.mjs` in the pinned Node 22 image, `--network none` | Red baselines first. The quote interface had 0 of 20 passing before the files existed. The Platform page had 11 failing, the help links 1 and the claims register 1. Now **36 of 36 pass** (two cases added during the runner iterations: the retry banner with the limit reached, and the card with a closed request at the limit). |
 | `tsc --noEmit` and `eslint src/app` on a throwaway copy with a stand-in `offer.ts` | Exit 0 and 0 errors. One existing warning in `components/appearance.tsx`, not changed here. |
 | Static render of the page and every quote state, in real Chrome, served locally | No horizontal overflow at 320, 390, 768, 1280 and 1440 px in light and dark. None at 200% text at 320, 390 and 768. No running animation under reduced motion. Every focus stop on the form shows a 3 px ring. |
 | Screenshots read | `/` at 1440 light, 390 light and 390 dark (signed out and with the proof on), and the quote form with errors at 390. |
@@ -80,12 +80,38 @@ Contrast, computed from the shipped tokens (WCAG ratios):
 | Edge on canvas (needs 3) | 4.15 | 5.71 |
 | Link colour on canvas | 9.26 | 14.73 |
 
+## Combined acceptance run
+
+Run by Opus (integration lead) in the guarded disposable runtime. I did not run it and I report it as handed to me.
+
+| Item | Value |
+| --- | --- |
+| Command | `node scripts/c3-runner.mjs --combined` |
+| Combined HEAD | `f8708b2` |
+| Inputs | API `328d5c1`, this lane `7f3114d`, integration `ff5ad21`, all on `c6669b7` |
+| Result | **Exit 0** |
+| Stages | prepare (read tests 8/8, panel tests 36/36, lints and typechecks with 0 errors, both builds), every C3-S producer stage, a reset, `public-copy.test.mjs`, the 10 `platform-browser.js` phases in order, the leak check (86 markers, none in any log), verified cleanup |
+| Phases | `platform-off`, `platform-on`, `quote-journey`, `quote-outcomes`, `quote-limit`, `quote-uncertain`, `quote-conflict`, `quote-expiry`, `quote-service`, `quote-revoked` |
+| Captures | `~/merqloom-dev/.git/merqloom-handoffs/c3-captures-b1496f1a1d52b56b` (one folder per phase) |
+| Test data | Synthetic applicants and requests in the disposable stack only. No real account, email, provider, tenant or transaction. |
+
+Before this run the phases were iterated one by one (runs 1 to 12). Those were iteration only. What they changed, all in this lane:
+
+- The spec waits for transitions to finish before measuring, and caps every wait. A frozen colour fade inside a closed `<details>` had read as a contrast failure.
+- The wordmark on `/` is sized to the viewport, because the shared nowrap wordmark ended at 384 px in a 320 px viewport at 200% text.
+- The spec found the onboarding card by its own region, filled empty selects correctly, set `noValidate` on the quote form, waited for client-side redirects, and checked the closed quote route without navigating.
+- `QuoteCard` shows the limit when the last request is closed and another is not allowed.
+- The unused `service` feedback branch and its copy were removed.
+- A lost reply that already committed shows the status, not the retry screen. The retry screen is exercised with a 503 before the server.
+
+Not covered by this record: the hosted CI checks (Foundation and Compose) at the final head, and any real-device or real-assistive-technology test.
+
 ## Not run, and why
 
-- **`platform-browser.js` and the live part of `public-copy.test.mjs`.** They need the combined runner's disposable stack. I have not run them. The destination extraction logic of `public-copy.test.mjs` was exercised on a sample string only.
-- **The real React submit.** The panel tests render static markup. The `useActionState` round trip, the pending state and focus on the error summary are written but proven only by the browser phases above.
+- **`platform-browser.js` and `public-copy.test.mjs` by me.** Opus ran them in the combined run above. I never ran them directly.
+- **The real React submit outside the runner.** The panel tests render static markup. The `useActionState` round trip, the pending state and focus on the error summary are proven by the `quote-journey` phase of the combined run.
 - **The integration pages.** `quote/page.tsx`, `onboarding/page.tsx`, `actions.ts` and `offer.ts` belong to the integration lane. The panel tests stub them.
-- **No JavaScript.** The browser phase opens a second context with scripting off. If the runner cannot expose the browser, the phase records that and the panel tests are the only evidence.
+- **No JavaScript.** The `quote-journey` phase opens a second context with scripting off. If the runner could not expose the browser it logs a skip and the panel tests are the only evidence. I was not told which happened; check the phase log in the captures.
 - **A real Auth0 or Google tenant, email, and any real offer.** None is used or needed.
 - **Contrast of states I could not render statically.** The pending and disabled states are covered by the matrix in the browser phases.
 
