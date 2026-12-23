@@ -3,7 +3,7 @@
 // Real Medusa production backend, PostgreSQL and Redis on one disposable internal network with no published ports.
 //   node scripts/merchant-google-runner.mjs              the MG-S API stages at the committed HEAD
 //   node scripts/merchant-google-runner.mjs --baseline   red baseline: the on stage must fail where the provider is absent
-//   node scripts/merchant-google-runner.mjs --flow-baseline   MG-I red baseline: the flow on stage must fail without MG-I
+//   node scripts/merchant-google-runner.mjs --flow-baseline   red baseline: the flow on stage must fail at this HEAD
 //   node scripts/merchant-google-runner.mjs --ui <sha>   MG-I combined run: HEAD (with MG-I) plus the MG-U candidate's
 //       reserved files, the synthetic merchant issuer, the HTTP flow stages, Sonnet's browser phases and screenshots
 // Every resource carries a unique label and is removed at the end. The shared MG heavy lock is taken atomically and
@@ -16,8 +16,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const cwd = fileURLToPath(new URL('../', import.meta.url))
-// Accepted main for MG-I: #107 and #106 merged on Xyrel's explicit approval, four green checks each.
-const base = '4ec15721fa496c16307518e5446f7e0ab158f801'
+// Accepted main for MG Amendment 2: #108 and #109 merged by Xyrel, four green checks each.
+const base = 'f83073c6b0ea355e2a41ed505912326606b70822'
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { cwd, encoding:'utf8', timeout:60_000, maxBuffer:64 * 1024 ** 2, ...options })
@@ -39,6 +39,7 @@ const uiPaths = ['access-form.tsx', 'merchant.module.css', 'sign-in/page.tsx', '
     'scripts/merchant-setup-integrated-browser.js', 'scripts/public-copy.test.mjs', 'scripts/merchant-google-panel.test.mjs',
     'scripts/merchant-google-browser.js', 'docs/verification/MERCHANT-GOOGLE-BROWSER.md'])
 const googleConfig = 'apps/storefront/src/app/(merchant)/google-config.ts'
+const retiredStart = 'apps/storefront/src/app/(merchant)/start/page.tsx'
 const handoffs = join(git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'merqloom-handoffs')
 const lock = join(handoffs, 'mg-heavy.lock')
 
@@ -60,13 +61,16 @@ function stream(args, { timeout = 1_800_000 } = {}) {
 function uiCandidate(sha) {
   if (!/^[0-9a-f]{40}$/.test(sha ?? '')) throw new Error('--ui needs a full 40-character commit SHA')
   git('cat-file', '-e', sha + '^{commit}')
-  git('merge-base', '--is-ancestor', base, sha)
-  const changes = git('diff', '--name-status', '--no-renames', base, sha).split('\n').filter(Boolean).map(line => line.split('\t'))
+  // The UI candidate is stacked on this branch: compare it with HEAD, so only its own reserved paths count.
+  git('merge-base', '--is-ancestor', 'HEAD', sha)
+  const changes = git('diff', '--name-status', '--no-renames', 'HEAD', sha).split('\n').filter(Boolean).map(line => line.split('\t'))
   for (const [status, path] of changes) {
     if (!uiPaths.includes(path)) throw new Error(`UI candidate ${sha.slice(0, 7)} changes ${path}, outside its reservation`)
-    if (status === 'D') throw new Error(`UI candidate ${sha.slice(0, 7)} deletes ${path}`)
+    // Amendment 2 retires /start: only its page may be deleted.
+    if (status === 'D' && path !== retiredStart) throw new Error(`UI candidate ${sha.slice(0, 7)} deletes ${path}`)
   }
-  return { sha, files:changes.map(([, path]) => path) }
+  return { sha, files:changes.filter(([status]) => status !== 'D').map(([, path]) => path),
+    deleted:changes.filter(([status]) => status === 'D').map(([, path]) => path) }
 }
 let captured = ''
 function capture(args, { timeout = 900_000 } = {}) {
@@ -101,14 +105,13 @@ async function main() {
     throw new Error('Usage: node scripts/merchant-google-runner.mjs [--baseline | --flow-baseline | --ui <sha>]')
   }
   if (ui && !git('ls-tree', '--name-only', 'HEAD', '--', googleConfig)) throw new Error('--ui needs MG-I (google-config.ts) in HEAD')
-  if (flowBaseline && git('ls-tree', '--name-only', 'HEAD', '--', googleConfig)) throw new Error('--flow-baseline must run before MG-I exists')
   const issuerNeeded = Boolean(ui || flowBaseline)
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only HEAD.')
   const head = git('rev-parse', 'HEAD')
   git('merge-base', '--is-ancestor', base, head)
   console.log(`Inputs: HEAD ${head}; base ${base}${baseline ? '; RED BASELINE (expects the on stage to fail)' : ''}` +
     (flowBaseline ? '; MG-I RED BASELINE (expects the flow on stage to fail)' : '') +
-    (ui ? `; UI candidate ${ui.sha} (${ui.files.length} files); MG-I google-config.ts from HEAD, no overlay` : ''))
+    (ui ? `; UI candidate ${ui.sha} (${ui.files.length} files, ${ui.deleted.length} deleted); MG-I google-config.ts from HEAD, no overlay` : ''))
   mkdirSync(handoffs, { recursive:true })
   mkdirSync(lock)
   let scratch
@@ -191,7 +194,10 @@ async function main() {
         '-addext', 'subjectAltName=DNS:merchant-issuer.test', '-keyout', join(tls, 'key.pem'), '-out', join(tls, 'cert.pem')])
       docker(['cp', tls, worker + ':/tmp/mg-tls'])
     }
-    if (ui) docker(['cp', '-', worker + ':/workspace'], { input:archive(ui.sha, ui.files), timeout:120_000 })
+    if (ui) {
+      if (ui.files.length) docker(['cp', '-', worker + ':/workspace'], { input:archive(ui.sha, ui.files), timeout:120_000 })
+      for (const path of ui.deleted) docker(['exec', worker, 'rm', '-f', '/workspace/' + path])
+    }
     writeFileSync(join(scratch, 'mg-runner.sh'), workerScript)
     docker(['cp', join(scratch, 'mg-runner.sh'), worker + ':/tmp/mg-runner.sh'])
 
@@ -206,8 +212,8 @@ async function main() {
       await step('fixture')
       await step('start-storefront', 'mg-on')
       const failed = await step('flow', 'on').then(() => false, () => true)
-      if (!failed) throw new Error('Flow baseline unexpectedly passed: merchant Google entry already exists')
-      results.push('MG-I RED BASELINE: the flow on stage fails because /merchant-auth/start and the callback do not exist')
+      if (!failed) throw new Error('Flow baseline unexpectedly passed at this HEAD')
+      results.push('RED BASELINE: the flow on stage fails at this HEAD')
       console.log('\n' + results.map(line => 'PASS ' + line).join('\n'))
       return
     }
