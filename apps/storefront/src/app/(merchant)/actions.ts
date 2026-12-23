@@ -109,3 +109,29 @@ export async function submitPublication(seal:string,prior:string|undefined,form:
   const target = form.get('action') === 'restore' ? '/versions/'+String(form.get('number')) : ''
   leavePrivateView(base+target+'?attempt='+result)
 }
+
+import type { QuoteFeedback } from './onboarding/quote/view'
+
+// Quote request (C3). Feedback returns the typed input for 400, 413 and 429; every other outcome moves to a fresh status page.
+export async function submitQuote(prior:string|undefined,_previous:QuoteFeedback,form:FormData):Promise<QuoteFeedback> {
+  const {sendQuote} = await import('./session')
+  const result = await sendQuote(prior,form).catch(()=>({kind:'service' as const}))
+  const page = '/onboarding/quote'
+  switch (result.kind) {
+    case 'feedback': return result.feedback
+    case 'done': leavePrivateView(page)
+    case 'conflict': leavePrivateView(page+'?notice=conflict')
+    case 'uncertain': leavePrivateView(page+'?attempt='+result.handle)
+    case 'signed-out': leavePrivateView('/sign-in')
+    case 'expired':
+    case 'unavailable':
+    case 'service': leavePrivateView(page)
+  }
+}
+
+export async function withdrawQuote(form:FormData):Promise<void> {
+  const {sendQuoteWithdrawal} = await import('./session')
+  const result = await sendQuoteWithdrawal(form).catch(()=>'reload' as const)
+  if (result === 'signed-out') leavePrivateView('/sign-in')
+  leavePrivateView('/onboarding/quote'+(result === 'conflict' ? '?notice=withdraw-conflict' : ''))
+}

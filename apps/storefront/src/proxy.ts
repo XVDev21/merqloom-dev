@@ -56,9 +56,13 @@ export async function proxy(request: NextRequest) {
     const closed = publication && (process.env.MERQLOOM_C2_PUBLICATION_PROOF !== "yes"
       || !/^\/onboarding\/publish(?:\/versions(?:\/[1-9]\d{0,9})?)?$/.test(path)
       || !["GET", "HEAD", "POST"].includes(request.method))
+    // C3: the quote page has its own proof switch and exactly one path. Signed out, the page itself redirects to /sign-in.
+    const quote = path === "/onboarding/quote" || path.startsWith("/onboarding/quote/")
+    const quoteClosed = quote && (process.env.MERQLOOM_BOOTSTRAP_PROFILE !== "commercial" || process.env.MERQLOOM_C3_QUOTE_PROOF !== "yes"
+      || path !== "/onboarding/quote" || !["GET", "HEAD", "POST"].includes(request.method))
     const refused = request.method === "GET" ? await refuseDisabledGoogleSession(request) : null
     if (refused) return refused
-    const response = closed || (!enabled && path.startsWith("/onboarding/"))
+    const response = closed || quoteClosed || (!enabled && !quote && path.startsWith("/onboarding/"))
       ? new NextResponse(null, { status: 404 }) : NextResponse.next()
     response.headers.set("Cache-Control", "private, no-store")
     response.headers.set("X-Robots-Tag", "noindex, nofollow")
