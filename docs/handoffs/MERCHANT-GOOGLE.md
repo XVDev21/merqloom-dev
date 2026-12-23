@@ -1,6 +1,21 @@
 # Merchant Google access v1
 
-Xyrel approved Google on the two merchant entry pages on 23 December 2026. A new registration creates a private applicant only. An operator still assigns the store by ID. [Role separation](../decisions/ADR-008-commercial-pilot.md) applies even when the same human signs in to the [buyer account](../architecture/BUYER_AUTH0.md) with Google. Xyrel authorized creation of a dedicated local merchant application in the same Auth0 tenant. No migration, deployment or production access is authorized.
+Xyrel approved Google for merchant entry on 23 December 2026. A new registration creates a private applicant only. An operator still assigns the store by ID. [Role separation](../decisions/ADR-008-commercial-pilot.md) applies even when the same human signs in to the [buyer account](../architecture/BUYER_AUTH0.md) with Google. Xyrel authorized creation of a dedicated local merchant application in the same Auth0 tenant. No migration, deployment or production access is authorized.
+
+## Amendment 1 · single entry page · 23 December 2026
+
+Xyrel decided on 23 December 2026 to replace the two entry pages with one page. Where this amendment conflicts with the rest of this contract, the amendment governs.
+
+- /sign-in is the only merchant entry page. A small "Sign in / Create account" switch selects the password mode. The default is sign-in, and ?mode=create selects create. The switch is two ordinary links, so it works without JavaScript. The current mode is marked with aria-current. Any other mode value falls back to sign-in.
+- /start answers with a permanent redirect to /sign-in?mode=create and forwards no other query. Every internal link to /start points to /sign-in?mode=create instead. Password error redirects return to the page in the mode the user submitted from.
+- One full-width "Continue with Google" control serves both modes and links to /merchant-auth/start. Google signs a merchant in or creates one. A verified Google identity that is already known resumes its applicant. An unknown one creates one waiting applicant and opens /onboarding. An operator still assigns the store by ID, and assignment and revocation remain authoritative. This follows Google's guidance to create the account on first successful sign-in. Existence is decided only after the provider has proved control of the identity, so the page never reveals whether any account exists.
+- The storefront sends every Google entry to the native register exchange (POST /auth/merchant_applicant/merchant-google/register), which resumes known identities and creates unknown ones. The native login exchange stays available, keeps "never provisions", and goes unused by the storefront. The private assertion format, the backend and its tests do not change.
+- start-required is withdrawn. The fixed Google error codes are google, cancelled and unavailable. Every Google failure returns to /sign-in and keeps the mode only when it was verified. Otherwise it falls back to sign-in.
+- Password behaviour is unchanged. The page sends sign-in and create to the existing native routes with the existing validation and generic messages, so neither mode discloses whether an email address is registered. Create mode explains that a shop still requires operator assignment. Sign-in mode tells password users to keep using their original method. Nothing offers to merge identities.
+- Design uses the existing Console typography and sage tokens only, with no new colours. The Google mark uses Google's own brand colours as its branding guidelines require, and has visual weight equal to other options. Apple stays visible, disabled and marked "Unavailable".
+- Motion is subtle and never essential: under 250 ms, transform and opacity only, for the mode switch, alerts and pressed or pending states. It causes no layout shift, and prefers-reduced-motion removes it. Every requirement in the accessibility paragraph below still applies.
+
+The entry table and storefront interface below are superseded where they mention /start, /merchant-auth/login, /merchant-auth/register or start-required.
 
 ## Entry and return
 
@@ -57,6 +72,8 @@ Use a synthetic issuer and synthetic accounts in an unpublished disposable runti
 Use a dedicated Regular Web Application named Merqloom Merchant Console with only http://localhost:18000/merchant-auth/callback as callback. Leave the buyer application unchanged. Require distinct client IDs, secrets and cookie namespaces. Use the existing Google connection. Apple remains disabled. Never put credentials in Git. Confirm live Google consent with Xyrel separately. Local sign-in availability requires both a working callback and the server configuration. Turning merchant Google off must leave email and buyer sign-in operational. No implicit production release.
 
 ## Proposed implementation lanes
+
+Amendment 1 lanes: Sonnet also owns sign-in/page.tsx, start/page.tsx and actions.ts in apps/storefront/src/app/(merchant)/, the /start links in apps/storefront/src/app/page.tsx and apps/storefront/src/app/help/chapters.ts, and the /start expectations in scripts/merchant-setup-integrated-browser.js and scripts/public-copy.test.mjs. Astra's MG-I serves the single /merchant-auth/start route with register intent, instead of the separate login and register start routes. The Opus backend lane is unchanged.
 
 Astra publishes the exact accepted main SHA, worktrees, pins and writer allocations in a dated START after contract merge. No overlapping edits. Opus and Sonnet review each other and the integration. Astra reviews both and submits the combined result for Xyrel's explicit merge decision.
 
