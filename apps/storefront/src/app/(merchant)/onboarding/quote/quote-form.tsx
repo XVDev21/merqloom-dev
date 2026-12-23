@@ -102,7 +102,6 @@ export default function QuoteForm({ requestKey, contactEmail, action, initialFee
     </div>}
     {latest.error === 'limit' && <p role="alert" className={styles.error}>{limitText(latest.nextAt)}</p>}
     {latest.error === 'large' && <p role="alert" className={styles.error}>{copy.tooLarge}</p>}
-    {latest.error === 'service' && <p role="alert" className={styles.error}>{copy.serviceFeedback}</p>}
     <input type="hidden" name="requestKey" value={latest.input?.requestKey ?? requestKey} />
     <div className={styles.field}>
       <label htmlFor="quote-businessName">{copy.fields.businessName.label}</label>

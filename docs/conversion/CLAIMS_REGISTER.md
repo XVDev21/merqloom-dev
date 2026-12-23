@@ -233,35 +233,34 @@ Retired under D5: the three illustrative composites, the PHP recorded-order stud
 | C3-117 | We contacted you on <date>. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-118 | We couldn’t confirm whether your request went through. If it did not, you can send the same request again. Sending it again is safe: it will not create a second request. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-119 | We couldn’t confirm your request. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-120 | We couldn’t send your request. Your answers are still here. Try again. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-121 | We couldn’t take this request on. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-122 | We replied with a quote. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-123 | We review your shop with you | / | Three-step flow from C3-PLATFORM.md. Steps 1 and 3 follow the activation flow; step 2 describes the operator conversation and carries no reply window, channel or price. Lead review needed for step 2. |
-| C3-124 | We’ll use your account email address: | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-125 | What assisted setup includes | / | Verified by merchant activation (MERCHANT_ACTIVATION.md), the name form and the private preview (C2 presentation). Limits: an operator must assign the store first. |
-| C3-126 | What do you sell? | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-127 | What happens after I create an account? | / | Carried over from the MQ-101 and UX-002 FAQ, narrowed to remove the order study. Limits: demo catalog only. |
-| C3-128 | What is not available yet | / | States the limits plainly. Payments are simulated (MQ-103), supplier ordering is PLANNED (MQ-CL-005) and no tracking exists. No claim beyond the demo. |
-| C3-129 | What you sell | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-130 | What’s included | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
-| C3-131 | When would you like to open? | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-132 | When your store is ready, you name your shop and open Products in Admin with your separately authorized Admin account. | / | Three-step flow from C3-PLATFORM.md. Steps 1 and 3 follow the activation flow; step 2 describes the operator conversation and carries no reply window, channel or price. Lead review needed for step 2. |
-| C3-133 | Where does your stock come from? | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-134 | Will trying the public Store charge me or send a parcel? | / | Carried over from the MQ-101 and UX-002 FAQ, narrowed to remove the order study. Limits: demo catalog only. |
-| C3-135 | Withdraw request | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-136 | Withdraw this request | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-137 | Withdrawing closes this request for good. A later request counts toward the limit of three requests in 24 hours. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-138 | Withdrawing… | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-139 | Within a month | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-140 | You can return to setup with the same merchant sign-in. An operator assigns your store before you can name your shop and open your workspace. | / | Carried over from the MQ-101 and UX-002 FAQ, narrowed to remove the order study. Limits: demo catalog only. |
-| C3-141 | You can send a new request below. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-142 | You open Products in Admin to manage your catalog and stock. | / | Verified by merchant activation (MERCHANT_ACTIVATION.md), the name form and the private preview (C2 presentation). Limits: an operator must assign the store first. |
-| C3-143 | You preview your shop privately. | / | Verified by merchant activation (MERCHANT_ACTIVATION.md), the name form and the private preview (C2 presentation). Limits: an operator must assign the store first. |
-| C3-144 | You save the shop name you want to see in your workspace. | / | Verified by merchant activation (MERCHANT_ACTIVATION.md), the name form and the private preview (C2 presentation). Limits: an operator must assign the store first. |
-| C3-145 | You withdrew this request. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-146 | You’ll create a merchant account first. | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
-| C3-147 | You’ve reached the limit of three requests in 24 hours. | /onboarding/quote and /onboarding card | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-148 | You’ve reached the limit of three requests in 24 hours. You can send another after <date and time> (Asia/Manila). | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-149 | Your request changed before we could withdraw it. Check the status below. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-150 | Your request was not sent. Sign in again to continue. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-151 | Your session expired. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+| C3-120 | We couldn’t take this request on. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+| C3-121 | We replied with a quote. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+| C3-122 | We review your shop with you | / | Three-step flow from C3-PLATFORM.md. Steps 1 and 3 follow the activation flow; step 2 describes the operator conversation and carries no reply window, channel or price. Lead review needed for step 2. |
+| C3-123 | We’ll use your account email address: | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+| C3-124 | What assisted setup includes | / | Verified by merchant activation (MERCHANT_ACTIVATION.md), the name form and the private preview (C2 presentation). Limits: an operator must assign the store first. |
+| C3-125 | What do you sell? | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+| C3-126 | What happens after I create an account? | / | Carried over from the MQ-101 and UX-002 FAQ, narrowed to remove the order study. Limits: demo catalog only. |
+| C3-127 | What is not available yet | / | States the limits plainly. Payments are simulated (MQ-103), supplier ordering is PLANNED (MQ-CL-005) and no tracking exists. No claim beyond the demo. |
+| C3-128 | What you sell | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+| C3-129 | What’s included | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
+| C3-130 | When would you like to open? | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+| C3-131 | When your store is ready, you name your shop and open Products in Admin with your separately authorized Admin account. | / | Three-step flow from C3-PLATFORM.md. Steps 1 and 3 follow the activation flow; step 2 describes the operator conversation and carries no reply window, channel or price. Lead review needed for step 2. |
+| C3-132 | Where does your stock come from? | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+| C3-133 | Will trying the public Store charge me or send a parcel? | / | Carried over from the MQ-101 and UX-002 FAQ, narrowed to remove the order study. Limits: demo catalog only. |
+| C3-134 | Withdraw request | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+| C3-135 | Withdraw this request | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+| C3-136 | Withdrawing closes this request for good. A later request counts toward the limit of three requests in 24 hours. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+| C3-137 | Withdrawing… | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+| C3-138 | Within a month | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+| C3-139 | You can return to setup with the same merchant sign-in. An operator assigns your store before you can name your shop and open your workspace. | / | Carried over from the MQ-101 and UX-002 FAQ, narrowed to remove the order study. Limits: demo catalog only. |
+| C3-140 | You can send a new request below. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+| C3-141 | You open Products in Admin to manage your catalog and stock. | / | Verified by merchant activation (MERCHANT_ACTIVATION.md), the name form and the private preview (C2 presentation). Limits: an operator must assign the store first. |
+| C3-142 | You preview your shop privately. | / | Verified by merchant activation (MERCHANT_ACTIVATION.md), the name form and the private preview (C2 presentation). Limits: an operator must assign the store first. |
+| C3-143 | You save the shop name you want to see in your workspace. | / | Verified by merchant activation (MERCHANT_ACTIVATION.md), the name form and the private preview (C2 presentation). Limits: an operator must assign the store first. |
+| C3-144 | You withdrew this request. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+| C3-145 | You’ll create a merchant account first. | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
+| C3-146 | You’ve reached the limit of three requests in 24 hours. | /onboarding/quote and /onboarding card | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+| C3-147 | You’ve reached the limit of three requests in 24 hours. You can send another after <date and time> (Asia/Manila). | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+| C3-148 | Your request changed before we could withdraw it. Check the status below. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+| C3-149 | Your request was not sent. Sign in again to continue. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+| C3-150 | Your session expired. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |

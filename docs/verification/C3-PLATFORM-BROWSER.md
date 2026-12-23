@@ -13,7 +13,7 @@ Lane C3-U (Sonnet), branch `feat/c3-platform-ui`, built on the Amendment 1 head 
 | `apps/storefront/src/app/(merchant)/onboarding/quote/{view.ts,quote-form.tsx,quote-status.tsx,quote.module.css}` | New. The quote request interface and all of its copy. |
 | `apps/storefront/src/app/help/chapters.ts` | The links to `/#example-order` and the sample receipt are gone, and the three chapters that described them are reworded. |
 | `scripts/merchant-quote-panel.test.mjs`, `scripts/public-copy.test.mjs`, `scripts/platform-browser.js` | Tests and the browser specification. |
-| `docs/conversion/CLAIMS_REGISTER.md` | The C3 section only: 151 entries. |
+| `docs/conversion/CLAIMS_REGISTER.md` | The C3 section only: 150 entries. |
 
 `studio.module.css` and `studio-menu.tsx` have no importer now. They stay untouched and are removed in a later cleanup with its own reservation (Amendment 1). The legacy `scripts/browser-smoke.js` and `scripts/ux002-mobile-review.js` name the removed "Order study", the testimonial radios and `#example-order`. No CI workflow or package script references them. They are **superseded by `platform-browser.js`** and deleted in the same cleanup. Do not run them against this page.
 

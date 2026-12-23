@@ -180,8 +180,8 @@ test('too many and too large: input is kept and the message is plain', () => {
   assert.match(limit, /You can send another after 25 December 2026, 10:15 am \(Asia\/Manila\)\./)
   const large = text(render('none', { initialFeedback: { error: 'large', input } }))
   assert.match(large, /That request is too long to send\. Shorten your answers and try again\./)
-  const service = text(render('none', { initialFeedback: { error: 'service', input } }))
-  assert.match(service, /We couldn't send your request\. Your answers are still here\. Try again\./)
+  // A 503 or a timeout is an uncertain redirect, never feedback, so there is no service feedback and no copy for it.
+  assert.doesNotMatch(read(dir + 'view.ts') + read(dir + 'quote-form.tsx'), /serviceFeedback|'service'\s*\|[^\n]*QuoteFeedback|error\?: [^\n]*'service'/)
 })
 
 test('rate-limited none: the reason, the time, and no form', () => {
@@ -509,7 +509,7 @@ async function claimUnits(part) {
   const closed = reason => ({ ...get('closed'), request: { ...get('closed').request, closeReason: reason } })
   const views = [['none'], ['none-rate-limited'], ['open'], ['contacted'], ['open', { notice: 'conflict' }], ['contacted', { notice: 'withdraw-conflict' }],
     ['none', { initialFeedback: { error: 'invalid', fields: ['businessName', 'productSummary', 'catalogSize', 'stockSource', 'launchWindow', 'note', 'consent', 'bogus'], input } }],
-    ['none', { initialFeedback: { error: 'limit', nextAt: '2026-12-25T02:15:00.000Z', input } }], ['none', { initialFeedback: { error: 'large', input } }], ['none', { initialFeedback: { error: 'service', input } }],
+    ['none', { initialFeedback: { error: 'limit', nextAt: '2026-12-25T02:15:00.000Z', input } }], ['none', { initialFeedback: { error: 'large', input } }],
     ['none', { notice: 'uncertain', retry: { ...input, businessName: 'Halo Desk Goods', productSummary: 'Small-batch timber desk accessories.', catalogSize: '1-10', stockSource: 'held', launchWindow: 'later', consent: true } }]]
   for (const [name, props] of views) add(render(name, props))
   for (const reason of ['quoted', 'declined', 'withdrawn', 'no-response', 'something-new']) add(renderToStaticMarkup(h(status().default, { view: closed(reason), submit, withdraw })))

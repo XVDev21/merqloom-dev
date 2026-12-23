@@ -26,7 +26,7 @@ export type QuoteInput = {
   requestKey: string; businessName: string; productSummary: string; catalogSize: string; stockSource: string; launchWindow: string; note: string; consent: boolean
 }
 export type QuoteFeedback = {
-  error?: 'invalid' | 'limit' | 'large' | 'service'
+  error?: 'invalid' | 'limit' | 'large'
   fields?: string[]
   nextAt?: string | null
   input?: QuoteInput
@@ -117,7 +117,6 @@ export const copy = {
   conflict: 'This page was out of date. Here is where your request stands.',
   withdrawConflict: 'Your request changed before we could withdraw it. Check the status below.',
   tooLarge: 'That request is too long to send. Shorten your answers and try again.',
-  serviceFeedback: 'We couldn’t send your request. Your answers are still here. Try again.',
   closedNew: 'You can send a new request below.',
   closedUnknown: 'This request is closed.',
   expired: { title: 'Your session expired.', body: 'Your request was not sent. Sign in again to continue.', action: 'Sign in' },
