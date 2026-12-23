@@ -163,9 +163,8 @@ async page => {
     async 'mg-cancel'() {
       for (const path of ['/sign-in', '/sign-in?mode=create']) {
         await via(path, 'Cancel'); await landed('/sign-in'); await alerted(messages.cancelled, path)
-        // The mode is kept only when verified: a cancelled create returns to create, a cancelled sign-in to sign-in.
-        const create = new URL(page.url()).searchParams.get('mode') === 'create'
-        expect(create === path.includes('mode=create'), `${path}: cancel returned in the wrong mode (${page.url()})`)
+        // The control is the same in both modes and the mode never reaches the server, so every Google failure returns to plain /sign-in.
+        expect(!new URL(page.url()).searchParams.has('mode'), `${path}: cancel must return to /sign-in without a mode (${page.url()})`)
       }
       await quiet()
     },

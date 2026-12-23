@@ -36,7 +36,7 @@ Provider `https://merchant-issuer.test` (client `merqloom-merchant-disposable`; 
 | `mg-returning` | /sign-in, "Continue as returning merchant" (seeded `fixture-returning`) | /onboarding |
 | `mg-new` | /sign-in?mode=create, "Continue as new merchant" | /onboarding (waiting applicant) |
 | `mg-refused` | /sign-in, "Stale sign-in", "Use another provider", "Unverified email" | /sign-in, alert `google`, no session each time |
-| `mg-cancel` | /sign-in and /sign-in?mode=create, "Cancel" | /sign-in in the verified mode, alert `cancelled` |
+| `mg-cancel` | /sign-in and /sign-in?mode=create, "Cancel" | /sign-in with no `mode` (the control is identical in both modes, so the server never sees it), alert `cancelled` |
 | `mg-back` | returning merchant, Sign out, Back; then Google again | Back never shows the console; the second start reaches the provider login |
 | `mg-host` | started on `http://127.0.0.1:<port>/sign-in`, press Google | reaches the provider with no merchant cookie on the alias |
 | `mg-switch-a` then `mg-switch-b` | sign in; the runner turns the switch off; open /onboarding | `/sign-in?error=unavailable` with the fixed message |
