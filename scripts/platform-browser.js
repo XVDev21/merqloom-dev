@@ -478,7 +478,8 @@ async page => {
       await fill(page)
       await ctl('/expire', {})
       await send()
-      await page.waitForLoadState()
+      // The action's redirect is a client-side transition, so no load event fires: wait for the outcome itself.
+      await Promise.race([page.getByRole('heading', { level: 1, name: 'Your session expired.' }).waitFor({ timeout: 20000 }), page.waitForURL(/\/sign-in/, { timeout: 20000 })])
       const text = await bodyText()
       expect(/Your session expired\./.test(text) || /\/sign-in/.test(page.url()), `${phase}: an expired session shows neither the expired panel nor sign-in`)
       expect(!/Halo Desk Goods|@/.test(text) || /\/sign-in/.test(page.url()), `${phase}: expired page shows request data`)
@@ -489,7 +490,8 @@ async page => {
       await page.getByRole('button', { name: 'Sign out' }).click()
       await page.waitForURL(url => !/\/onboarding/.test(url.pathname))
       await page.goBack()
-      await page.waitForLoadState()
+      // A private page is never restored from the cache: the server answers again, with sign-in or an empty shell. Wait for either.
+      await page.waitForURL(url => /\/onboarding\/quote|\/sign-in/.test(url.pathname), { timeout: 20000 }).then(() => page.waitForLoadState('load', { timeout: 20000 })).then(() => page.locator('h1').first().waitFor({ timeout: 20000 })).catch(() => find(`${phase}: Back after sign-out settled on nothing`))
       const back = await bodyText()
       expect(!/Request a quote|Request received|@\S+\.test/.test(back) || /\/sign-in/.test(page.url()), `${phase}: Back after sign-out shows the quote page`)
     },
