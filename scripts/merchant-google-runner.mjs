@@ -196,7 +196,11 @@ async function main() {
     }
     if (ui) {
       if (ui.files.length) docker(['cp', '-', worker + ':/workspace'], { input:archive(ui.sha, ui.files), timeout:120_000 })
-      for (const path of ui.deleted) docker(['exec', worker, 'rm', '-f', '/workspace/' + path])
+      // Like a Git checkout: remove the deleted file and any folder it leaves empty.
+      for (const path of ui.deleted) {
+        docker(['exec', worker, 'rm', '-f', '/workspace/' + path])
+        docker(['exec', '-w', '/workspace', worker, 'sh', '-c', 'rmdir -p --ignore-fail-on-non-empty "$(dirname "$1")"', 'sh', path])
+      }
     }
     writeFileSync(join(scratch, 'mg-runner.sh'), workerScript)
     docker(['cp', join(scratch, 'mg-runner.sh'), worker + ':/tmp/mg-runner.sh'])
