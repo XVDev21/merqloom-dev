@@ -9,6 +9,7 @@ import { orderUnavailable, privateOrderResponse } from './store/orders/access'
 import { setupDatabaseVerified, setupProofEnabled } from '../modules/merchant-applicant/setup-view'
 import { presentationEnabled, presentationProofEnabled } from '../modules/merchant-presentation/presentation'
 import { publicationEnabled, publicationProofEnabled } from '../modules/merchant-publication/publication'
+import { quoteEnabled, quoteProofEnabled } from '../modules/merchant-quote/quote'
 
 const buyerOrderListPath = /^\/store\/orders\/?$/i
 const buyerOrderPath = /^\/store\/orders(?:\/[^/]+(?:\/transfer\/[^/]+)?)?\/?$/i
@@ -53,6 +54,17 @@ function publicPresentationHeaders(res:MedusaResponse) {
 async function publicPresentationGate(req:MedusaRequest, res:MedusaResponse, next:MedusaNextFunction) {
   publicPresentationHeaders(res)
   if (await publicationEnabled(req.scope)) { next(); return }
+  res.status(404).end()
+}
+
+const quotePath = /^\/merchant\/applicant\/quote-request(?:\/withdraw)?\/?$/i
+// C3 v1 private headers on every status, including disabled 404s and errors (the presentation set).
+const quoteHeaders = presentationHeaders
+// Outside the verified proof: an empty 404 before authentication or any read. Withdraw has no read method.
+async function quoteGate(req:MedusaRequest, res:MedusaResponse, next:MedusaNextFunction) {
+  quoteHeaders(res)
+  const withdraw = /\/withdraw\/?$/i.test(req.path)
+  if (!(withdraw && req.method !== 'POST') && await quoteEnabled(req.scope)) { next(); return }
   res.status(404).end()
 }
 
@@ -143,6 +155,12 @@ export default defineMiddlewares({
       publicationGate, authenticate('merchant_applicant', ['bearer'], { allowUnauthenticated:true }),
     ] },
     { matcher: '/store/shop-presentation', method:['GET','HEAD'], middlewares:[publicPresentationGate] },
+    { matcher: '/merchant/applicant/quote-request', method:['GET','HEAD','POST'], bodyParser:{sizeLimit:'8kb'}, middlewares:[
+      quoteGate, authenticate('merchant_applicant', ['bearer'], { allowUnauthenticated:true }),
+    ] },
+    { matcher: '/merchant/applicant/quote-request/withdraw', method:['GET','HEAD','POST'], bodyParser:{sizeLimit:'1kb'}, middlewares:[
+      quoteGate, authenticate('merchant_applicant', ['bearer'], { allowUnauthenticated:true }),
+    ] },
     { matcher: '/store/{*splat}', middlewares: [(req, res, next) => { attachDiagnostic(req, res); next() }] },
     { matcher: buyerOrderPath, middlewares:[(_req, res, next) => { privateOrderResponse(res); next() }] },
     { matcher: '/store/orders/:id', method:['GET','HEAD'], middlewares:[
@@ -191,6 +209,21 @@ export default defineMiddlewares({
         return
       }
       res.status(503).json({version:1, code:'SERVICE_UNAVAILABLE'})
+      return
+    }
+    if (quotePath.test(req.path)) {
+      // Body-parser failures can precede the gate, so the gate is rechecked here. Only fixed codes leave.
+      quoteHeaders(res)
+      const enabled = req.scope ? await quoteEnabled(req.scope).catch(() => false) : quoteProofEnabled()
+      if (!enabled) { res.status(404).end(); return }
+      const { statusCode } = getHttpResponseFromError(error)
+      const type = (error as { type?:unknown } | null)?.type
+      if (statusCode === 413 || type === 'entity.too.large') { res.status(413).json({code:'TOO_LARGE'}); return }
+      if (type === 'entity.parse.failed' || (statusCode === 400 && type !== undefined)) {
+        res.status(400).json({code:'INVALID', fields:['form']})
+        return
+      }
+      res.status(503).json({code:'UNAVAILABLE'})
       return
     }
     if (req.originalUrl.startsWith('/store/')) attachDiagnostic(req, res)

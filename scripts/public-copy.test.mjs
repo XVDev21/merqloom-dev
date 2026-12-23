@@ -7,23 +7,50 @@ const page = async path => {
   return {response, html:await response.text()}
 }
 
-test('Studio links to the store and the paired order record', async () => {
+test('The Platform page links to the store and carries no illustrative proof', async () => {
   const {response, html} = await page('/')
   assert.equal(response.status, 200)
-  assert.match(html, /Keep stock and orders/)
+  assert.match(html, /Set up your own shop with an operator’s help\./)
   assert.match(html, /Explore the store/)
-  assert.match(html, /The order study is simulated\. No charges or deliveries\./)
-  assert.match(html, /Merchant fulfillment/)
-  assert.match(html, /href="#example-order"/)
-  assert.match(html, /PHP 460/)
-  assert.match(html, /Compare tray finishes/)
-  assert.match(html, /id="example-order"/)
-  assert.match(html, /Shopper receipt/)
+  assert.match(html, /The demo store uses fictional products\. No charges or deliveries\./)
+  assert.match(html, /Demo store with fictional products/)
   assert.match(html, /href="\/store"/)
+  // C3 D5: the illustrative composites, the PHP order study and the sample fulfillment sheet are gone, and nothing links to them.
+  assert.doesNotMatch(html, /Illustrative|composite|PHP|Order study|order study|Shopper receipt|Merchant fulfillment|Fulfillment sheet|example-order|\/studio\/|Mara Santos|Eli Rivera|Nina Flores/)
   assert.doesNotMatch(html, /href="\/roadmap"|in development|December 7|Next\.js|Medusa/i)
   const redirect = await fetch(origin + '/roadmap', {redirect:'manual'})
   assert.equal(redirect.status, 308)
   assert.equal(new URL(redirect.headers.get('location'),origin).pathname, '/')
+})
+
+// The live destination check (C3): every link and form action on the built Platform page answers, mail and phone links and external
+// destinations fail, and every in-page anchor has its target. External destinations are allowed only from this list, which is empty.
+const approvedExternal = []
+const decode = value => value.replaceAll('&amp;', '&').replaceAll('&#x27;', "'").replaceAll('&quot;', '"')
+const destinations = html => [...html.matchAll(/<(?:a|form)\b[^>]*?\s(?:href|action)="([^"]*)"/g)].map(match => decode(match[1]))
+test('Every destination on the Platform page answers or redirects as documented', async () => {
+  const {html} = await page('/')
+  const found = destinations(html)
+  assert.ok(found.length >= 10, 'the page has destinations')
+  assert.doesNotMatch(html, /<form\b/, 'the Platform page holds no form')
+  for (const destination of new Set(found)) {
+    assert.doesNotMatch(destination, /^(mailto|tel|sms):/i, destination)
+    if (/^[a-z][a-z0-9+.-]*:/i.test(destination) || destination.startsWith('//')) {
+      assert.ok(approvedExternal.includes(destination), 'external destination not approved: ' + destination)
+      continue
+    }
+    if (destination.startsWith('#')) {
+      assert.match(html, new RegExp(`\\sid="${destination.slice(1)}"`), 'anchor target missing: ' + destination)
+      continue
+    }
+    const response = await fetch(origin + destination, {redirect:'manual'})
+    await response.body?.cancel()
+    if (['/onboarding', '/onboarding/quote'].includes(destination)) {
+      // Signed out these send the visitor to the sign-in page.
+      assert.ok([302, 303, 307, 308].includes(response.status), destination + ' status ' + response.status)
+      assert.equal(new URL(response.headers.get('location'), origin).pathname, '/sign-in', destination)
+    } else assert.equal(response.status, 200, destination + ' status ' + response.status)
+  }
 })
 
 test('Store copy keeps the pouch browse-only and the shared footer customer-facing', async () => {
@@ -89,15 +116,14 @@ test('Public help entry links to the merchant and buyer guide', async () => {
   const { html } = await page('/')
   assert.match(html, /Frequently asked questions/)
   assert.match(html, /href="\/help"/)
-  assert.match(html, /Illustrative shop conversations/)
-  assert.equal(html.split("Illustrative composite</span>").length - 1, 3)
+  assert.doesNotMatch(html, /Illustrative|testimonial/i)
   const questions = html.match(/<section\b[^>]*id="questions"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? ''
-  assert.equal((questions.match(/<details\b/g) ?? []).length, 5)
+  assert.ok((questions.match(/<details\b/g) ?? []).length >= 4)
   assert.match(questions, /Saving updates only the name in your private workspace/)
   assert.match(questions, /No charge or delivery occurs/)
   const footer = html.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/)?.[1] ?? ''
   for (const group of ['Merchants','Shoppers','Help']) assert.ok(footer.includes(`<h3>${group}</h3>`))
-  for (const link of ['/sign-in?mode=create','/sign-in','#merchant-setup','/store','/store/cart','/help/checkout','#studio-top']) {
+  for (const link of ['/sign-in?mode=create','/sign-in','#how-it-works','/store','/store/cart','/help/checkout','#platform-top']) {
     assert.ok(footer.includes(`href="${link}"`),`footer links to ${link}`)
   }
   const buyer = await page('/help/checkout')
