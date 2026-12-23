@@ -117,6 +117,16 @@ No provider code changed between those runs and the green run.
   connect.
 - **Leak check scope.** The check covers the backend log of the production server only. Redis and Postgres logs hold
   no assertion content, since only the nonce key is stored.
+- **Redis client acceptance pending.** The `redis` client is reached through `@medusajs/framework`'s own dependency
+  (`redis` 6.3.1 at the pinned framework). It is not declared in `apps/backend/package.json`. Under the START rule this
+  needs recorded acceptance from Astra or Xyrel. If it is rejected, the fallback is a dependency review, never an
+  in-memory store. A framework upgrade that drops `redis` would fail closed: Google is refused and passwords continue.
+- **Clock skew.** Replay protection assumes every backend worker's clock is within 6 s of the others. The nonce TTL
+  outlives `exp` by 6 s measured on the consuming worker.
+- **No rate limit.** The exchange routes have no rate limit beyond the MAC, which is the same as the existing password
+  routes. Abuse limits belong at the edge and are out of scope here.
+- **Nonce burn.** A nonce stays consumed if the identity lookup or create that follows it fails. The user retries with a
+  fresh sign-in. This is consistent with one-use.
 - **Tenant work.** Tenant configuration (the dedicated application, the Google connection, the callback) is reserved to
   Astra, which must first check for an existing client. Nothing here touches a tenant.
 - **Rollback.** Unset `MERQLOOM_MERCHANT_GOOGLE`, or revert this branch. No migration or data change needs reverting.
