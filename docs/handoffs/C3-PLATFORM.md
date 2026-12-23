@@ -6,6 +6,89 @@ A Philippine merchant who is evaluating Merqloom should come away with three thi
 
 The [pilot plan](../roadmap/COMMERCIAL_PILOT.md), [ADR-008](../decisions/ADR-008-commercial-pilot.md), [claims register](../conversion/CLAIMS_REGISTER.md), [merchant activation](../architecture/MERCHANT_ACTIVATION.md) and [merchant Google access](MERCHANT-GOOGLE.md) remain in force. The [examples](C3-PLATFORM.json) are synthetic.
 
+## Amendment 1 · contract review · 23 December 2026
+
+These changes come from Sonnet's contract review. Opus accepted them as acting lead. Where they conflict with the rest of this contract, this amendment governs.
+
+**Submit action and field errors (B1)**
+- The submit action is `(previous: QuoteFeedback, formData: FormData) => Promise<QuoteFeedback>`, used through `useActionState`. This is the `presentation-form.tsx` pattern and it works without JavaScript.
+- For 400, 413 and 429 the action returns feedback that carries the typed input. Nothing goes to Redis.
+- It redirects to a fresh status page in these cases:
+  - success;
+  - 409 `ALREADY_OPEN`, `REQUEST_REUSED`, `CLOSED` or `REVISION_CONFLICT` (reload the truth);
+  - an uncertain outcome, with the opaque handle.
+- Redis holds only the uncertain case.
+- Withdraw stays `(formData: FormData) => Promise<void>`. An uncertain withdraw reloads the status and needs no Redis state.
+
+**Whether a new request is allowed (B2)**
+- GET `none` and `closed` include `canRequest: boolean` and `nextAt`.
+- `nextAt` is an ISO UTC time when `canRequest` is false, and null otherwise.
+- The 429 response stays for races.
+
+**Text fields (N3)**
+- `productSummary` and `note` allow line feeds. CRLF is normalised to LF.
+- All other text fields are single-line.
+- Lengths are counted in Unicode code points.
+
+**Copy (B6)**
+
+| State | Wording |
+| --- | --- |
+| Rate-limited | "You've reached the limit of three requests in 24 hours." When `nextAt` is present, add "You can send another after <date and time in Asia/Manila>." |
+| Closed, `quoted` | "We replied with a quote." No channel is named and the quote itself never appears in the app. |
+| Closed, `declined` | "We couldn't take this request on." |
+| Closed, `withdrawn` | "You withdrew this request." |
+| Closed, `no-response` | The merchant did not answer the operator's contact: "We closed this request because we didn't hear back from you." |
+
+**More interface states (N1, N2)**
+- **Withdraw** has a native `<details>` confirmation stating that closing is final and that a later request counts toward the limit.
+- **Withdraw conflict:** `CLOSED` and `REVISION_CONFLICT` reload the status with the notice "Your request changed before we could withdraw it. Check the status below."
+- **Revoked (403):** shows "Shop access is unavailable."
+- **Expired:** reuses the existing expired panel.
+- **Never displayed:** request IDs and revisions.
+
+**Interface between the lanes (B5)**
+- `M/onboarding/quote/view.ts` (Sonnet) holds:
+  - the `QuoteView` union (`none | open | contacted | closed` with `contactEmail`, `canRequest`, `nextAt` and the summary);
+  - `QuoteFeedback`;
+  - `QuoteNotice` (`conflict`, `uncertain`, `expired`, `unavailable`, `withdraw-conflict`);
+  - enum labels, field rules and messages, Asia/Manila date formatting, and all visible quote copy.
+- `quote-status.tsx` also exports `QuoteCard({view})` for `/onboarding`.
+- The submit and withdraw actions are props.
+- C3-I pages write no visible copy.
+
+**Platform page (B4, B7, N6, N10)**
+- `studio-menu.tsx` and `studio.module.css` become orphaned once the new page uses `components/platform-menu.tsx`. They are removed in a later cleanup with its own reservation.
+- The composition gains one captioned figure of the demo store, "Demo store with fictional products", using existing `/catalog/*.webp` images beside "Explore the store".
+- The scenario cards, the concept photo and the order-study hero copy are removed.
+- "One primary action" means one label and one destination. It may repeat in the hero and the closing section.
+- After offer approval, the signed-out action reads "Request a quote" with the line "You'll create a merchant account first."
+- Signed-in visitors keep today's "Resume shop setup" until approval.
+- The D6 palette applies to `/` only. `/onboarding/quote` uses the merchant tokens.
+
+**Reservation changes (B3)**
+- Sonnet C3-U adds:
+  - `apps/storefront/src/app/help/chapters.ts`, to remove the links to `/#example-order` and the sample receipt and to reword those chapters;
+  - `scripts/public-copy.test.mjs`, rewritten for the new page, with the live destination check here or in `platform-browser.js` (one file);
+  - `M/onboarding/quote/view.ts`;
+  - `APP/components/platform-menu.tsx`.
+- `scripts/browser-smoke.js` and `scripts/ux002-mobile-review.js` are legacy hand-run scripts with no CI reference. They are recorded as superseded in `C3-PLATFORM-BROWSER.md` and deleted in the later cleanup.
+- `APP/layout.tsx` still describes the old order story. It stays unreserved and is noted for the cleanup.
+
+**Claims (N12)**
+- A panel test renders `/` with the offer `null` and with the synthetic offer, plus every quote state.
+- It requires every rendered sentence to match a C3 claims entry, and every entry to be rendered.
+
+**Runner (N7, N11)**
+- The runner seeds the demo catalog so `/store` and `/help/*` answer 200.
+- Opus publishes the phase and helper interface before Sonnet writes the browser spec. It provides:
+  - operator transitions between loads;
+  - a lost response after commit;
+  - expiry and revoke;
+  - the fourth request;
+  - proof off and on.
+- The runner asserts the uncertain-state TTL is at most 300 seconds instead of waiting it out.
+
 ## Release boundary
 
 Xyrel approved this contract and decisions D1, D5 and D6 on 23 December 2026. Implementation starts only with a dated START recorded after this contract merges. Sonnet's contract review is recorded first, and Astra reviews the contract on return. Corrections from either review land as amendments.
@@ -235,7 +318,7 @@ APP means `apps/storefront/src/app`. M means `APP/(merchant)`. B means `apps/bac
 
 **Rules:**
 - C3-I belongs to Astra. If Astra is still unavailable at START, Opus takes it as acting lead. Sonnet then reviews every Opus head, and Xyrel approves each merge. No self-approval.
-- `studio.module.css` stays untouched because `components/studio-menu.tsx` still uses it. If the new page needs a different mobile menu, Sonnet asks for a reservation first. Old Studio classes are removed only in a later cleanup with its own reservation.
+- `studio.module.css` and `components/studio-menu.tsx` stay untouched and become orphaned (Amendment 1). They are removed in a later cleanup with its own reservation.
 - Opus owns the combined runner and its single heavy lock.
 - Fresh disposable network, storage and synthetic identities only. No published ports.
 - Keep PRs open, and merge only with Xyrel's individual approval.
