@@ -82,7 +82,7 @@ function unconditional(price:Row, rules:Row[], regionId:string) {
     rules.every(rule => rule.attribute === 'region_id' && (rule.operator ?? 'eq') === 'eq' && rule.value === regionId)
 }
 
-type Catalog = {
+export type Catalog = {
   regionOk:boolean; drafts:number; published:number; eligible:number
   price:string | null; stock:string | null; shipping:{ state:State; reason:string | null } | null
   // The eligible variants before the shipping check, with their products and calculated USD unit amounts.
@@ -100,7 +100,8 @@ export type EligibleCatalog = Omit<Catalog, 'shipping'>
 export const readEligible = (container:MedusaContainer, storeId:string):Promise<EligibleCatalog> =>
   readCatalog(container, storeId, false)
 
-async function readCatalog(container:MedusaContainer, storeId:string, withShipping = true):Promise<Catalog> {
+// Exported for C2-PUB publication readiness (docs/handoffs/C2-PUBLICATION.md); SetupView v1 is unchanged.
+export async function readCatalog(container:MedusaContainer, storeId:string, withShipping = true):Promise<Catalog> {
   const pricing = container.resolve<IPricingModuleService>(Modules.PRICING)
   return database(container).transaction(async (db:any) => {
     const store = await db('store').where({ id:storeId }).whereNull('deleted_at')
