@@ -57,9 +57,10 @@ async page => {
     const v = { ...listed, ...values }
     await target.getByLabel('Business name').fill(v.businessName)
     await target.getByLabel('What do you sell?').fill(v.productSummary)
-    await target.getByLabel('How many products do you expect to list?').selectOption(v.catalogSize)
-    await target.getByLabel('Where does your stock come from?').selectOption(v.stockSource)
-    await target.getByLabel('When would you like to open?').selectOption(v.launchWindow)
+    // A fresh form starts on the disabled placeholder, which cannot be selected; an empty value leaves it there.
+    if (v.catalogSize) await target.getByLabel('How many products do you expect to list?').selectOption(v.catalogSize)
+    if (v.stockSource) await target.getByLabel('Where does your stock come from?').selectOption(v.stockSource)
+    if (v.launchWindow) await target.getByLabel('When would you like to open?').selectOption(v.launchWindow)
     await target.getByLabel(/Anything else we should know/).fill(v.note)
     if (consent) await target.getByLabel(/Merqloom may contact me at this address/).check()
   }
@@ -292,7 +293,6 @@ async page => {
       await open('/onboarding/quote')
       await page.evaluate(() => { document.querySelector('main form').noValidate = true })
       await fill(page, { businessName: 'H', productSummary: 'short', catalogSize: '', stockSource: '', launchWindow: '' }, { consent: false })
-      await page.getByLabel('How many products do you expect to list?').selectOption('')
       await send()
       await page.getByText('Check these fields').waitFor()
       text = await bodyText()
