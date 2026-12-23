@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation'
 import { readApplicant } from './session'
 import { submitApplicant } from './actions'
-import PendingButton from '../store/pending-button'
+import { EntryPanel } from './entry-switch'
 import { merchantGoogleEnabled } from './google-config'
 import styles from './merchant.module.css'
 
@@ -27,27 +27,13 @@ export async function AccessForm({ register=false,error }: { register?:boolean;e
     : error === 'cancelled' ? 'Google sign-in was cancelled. You can try again.'
     : error === 'unavailable' ? 'Google sign-in is unavailable right now. You can still use your email and password.'
     : error && (register ? 'Registration could not be completed. If you already have an account, sign in to resume setup.' : 'Check your email and password and try again.')
-  return <div className={styles.entry}>
-    <h1>{register ? 'Start your shop.' : 'Merchant sign-in'}</h1>
-    <nav className={styles.modes} aria-label="Account access">
-      <a href="/sign-in" aria-current={register ? undefined : 'page'}>Sign in</a>
-      <a href="/sign-in?mode=create" aria-current={register ? 'page' : undefined}>Create account</a>
-    </nav>
-    <p>{register ? 'Create a merchant account to begin assisted shop setup. An operator will need to connect your store before you can manage it.' : 'Sign in to check your shop setup.'}</p>
-    {message && <p role="alert">{message}</p>}
-    <div className={styles.social}>
-      {google
-        ? <a href="/merchant-auth/start"><GoogleMark />Continue with Google</a>
-        : <button type="button" disabled><GoogleMark muted />Continue with Google <small>Unavailable</small></button>}
-      <button type="button" disabled>Continue with Apple <small>Unavailable</small></button>
-    </div>
-    {!register && <p className={styles.methodNote}>Registered with a password? Keep signing in with your email and password.</p>}
-    <p className={styles.divider}>Or use your email</p>
-    <form action={submitApplicant.bind(null,register)}>
-      <label>Email address<input name="email" type="email" autoComplete="username" maxLength={254} required /></label>
-      <label>Password<input name="password" type="password" autoComplete={register?'new-password':'current-password'} minLength={register?12:1} maxLength={128} required aria-describedby={register?'password-guidance':undefined} /></label>
-      {register && <small id="password-guidance">Use at least 12 characters.</small>}
-      <PendingButton pending={register?'Creating account…':'Signing in…'}>{register?'Create merchant account':'Sign in'}</PendingButton>
-    </form>
+  const social = <div className={styles.social}>
+    {google
+      ? <a href="/merchant-auth/google"><GoogleMark />Continue with Google</a>
+      : <button type="button" disabled><GoogleMark muted />Continue with Google <small>Unavailable</small></button>}
+    <button type="button" disabled>Continue with Apple <small>Unavailable</small></button>
   </div>
+  // Both form actions go to the client panel, which uses the one for the mode on screen.
+  return <EntryPanel initial={register ? 'create' : 'sign-in'} message={message} social={social}
+    signIn={submitApplicant.bind(null,false)} create={submitApplicant.bind(null,true)} />
 }
