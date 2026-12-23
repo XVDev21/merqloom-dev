@@ -87,15 +87,18 @@ Run by Opus (integration lead) in the guarded disposable runtime. I did not run 
 | Item | Value |
 | --- | --- |
 | Command | `node scripts/c3-runner.mjs --combined` |
-| Combined HEAD | `f8708b2` |
-| Inputs | API `328d5c1`, this lane `7f3114d`, integration `ff5ad21`, all on `c6669b7` |
+| Combined HEAD | `cbb0be6b923e69d72c10c6d6bed8f91d619519aa` |
+| Inputs | API `3e3df96`, this lane `72d61f0` (code; later commits on this branch change this record only), integration `ff5ad21`, all on `c6669b7` |
 | Result | **Exit 0** |
-| Stages | prepare (read tests 8/8, panel tests 36/36, lints and typechecks with 0 errors, both builds), every C3-S producer stage, a reset, `public-copy.test.mjs`, the 10 `platform-browser.js` phases in order, the leak check (86 markers, none in any log), verified cleanup |
+| Stages | prepare (read tests 8/8, panel tests 36/36, lints and typechecks with 0 errors, both builds), every C3-S producer stage, a reset, `public-copy.test.mjs`, the 10 `platform-browser.js` phases in order, the leak check (86 markers, none in any log), verified cleanup. The API stages include the operator assertion added after my review of #115 (`no-response` only from contacted), whose red baseline at `12a8b27` failed on that assertion alone. |
+| No JavaScript | `quote-journey` passed with a missing no-JavaScript context counted as a finding, so the no-JS submit and withdraw ran |
 | Phases | `platform-off`, `platform-on`, `quote-journey`, `quote-outcomes`, `quote-limit`, `quote-uncertain`, `quote-conflict`, `quote-expiry`, `quote-service`, `quote-revoked` |
-| Captures | `~/merqloom-dev/.git/merqloom-handoffs/c3-captures-b1496f1a1d52b56b` (one folder per phase) |
+| Captures | `~/merqloom-dev/.git/merqloom-handoffs/c3-captures-b8ea49dd8ce7b02e` (one folder per phase) |
 | Test data | Synthetic applicants and requests in the disposable stack only. No real account, email, provider, tenant or transaction. |
 
-Before this run the phases were iterated one by one (runs 1 to 12). Those were iteration only. What they changed, all in this lane:
+An earlier acceptance run at combined `f8708b2` (API `328d5c1`, this lane `7f3114d`) also exited 0. This run supersedes it: it adds the operator guard and the no-JavaScript proof.
+
+Before these runs the phases were iterated one by one (runs 1 to 12). Those were iteration only. What they changed, all in this lane:
 
 - The spec waits for transitions to finish before measuring, and caps every wait. A frozen colour fade inside a closed `<details>` had read as a contrast failure.
 - The wordmark on `/` is sized to the viewport, because the shared nowrap wordmark ended at 384 px in a 320 px viewport at 200% text.
@@ -111,7 +114,7 @@ Not covered by this record: the hosted CI checks (Foundation and Compose) at the
 - **`platform-browser.js` and `public-copy.test.mjs` by me.** Opus ran them in the combined run above. I never ran them directly.
 - **The real React submit outside the runner.** The panel tests render static markup. The `useActionState` round trip, the pending state and focus on the error summary are proven by the `quote-journey` phase of the combined run.
 - **The integration pages.** `quote/page.tsx`, `onboarding/page.tsx`, `actions.ts` and `offer.ts` belong to the integration lane. The panel tests stub them.
-- **No JavaScript.** The `quote-journey` phase opens a second context with scripting off. If the runner cannot expose the browser, the phase records a finding and fails, so a pass proves the no-JavaScript submit and withdraw ran. (Runs up to `f8708b2` only logged a skip, which run-code output does not show; the rerun on the head after this change is the evidence.)
+- **No JavaScript.** The `quote-journey` phase opens a second context with scripting off. If the runner cannot expose the browser, the phase records a finding and fails, so a pass proves the no-JavaScript submit and withdraw ran. Proven in the acceptance run at `cbb0be6` (earlier runs only logged a skip, which run-code output does not show).
 - **A real Auth0 or Google tenant, email, and any real offer.** None is used or needed.
 - **Contrast of states I could not render statically.** The pending and disabled states are covered by the matrix in the browser phases.
 
