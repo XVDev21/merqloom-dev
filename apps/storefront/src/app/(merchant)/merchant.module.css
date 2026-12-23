@@ -21,11 +21,12 @@
 .merchant .social button:disabled { background:var(--brand-mist); color:var(--muted-text); cursor:not-allowed; }
 .social small { font-weight:500; }
 .methodNote, .divider { margin:0 0 .25rem; color:var(--muted-text); font-size:.9rem; }
-.divider { margin-top:1rem; font-weight:700; }
+.divider { display:flex; align-items:center; gap:.75rem; margin-top:1.25rem; font-weight:700; }
+.divider::before, .divider::after { content:""; flex:1; border-top:1px solid var(--edge-line); }
 .merchant form button:disabled { opacity:.7; cursor:wait; }
 /* One entry column that always fits: tracks may shrink below their content and long words wrap, so 320px at 200% text reflows. */
 .entry { min-width:0; }
-.entry h1 { overflow-wrap:anywhere; }
+.entry h1 { font-size:clamp(2.2rem,8.5vw,4.5rem); margin-bottom:1.75rem; text-wrap:balance; hyphens:manual; overflow-wrap:anywhere; }
 .entry form { grid-template-columns:minmax(0,1fr); }
 .entry label, .entry form > * { min-width:0; }
 .entry input { width:100%; min-width:0; box-sizing:border-box; }

@@ -158,6 +158,14 @@ test('/sign-in passes only the exact mode create; anything else is sign-in; /sta
   }
 })
 
+test('the tab title follows the mode', async () => {
+  const entry = compile('(merchant)/sign-in/page.tsx', { ...common, '../access-form': { AccessForm: () => null } })
+  const title = async query => (await entry.generateMetadata({ searchParams: Promise.resolve(query) })).title
+  assert.equal(await title({}), 'Merchant sign-in | Merqloom')
+  assert.equal(await title({ mode: 'create' }), 'Create merchant account | Merqloom')
+  assert.equal(await title({ mode: 'x' }), 'Merchant sign-in | Merqloom')
+})
+
 test('password errors return to the page in the mode the user submitted from; success opens onboarding', async () => {
   const stubs = { ...common, 'next/cache': { revalidatePath: () => {} }, './onboarding/presentation/view': {}, './session': { enterApplicant: async (email) => {
     if (email === 'down@c2.example.test') throw new Error('service'); return email === 'ok@c2.example.test' } } }
@@ -199,6 +207,14 @@ test('styles: every entry track can shrink and long words wrap, so 320px at 200%
   assert.match(css, /\.entry form \{[^}]*grid-template-columns:minmax\(0,1fr\)/)
   assert.match(css, /\.entry input \{[^}]*width:100%[^}]*min-width:0/)
   assert.match(css, /\.entry h1 \{[^}]*overflow-wrap:anywhere/)
+})
+
+test('styles: the heading fits a phone line and sits clear of the switch; the divider is a labelled text row, not an hr', () => {
+  assert.match(css, /\.entry h1 \{[^}]*text-wrap:balance/)
+  assert.match(css, /\.entry h1 \{[^}]*font-size:clamp\(/)
+  assert.match(css, /\.entry h1 \{[^}]*margin-bottom:(1\.[5-9]\d*|[2-9])/)
+  assert.match(css, /\.divider \{[^}]*display:flex/)
+  assert.match(css, /\.divider::before, \.divider::after \{[^}]*content:""[^}]*border-top:1px solid var\(--edge-line\)/)
 })
 
 test('source stays server-side and credential-free', () => {
