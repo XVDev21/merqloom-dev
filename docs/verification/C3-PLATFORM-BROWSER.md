@@ -48,7 +48,7 @@ All visible quote copy lives in `view.ts` or in the components. The pages pass d
 | `quote-journey` | on | The onboarding card, the form, headers and title, server field errors with a summary that takes focus and preserved input, a pending button that keeps its size, the open, contacted and closed states, a withdraw behind a native confirmation, a no-JavaScript submit and withdraw. |
 | `quote-outcomes` | on | Quoted, declined and no-response in plain words, the onboarding card, and a new request after each. |
 | `quote-limit` | on | Three requests, then no form and the time in Asia/Manila. A moved window brings the form back. |
-| `quote-uncertain` | on | A lost reply and a retry that converges on one request, a 503 and a retry, a lost withdraw, the view down, the attempt key lifetime at most 300 seconds. |
+| `quote-uncertain` | on | A lost reply whose request landed (the status shows it and no retry record is left), a 503 before the server and a retry that makes exactly one request, a lost withdraw, the view down, the attempt key lifetime at most 300 seconds. |
 | `quote-conflict` | on | Two tabs, and a stale withdraw after the operator moved the request. |
 | `quote-expiry` | on | An expired session, then sign-out and Back. |
 | `quote-service` | storefront-only | The service problem panel with no stale data. |

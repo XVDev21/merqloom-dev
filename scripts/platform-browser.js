@@ -12,8 +12,9 @@
 //                                      the operator `contacted` step, a withdraw, a no-JavaScript submit and withdraw.
 //   quote-outcomes    on               Each closed outcome in plain words (quoted, declined, no-response), and a new request after one.
 //   quote-limit       on               The rolling limit: three requests, then no form and the time; a moved window brings the form back.
-//   quote-uncertain   on               A lost reply then a retry that converges, a 503 then a retry, a lost withdraw, the view down,
-//                                      and the attempt key lifetime.
+//   quote-uncertain   on               A lost reply whose request landed (the status is the truth, no retry record), a 503 before the
+//                                      server (the retry screen, the five-minute key, one request after the retry), a lost withdraw,
+//                                      the view down.
 //   quote-conflict    on               Two tabs, and a stale withdraw after the operator moved the request.
 //   quote-expiry      on               An expired session, then sign-out and Back.
 //   quote-service     storefront-only  The service problem panel, with no stale data.
@@ -400,32 +401,37 @@ async page => {
     },
     'quote-uncertain': async () => {
       await freshApplicant()
-      // A lost reply: the request committed, the page says it could not confirm, and a retry converges on one request.
+      // A lost reply: the request committed. The follow-up read already shows it, so the status is the truth, nothing is uncertain
+      // and the retry record is gone.
       await open('/onboarding/quote')
       await fill(page)
       await ctl('/fault', { mode: 'lose', route: 'submit' })
       await send()
-      await page.getByText('We couldn’t confirm your request.').waitFor()
-      let text = await bodyText()
-      expect(/Sending it again is safe: it will not create a second request\./.test(text) && /Halo Desk Goods/.test(text), `${phase}: the retry recap is missing`)
-      expect(await page.locator('textarea, select').count() === 0, `${phase}: the retry shows editable fields`)
-      const handle = new URL(page.url()).searchParams.get('attempt')
-      expect(!handle || !/Halo|applicant|@/.test(handle), `${phase}: the handle carries request or account data`)
-      const ttl = await ctl('/attempt-ttl')
-      expect(ttl.max > 0 && ttl.max <= 300, `${phase}: the attempt key lives ${ttl.max}s`)
-      await matrix(`${phase} uncertain`)
-      await page.getByRole('button', { name: 'Send the same request again' }).click()
       await page.getByRole('heading', { level: 1, name: 'Request received' }).waitFor()
-      expect((await state()).length === 1, `${phase}: the retry made ${(await state()).length} requests`)
-      // A 503 before the request reaches the server: nothing committed, the retry then creates exactly one request.
+      let text = await bodyText()
+      expect(!/We couldn’t confirm your request\./.test(text), `${phase}: a request that landed still says it could not be confirmed`)
+      expect((await state()).length === 1, `${phase}: a lost reply left ${(await state()).length} requests`)
+      const landed = new URL(page.url()).searchParams.get('attempt')
+      expect(!landed || !/Halo|applicant|@/.test(landed), `${phase}: the handle carries request or account data`)
+      const cleared = await ctl('/attempt-ttl')
+      expect(cleared.count === 0, `${phase}: ${cleared.count} retry record(s) remain after the request landed`)
       await page.locator('details', { hasText: 'Withdraw this request' }).locator('summary').click()
       await page.getByRole('button', { name: 'Withdraw request' }).click()
       await page.getByRole('heading', { level: 1, name: 'Request closed' }).waitFor()
+      // A 503 before the request reaches the server: nothing committed, the page says so and the retry creates exactly one request.
       await open('/onboarding/quote')
       await fill(page, { businessName: 'Halo Second Goods' })
       await ctl('/fault', { mode: 'down', route: 'submit' })
       await send()
       await page.getByText('We couldn’t confirm your request.').waitFor()
+      text = await bodyText()
+      expect(/Sending it again is safe: it will not create a second request\./.test(text) && /Halo Second Goods/.test(text), `${phase}: the retry recap is missing`)
+      expect(await page.locator('textarea, select').count() === 0, `${phase}: the retry shows editable fields`)
+      const handle = new URL(page.url()).searchParams.get('attempt')
+      expect(!!handle && !/Halo|applicant|@/.test(handle), `${phase}: the handle is missing or carries request or account data`)
+      const ttl = await ctl('/attempt-ttl')
+      expect(ttl.max > 0 && ttl.max <= 300, `${phase}: the attempt key lives ${ttl.max}s`)
+      await matrix(`${phase} uncertain`)
       await page.getByRole('button', { name: 'Send the same request again' }).click()
       await page.getByRole('heading', { level: 1, name: 'Request received' }).waitFor()
       expect(JSON.stringify((await state()).map(row => row.status).sort()) === '["closed","open"]', `${phase}: state ${JSON.stringify(await state())}`)
