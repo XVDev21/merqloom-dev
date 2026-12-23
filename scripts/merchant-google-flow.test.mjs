@@ -165,7 +165,7 @@ for (const disabled of ['off', 'partial']) {
       for (const origin of [canonical.origin, alias.origin]) {
         const response = await fetchRaw(origin + path)
         assert.equal(response.status, 303)
-        assert.equal(response.location, canonical.origin + '/sign-in?error=unavailable', 'the configured origin')
+        assert.equal(response.location, origin + '/sign-in?error=unavailable', 'stays on the origin in use')
         assert.deepEqual(response.setCookies, [])
         assert.match(response.headers['cache-control'] ?? '', /private, no-store/)
       }
@@ -186,7 +186,7 @@ test('MG-I on: route, method, alias and host rules before any provider call', { 
   assert.deepEqual(moved.setCookies, [])
   const aliasCallback = await fetchRaw(alias.origin + callbackPath + '?code=x&state=y')
   assert.equal(aliasCallback.status, 303)
-  assert.equal(aliasCallback.location, canonical.origin + '/sign-in?error=google')
+  assert.equal(aliasCallback.location, alias.origin + '/sign-in?error=google')
   assert.deepEqual(aliasCallback.setCookies, [])
   for (const host of ['evil.example', 'localhost:9999', 'localhost.evil.example:8000']) {
     for (const path of ['/merchant-auth/start', callbackPath + '?code=x&state=y']) {

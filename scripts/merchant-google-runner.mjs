@@ -475,7 +475,19 @@ case "$1" in
     esac
     echo "== storefront profile $2 $(date -u +%FT%TZ)" >> /tmp/storefront.log
     # shellcheck disable=SC2086
-    launch storefront apps/storefront env $flags node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 8000
+    # Like Compose (published 18000 -> container 8000), browsers use port 8000 while Next listens on 8100. Next builds
+    # its proxy request URL from its own host and port, so equal ports would hide cross-origin redirect behaviour.
+    launch storefront apps/storefront env $flags node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 8100
+    if [ ! -s /tmp/forward.pid ]; then
+      launch forward /workspace node -e '
+        const net = require("node:net")
+        for (const host of ["127.0.0.1", "::1"]) net.createServer(client => {
+          const upstream = net.connect(8100, "127.0.0.1")
+          client.pipe(upstream).pipe(client)
+          client.on("error", () => upstream.destroy())
+          upstream.on("error", () => client.destroy())
+        }).on("error", () => {}).listen(8000, host)'
+    fi
     ready http://127.0.0.1:8000/sign-in storefront
     ;;
   seed-ui) # the synthetic password applicant Sonnet's spec signs in with

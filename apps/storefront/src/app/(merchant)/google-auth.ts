@@ -3,7 +3,7 @@ import { Auth0Client } from '@auth0/nextjs-auth0/server'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHmac, randomBytes } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
-import { merchantGoogleSettings, merchantOrigin, type MerchantGoogleSettings } from './google-config'
+import { merchantGoogleSettings, type MerchantGoogleSettings } from './google-config'
 import { applicantCookie, applicantCookieOptions, applicantSignedIn, endApplicantSession, exchangeGoogleApplicant, googleSession,
   openApplicantSession } from './session'
 
@@ -65,7 +65,8 @@ function assertion(settings:MerchantGoogleSettings, { sub, email }:Verified) {
   return `v1.${payload}.${mac}`
 }
 
-// Next requires an absolute Location: the configured origin, or failing that the origin the browser already used.
+// Next requires an absolute Location. Next itself rewrites a Location on its own request URL to a relative one, so
+// passing request.nextUrl keeps the browser on the origin it already uses (and whose cookies it holds).
 function leave(error:'google' | 'cancelled' | 'unavailable', base:URL) {
   return new NextResponse(null, { status:303, headers:{ ...privateHeaders, Location:new URL('/sign-in?error=' + error, base.origin).href } })
 }
@@ -83,7 +84,7 @@ export async function handleMerchantAuth(request:NextRequest) {
   if (path !== merchantRoutes.start && path !== merchantRoutes.callback) return new NextResponse(null, { status:404, headers:privateHeaders })
   if (request.method !== 'GET') return new NextResponse(null, { status:405, headers:{ ...privateHeaders, Allow:'GET' } })
   const settings = merchantGoogleSettings()
-  if (!settings) return leave('unavailable', merchantOrigin() ?? request.nextUrl)
+  if (!settings) return leave('unavailable', request.nextUrl)
   const { origin } = settings
   const host = request.headers.get('host')
   if (host !== origin.host) {
@@ -92,7 +93,7 @@ export async function handleMerchantAuth(request:NextRequest) {
     if (path === merchantRoutes.start && host && host === alias(origin)) {
       return new NextResponse(null, { status:303, headers:{ ...privateHeaders, Location:new URL(merchantRoutes.start, origin).href } })
     }
-    return path === merchantRoutes.callback && host === alias(origin) ? leave('google', origin) : new NextResponse(null, { status:404, headers:privateHeaders })
+    return path === merchantRoutes.callback && host === alias(origin) ? leave('google', request.nextUrl) : new NextResponse(null, { status:404, headers:privateHeaders })
   }
   const current = request.cookies.get(applicantCookie)?.value
   let auth: Auth0Client
@@ -160,7 +161,7 @@ export async function refuseDisabledGoogleSession(request:NextRequest) {
   } catch {
     return null
   }
-  const response = leave('unavailable', merchantOrigin() ?? request.nextUrl)
+  const response = leave('unavailable', request.nextUrl)
   response.cookies.delete(applicantCookie)
   return response
 }
