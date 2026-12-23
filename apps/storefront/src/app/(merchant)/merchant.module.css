@@ -12,13 +12,27 @@
 .merchant input { color:var(--ink); background:var(--surface); border:1px solid var(--edge-line); padding:.65rem; border-radius:6px; min-height:46px; }
 .merchant button { min-height:46px; border-radius:6px; background:var(--brand-forest); color:var(--surface); padding:.7rem 1rem; font-weight:750; }
 .merchant :focus-visible { outline:3px solid var(--action); outline-offset:3px; }
+.modes { display:grid; grid-template-columns:1fr 1fr; gap:.25rem; padding:.25rem; margin:.25rem 0 1.25rem; background:var(--brand-mist); border-radius:8px; }
+.merchant .modes a { display:flex; align-items:center; justify-content:center; min-height:46px; box-sizing:border-box; padding:.5rem .75rem; border:1px solid transparent; border-radius:6px; color:var(--ink); font-weight:600; text-decoration:none; text-align:center; }
+.merchant .modes a[aria-current=page] { background:var(--surface); border-color:var(--edge-line); font-weight:750; }
 .social { display:grid; gap:.75rem; margin:1.5rem 0 .75rem; }
-.merchant .social a, .merchant .social button { display:flex; align-items:center; justify-content:center; gap:.5em; min-height:46px; box-sizing:border-box; padding:.7rem 1rem; border:1px solid var(--edge-line); border-radius:6px; background:var(--surface); color:var(--ink); font-weight:750; text-decoration:none; text-align:center; }
-.merchant .social a:hover { background:var(--brand-mist); }
+.merchant .social a, .merchant .social button { display:flex; align-items:center; justify-content:center; gap:.6em; min-height:46px; box-sizing:border-box; padding:.7rem 1rem; border:1px solid var(--edge-line); border-radius:6px; background:var(--surface); color:var(--ink); font-weight:750; text-decoration:none; text-align:center; }
+.merchant .social a svg, .merchant .social button svg { flex:none; }
 .merchant .social button:disabled { background:var(--brand-mist); color:var(--muted-text); cursor:not-allowed; }
 .social small { font-weight:500; }
 .methodNote, .divider { margin:0 0 .25rem; color:var(--muted-text); font-size:.9rem; }
 .divider { margin-top:1rem; font-weight:700; }
+.merchant form button:disabled { opacity:.7; cursor:wait; }
+@media (prefers-reduced-motion: no-preference) {
+  /* Short, optional, transform and opacity only: the page and the alert settle in, and pressed controls give. */
+  @keyframes settle { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+  @keyframes notice { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
+  .entry > :not([role=alert]) { animation:settle 160ms ease-out both; }
+  .entry > form { animation-delay:40ms; }
+  .entry > [role=alert] { animation:notice 180ms ease-out both; }
+  .merchant .modes a, .merchant .social a, .merchant form button { transition:transform 90ms ease-out; }
+  .merchant .modes a:active, .merchant .social a:active, .merchant form button:not(:disabled):active { transform:scale(.98); }
+}
 .merchant [role=alert] { background:var(--alert-surface); color:var(--danger); padding:1rem; }
 .identity { display:flex; align-items:center; flex-wrap:wrap; gap:.35rem 1rem; }
 .identity > span { color:var(--muted-text); font-size:.875rem; }

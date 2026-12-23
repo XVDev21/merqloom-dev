@@ -1,4 +1,4 @@
-// MG-U: the merchant entry pages with the Google control, rendered as static markup against docs/handoffs/MERCHANT-GOOGLE.md.
+// MG-U v1.1 (Amendment 1): the single merchant entry page, rendered as static markup against docs/handoffs/MERCHANT-GOOGLE.md.
 // Needs the installed storefront dependencies; no backend, database, provider or network.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -9,122 +9,129 @@ const storefront = new URL('../apps/storefront/', import.meta.url)
 const load = createRequire(new URL('package.json', storefront))
 const ts = load('typescript'), React = load('react'), { renderToStaticMarkup } = load('react-dom/server')
 const h = React.createElement
-const dir = '(merchant)'
-const source = readFileSync(new URL('src/app/' + dir + '/access-form.tsx', storefront), 'utf8')
-const css = readFileSync(new URL('src/app/' + dir + '/merchant.module.css', storefront), 'utf8')
+const read = path => readFileSync(new URL('src/app/' + path, storefront), 'utf8')
+const source = read('(merchant)/access-form.tsx')
+const css = read('(merchant)/merchant.module.css')
 
-class Redirected extends Error { constructor(to) { super(to); this.to = to } }
-function build({ google = true, applicant = null } = {}) {
-  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText
+class Redirected extends Error { constructor(to, permanent = false) { super(to); this.to = to; this.permanent = permanent } }
+function compile(path, stubs) {
+  const js = ts.transpileModule(read(path), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText
   const loaded = { exports: {} }
-  const stubs = {
-    'react/jsx-runtime': load('react/jsx-runtime'),
-    // next/link is marked so a test can tell it from a native anchor (it would prefetch the cookie-setting start routes).
-    'next/link': { __esModule: true, default: ({ prefetch: _, ...props }) => h('a', { 'data-next-link': 'yes', ...props }) },
-    './merchant.module.css': { __esModule: true, default: new Proxy({}, { get: (_, name) => String(name) }) },
-    'next/navigation': { redirect: to => { throw new Redirected(to) } },
-    './session': { readApplicant: async () => applicant },
-    './actions': { submitApplicant: Object.assign(async () => {}, { bind: () => '/stub-action' }) },
-    './google-config': { merchantGoogleEnabled: () => google },
-    '../store/pending-button': { __esModule: true, default: ({ children }) => h('button', { type: 'submit' }, children) },
-  }
   new Function('require', 'module', 'exports', js)(id => {
-    assert.ok(id in stubs, 'access-form.tsx: unexpected import ' + id)
+    assert.ok(id in stubs, path + ': unexpected import ' + id)
     return stubs[id]
   }, loaded, loaded.exports)
-  return loaded.exports.AccessForm
+  return loaded.exports
 }
-const page = async (props, options) => renderToStaticMarkup(await build(options)(props))
+const navigation = { redirect: to => { throw new Redirected(to) }, permanentRedirect: to => { throw new Redirected(to, true) } }
+const common = { 'react/jsx-runtime': load('react/jsx-runtime'), 'next/navigation': navigation }
+function accessForm({ google = true, applicant = null } = {}) {
+  return compile('(merchant)/access-form.tsx', { ...common,
+    // next/link is marked so a test can tell it from a native anchor.
+    'next/link': { __esModule: true, default: ({ prefetch: _, ...props }) => h('a', { 'data-next-link': 'yes', ...props }) },
+    './session': { readApplicant: async () => applicant },
+    './actions': { submitApplicant: Object.assign(async () => {}, { bind: (_, register) => register ? '/stub-create' : '/stub-signin' }) },
+    './google-config': { merchantGoogleEnabled: () => google },
+    './merchant.module.css': { __esModule: true, default: new Proxy({}, { get: (_, name) => String(name) }) },
+    '../store/pending-button': { __esModule: true, default: ({ children }) => h('button', { type: 'submit' }, children) },
+  }).AccessForm
+}
+const page = async (props, options) => renderToStaticMarkup(await accessForm(options)(props))
 const text = markup => markup.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ')
-const googleLink = markup => markup.match(/<a [^>]*>[^<]*Continue with Google[^<]*<\/a>/)?.[0]
+const alerts = markup => [...markup.matchAll(/<p role="alert">([^<]*)<\/p>/g)].map(match => match[1])
+const create = { register: true }
 
 const messages = {
   google: 'Google sign-in could not be completed. If you registered with a password, sign in with it.',
   cancelled: 'Google sign-in was cancelled. You can try again.',
   unavailable: 'Google sign-in is unavailable right now. You can still use your email and password.',
-  'start-required': 'To use Google for the first time, create a merchant account.',
 }
 
-test('sign-in: Google is a native anchor to the login start, above the labelled email divider and the single password form', async () => {
-  const html = await page({}), link = googleLink(html)
-  assert.ok(link, 'Continue with Google link')
-  assert.match(link, /href="\/merchant-auth\/login"/)
-  assert.doesNotMatch(link, /data-next-link|target=|download|onclick/i, 'a plain anchor: no prefetching Link, popup or handler')
-  assert.equal((html.match(/<form/g) ?? []).length, 1, 'one password form; Google adds none')
-  assert.ok(html.indexOf('Continue with Google') < html.indexOf('Or use your email'), 'Google above the divider')
-  assert.ok(html.indexOf('Or use your email') < html.indexOf('<form'), 'divider above the email form')
-  assert.doesNotMatch(html, /<hr|<img|<svg|provider|connection|google-oauth2/i, 'text only, no rule, mark or provider detail')
+test('sign-in is the default mode: heading, switch, one Google anchor, divider, one form', async () => {
+  const html = await page({})
+  assert.match(text(html), /Merchant sign-in/)
+  assert.match(html, /<a href="\/sign-in" aria-current="page">Sign in<\/a>/)
+  assert.match(html, /<a href="\/sign-in\?mode=create">Create account<\/a>/)
+  assert.doesNotMatch(html, /aria-current="page">Create account/)
+  assert.equal((html.match(/<form/g) ?? []).length, 1, 'one password form; Google and the switch add none')
+  assert.match(html, /<button type="submit">Sign in<\/button>/)
+  assert.match(html, /autoComplete="current-password"/)
+  assert.match(text(html), /Registered with a password\? Keep signing in with your email and password\./)
 })
 
-test('start: Google goes to the register start and the registration copy keeps the operator-assignment sentence', async () => {
-  const html = await page({ register: true }), link = googleLink(html)
-  assert.match(link, /href="\/merchant-auth\/register"/)
-  assert.match(text(html), /An operator will need to connect your store before you can manage it\./)
-  assert.match(text(html), /Create merchant account/)
-  assert.equal((html.match(/<form/g) ?? []).length, 1)
+test('create mode: the switch marks Create account, the operator-assignment note stays, the form keeps its create validation', async () => {
+  const html = await page(create), t = text(html)
+  assert.match(t, /Start your shop\./)
+  assert.match(html, /<a href="\/sign-in\?mode=create" aria-current="page">Create account<\/a>/)
+  assert.match(html, /<a href="\/sign-in">Sign in<\/a>/)
+  assert.match(t, /An operator will need to connect your store before you can manage it\./)
+  assert.match(html, /<button type="submit">Create merchant account<\/button>/)
+  assert.match(html, /autoComplete="new-password"/); assert.match(t, /Use at least 12 characters\./)
+  assert.doesNotMatch(t, /Registered with a password\?/)
 })
 
-test('sign-in guides existing password users to keep their method and never offers to merge identities', async () => {
-  const t = text(await page({}))
-  assert.match(t, /Registered with a password\? Keep signing in with your email and password\./)
-  assert.doesNotMatch(t, /\b(link|merge|connect) (your|this|the) (account|identit)/i)
+test('Google: one plain anchor to /merchant-auth/start in both modes, above the divider, with an aria-hidden brand mark', async () => {
+  for (const props of [{}, create]) {
+    const html = await page(props), link = html.match(/<a [^>]*href="\/merchant-auth\/start"[^>]*>[\s\S]*?<\/a>/)?.[0]
+    assert.ok(link, 'Continue with Google link')
+    assert.equal((html.match(/merchant-auth/g) ?? []).length, 1, 'exactly one Google destination')
+    assert.doesNotMatch(link, /data-next-link|target=|download|onclick/i, 'a plain anchor: no prefetching Link, popup or handler')
+    assert.match(link, /<svg[^>]*aria-hidden="true"[^>]*focusable="false"/)
+    for (const colour of ['#4285F4', '#EA4335', '#FBBC05', '#34A853']) assert.ok(link.includes(colour), colour)
+    assert.equal(text(link).trim(), 'Continue with Google', 'the mark adds no text to the name')
+    assert.ok(html.indexOf('merchant-auth/start') < html.indexOf('Or use your email'), 'Google above the divider')
+    assert.ok(html.indexOf('Or use your email') < html.indexOf('<form'), 'divider above the email form')
+    assert.doesNotMatch(html, /<hr|<img|provider|connection|google-oauth2/i)
+  }
 })
 
-test('Apple is visible, disabled and marked Unavailable, with no destination or handler', async () => {
-  for (const register of [false, true]) {
-    const html = await page({ register }), apple = html.match(/<button[^>]*>[^<]*Continue with Apple[\s\S]*?<\/button>/)?.[0]
-    assert.ok(apple, 'Apple control')
+test('no /start destination, alternate bottom link or old Google start route is left in the page', async () => {
+  for (const props of [{}, create]) {
+    const html = await page(props)
+    assert.doesNotMatch(html, /href="\/start"|merchant-auth\/(login|register)|Already registered|>Create a merchant account<\/a>/)
+  }
+})
+
+test('Apple is visible, disabled and marked Unavailable, with no destination or handler, in both modes', async () => {
+  for (const props of [{}, create]) {
+    const html = await page(props), apple = html.match(/<button[^>]*>[^<]*Continue with Apple[\s\S]*?<\/button>/)?.[0]
+    assert.ok(apple)
     assert.match(apple, /\bdisabled\b/); assert.match(apple, /type="button"/); assert.match(text(apple), /Unavailable/)
     assert.doesNotMatch(apple, /href|formaction|onclick/)
   }
 })
 
-test('Google not configured: a disabled Google control marked Unavailable, no link, and the email form stays usable', async () => {
-  for (const register of [false, true]) {
-    const html = await page({ register }, { google: false })
-    assert.equal(googleLink(html), undefined)
+test('Google not configured: a disabled Google control marked Unavailable in both modes and email stays usable', async () => {
+  for (const props of [{}, create]) {
+    const html = await page(props, { google: false })
     assert.doesNotMatch(html, /merchant-auth/)
-    const button = html.match(/<button[^>]*>[^<]*Continue with Google[\s\S]*?<\/button>/)?.[0]
+    const button = html.match(/<button[^>]*>[\s\S]*?Continue with Google[\s\S]*?<\/button>/)?.[0]
     assert.match(button, /\bdisabled\b/); assert.match(text(button), /Unavailable/)
+    assert.match(button, /aria-hidden="true"/, 'the mark stays decorative')
     assert.match(html, /name="email"/); assert.match(html, /name="password"/)
   }
 })
 
-test('the four Google codes show the fixed messages as an alert; start-required only on sign-in', async () => {
-  for (const [code, message] of Object.entries(messages)) {
-    const html = await page({ error: code })
-    if (code === 'start-required') {
-      assert.match(html, new RegExp('<p role="alert">' + message.replace(/\./g, '\\.') + '</p>'))
-      assert.match(html, /href="\/start"/, 'creation link stays visible')
-    } else assert.match(html, new RegExp('<p role="alert">' + message.replace(/\./g, '\\.') + '</p>'), code)
-    assert.equal((html.match(/role="alert"/g) ?? []).length, 1)
+test('the three Google codes show one fixed alert in either mode; start-required is withdrawn and is only the default message', async () => {
+  for (const props of [{}, create]) {
+    for (const [code, message] of Object.entries(messages)) assert.deepEqual(alerts(await page({ ...props, error: code })), [message], code)
   }
-  for (const code of ['google', 'cancelled', 'unavailable']) {
-    assert.match(await page({ register: true, error: code }), new RegExp(messages[code].replace(/\./g, '\\.')), code + ' on start')
-  }
-  const onStart = text(await page({ register: true, error: 'start-required' }))
-  assert.doesNotMatch(onStart, /To use Google for the first time/)
-  assert.match(onStart, /Registration could not be completed/)
+  assert.deepEqual(alerts(await page({ error: 'start-required' })), ['Check your email and password and try again.'])
+  assert.deepEqual(alerts(await page({ ...create, error: 'start-required' })), ['Registration could not be completed. If you already have an account, sign in to resume setup.'])
 })
 
 test('the existing password codes and unknown codes are unchanged', async () => {
-  assert.match(text(await page({ error: 'service' })), /Merchant access is temporarily unavailable\. Please try again\./)
-  assert.match(text(await page({ error: 'fields' })), /Enter a valid email address and password\./)
-  assert.match(text(await page({ error: 'credentials' })), /Check your email and password and try again\./)
-  assert.match(text(await page({ error: 'surprise' })), /Check your email and password and try again\./)
-  assert.match(text(await page({ register: true, error: 'surprise' })), /Registration could not be completed\./)
-  assert.doesNotMatch(await page({}), /role="alert"/)
+  assert.deepEqual(alerts(await page({ error: 'service' })), ['Merchant access is temporarily unavailable. Please try again.'])
+  assert.deepEqual(alerts(await page({ error: 'fields' })), ['Enter a valid email address and password.'])
+  assert.deepEqual(alerts(await page({ error: 'credentials' })), ['Check your email and password and try again.'])
+  assert.deepEqual(alerts(await page({ ...create, error: 'surprise' })), ['Registration could not be completed. If you already have an account, sign in to resume setup.'])
+  assert.deepEqual(alerts(await page({})), [])
 })
 
 test('the password form is exactly as before', async () => {
   const html = await page({})
   assert.match(html, /<label>Email address<input type="email" autoComplete="username" maxLength="254" required="" name="email"\/><\/label>/)
-  assert.match(html, /autoComplete="current-password"/)
-  const start = await page({ register: true })
-  assert.match(start, /autoComplete="new-password"/); assert.match(start, /Use at least 12 characters\./)
-  assert.match(text(await page({})), /Create a merchant account/)
-  assert.match(text(start), /Already registered\? Sign in/)
-  assert.match(text(await page({})), /Merchant sign-in/); assert.match(text(start), /Start your shop\./)
+  assert.match(html, /<label>Password<input type="password" autoComplete="current-password" minLength="1" maxLength="128" required="" name="password"\/><\/label>/)
 })
 
 test('a signed-in applicant is sent to onboarding before any control renders', async () => {
@@ -133,13 +140,58 @@ test('a signed-in applicant is sent to onboarding before any control renders', a
 
 test('markup carries no secret, provider diagnostics or email', async () => {
   for (const error of [undefined, ...Object.keys(messages)]) {
-    const html = await page({ error })
-    assert.doesNotMatch(html, /client_id|client_secret|token|assertion|state=|nonce|@[a-z]+\.[a-z]/i, String(error))
+    for (const props of [{}, create]) assert.doesNotMatch(await page({ ...props, error }), /client_id|client_secret|token|assertion|state=|nonce|@[a-z]+\.[a-z]/i)
   }
 })
 
-test('source and styles stay inside the lane: server-side, no client imports, reduced motion and 44px targets', () => {
+test('/sign-in passes only the exact mode create; anything else is sign-in; /start redirects permanently and forwards nothing', async () => {
+  const entry = compile('(merchant)/sign-in/page.tsx', { ...common, '../access-form': { AccessForm: () => null } }).default
+  const props = async query => (await entry({ searchParams: Promise.resolve(query) })).props
+  for (const [query, create] of [[{ mode: 'create' }, true], [{}, false], [{ mode: 'CREATE' }, false], [{ mode: ['create', 'x'] }, false], [{ mode: 'x', error: 'google' }, false]]) {
+    assert.equal((await props(query)).register, create, JSON.stringify(query))
+  }
+  assert.equal((await props({ mode: 'create', error: 'fields' })).error, 'fields')
+  const start = compile('(merchant)/start/page.tsx', common).default
+  for (const query of [{}, { error: 'fields', next: 'https://elsewhere.example', mode: 'x' }]) {
+    await assert.rejects(Promise.resolve().then(() => start({ searchParams: Promise.resolve(query) })), error =>
+      error instanceof Redirected && error.permanent && error.to === '/sign-in?mode=create')
+  }
+})
+
+test('password errors return to the page in the mode the user submitted from; success opens onboarding', async () => {
+  const stubs = { ...common, 'next/cache': { revalidatePath: () => {} }, './onboarding/presentation/view': {}, './session': { enterApplicant: async (email) => {
+    if (email === 'down@c2.example.test') throw new Error('service'); return email === 'ok@c2.example.test' } } }
+  const { submitApplicant } = compile('(merchant)/actions.ts', stubs)
+  const form = (email, password) => { const data = new FormData(); data.set('email', email); data.set('password', password); return data }
+  const outcome = async (register, data) => { try { await submitApplicant(register, data) } catch (error) { return error.to } }
+  assert.equal(await outcome(false, form('nope', 'x')), '/sign-in?error=fields')
+  assert.equal(await outcome(true, form('nope', 'x')), '/sign-in?mode=create&error=fields')
+  assert.equal(await outcome(true, form('a@c2.example.test', 'short')), '/sign-in?mode=create&error=fields')
+  assert.equal(await outcome(false, form('a@c2.example.test', 'x')), '/sign-in?error=credentials')
+  assert.equal(await outcome(true, form('a@c2.example.test', 'long-enough-password')), '/sign-in?mode=create&error=credentials')
+  assert.equal(await outcome(true, form('down@c2.example.test', 'long-enough-password')), '/sign-in?mode=create&error=service')
+  assert.equal(await outcome(false, form('down@c2.example.test', 'x')), '/sign-in?error=service')
+  assert.equal(await outcome(true, form('ok@c2.example.test', 'long-enough-password')), '/onboarding')
+})
+
+test('no internal link still points to /start', () => {
+  for (const path of ['page.tsx', 'help/chapters.ts', '(merchant)/actions.ts', '(merchant)/access-form.tsx']) {
+    assert.doesNotMatch(read(path), /["'`]\/start["'`?]/, path)
+  }
+})
+
+test('styles: motion is optional, short, transform and opacity only; targets, tokens and contrast stay', () => {
+  const motion = css.match(/@media \(prefers-reduced-motion: no-preference\) \{([\s\S]*?)\n\}/g) ?? []
+  const outside = css.replace(/@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}/g, '')
+  assert.ok(motion.length >= 1, 'motion lives in a no-preference block')
+  assert.doesNotMatch(outside.replace(/\.panel button[^{]*\{[^}]*\}/g, ''), /@keyframes|animation\s*:/, 'no animation outside the no-preference block')
+  const times = [...motion.join('').matchAll(/(\d+(?:\.\d+)?)(ms|s)\b/g)].map(m => m[2] === 's' ? m[1] * 1000 : +m[1])
+  assert.ok(times.length > 0 && times.every(ms => ms <= 250), 'durations at most 250ms: ' + times)
+  for (const frame of motion.join('').matchAll(/@keyframes[^{]*\{([\s\S]*?\})\s*\}/g)) assert.doesNotMatch(frame[1].replace(/\b(transform|opacity)\s*:[^;}]*/g, ''), /\b(width|height|margin|padding|top|left|background|color)\s*:/)
+  assert.doesNotMatch(css, /\bbackground:[^;}]*gradient|box-shadow|#[0-9a-f]{3,8}\b/i, 'tokens only: no gradient, shadow or raw colour')
+  assert.match(css, /min-height:\s*4[4-9]px/)
+})
+
+test('source stays server-side and credential-free', () => {
   assert.doesNotMatch(source, /'use client'|process\.env|useEffect|window\.|document\./)
-  assert.match(css, /min-height:\s*4[4-9]px|min-height:\s*[3-9]\.?\d*rem/, 'minimum target size')
-  assert.doesNotMatch(css, /\bbackground:[^;}]*gradient|box-shadow/)
 })

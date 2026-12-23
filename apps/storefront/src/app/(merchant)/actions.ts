@@ -13,13 +13,15 @@ function leavePrivateView(destination:string):never {
 export async function submitApplicant(register:boolean, form:FormData) {
   const email = form.get('email')
   const password = form.get('password')
-  const path = register ? '/start' : '/sign-in'
+  // One entry page: a failed submission returns to it in the mode the user submitted from.
+  const path = register ? '/sign-in?mode=create' : '/sign-in'
+  const failed = (code:string) => path + (register ? '&' : '?') + 'error=' + code
   if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
-    || typeof password !== 'string' || password.length > 128 || password.length < (register ? 12 : 1)) redirect(path+'?error=fields')
+    || typeof password !== 'string' || password.length > 128 || password.length < (register ? 12 : 1)) redirect(failed('fields'))
   let accepted:boolean
   try { accepted = await enterApplicant(email.trim().toLowerCase(),password,register) }
-  catch { redirect(path+'?error=service') }
-  redirect(accepted ? '/onboarding' : path+'?error=credentials')
+  catch { redirect(failed('service')) }
+  redirect(accepted ? '/onboarding' : failed('credentials'))
 }
 
 export async function signOutApplicant() {

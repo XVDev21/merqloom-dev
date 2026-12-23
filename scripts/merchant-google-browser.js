@@ -1,13 +1,13 @@
-// MG-U: the merchant entry pages with the Google control, in the guarded disposable runtime only. The runner
+// MG-U v1.1 (Amendment 1): the single merchant entry page /sign-in (modes Sign in and ?mode=create) with the Google control, in the guarded disposable runtime only. The runner
 // (scripts/merchant-google-runner.mjs, Opus) starts the storefront profile for the phase, seeds the synthetic applicant
 // merchant@c2.example.test, opens a browser session, then runs:
 //   playwright-cli goto 'http://127.0.0.1:8000/sign-in?phase=<phase>'
 //   playwright-cli run-code --filename=scripts/merchant-google-browser.js
 // Phases and storefront profiles: mg-on (all merchant Google settings present), mg-off (switch unset), mg-partial (switch on,
-// client secret missing). Callback phases (need Astra's MG-I routes and Opus's synthetic issuer https://merchant-issuer.test, profile
-// mg-on, applicant fixture-returning seeded for mg-returning, mg-back and mg-switch-a): mg-returning, mg-new-register, mg-new-signin,
-// mg-refused, mg-cancel, mg-back, mg-host (start the page on http://127.0.0.1:<port>), mg-switch-a then, after the runner turns the
-// switch off, mg-switch-b. Only the synthetic issuer is ever driven; no real Google or Auth0 account and no tenant call.
+// client secret missing), plus mg-start (the /start redirect) and mg-motion. Callback phases (need Astra's MG-I route
+// /merchant-auth/start and Opus's synthetic issuer https://merchant-issuer.test, profile mg-on, applicant fixture-returning seeded for
+// mg-returning, mg-back and mg-switch-a): mg-returning, mg-new, mg-refused, mg-cancel, mg-back, mg-host (start the page on
+// http://127.0.0.1:<port>), mg-switch-a then, after the runner turns the switch off, mg-switch-b. Only the synthetic issuer is driven.
 async page => {
   const start = new URL(page.url())
   const base = start.origin
@@ -23,108 +23,135 @@ async page => {
   page.on('request', onRequest)
   page.on('pageerror', onError)
 
-  const paths = [['/sign-in', '/merchant-auth/login'], ['/start', '/merchant-auth/register']]
+  const modes = [['/sign-in', 'Sign in', 'sign-in'], ['/sign-in?mode=create', 'Create account', 'create']]
   const messages = {
     google: 'Google sign-in could not be completed. If you registered with a password, sign in with it.',
     cancelled: 'Google sign-in was cancelled. You can try again.',
     unavailable: 'Google sign-in is unavailable right now. You can still use your email and password.',
-    'start-required': 'To use Google for the first time, create a merchant account.',
   }
-  const open = async (path, query = '') => { await page.goto(base + path + query); await page.locator('h1').first().waitFor() }
+  const open = async (path, query = '') => { await page.goto(base + path + (query && path.includes('?') ? '&' + query.slice(1) : query)); await page.locator('h1').first().waitFor() }
   const mainText = async surface => (await surface.locator('main').innerText()).replaceAll('\u00a0', ' ')
   const luminance = rgb => { const [r, g, b] = rgb.map(v => { const s = v / 255; return s <= .03928 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4 }); return .2126 * r + .7152 * g + .0722 * b }
   const parse = value => (value.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number)
   const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m); return (x + .05) / (y + .05) }
 
-  const structure = async (path, link, label) => {
+  const structure = async ([path, tab, mode]) => {
+    const label = `${phase} ${mode}`
     await open(path)
     const googleLinks = await page.locator('main a[href^="/merchant-auth"]').evaluateAll(all => all.map(a => a.getAttribute('href')))
-    if (enabled) expect(googleLinks.length === 1 && googleLinks[0] === link, `${label}: expected one Google link to ${link}, got ${JSON.stringify(googleLinks)}`)
+    if (enabled) expect(googleLinks.length === 1 && googleLinks[0] === '/merchant-auth/start', `${label}: expected one Google link to /merchant-auth/start, got ${JSON.stringify(googleLinks)}`)
     else expect(googleLinks.length === 0, `${label}: a Google link is present while Google is ${phase}`)
+    // The switch: two ordinary links, the current one marked.
+    const switchLinks = await page.getByRole('navigation', { name: 'Account access' }).getByRole('link').evaluateAll(all => all.map(a => [a.getAttribute('href'), a.textContent.trim(), a.getAttribute('aria-current')]))
+    expect(JSON.stringify(switchLinks) === JSON.stringify([['/sign-in', 'Sign in', mode === 'sign-in' ? 'page' : null], ['/sign-in?mode=create', 'Create account', mode === 'create' ? 'page' : null]]), `${label}: switch ${JSON.stringify(switchLinks)}`)
     const google = page.getByText('Continue with Google', { exact: false }).first()
     const apple = page.getByRole('button', { name: /Continue with Apple/ })
     expect(await google.count() === 1, `${label}: no Continue with Google control`)
     expect(await apple.count() === 1 && await apple.isDisabled() && /Unavailable/.test(await apple.innerText()), `${label}: Apple is not a disabled Unavailable button`)
     expect(await apple.getAttribute('href') === null && await apple.getAttribute('formaction') === null, `${label}: Apple has a destination`)
-    if (!enabled) {
+    if (enabled) {
+      const link = page.getByRole('link', { name: 'Continue with Google', exact: true })
+      expect(await link.count() === 1, `${label}: the Google link's accessible name is not exactly "Continue with Google"`)
+    } else {
       const off = page.getByRole('button', { name: /Continue with Google/ })
       expect(await off.count() === 1 && await off.isDisabled() && /Unavailable/.test(await off.innerText()), `${label}: the disabled Google control is missing`)
+      console.log(`${label}: disabled Google accessible name: ` + JSON.stringify(await off.evaluate(el => el.textContent.replace(/\s+/g, ' ').trim())))
     }
-    expect(await page.locator('main form').count() === 1, `${label}: Google must not add a form`)
+    expect(await page.locator('main form').count() === 1, `${label}: only the password form may exist`)
     const email = page.getByLabel('Email address'), password = page.getByLabel('Password', { exact: true })
     expect(await email.count() === 1 && await password.count() === 1, `${label}: the email form is not usable`)
-    // Visual order: Google, then the divider, then the form.
     const y = async locator => (await locator.first().boundingBox())?.y ?? -1
     const divider = page.getByText('Or use your email', { exact: true })
     const [gy, dy, ey] = [await y(google), await y(divider), await y(email)]
     expect(gy >= 0 && gy < dy && dy < ey, `${label}: order is Google ${gy}, divider ${dy}, email ${ey}`)
-    expect(await page.locator('main hr, main img, main svg').count() === 0, `${label}: rule, image or svg in the entry page`)
-    const sentence = /Registered with a password\? Keep signing in with your email and password\./.test(await mainText(page))
-    expect(sentence === (path === '/sign-in'), `${label}: password guidance ${sentence ? 'shown' : 'missing'}`)
-    if (path === '/start') expect(/An operator will need to connect your store/.test(await mainText(page)), `${label}: operator-assignment sentence missing`)
+    expect(await page.locator('main hr, main img').count() === 0, `${label}: rule or image in the entry page`)
+    const body = await mainText(page)
+    expect(/Registered with a password\? Keep signing in with your email and password\./.test(body) === (mode === 'sign-in'), `${label}: password guidance`)
+    expect(/An operator will need to connect your store/.test(body) === (mode === 'create'), `${label}: operator-assignment sentence`)
+    expect(await page.getByRole('button', { name: mode === 'create' ? 'Create merchant account' : 'Sign in', exact: true }).count() === 1, `${label}: submit button name`)
+    expect(await page.locator('main svg[aria-hidden=true]').count() >= 1, `${label}: the Google mark is missing or not aria-hidden`)
   }
 
-  const responsive = async (path, label) => {
-    for (const [width, height, zoom] of [[320, 700, true], [390, 844, false], [768, 1000, false], [1440, 900, false]]) {
+  const responsive = async ([path, , mode]) => {
+    for (const [width, height, zoom] of [[320, 700, true], [390, 844, false], [768, 1000, false], [1280, 800, false], [1440, 900, false]]) {
       await page.setViewportSize({ width, height })
       await open(path)
       if (zoom) await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
-      const scheme = await page.evaluate(() => ({ overflow: document.documentElement.scrollWidth > innerWidth }))
-      expect(!scheme.overflow, `${label}: horizontal overflow at ${width}px${zoom ? ' with 200% text' : ''}`)
-      const targets = await page.locator('main [class*=social] a, main [class*=social] button, main form button').evaluateAll(all => all.map(el => { const r = el.getBoundingClientRect(); return { name: el.textContent.trim().slice(0, 28), w: Math.round(r.width), h: Math.round(r.height), inside: r.left >= 0 && r.right <= innerWidth } }))
-      for (const t of targets) expect(t.h >= 44 && t.w >= 44 && t.inside, `${label}: ${JSON.stringify(t)} is under 44px or leaves the screen at ${width}px`)
+      expect(!(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)), `${phase} ${mode}: horizontal overflow at ${width}px${zoom ? ' with 200% text' : ''}`)
+      const targets = await page.locator('main nav a, main [class*=social] a, main [class*=social] button, main form button').evaluateAll(all => all.map(el => { const r = el.getBoundingClientRect(); return { name: el.textContent.trim().slice(0, 28), w: Math.round(r.width), h: Math.round(r.height), inside: r.left >= 0 && r.right <= innerWidth } }))
+      for (const t of targets) expect(t.h >= 44 && t.w >= 44 && t.inside, `${phase} ${mode}: ${JSON.stringify(t)} is under 44px or leaves the screen at ${width}px`)
       if (zoom) await page.evaluate(() => { document.documentElement.style.fontSize = '' })
     }
     await page.setViewportSize({ width: 1440, height: 900 })
   }
 
-  const keyboard = async (path, label) => {
+  const keyboard = async ([path, , mode]) => {
+    const label = `${phase} ${mode}`
     await open(path)
     await page.locator('h1').first().focus()
     const order = []
-    for (let step = 0; step < 8; step++) {
+    for (let step = 0; step < 9; step++) {
       await page.keyboard.press('Tab')
       order.push(await page.evaluate(() => { const el = document.activeElement; const style = getComputedStyle(el)
-        return { tag: el.tagName, name: (el.getAttribute('aria-label') ?? el.getAttribute('name') ?? el.textContent ?? '').trim().slice(0, 30), href: el.getAttribute('href'),
-          ring: style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2, inMain: !!el.closest('main') } }))
+        return { name: (el.getAttribute('name') ?? el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 30), ring: style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2, inMain: !!el.closest('main') } }))
     }
-    const inMain = order.filter(item => item.inMain)
-    expect(!inMain.some(item => /Continue with Apple/.test(item.name)), `${label}: disabled Apple received focus`)
-    const names = inMain.map(item => item.name || item.tag)
-    const iEmail = names.indexOf('email'), iPassword = names.indexOf('password')
-    expect(iEmail >= 0 && iPassword > iEmail, `${label}: keyboard never reached email then password: ${JSON.stringify(names)}`)
-    if (enabled) {
-      const iGoogle = inMain.findIndex(item => /Continue with Google/.test(item.name))
-      expect(iGoogle >= 0 && iGoogle < iEmail, `${label}: Google is not before the email field in tab order: ${JSON.stringify(names)}`)
-      expect(inMain[iGoogle]?.ring, `${label}: no visible focus ring on the Google link`)
-    } else expect(!inMain.some(item => /Continue with Google/.test(item.name)), `${label}: disabled Google control received focus`)
+    const inMain = order.filter(item => item.inMain), names = inMain.map(item => item.name)
+    expect(!names.some(name => /Continue with Apple/.test(name)), `${label}: disabled Apple received focus`)
+    const iSignIn = names.indexOf('Sign in'), iCreate = names.indexOf('Create account'), iEmail = names.indexOf('email'), iPassword = names.indexOf('password')
+    expect(iSignIn === 0 && iCreate === 1, `${label}: the switch is not first in tab order: ${JSON.stringify(names)}`)
+    expect(iEmail > 1 && iPassword > iEmail, `${label}: email then password not reached: ${JSON.stringify(names)}`)
+    const iGoogle = names.findIndex(name => /Continue with Google/.test(name))
+    if (enabled) expect(iGoogle > iCreate && iGoogle < iEmail, `${label}: Google is not between the switch and the email field: ${JSON.stringify(names)}`)
+    else expect(iGoogle === -1, `${label}: the disabled Google control received focus`)
     expect(inMain.every(item => item.ring), `${label}: a focused control has no visible ring: ${JSON.stringify(inMain.filter(item => !item.ring).map(item => item.name))}`)
   }
 
-  const colours = async (path, label) => {
+  const colours = async ([path, , mode]) => {
     for (const scheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme: scheme })
       await open(path)
-      const tones = await page.locator('main [class*=social] a, main [class*=social] button').evaluateAll(all => all.map(el => {
+      const tones = await page.locator('main [class*=social] a, main [class*=social] button, main nav a').evaluateAll(all => all.map(el => {
         const s = getComputedStyle(el); return { name: el.textContent.trim().slice(0, 24), fg: s.color, bg: s.backgroundColor, disabled: el.matches(':disabled') } }))
-      expect(tones.length === 2, `${label} ${scheme}: expected two social controls, found ${tones.length}`)
-      for (const t of tones) { const ratio = contrast(parse(t.fg), parse(t.bg)); expect(ratio >= (t.disabled ? 3 : 4.5), `${label} ${scheme}: ${t.name} contrast ${ratio.toFixed(2)}`) }
+      for (const t of tones) {
+        // A transparent background (the unselected switch link) sits on the track, which is the page tone.
+        const track = t.bg === 'rgba(0, 0, 0, 0)' ? await page.evaluate(() => getComputedStyle(document.querySelector('main nav')).backgroundColor) : t.bg
+        const ratio = contrast(parse(t.fg), parse(track)); expect(ratio >= (t.disabled ? 3 : 4.5), `${phase} ${mode} ${scheme}: ${t.name} contrast ${ratio.toFixed(2)}`)
+      }
     }
     await page.emulateMedia({ colorScheme: null })
   }
 
+  // Motion: under 250 ms, transform and opacity only, absent under reduced motion.
+  const motion = async () => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.goto(base + '/sign-in?error=google')
+    const running = await page.evaluate(() => document.getAnimations().map(a => ({ props: [...new Set(a.effect.getKeyframes().flatMap(k => Object.keys(k)))].filter(k => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)), total: a.effect.getComputedTiming().endTime })))
+    expect(running.length >= 1, 'motion: no entry animation in no-preference')
+    for (const item of running) expect(item.props.every(p => ['opacity', 'transform'].includes(p)) && item.total <= 250, 'motion: ' + JSON.stringify(item))
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto(base + '/sign-in?error=google')
+    const reduced = await page.evaluate(() => document.getAnimations().length)
+    expect(reduced === 0, 'reduced motion: ' + reduced + ' animations still run')
+    await page.emulateMedia({ reducedMotion: null })
+  }
+
+  // /start is retired: a permanent redirect that forwards nothing.
+  const retired = async () => {
+    for (const query of ['', '?error=fields&next=https://elsewhere.example&mode=x']) {
+      const response = await page.request.get(base + '/start' + query, { maxRedirects: 0 })
+      expect(response.status() === 308 && new URL(response.headers().location, base).pathname + new URL(response.headers().location, base).search === '/sign-in?mode=create', `/start${query}: ${response.status()} ${response.headers().location}`)
+    }
+  }
+
   const phases = {
-    async 'mg-on'() { await common() ; await texts() },
-    async 'mg-off'() { await common(); await texts(); await signIn() },
+    async 'mg-on'() { await common(); await texts(); await retired(); await motion() },
+    async 'mg-off'() { await common(); await texts(); await signInCreate() },
     async 'mg-partial'() { await common(); await texts(); await signIn() },
+    async 'mg-start'() { await retired() },
     async 'mg-returning'() { await via('/sign-in', 'Continue as returning merchant'); await landed('/onboarding'); await quiet() },
-    async 'mg-new-register'() { await via('/start', 'Continue as new merchant'); await landed('/onboarding'); await quiet() },
-    async 'mg-new-signin'() {
-      await via('/sign-in', 'Continue as new merchant')
-      await landed('/sign-in'); await alerted(messages['start-required'])
-      expect(await page.locator('main a[href="/start"]').count() === 1, 'start-required: the creation link is missing')
-      await page.goto(base + '/onboarding'); await page.waitForURL(/\/sign-in/).catch(() => find('no session expected: /onboarding did not return to sign-in'))
-      await quiet()
+    // One Google control serves both modes: an unknown identity creates one waiting applicant after provider proof.
+    async 'mg-new'() {
+      await via('/sign-in?mode=create', 'Continue as new merchant'); await landed('/onboarding'); await quiet()
     },
     async 'mg-refused'() {
       for (const text of ['Stale sign-in', 'Use another provider', 'Unverified email']) {
@@ -134,7 +161,12 @@ async page => {
       await quiet()
     },
     async 'mg-cancel'() {
-      for (const path of ['/sign-in', '/start']) { await via(path, 'Cancel'); await landed(path); await alerted(messages.cancelled, path) }
+      for (const path of ['/sign-in', '/sign-in?mode=create']) {
+        await via(path, 'Cancel'); await landed('/sign-in'); await alerted(messages.cancelled, path)
+        // The mode is kept only when verified: a cancelled create returns to create, a cancelled sign-in to sign-in.
+        const create = new URL(page.url()).searchParams.get('mode') === 'create'
+        expect(create === path.includes('mode=create'), `${path}: cancel returned in the wrong mode (${page.url()})`)
+      }
       await quiet()
     },
     // Sign out, then Back, must not show onboarding; a new Google start must show the provider's login again (prompt=login).
@@ -147,7 +179,7 @@ async page => {
       const shown = await page.locator('main').innerText().catch(() => '')
       expect(!/Sign out/.test(shown) && !/\/onboarding/.test(new URL(page.url()).pathname), 'Back after sign-out shows the signed-in console at ' + page.url())
       await page.goto(base + '/sign-in')
-      await page.locator('main a[href="/merchant-auth/login"]').click()
+      await page.locator('main a[href="/merchant-auth/start"]').click()
       await page.waitForURL(/merchant-issuer\.test\/authorize/).catch(() => find('a second Google start did not reach the provider login: silent reuse'))
       await quiet()
     },
@@ -156,7 +188,7 @@ async page => {
     async 'mg-host'() {
       expect(start.hostname === '127.0.0.1', 'mg-host must start on the 127.0.0.1 alias, got ' + start.hostname)
       await page.goto(start.origin + '/sign-in')
-      await page.locator('main a[href="/merchant-auth/login"]').click()
+      await page.locator('main a[href="/merchant-auth/start"]').click()
       await page.waitForURL(/merchant-issuer\.test\/authorize/)
       const cookies = await page.context().cookies(start.origin)
       expect(!cookies.some(c => /merchant/i.test(c.name)), 'a merchant cookie was set on the alias: ' + cookies.map(c => c.name).join(','))
@@ -193,37 +225,39 @@ async page => {
     expect(!names.includes('merqloom_store_account'), 'the buyer account cookie exists')
   }
   const common = async () => {
-    for (const [path, link] of paths) {
-      await structure(path, link, `${phase} ${path}`)
-      await responsive(path, `${phase} ${path}`)
-      await keyboard(path, `${phase} ${path}`)
-      await colours(path, `${phase} ${path}`)
-      await noScript(path, link)
+    for (const mode of modes) {
+      await structure(mode)
+      await responsive(mode)
+      await keyboard(mode)
+      await colours(mode)
+      await noScript(mode)
     }
     expect(requests.every(origin => origin === base), `requests left the storefront origin: ${JSON.stringify([...new Set(requests.filter(origin => origin !== base))])}`)
   }
-  // The fixed messages: each code shows exactly one alert; start-required only on sign-in and keeps the creation link.
+  // The fixed messages: each code shows exactly one alert in either mode; start-required no longer exists.
   const texts = async () => {
-    for (const [path] of paths) {
+    for (const [path, , mode] of modes) {
       for (const [code, message] of Object.entries(messages)) {
         await open(path, '?error=' + code)
         const alerts = await page.locator('main [role=alert]').allInnerTexts()
-        const wanted = code === 'start-required' && path === '/start' ? /Registration could not be completed/ : new RegExp(message.replace(/[.?]/g, '\\$&'))
-        expect(alerts.length === 1 && wanted.test(alerts[0]), `${phase} ${path}?error=${code}: alerts ${JSON.stringify(alerts)}`)
-        if (code === 'start-required' && path === '/sign-in') expect(await page.locator('main a[href="/start"]').count() === 1, `${phase}: the creation link is missing`)
-        expect(!/provider|token|assertion|nonce|auth0|google-oauth2/i.test(await mainText(page)), `${phase} ${path}?error=${code}: provider text`)
+        expect(alerts.length === 1 && alerts[0].replaceAll('\u00a0', ' ').trim() === message, `${phase} ${mode}?error=${code}: alerts ${JSON.stringify(alerts)}`)
+        expect(!/provider|token|assertion|nonce|auth0|google-oauth2/i.test(await mainText(page)), `${phase} ${mode}?error=${code}: provider text`)
       }
     }
   }
-  const noScript = async (path, link) => {
+  const noScript = async ([path, , mode]) => {
     const browser = page.context().browser()
     const context = await browser.newContext({ javaScriptEnabled: false })
     const plain = await context.newPage()
     try {
       await plain.goto(base + path)
       const hrefs = await plain.locator('main a[href^="/merchant-auth"]').evaluateAll(all => all.map(a => a.getAttribute('href')))
-      expect(JSON.stringify(hrefs) === JSON.stringify(enabled ? [link] : []), `no JS ${path}: Google links ${JSON.stringify(hrefs)}`)
-      expect(await plain.locator('main form input[name=email]').count() === 1, `no JS ${path}: email form missing`)
+      expect(JSON.stringify(hrefs) === JSON.stringify(enabled ? ['/merchant-auth/start'] : []), `no JS ${mode}: Google links ${JSON.stringify(hrefs)}`)
+      expect(await plain.locator('main form input[name=email]').count() === 1, `no JS ${mode}: email form missing`)
+      // The switch is two ordinary links: following the other one changes the mode without JavaScript.
+      await plain.getByRole('link', { name: mode === 'create' ? 'Sign in' : 'Create account', exact: true }).click()
+      await plain.waitForLoadState()
+      expect(new URL(plain.url()).searchParams.get('mode') === (mode === 'create' ? null : 'create'), `no JS ${mode}: the switch did not change the mode (${plain.url()})`)
     } finally { await context.close() }
   }
   // Off or partial: email and password sign-in still reach onboarding.
@@ -233,6 +267,20 @@ async page => {
     await page.getByLabel('Password', { exact: true }).fill(merchant.password)
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     try { await page.waitForURL(/\/onboarding/) } catch { find(`${phase}: password sign-in did not reach onboarding (at ${page.url()})`) }
+  }
+
+  // Create mode with the password: an existing address fails generically and stays in create mode; a new one reaches onboarding.
+  const signInCreate = async () => {
+    await open('/sign-in?mode=create')
+    await page.getByLabel('Email address').fill(merchant.email)
+    await page.getByLabel('Password', { exact: true }).fill(merchant.password + '-longer')
+    await page.getByRole('button', { name: 'Create merchant account', exact: true }).click()
+    try { await page.waitForURL(url => url.pathname === '/sign-in' && url.searchParams.get('mode') === 'create' && url.searchParams.get('error') === 'credentials') } catch { find(`create failure did not stay in create mode (at ${page.url()})`) }
+    await alerted('Registration could not be completed. If you already have an account, sign in to resume setup.', 'create failure')
+    await page.getByLabel('Email address').fill('created@c2.example.test')
+    await page.getByLabel('Password', { exact: true }).fill('c2-synthetic-created-pass')
+    await page.getByRole('button', { name: 'Create merchant account', exact: true }).click()
+    try { await page.waitForURL(/\/onboarding/) } catch { find(`${phase}: password create did not reach onboarding (at ${page.url()})`) }
   }
 
   if (!Object.hasOwn(phases, phase)) throw new Error('unknown phase ' + phase)

@@ -51,7 +51,7 @@ function OrderSheet() {
 
 export default async function Studio() {
   const signedIn = !!await readApplicant().catch(()=>null)
-  const destination = signedIn ? "/onboarding" : "/start"
+  const destination = signedIn ? "/onboarding" : "/sign-in?mode=create"
   const action = signedIn ? "Resume shop setup" : "Start your shop"
   return <div id="studio-top" className={styles.studio}>
     <a className={styles.skip} href="#studio-content">Skip to content</a>
