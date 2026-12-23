@@ -1,11 +1,11 @@
-// MG-U v1.1 (Amendment 1): the single merchant entry page /sign-in (modes Sign in and ?mode=create) with the Google control, in the guarded disposable runtime only. The runner
+// MG-U v1.2 (Amendments 1 and 2): the single merchant entry page /sign-in (modes Sign in and ?mode=create) with the Google control and an in-place mode switch, in the guarded disposable runtime only. The runner
 // (scripts/merchant-google-runner.mjs, Opus) starts the storefront profile for the phase, seeds the synthetic applicant
 // merchant@c2.example.test, opens a browser session, then runs:
 //   playwright-cli goto 'http://127.0.0.1:8000/sign-in?phase=<phase>'
 //   playwright-cli run-code --filename=scripts/merchant-google-browser.js
 // Phases and storefront profiles: mg-on (all merchant Google settings present), mg-off (switch unset), mg-partial (switch on,
-// client secret missing), plus mg-start (the /start redirect) and mg-motion. Callback phases (need Astra's MG-I route
-// /merchant-auth/start and Opus's synthetic issuer https://merchant-issuer.test, profile mg-on, applicant fixture-returning seeded for
+// client secret missing), plus mg-start (/start answers 404, no redirect). The in-place switch (no navigation) is checked inside mg-on. Callback phases (need Astra's MG-I route
+// /merchant-auth/google and Opus's synthetic issuer https://merchant-issuer.test, profile mg-on, applicant fixture-returning seeded for
 // mg-returning, mg-back and mg-switch-a): mg-returning, mg-new, mg-refused, mg-cancel, mg-back, mg-host (start the page on
 // http://127.0.0.1:<port>), mg-switch-a then, after the runner turns the switch off, mg-switch-b. Only the synthetic issuer is driven.
 async page => {
@@ -39,7 +39,7 @@ async page => {
     const label = `${phase} ${mode}`
     await open(path)
     const googleLinks = await page.locator('main a[href^="/merchant-auth"]').evaluateAll(all => all.map(a => a.getAttribute('href')))
-    if (enabled) expect(googleLinks.length === 1 && googleLinks[0] === '/merchant-auth/start', `${label}: expected one Google link to /merchant-auth/start, got ${JSON.stringify(googleLinks)}`)
+    if (enabled) expect(googleLinks.length === 1 && googleLinks[0] === '/merchant-auth/google', `${label}: expected one Google link to /merchant-auth/google, got ${JSON.stringify(googleLinks)}`)
     else expect(googleLinks.length === 0, `${label}: a Google link is present while Google is ${phase}`)
     // The switch: two ordinary links, the current one marked.
     const switchLinks = await page.getByRole('navigation', { name: 'Account access' }).getByRole('link').evaluateAll(all => all.map(a => [a.getAttribute('href'), a.textContent.trim(), a.getAttribute('aria-current')]))
@@ -67,7 +67,7 @@ async page => {
     expect(await page.locator('main hr, main img').count() === 0, `${label}: rule or image in the entry page`)
     const body = await mainText(page)
     expect(/Registered with a password\? Keep signing in with your email and password\./.test(body) === (mode === 'sign-in'), `${label}: password guidance`)
-    expect(/An operator will need to connect your store/.test(body) === (mode === 'create'), `${label}: operator-assignment sentence`)
+    expect(/An operator connects your store before you can manage it\./.test(body) === (mode === 'create'), `${label}: operator explanation`)
     expect(await page.getByRole('button', { name: mode === 'create' ? 'Create merchant account' : 'Sign in', exact: true }).count() === 1, `${label}: submit button name`)
     expect(await page.locator('main svg[aria-hidden=true]').count() >= 1, `${label}: the Google mark is missing or not aria-hidden`)
   }
@@ -135,19 +135,73 @@ async page => {
     await page.emulateMedia({ reducedMotion: null })
   }
 
-  // /start is retired: a permanent redirect that forwards nothing.
-  const retired = async () => {
-    for (const query of ['', '?error=fields&next=https://elsewhere.example&mode=x']) {
+  // /start no longer exists: 404, no redirect, whatever the query.
+  const gone = async () => {
+    for (const query of ['', '?mode=create', '?error=fields&next=https://elsewhere.example']) {
       const response = await page.request.get(base + '/start' + query, { maxRedirects: 0 })
-      expect(response.status() === 308 && new URL(response.headers().location, base).pathname + new URL(response.headers().location, base).search === '/sign-in?mode=create', `/start${query}: ${response.status()} ${response.headers().location}`)
+      expect(response.status() === 404 && !response.headers().location, `/start${query}: ${response.status()} ${response.headers().location ?? ''}`)
     }
   }
 
+  // Amendment 2: with JavaScript the switch changes the mode in place. No navigation, no document or RSC request, the URL, title and
+  // alert follow, focus stays on the activated link, nothing below the switch jumps, and only the changing parts animate.
+  const switchLink = name => page.getByRole('navigation', { name: 'Account access' }).getByRole('link', { name, exact: true })
+  const positions = async () => [await page.getByRole('link', { name: 'Continue with Google', exact: true }).boundingBox(), await page.locator('main form button').boundingBox()].map(box => Math.round(box.y))
+  const switching = async () => {
+    for (const [from, to, link, title, heading, submit, autocomplete, minLength] of [
+      ['/sign-in', 'create', 'Create account', 'Create merchant account | Merqloom', 'Start your shop.', 'Create merchant account', 'new-password', '12'],
+      ['/sign-in?mode=create', 'sign-in', 'Sign in', 'Merchant sign-in | Merqloom', 'Merchant sign-in', 'Sign in', 'current-password', '1'],
+    ]) {
+      const label = `switch to ${to}`
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+      await open(from)
+      // The first-load entrance animations (fill: both) stay listed as finished; wait for them, then only a running one is a switch effect.
+      await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished)))
+      await page.evaluate(() => { window.__switchMarker = 'alive'; window.__navigations = performance.getEntriesByType('navigation').length; window.__history = history.length })
+      const before = await positions(), seen = []
+      const watch = request => seen.push({ url: request.url(), document: request.isNavigationRequest() || request.resourceType() === 'document', rsc: 'rsc' in request.headers() || /[?&]_rsc=/.test(request.url()) })
+      page.on('request', watch)
+      await switchLink(link).click()
+      const animations = await page.evaluate(() => document.getAnimations().filter(a => a.playState !== 'finished').map(a => ({ target: a.effect.target?.matches('[class*=indicator]') ? 'indicator' : a.effect.target?.closest('[data-for]') ? 'text' : a.effect.target?.matches('main form button span') ? 'label' : (a.effect.target?.tagName ?? 'none') + '.' + (a.effect.target?.className ?? ''),
+        props: [...new Set(a.effect.getKeyframes().flatMap(k => Object.keys(k)))].filter(k => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)), total: a.effect.getComputedTiming().endTime })))
+      const during = await positions()
+      await page.waitForTimeout(400)
+      page.off('request', watch)
+      expect(await page.evaluate(() => window.__switchMarker) === 'alive', `${label}: the document was replaced (window marker lost)`)
+      expect(await page.evaluate(() => performance.getEntriesByType('navigation').length === window.__navigations && history.length === window.__history), `${label}: a navigation entry or history entry was added`)
+      expect(seen.filter(r => r.document || r.rsc || new URL(r.url).pathname === '/sign-in').length === 0, `${label}: the switch made a document or server request: ${JSON.stringify(seen.slice(0, 4))}`)
+      const url = new URL(page.url())
+      expect(url.pathname === '/sign-in' && url.searchParams.get('mode') === (to === 'create' ? 'create' : null) && !url.searchParams.has('error'), `${label}: URL is ${page.url()}`)
+      expect(await page.title() === title, `${label}: title is ${await page.title()}`)
+      expect(await switchLink(link).getAttribute('aria-current') === 'page' && await switchLink(link === 'Sign in' ? 'Create account' : 'Sign in').getAttribute('aria-current') === null, `${label}: aria-current`)
+      expect(await page.evaluate(() => document.activeElement?.textContent?.trim()) === link, `${label}: focus left the activated link`)
+      expect((await page.locator('h1').innerText()).trim() === heading, `${label}: heading ${await page.locator('h1').innerText()}`)
+      expect(await page.getByRole('button', { name: submit, exact: true }).count() === 1, `${label}: submit label`)
+      const field = page.getByLabel('Password', { exact: true })
+      expect(await field.getAttribute('autocomplete') === autocomplete && await field.getAttribute('minlength') === minLength, `${label}: password attributes`)
+      const body = await mainText(page)
+      expect(/Use at least 12 characters\./.test(body) === (to === 'create') && /Registered with a password\?/.test(body) === (to === 'sign-in'), `${label}: guidance and method note`)
+      expect(JSON.stringify(before) === JSON.stringify(during) && JSON.stringify(before) === JSON.stringify(await positions()), `${label}: layout moved (before ${before}, during ${during}, after ${await positions()})`)
+      expect(animations.length >= 1 && animations.every(a => ['indicator', 'text', 'label'].includes(a.target) && a.props.every(p => ['opacity', 'transform', 'visibility'].includes(p)) && a.total <= 250), `${label}: motion ${JSON.stringify(animations)}`)
+    }
+    // An error alert is dismissed by a switch (the one deliberate change of height), and ?error leaves the URL.
+    await open('/sign-in?error=google')
+    await switchLink('Create account').click()
+    expect(await page.locator('main [role=alert]').count() === 0 && !new URL(page.url()).searchParams.has('error'), 'the error alert or ?error stayed after a switch')
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await open('/sign-in')
+    await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished)))
+    await switchLink('Create account').click()
+    expect(await page.evaluate(() => document.getAnimations().filter(a => a.playState !== 'finished').length) === 0, 'reduced motion: the switch still animates')
+    expect(new URL(page.url()).searchParams.get('mode') === 'create', 'reduced motion: the switch did not apply')
+    await page.emulateMedia({ reducedMotion: null })
+  }
+
   const phases = {
-    async 'mg-on'() { await common(); await texts(); await retired(); await motion() },
+    async 'mg-on'() { await common(); await texts(); await gone(); await motion(); await switching() },
     async 'mg-off'() { await common(); await texts(); await signInCreate() },
     async 'mg-partial'() { await common(); await texts(); await signIn() },
-    async 'mg-start'() { await retired() },
+    async 'mg-start'() { await gone() },
     async 'mg-returning'() { await via('/sign-in', 'Continue as returning merchant'); await landed('/onboarding'); await quiet() },
     // One Google control serves both modes: an unknown identity creates one waiting applicant after provider proof.
     async 'mg-new'() {
@@ -178,7 +232,7 @@ async page => {
       const shown = await page.locator('main').innerText().catch(() => '')
       expect(!/Sign out/.test(shown) && !/\/onboarding/.test(new URL(page.url()).pathname), 'Back after sign-out shows the signed-in console at ' + page.url())
       await page.goto(base + '/sign-in')
-      await page.locator('main a[href="/merchant-auth/start"]').click()
+      await page.locator('main a[href="/merchant-auth/google"]').click()
       await page.waitForURL(/merchant-issuer\.test\/authorize/).catch(() => find('a second Google start did not reach the provider login: silent reuse'))
       await quiet()
     },
@@ -187,7 +241,7 @@ async page => {
     async 'mg-host'() {
       expect(start.hostname === '127.0.0.1', 'mg-host must start on the 127.0.0.1 alias, got ' + start.hostname)
       await page.goto(start.origin + '/sign-in')
-      await page.locator('main a[href="/merchant-auth/start"]').click()
+      await page.locator('main a[href="/merchant-auth/google"]').click()
       await page.waitForURL(/merchant-issuer\.test\/authorize/)
       const cookies = await page.context().cookies(start.origin)
       expect(!cookies.some(c => /merchant/i.test(c.name)), 'a merchant cookie was set on the alias: ' + cookies.map(c => c.name).join(','))
@@ -251,7 +305,7 @@ async page => {
     try {
       await plain.goto(base + path)
       const hrefs = await plain.locator('main a[href^="/merchant-auth"]').evaluateAll(all => all.map(a => a.getAttribute('href')))
-      expect(JSON.stringify(hrefs) === JSON.stringify(enabled ? ['/merchant-auth/start'] : []), `no JS ${mode}: Google links ${JSON.stringify(hrefs)}`)
+      expect(JSON.stringify(hrefs) === JSON.stringify(enabled ? ['/merchant-auth/google'] : []), `no JS ${mode}: Google links ${JSON.stringify(hrefs)}`)
       expect(await plain.locator('main form input[name=email]').count() === 1, `no JS ${mode}: email form missing`)
       // The switch is two ordinary links: following the other one changes the mode without JavaScript.
       await plain.getByRole('link', { name: mode === 'create' ? 'Sign in' : 'Create account', exact: true }).click()
@@ -261,7 +315,10 @@ async page => {
   }
   // Off or partial: email and password sign-in still reach onboarding.
   const signIn = async () => {
-    await open('/sign-in')
+    // Start in create mode and switch in place, so the form must submit with the sign-in action.
+    await open('/sign-in?mode=create')
+    await switchLink('Sign in').click()
+    await page.waitForFunction(() => location.search === '')
     await page.getByLabel('Email address').fill(merchant.email)
     await page.getByLabel('Password', { exact: true }).fill(merchant.password)
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
@@ -270,7 +327,10 @@ async page => {
 
   // Create mode with the password: an existing address fails generically and stays in create mode; a new one reaches onboarding.
   const signInCreate = async () => {
-    await open('/sign-in?mode=create')
+    // Start in sign-in mode and switch in place, so the form must submit with the create action.
+    await open('/sign-in')
+    await switchLink('Create account').click()
+    await page.waitForFunction(() => location.search === '?mode=create')
     await page.getByLabel('Email address').fill(merchant.email)
     await page.getByLabel('Password', { exact: true }).fill(merchant.password + '-longer')
     await page.getByRole('button', { name: 'Create merchant account', exact: true }).click()
