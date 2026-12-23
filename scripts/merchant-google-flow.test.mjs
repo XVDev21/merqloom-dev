@@ -163,7 +163,7 @@ for (const disabled of ['off', 'partial']) {
       for (const origin of [canonical.origin, alias.origin]) {
         const response = await fetchRaw(origin + path)
         assert.equal(response.status, 303)
-        assert.equal(response.headers.location, '/sign-in?error=unavailable')
+        assert.equal(response.headers.location, canonical.origin + '/sign-in?error=unavailable', 'the configured origin')
         assert.deepEqual(response.setCookies, [])
         assert.match(response.headers['cache-control'] ?? '', /private, no-store/)
       }
@@ -184,7 +184,7 @@ test('MG-I on: route, method, alias and host rules before any provider call', { 
   assert.deepEqual(moved.setCookies, [])
   const aliasCallback = await fetchRaw(alias.origin + callbackPath + '?code=x&state=y')
   assert.equal(aliasCallback.status, 303)
-  assert.equal(aliasCallback.headers.location, '/sign-in?error=google')
+  assert.equal(aliasCallback.headers.location, canonical.origin + '/sign-in?error=google')
   assert.deepEqual(aliasCallback.setCookies, [])
   for (const host of ['evil.example', 'localhost:9999', 'localhost.evil.example:8000']) {
     for (const path of ['/merchant-auth/start', callbackPath + '?code=x&state=y']) {
@@ -346,7 +346,7 @@ test('MG-I switch-off: an existing Google session ends at once while password ac
   assert.ok(token, 'the Google session still exists before the merchant returns')
   const page = await onboarding(jar)
   assert.equal(page.status, 303)
-  assert.equal(page.headers.location, '/sign-in?error=unavailable')
+  assert.equal(page.headers.location, canonical.origin + '/sign-in?error=unavailable')
   assert.ok(page.setCookies.some(line => { const cookie = parseCookie(line); return cookie.name === 'merqloom_applicant' && cookie.removed }))
   assert.equal(await applicantToken(jar), null, 'the session ended')
   const native = await fetch(backend + '/merchant/applicant', { headers:{ authorization:'Bearer ' + token } })
@@ -355,5 +355,5 @@ test('MG-I switch-off: an existing Google session ends at once while password ac
     headers:{ 'content-type':'application/json' }, body:JSON.stringify(password) })
   assert.equal(login.status, 200, 'password sign-in continues')
   const response = await fetchRaw(canonical.origin + '/merchant-auth/start')
-  assert.equal(response.headers.location, '/sign-in?error=unavailable')
+  assert.equal(response.headers.location, canonical.origin + '/sign-in?error=unavailable')
 })

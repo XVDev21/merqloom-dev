@@ -73,6 +73,14 @@ All of these must be present for merchant Google to be on (`google-config.ts`). 
 - **Assignment stays operator-only:** a new Google applicant waits for an operator to assign a store by ID.
 - **Responses:** every /merchant-auth response is `Cache-Control: private, no-store`, `X-Robots-Tag: noindex, nofollow` and `Referrer-Policy: no-referrer`.
 
+## Known limits
+
+- **Exact Host.** The request `Host` must equal the host of `APP_BASE_URL` exactly; otherwise the routes answer 404, failing closed. A reverse proxy in front of the storefront must preserve `Host`. The pinned Compose setup does.
+- **Already signed in.** An applicant already signed in on this origin, by password or Google, who presses "Continue with Google" goes straight to /onboarding. That Google identity is not linked to the account and the account does not switch. To use another account, sign out first.
+- **Switch-off on POST.** The immediate "unavailable" redirect runs on GET /onboarding requests only. A form POST made with a Google session after switch-off is refused by the backend (401). The action's existing expired path then redirects: to an /onboarding page for shop name and presentation, or to /sign-in for publication. The next GET of any /onboarding page ends the session with the same message.
+- **In-memory SDK client.** The merchant SDK client is cached in memory, keyed by its settings, which include secrets. That key and the client are never logged or serialized.
+- **Synthetic issuer only.** The verification issuer is a local fixture. A live check of the real merchant application, its callback and the tenant's Google connection stays with Astra.
+
 ## Verification
 
 `node scripts/merchant-google-runner.mjs --ui <MG-U sha>` runs everything below on an unpublished disposable network, using the synthetic issuer `scripts/test-fixtures/merchant-oidc.mjs`:
