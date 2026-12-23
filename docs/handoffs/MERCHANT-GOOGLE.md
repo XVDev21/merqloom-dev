@@ -1,6 +1,6 @@
 # Merchant Google access v1
 
-Xyrel approved Google on the two merchant entry pages on 23 December 2026. A new registration creates a private applicant only. An operator still assigns the store by ID. [Role separation](../decisions/ADR-008-commercial-pilot.md) applies even when the same human signs in to the [buyer account](../architecture/BUYER_AUTH0.md) with Google. This contract releases no tenant change, migration, deployment or production access.
+Xyrel approved Google on the two merchant entry pages on 23 December 2026. A new registration creates a private applicant only. An operator still assigns the store by ID. [Role separation](../decisions/ADR-008-commercial-pilot.md) applies even when the same human signs in to the [buyer account](../architecture/BUYER_AUTH0.md) with Google. Xyrel authorized creation of a dedicated local merchant application in the same Auth0 tenant. No migration, deployment or production access is authorized.
 
 ## Entry and return
 
@@ -42,16 +42,24 @@ Keep tokens, assertions and secrets server-side. Use the existing short-lived op
 
 Only offer start-required after the user has proved control of that Google identity. Keep the creation link visible. Do not disclose whether any account exists for the email address.
 
+## Merchant exchange
+
+Use the pinned SDK for OIDC validation with prompt=login and max_age=0. Test stale auth_time, local logout, Back and an interactive retry on a shared device. Discard the merchant SDK session cookie on the callback response. No global provider logout. Keep the existing explicit sign-out action before switching applicants.
+
+Only after successful merchant validation, send a one-use signed assertion server-to-server to the native merchant-google provider under merchant_applicant. Allow only POST login and register. Bind audience, issuer, Google subject, verified email, intent, nonce, issue time and expiry to the signature. Limit lifetime to 30 seconds. Atomically consume a nonce once across workers and fail closed on storage failure. Native Medusa issues the applicant token. Do not implement custom ID token verification. Login never provisions an unknown identity. Registration retries must converge to one applicant.
+
+Disabling merchant Google must refuse existing Google sessions while preserving password access. Re-registration cannot undo revocation. Auth0-side account blocking may leave a local session active until expiry, at most 1800 seconds. Verify immediate local assignment revocation separately.
+
 ## Verification and release
 
 Use a synthetic issuer and synthetic accounts in an unpublished disposable runtime. Guard all writes before fixture setup. Demonstrate the missing controls and rejected provider on the base first. Prove both starts, disabled and partial configuration, alias handling, canonical callback, interactive login, cancellation, tampering, replay, wrong provider, session rotation, sign-out and Back, expiry, concurrent registration, repeat after interruption, waiting, explicit assignment and revocation. Verify that a same-email password applicant, buyer and Admin remain independent. Prove no order, cart, assignment, operator or customer mutation. Keep the existing merchant and buyer regressions. Capture redacted desktop and phone evidence. Run lint, types, builds, focused tests and the four hosted checks on each final head.
 
-Only after review and owner approval, add the exact local merchant callback http://localhost:18000/merchant-auth/callback to the existing Auth0 application while preserving the buyer URLs. Never put credentials in Git. Confirm live Google consent with Xyrel separately. Local sign-in availability requires both a working callback and the server configuration. Turning merchant Google off must leave email and buyer sign-in operational. No implicit production release.
+Use a dedicated Regular Web Application named Merqloom Merchant Console with only http://localhost:18000/merchant-auth/callback as callback. Leave the buyer application unchanged. Require distinct client IDs, secrets and cookie namespaces. Use the existing Google connection. Apple remains disabled. Never put credentials in Git. Confirm live Google consent with Xyrel separately. Local sign-in availability requires both a working callback and the server configuration. Turning merchant Google off must leave email and buyer sign-in operational. No implicit production release.
 
 ## Proposed implementation lanes
 
 Astra publishes the exact accepted main SHA, worktrees, pins and writer allocations in a dated START after contract merge. No overlapping edits. Opus and Sonnet review each other and the integration. Astra reviews both and submits the combined result for Xyrel's explicit merge decision.
 
 - Sonnet owns apps/storefront/src/app/(merchant)/access-form.tsx and merchant.module.css in that directory, scripts/merchant-google-panel.test.mjs, scripts/merchant-google-browser.js and docs/verification/MERCHANT-GOOGLE-BROWSER.md. Use the server-only merchantGoogleEnabled() from ./google-config. Do not import provider credentials into client components.
-- Astra owns apps/storefront/src/app/(merchant)/google-config.ts, google-auth.ts and session.ts in that directory, apps/storefront/src/proxy.ts, compose.yaml, .env.example, scripts/merchant-google-flow.test.mjs and docs/architecture/MERCHANT_GOOGLE.md. Use the existing buyer application settings for the SDK with a distinct merchant transaction namespace. Add an explicit default-off merchant switch. Keep buyer routes unchanged.
+- Astra owns apps/storefront/src/app/(merchant)/google-config.ts, google-auth.ts and session.ts in that directory, apps/storefront/src/proxy.ts, compose.yaml, .env.example, scripts/merchant-google-flow.test.mjs and docs/architecture/MERCHANT_GOOGLE.md. Astra also owns scripts/local-env.sh for separate merchant SDK and assertion secrets. Never reuse buyer credentials. Add an explicit default-off merchant switch. Keep buyer routes unchanged.
 - Opus owns the Medusa merchant provider, actor allowlist, identity validation, guarded runner, backend isolation tests and API evidence. Pin each path and the private exchange format before release. No new dependency or migration without a separate review.
