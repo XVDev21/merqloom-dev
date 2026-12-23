@@ -123,6 +123,8 @@ export async function submitQuote(prior:string|undefined,_previous:QuoteFeedback
     case 'conflict': leavePrivateView(page+'?notice=conflict')
     case 'uncertain': leavePrivateView(page+'?attempt='+result.handle)
     case 'signed-out': leavePrivateView('/sign-in')
+    // Nothing was written. The status page reads the session and the service again and shows the matching problem panel
+    // (expired, unavailable or service), so no notice is needed here.
     case 'expired':
     case 'unavailable':
     case 'service': leavePrivateView(page)
