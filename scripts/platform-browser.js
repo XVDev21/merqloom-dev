@@ -149,8 +149,14 @@ async page => {
       await page.setViewportSize({ width, height: 900 })
       await page.addStyleTag({ content: 'html{font-size:200% !important}' })
       await settle()
-      const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-      expect(over <= 0, `${label} ${width}px at 200% text: horizontal overflow of ${over}px`)
+      const found = await page.evaluate(() => {
+        const edge = document.documentElement.clientWidth
+        const wide = [...document.body.querySelectorAll('*')].map(element => ({ element, box: element.getBoundingClientRect() }))
+          .filter(row => row.box.width && row.box.right > edge + 0.5).sort((x, y) => y.box.right - x.box.right).slice(0, 3)
+          .map(row => `${row.element.tagName.toLowerCase()}.${String(row.element.className).slice(0, 40)} right=${Math.round(row.box.right)} "${row.element.textContent.trim().slice(0, 30)}"`)
+        return { over: document.documentElement.scrollWidth - edge, wide }
+      })
+      expect(found.over <= 0, `${label} ${width}px at 200% text: horizontal overflow of ${found.over}px; widest: ${found.wide.join(' | ')}`)
       await page.reload()
     }
     await page.setViewportSize(start ?? { width: 1280, height: 900 })
@@ -245,8 +251,9 @@ async page => {
       await publicPage(false)
       // Signed in with the proof off, the quote route does not exist and the public page offers no way to it.
       await freshApplicant()
-      const response = await open('/onboarding/quote').catch(() => null)
-      expect(response === null || response.status() === 404, `${phase}: /onboarding/quote answered ${response?.status()} with the proof off`)
+      // Checked without navigating: Chrome replaces an empty 404 page with its own error page, which would interrupt the next load.
+      const closed = await page.request.get(base + '/onboarding/quote', { maxRedirects: 0 })
+      expect(closed.status() === 404, `${phase}: /onboarding/quote answered ${closed.status()} with the proof off`)
       await open('/')
       const text = await bodyText()
       expect(/Resume shop setup/.test(text) && !/Request a quote/.test(text), `${phase}: the signed-in page does not resume setup`)
