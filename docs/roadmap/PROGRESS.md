@@ -316,3 +316,31 @@ With Xyrel’s approval, Opus coordinated the P1 merges during Astra’s absence
 Opus’s disposable hardening run H2 used runner `3b6b822`, main `1b3cf60` and UI `69bec41`. The team recorded 8 onboarding, 16 presentation and 23 product phases passing, including a Philippine delivery option priced only in PHP. The native sequence distinguishes absent delivery, missing USD pricing and qualifying USD delivery. The H1 retail check returned HTTP 200 with the product title on all 15 published reads. After the operator returned the product to draft, all five readers received a private HTTP 404 without the title. H2 repeated the check successfully. That evidence does not establish why the earlier Playwright request returned 200 without the product title.
 
 Astra checked the candidate diffs and syntax, verified that only evidence changed after H2, and reviewed phone and desktop captures. The wide preview still has a blank image placeholder. Chromium did not exercise the CSS fallback for browsers without `:has()`. #98 and #99 were submitted for merge review. No live rollout or change to title handling.
+
+## 23 December · Publication and restore merged
+
+The shared checkout and its private records were lost on 23 December. Astra recovered the exact C2-PUB integration commit `1b640d0` and pushed it as #104. Opus rebuilt the merge of all three lanes in a fresh clone, confirmed every lane file was byte-identical to its tested input, and reran the combined disposable proof. Run `ab1e39a29d27d0f9` passed the HTTP, presentation, products and publication API suites and 62 browser phases with verified cleanup. Xyrel approved the merges.
+
+| PR | Reviewed head | Merge | Scope |
+| --- | --- | --- | --- |
+| #101 | fa5d9ec | 0a2253a | [Publication contract](../handoffs/C2-PUBLICATION.md) |
+| #103 | 65cebce | 6c76086 | Review, versions, restore and public introduction (Sonnet) |
+| #104 | 85b301d | 67e35b0 | Integration and Store identity (Astra) |
+| #102 | fcaed62 | fe1d2b6 | Producer, routes, revoke fence and combined runner (Opus) |
+
+## 23 December · Merchant Google access
+
+Xyrel approved Google for merchant entry and made Opus acting lead while Codex was at its usage limit. The disposable runner used a synthetic HTTPS issuer and synthetic identities. It covered switch off, partial settings, new and returning merchants, refusals, cancellation, replay, browser binding, concurrency, cookie isolation, password independence and switching off with a live Google session. Each pair of PRs passed four hosted checks on its reviewed head. Xyrel approved every merge.
+
+| PR | Reviewed head | Merge | Scope |
+| --- | --- | --- | --- |
+| #105 | 87249be | 5098131 | [Contract](../handoffs/MERCHANT-GOOGLE.md) |
+| #107 | 1024f0e | 9ee8b83 | Amendment 1: one entry page |
+| #106 | 294a51f | 4ec1572 | Native Google exchange (Opus) |
+| #108 | e68480e | 9981d35 | Entry route, settings and session (Opus) |
+| #109 | 13e5cd2 | f83073c | Entry page with Continue with Google (Sonnet) |
+| #110 | c1b7608 | e47c0d5 | Amendment 2: `/sign-in` only, `/merchant-auth/google` (Opus) |
+| #111 | b9bc2c0 | ae4bf89 | In-place Sign in / Create account switch, `/start` removed (Sonnet) |
+
+The final combined run passed 32 screenshots, 12 browser phases including the in-place switch (no document or server request, no layout movement, motion limited to the changed parts) and a clean log leak check. On the local preview at `ae4bf89`, a Playwright smoke passed 21 checks. Xyrel then completed a live Google registration there and reached onboarding. A form submitted after Google is switched off, and any deployed tenant, remain untested.
+

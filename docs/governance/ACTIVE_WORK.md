@@ -1,4 +1,4 @@
-# Active work · 21 December 2026
+# Active work · 23 December 2026
 
 Snapshot only. Recheck remote state and the latest [handoff](HANDOFF_PROTOCOL.md) before acting.
 
@@ -33,6 +33,8 @@ No automatic product release. The historical C2 integration base is `b5ddec3c752
 | C2-I | Accepted in the disposable environment at `3c4cb04` after #87–89 | Keep off outside isolated tests |
 | C2-P | Accepted in isolation at `5011d0a` after #92, #91 and #93 | Preserve private flags and run 14 evidence |
 | C2-Products P1 | [Operator-assisted product setup](../handoffs/C2-PRODUCT.md) · accepted in isolation at `1b3cf60` | Operator maintains native products. Merchant reviews checks and shares a request manually. |
+| C2-PUB | [Publication and restore](../handoffs/C2-PUBLICATION.md) · contract #101, then #103, #104 and #102 merged at `fe1d2b6` | Disposable proof only. [API](../verification/C2-PUBLICATION-API.md) and [browser](../verification/C2-PUBLICATION-BROWSER.md) evidence. Three review notes stay open (below) |
+| Merchant Google | [Contract](../handoffs/MERCHANT-GOOGLE.md) #105, #107 and #110 · implementation #106, #108, #109 and #111 merged at `ae4bf89` | Local preview only. `/sign-in` is the single merchant entry. Live tenant changes stay with Xyrel |
 
 ## C2 product setup
 
@@ -42,7 +44,13 @@ Opus’s acting lead assignment ended when Astra resumed orchestration on 21 Dec
 
 ## C2 publication and restore
 
-[Contract candidate](../handoffs/C2-PUBLICATION.md) and [examples](../handoffs/C2-PUBLICATION.json) at design base `fdaf616`. Astra owns the contract. Opus checks backend races and authority. Sonnet checks browser continuity and review states. Both review the contract before implementation. The [pilot](../roadmap/COMMERCIAL_PILOT.md) still needs real policy approval. No live activation, retained migration, public copy or title-rule change.
+The [contract](../handoffs/C2-PUBLICATION.md) and [examples](../handoffs/C2-PUBLICATION.json) merged as #101 at `0a2253a`. Opus wrote the producer (#102), Sonnet the interface (#103) and Astra the integration (#104). After the shared checkout was lost on 23 December, Astra recovered the exact integration commit and Opus reran the combined proof (run `ab1e39a29d27d0f9`: publication API, C2-I 8/8, C2-P 16/16, P1 23/23 and publication 15/15 browser phases, cleanup verified). Xyrel approved the merges, in the order #103, #104, #102, at `fe1d2b6`. The [pilot](../roadmap/COMMERCIAL_PILOT.md) still needs real policy approval. No live activation, retained migration or title-rule change.
+
+Open review notes, non-blocking: (a) "Review changed" shows the setup failure message; (b) a failed publication read fails the whole setup page closed; (c) the 10 s publication read timeout is shorter than the 15 s slow-mode check.
+
+## Merchant Google access
+
+Xyrel approved Google for merchant entry on 23 December 2026 and took Opus as acting lead while Codex was at its usage limit. Contract #105, Amendment 1 #107 (one entry page) and Amendment 2 #110 (`/sign-in` only, `/merchant-auth/google`). Opus wrote the backend exchange (#106) and the entry route and session (#108, #110). Sonnet wrote the entry page (#109, #111). Each pair was cross-reviewed and passed the combined disposable runner, and Xyrel approved each merge. Settings are off by default. Xyrel installed the merchant client settings on the local preview and completed a live Google registration there. Known limits are listed in the [architecture record](../architecture/MERCHANT_GOOGLE.md).
 
 ## C2 integration
 
