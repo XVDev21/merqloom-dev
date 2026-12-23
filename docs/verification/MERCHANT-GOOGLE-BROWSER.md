@@ -46,6 +46,7 @@ After each landing phase the spec reads `/fixture/stats` through the browser con
 - Concurrent registration, repeat after interruption, replay and tampering: backend and SDK vectors (Opus, Astra).
 - Rendered screenshots at 320, 390, 768, 1280 and 1440 in light, dark and system: Opus's runner renders them and sends them to Xyrel. "System" resolves to light or dark and is not a separate colour state.
 - The entry-page phases never click the Google control; the callback phases click it only against the synthetic issuer. A real Google or Auth0 tenant is never driven.
+- A server-action POST after switch-off (submit an onboarding form from a page loaded before the switch flipped): not driven. The phases are separate page loads, so the form would have to survive the runner's restart, and the outcome cannot be asserted without running it. The documented chain (backend 401, then `expired`, then the next GET of an onboarding page ends the session with `unavailable`) is covered at GET by `mg-switch-b`.
 
 ## Limits and rollback
 Disposable synthetic data only; no secrets, tenant call or real login. Rollback: turn the switch off and revert `feat/merchant-google-ui`; `/start` returns by reverting this branch.
