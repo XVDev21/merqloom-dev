@@ -11,6 +11,7 @@
 .summaryBox { background:var(--alert-surface); color:var(--danger); padding:.8rem 1rem; border-radius:6px; display:grid; gap:.4rem; }
 .summaryBox p, .summaryBox ul { margin:0; }
 .summaryBox ul { padding-inline-start:1.2rem; }
+.summaryBox li { border:0; padding:0; }
 .summaryBox a { color:inherit; display:inline-flex; align-items:center; min-height:44px; }
 .new { display:grid; gap:1rem; min-width:0; }
 .form.form { display:grid; grid-template-columns:minmax(0,1fr); gap:1.1rem; justify-items:stretch; max-width:38rem; margin:.25rem 0 0; }
