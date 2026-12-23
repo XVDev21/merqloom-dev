@@ -192,6 +192,15 @@ test('styles: motion is optional, short, transform and opacity only; targets, to
   assert.match(css, /min-height:\s*4[4-9]px/)
 })
 
+test('styles: every entry track can shrink and long words wrap, so 320px at 200% text reflows', () => {
+  assert.match(css, /\.modes \{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/)
+  assert.match(css, /\.social \{[^}]*grid-template-columns:minmax\(0,1fr\)/)
+  assert.match(css, /\.social a, \.merchant \.social button \{[^}]*flex-wrap:wrap[^}]*min-width:0/)
+  assert.match(css, /\.entry form \{[^}]*grid-template-columns:minmax\(0,1fr\)/)
+  assert.match(css, /\.entry input \{[^}]*width:100%[^}]*min-width:0/)
+  assert.match(css, /\.entry h1 \{[^}]*overflow-wrap:anywhere/)
+})
+
 test('source stays server-side and credential-free', () => {
   assert.doesNotMatch(source, /'use client'|process\.env|useEffect|window\.|document\./)
 })
