@@ -98,7 +98,7 @@ export default function QuoteStatus({ view, notice, retry, submit, withdraw, ini
 export function QuoteCard({ view }: { view: QuoteView }) {
   const line = view.state === 'open' ? copy.received
     : view.state === 'contacted' ? copy.contacted
-    : view.state === 'closed' ? outcome(view.request.closeReason)
+    : view.state === 'closed' && view.canRequest ? outcome(view.request.closeReason)
     : view.canRequest ? copy.card.none : copy.limit
   const link = view.state === 'open' || view.state === 'contacted' ? copy.card.view
     : view.canRequest ? (view.state === 'closed' ? copy.card.again : copy.card.request) : copy.card.view

@@ -36,7 +36,9 @@ const visible = markup => text(markup.replace(/<span [^>]*aria-hidden="true"[^>]
 const submit = async () => ({})
 const withdraw = async () => {}
 // Amendment 1 adds canRequest, nextAt and a rate-limited example to the JSON; until it merges they are layered on here with the same values.
-const get = name => name === 'none-rate-limited'
+const get = name => name === 'closed-rate-limited'
+  ? { ...get('closed'), canRequest: false, nextAt: '2026-12-25T02:15:00.000Z' }
+  : name === 'none-rate-limited'
   ? { ...examples.get.none, requestKey: '5c1d9e2f-7a3b-4c8d-9e0f-1a2b3c4d5e6f', canRequest: false, nextAt: '2026-12-25T02:15:00.000Z' }
   : ['none', 'closed'].includes(name) ? { canRequest: true, nextAt: null, ...examples.get[name] } : examples.get[name]
 const render = (name, props = {}) => renderToStaticMarkup(h(status().default, { view: get(name), submit, withdraw, ...props }))
@@ -306,6 +308,13 @@ test('the onboarding card summarises each state with one link', () => {
   assert.match(text(card('contacted')), /We contacted you/)
   assert.match(text(card('none-rate-limited')), /You've reached the limit of three requests in 24 hours\./)
   assert.doesNotMatch(card('open'), /applicant-one@example\.test|Halo Desk Goods|mqr_/)
+})
+
+test('the onboarding card names the limit when the last request is closed and another is not allowed', () => {
+  const markup = renderToStaticMarkup(h(status().QuoteCard, { view: get('closed-rate-limited') }))
+  assert.match(text(markup), /You've reached the limit of three requests in 24 hours\./)
+  assert.doesNotMatch(text(markup), /You withdrew|We replied|couldn't take/)
+  assert.deepEqual([...markup.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map(m => [m[1], text(m[2])]), [['/onboarding/quote', 'View your request']])
 })
 
 test('private details stay out of titles, attributes other than the form and any URL', () => {
