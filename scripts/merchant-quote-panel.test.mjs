@@ -276,6 +276,13 @@ test('uncertain: the same reviewed request is sent again, nothing editable, noth
   assert.match(markup, /href="\/onboarding\/quote"/)
 })
 
+test('uncertain with the limit reached: no banner about a recap that is not shown', () => {
+  const retry = { requestKey: get('none').requestKey, businessName: 'Halo Desk Goods', productSummary: 'Small-batch timber desk accessories.', catalogSize: '1-10', stockSource: 'held', launchWindow: 'later', note: '', consent: true }
+  const markup = render('none-rate-limited', { notice: 'uncertain', retry })
+  assert.doesNotMatch(text(markup), /couldn't confirm/)
+  assert.match(text(markup), /You've reached the limit of three requests in 24 hours\./)
+})
+
 test('problem panels reuse the existing wording and write nothing else', () => {
   const { QuoteProblem } = status()
   const one = kind => renderToStaticMarkup(h(QuoteProblem, { kind }))

@@ -59,7 +59,7 @@ export default function QuoteStatus({ view, notice, retry, submit, withdraw, ini
   if (notice === 'expired' || notice === 'unavailable') return <QuoteProblem kind={notice} />
   const banner = notice === 'conflict' ? <p role="status" className={styles.notice}>{copy.conflict}</p>
     : notice === 'withdraw-conflict' ? <p role="status" className={styles.notice}>{copy.withdrawConflict}</p>
-    : notice === 'uncertain' && retry && (view.state === 'none' || view.state === 'closed') ? <p role="alert" className={styles.notice}>{copy.retryNotice}</p>
+    : notice === 'uncertain' && retry && (view.state === 'none' || view.state === 'closed') && view.canRequest ? <p role="alert" className={styles.notice}>{copy.retryNotice}</p>
     : null
 
   if (view.state === 'open' || view.state === 'contacted') {
