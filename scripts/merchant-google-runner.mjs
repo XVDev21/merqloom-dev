@@ -218,7 +218,7 @@ case "$1" in
     halt backend
     case "$2" in
       off) flags="-u MERQLOOM_MERCHANT_GOOGLE" ;;
-      partial) flags="MERQLOOM_MERCHANT_GOOGLE=yes -u MERQLOOM_MERCHANT_ASSERTION_SECRET" ;;
+      partial) flags="-u MERQLOOM_MERCHANT_ASSERTION_SECRET MERQLOOM_MERCHANT_GOOGLE=yes" ;;
       on) flags="MERQLOOM_MERCHANT_GOOGLE=yes" ;;
       *) echo "unknown backend profile"; exit 1 ;;
     esac
