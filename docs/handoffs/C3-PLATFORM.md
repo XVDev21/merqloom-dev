@@ -1,6 +1,6 @@
 # C3 · Platform offer and quote request
 
-Version 1 · draft for Xyrel's review · 23 December 2026 · design base `ae4bf89dab138183573bc23ad6dc4f9d578c1d30` · author Opus (acting lead)
+Version 1 · contract · 23 December 2026 · design base `ae4bf89dab138183573bc23ad6dc4f9d578c1d30` · author Opus (acting lead)
 
 A Philippine merchant who is evaluating Merqloom should come away with three things: what assisted setup includes, what happens after they ask, and how to request a quote through one staffed action. An operator must see and answer every request without a database edit. This draft covers the Platform page and the quote request only. The retail compositions listed under C3 in the [pilot plan](../roadmap/COMMERCIAL_PILOT.md) depend on O4 product, delivery and returns data. They get a separate C3b contract.
 
@@ -8,7 +8,7 @@ The [pilot plan](../roadmap/COMMERCIAL_PILOT.md), [ADR-008](../decisions/ADR-008
 
 ## Release boundary
 
-This is a draft. It needs Xyrel's review of the owner decisions below, independent reviews by Sonnet and, on return, Astra, four successful hosted checks, Xyrel's approval of the PR and a dated START before implementation.
+Xyrel approved this contract and decisions D1, D5 and D6 on 23 December 2026. Implementation starts only with a dated START recorded after this contract merges. Sonnet's contract review is recorded first, and Astra reviews the contract on return. Corrections from either review land as amendments.
 
 **Not authorized:**
 - email, SMS, chat or notification providers;
@@ -27,16 +27,18 @@ Until then the quote request exists only behind the proof flag.
 
 ## Owner decisions
 
+**Decided 23 December 2026:** Xyrel accepted the recommendations for D1, D5 and D6. D2, D3, D4 and D7 stay open and are required before anything goes public.
+
 Xyrel decides these. Each item lists a recommendation. Engineering can start on the recommended defaults once released, but nothing marked *before public* goes live without the answer.
 
 | ID | Decision | Recommendation | Needed |
 | --- | --- | --- | --- |
-| D1 | Who can request a quote | **Signed-in merchant applicants only** (password or Google). A request then belongs to a verified account, needs no anonymous contact form, CAPTCHA or spam handling, and reuses existing sessions. Signed-out visitors create an account first, through `/sign-in?mode=create`. | Before START |
+| D1 | Who can request a quote | **Signed-in merchant applicants only** (password or Google). A request then belongs to a verified account, needs no anonymous contact form, CAPTCHA or spam handling, and reuses existing sessions. Signed-out visitors create an account first, through `/sign-in?mode=create`. | **Decided 23 Dec** |
 | D2 | Offer content (O1): first merchant profile, what assisted setup includes and excludes, how quotes are priced, recurring costs, refund authority | Until approved, the page shows no prices and no inclusions beyond verified capabilities. The proof uses a synthetic offer labelled "Example terms for testing only". | Before public |
 | D3 | Staffing: who answers requests, how often they check, the reply window stated to merchants, and the reply channel | The operator checks the request list on a stated schedule and replies from an address Xyrel names. Merqloom sends nothing automatically (O3 is undecided). The window shown to the merchant comes from the approved offer, never from code. | Before public |
 | D4 | Retention of request details | Keep requests until closed plus a period Xyrel sets. The proof keeps disposable data only. A retention job is out of scope for v1. | Before public |
-| D5 | Remove the "Illustrative composite" quotes, the PHP recorded-order study and the sample fulfillment sheet from the Platform page | **Yes, in C3 v1.** The [claims register](../conversion/CLAIMS_REGISTER.md) retires illustrative endorsements and sample receipts as commercial proof, and ADR-008 makes USD the commercial default. The historical PHP evidence stays in the repository. | Before START |
-| D6 | Platform visual direction | **Deep teal and pale citron**, per the [1 December direction](../design/merchant-pilot/PRODUCT_DIRECTION.md#creative-and-interaction-direction). Store and Console keep their own palettes. | Before START |
+| D5 | Remove the "Illustrative composite" quotes, the PHP recorded-order study and the sample fulfillment sheet from the Platform page | **Yes, in C3 v1.** The [claims register](../conversion/CLAIMS_REGISTER.md) retires illustrative endorsements and sample receipts as commercial proof, and ADR-008 makes USD the commercial default. The historical PHP evidence stays in the repository. | **Decided 23 Dec** |
+| D6 | Platform visual direction | **Deep teal and pale citron**, per the [1 December direction](../design/merchant-pilot/PRODUCT_DIRECTION.md#creative-and-interaction-direction). Store and Console keep their own palettes. | **Decided 23 Dec** |
 | D7 | Password accounts have unverified email addresses | Accept both kinds of account. The status page shows the address the operator will use. The operator confirms identity on first contact and never sends account or store details before that. Google accounts carry a verified address. | Before public |
 
 ## Merchant journey
