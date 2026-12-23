@@ -1,5 +1,6 @@
 import { loadEnv, defineConfig, MedusaError } from '@medusajs/framework/utils'
 import { safeLogger } from './src/lib/safe-logger'
+import { merchantGoogleSettings } from './src/providers/merchant-google'
 
 loadEnv(process.env.NODE_ENV || 'development', process.cwd())
 
@@ -31,6 +32,8 @@ if (publicationRequested && (!presentationRequested || process.env.MERQLOOM_C2_S
   throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Publication proof requires the setup and presentation proofs')
 }
 const publicationProof = publicationRequested && presentationProof
+// MG v1: merchant Google is off unless its switch and every backend setting are present (partial means off).
+const merchantGoogle = merchantGoogleSettings(process.env)
 
 module.exports = defineConfig({
   logger: safeLogger,
@@ -43,6 +46,7 @@ module.exports = defineConfig({
     { resolve:'@medusajs/medusa/auth', options: { providers: [
       { resolve:'@medusajs/medusa/auth-emailpass', id:'emailpass' },
       { resolve:'./src/providers/merchant-emailpass', id:'merchant-emailpass' },
+      ...(merchantGoogle ? [{ resolve:'./src/providers/merchant-google', id:'merchant-google', options:merchantGoogle }] : []),
     ] } },
   ],
   projectConfig: {
@@ -53,7 +57,7 @@ module.exports = defineConfig({
       ? { secure: false, sameSite: 'lax', httpOnly: true }
       : undefined,
     http: {
-      authMethodsPerActor: { customer:['emailpass'], user:['emailpass'], merchant_applicant:['merchant-emailpass'] },
+      authMethodsPerActor: { customer:['emailpass'], user:['emailpass'], merchant_applicant:['merchant-emailpass', ...(merchantGoogle ? ['merchant-google'] : [])] },
       storeCors: process.env.STORE_CORS!,
       adminCors: process.env.ADMIN_CORS!,
       authCors: process.env.AUTH_CORS!,
