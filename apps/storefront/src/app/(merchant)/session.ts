@@ -1,6 +1,7 @@
 import 'server-only'
+import type { Intent, Publication } from './onboarding/publish/view'
 import { parseSetupView, type SetupView } from './onboarding/setup-view'
-import { randomBytes } from 'node:crypto'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { cookies } from 'next/headers'
 import { sessionRedis } from '../store/session'
 
@@ -34,7 +35,7 @@ async function applicantSession() {
   if (!id) return {status:'signed-out' as const}
   if (!valid(id)) return {status:'expired' as const}
   const token = await sessionRedis().get(key(id))
-  return token ? {status:'active' as const,token} : {status:'expired' as const}
+  return token ? {status:'active' as const,token,id} : {status:'expired' as const}
 }
 
 export async function readApplicant() {
@@ -153,4 +154,127 @@ export async function postPresentation(body:{revision:number;tagline:string;intr
   const session = await applicantSession()
   if (session.status !== 'active') return null
   return request('/merchant/applicant/presentation','POST',session.token,body)
+}
+
+
+export function publicationEnabled() {
+  return presentationEnabled() && process.env.MERQLOOM_C2_PUBLICATION_PROOF === 'yes'
+}
+
+const endpoint = '/merchant/applicant/publication'
+type Feedback = {
+  intent:Intent
+  notice:ReturnType<typeof import('./onboarding/publish/view').outcome> | 'service'
+}
+
+function attemptKey(id:string,handle:string) {
+  return 'merqloom:applicant:publication:'+id+':'+handle
+}
+
+// Only the confirmation tag is bound to the server action. Never serialize the session.
+function confirmation(id:string,intent:Intent,handle?:string) {
+  return createHmac('sha256',id).update(JSON.stringify([intent,handle])).digest('hex')
+}
+
+async function previous(id:string,handle?:string):Promise<Feedback | undefined> {
+  if (!valid(handle)) return
+  const value = await sessionRedis().get(attemptKey(id,handle))
+  return value ? JSON.parse(value) : undefined
+}
+
+function feedback(view:Publication,record?:Feedback,number?:number) {
+  if (!record) return {}
+  const {intent,notice} = record
+  if ((intent.action === 'restore' ? intent.number : undefined) !== number) return {}
+  if (notice === 'service') return {notice,retry:intent}
+  if (notice !== 'published' && notice !== 'restored') return {notice}
+  if (view.liveRevision > intent.liveRevision+1) return {notice:'historical' as const}
+  if (view.live?.number !== intent.liveRevision+1 || view.live.source !== intent.action
+    || view.live.restoredFrom !== (number ?? null)) throw new Error('Inconsistent receipt')
+  return {notice}
+}
+
+export async function publicationPage(number?:number,handle?:string) {
+  if (!publicationEnabled()) return {status:'disabled' as const}
+  const session = await applicantSession()
+  if (session.status !== 'active') return session
+  const {id,token} = session
+  const {decodeOverview,decodeDetail,readPublicationJson,verifySnapshot} = await import('./onboarding/publish/view')
+  const get = async (path:string) => {
+    const response = await request(path,'GET',token)
+    if (response.status === 401) return {status:'expired' as const}
+    if (response.status === 403) return {status:'unavailable' as const}
+    if (response.status === 404 && path !== endpoint) return {status:'missing' as const}
+    if (response.status !== 200) throw new Error('Publication unavailable')
+    return {status:'ok' as const,body:await readPublicationJson(response)}
+  }
+  let snapshot
+  if (number !== undefined) {
+    if (!Number.isSafeInteger(number) || number < 1 || number > 2147483647) return {status:'missing' as const}
+    const result = await get(endpoint+'/'+number)
+    if (result.status !== 'ok') return result
+    snapshot = decodeDetail(result.body,number)
+  }
+  const result = await get(endpoint)
+  if (result.status !== 'ok') return result
+  const view = decodeOverview(result.body)
+  if (view.status !== 'assigned') return view
+  if (snapshot) verifySnapshot(view,snapshot)
+  const {notice,retry} = feedback(view,await previous(id,handle),number)
+  if (await sessionRedis().get(key(id)) !== token) return {status:'expired' as const}
+  const common = {requestId:randomUUID(),liveRevision:view.liveRevision}
+  const intent:Intent = retry ?? (snapshot
+    ? {action:'restore',...common,number:snapshot.number}
+    : {action:'publish',...common,nameRevision:view.draft.nameRevision,draftRevision:view.draft.revision})
+  const seal = confirmation(id,intent,retry ? handle : undefined)
+  return {status:'ready' as const,view,snapshot,intent,seal,notice,retry}
+}
+
+export async function publicationStatus(draft:Publication['draft']) {
+  const page = await publicationPage()
+  if (page.status !== 'ready') return page
+  const saved = page.view.draft
+  if (Object.keys(saved).some(k=>saved[k as keyof typeof saved] !== draft[k as keyof typeof saved]))
+    throw new Error('Review changed')
+  const {liveStatus} = await import('./onboarding/publish/view')
+  return {status:'ready' as const,text:liveStatus(page.view)}
+}
+
+// Create the recovery record before sending. A lost reply can never trigger an
+// automatic second write. Redis measures the remaining session lifetime atomically.
+const reserve = `
+  local ttl = redis.call('PTTL',KEYS[1])
+  if ttl <= 0 then return 0 end
+  redis.call('SET',KEYS[2],ARGV[1],'PX',math.min(ttl,300000))
+  return 1`
+
+export async function sendPublication(seal:string,prior:string|undefined,form:FormData) {
+  if (!publicationEnabled()) return 'unavailable'
+  const session = await applicantSession()
+  if (session.status !== 'active') return session.status
+  const {id,token} = session
+  const {parseIntent,outcome,readPublicationJson} = await import('./onboarding/publish/view')
+  let intent:Intent
+  try { intent = parseIntent(form) } catch { return 'invalid' }
+  if (confirmation(id,intent,prior) !== seal) return 'invalid'
+  if (prior !== undefined) {
+    const record = await previous(id,prior)
+    if (record?.notice !== 'service' || JSON.stringify(record.intent) !== JSON.stringify(intent)) return 'invalid'
+  }
+  const handle = randomBytes(32).toString('hex')
+  const redis = sessionRedis()
+  const slot = attemptKey(id,handle)
+  if (!await redis.eval(reserve,2,key(id),slot,JSON.stringify({intent,notice:'service'}))) return 'expired'
+  try {
+    const response = await request(endpoint,'POST',token,intent)
+    if (response.status === 401) return 'expired'
+    if (response.status === 403) return 'unavailable'
+    if (response.status === 404) return 'missing'
+    if ([400,413].includes(response.status)) return 'invalid'
+    const notice = outcome(intent,response.status,await readPublicationJson(response))
+    if (!await redis.set(slot,JSON.stringify({intent,notice}),'KEEPTTL','XX')) return 'expired'
+  } catch {
+    // The provisional record still holds the exact original submission.
+  }
+  return handle
 }

@@ -94,3 +94,16 @@ export async function submitPresentation(_previous:PresentationFeedback, form:Fo
   } catch { return {error:'service',input} }
   redirect(intent === 'preview' ? '/onboarding/preview' : '/onboarding/presentation?saved=1')
 }
+
+export async function submitPublication(seal:string,prior:string|undefined,form:FormData):Promise<void> {
+  const {sendPublication} = await import('./session')
+  const result = await sendPublication(seal,prior,form).catch(()=>'service')
+  if (result === 'signed-out' || result === 'expired') leavePrivateView('/sign-in')
+  const base = '/onboarding/publish'
+  if (!/^[a-f0-9]{64}$/.test(result)) {
+    const error = ['invalid','missing','unavailable'].includes(result) ? result : 'service'
+    leavePrivateView(base+'?error='+error)
+  }
+  const target = form.get('action') === 'restore' ? '/versions/'+String(form.get('number')) : ''
+  leavePrivateView(base+target+'?attempt='+result)
+}

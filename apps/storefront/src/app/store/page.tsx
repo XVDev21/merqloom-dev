@@ -3,6 +3,8 @@ import Image from "next/image"
 import Form from "next/form"
 import Link from "next/link"
 import { catalogHref, catalogPrice, fulfillmentSource, getCatalog, readFilters, type CatalogFilters, type SearchParams } from "./catalog"
+import ShopIntroduction from "./shop-introduction"
+import { readShopIdentity } from "./shop-identity"
 import ProductImage from "./product-image"
 import NavigationPending from "./navigation-pending"
 import { isSimulationCheckout } from './checkout-mode'
@@ -21,7 +23,10 @@ export default async function Catalog({ searchParams }: { searchParams: Promise<
 }
 
 async function CatalogResults({ filters }: { filters: CatalogFilters }) {
-  const results = await getCatalog(filters).catch(() => null)
+  const [results, presentation] = await Promise.all([
+    getCatalog(filters).catch(() => null),
+    readShopIdentity(),
+  ])
   if (!results) return <StoreState title="The Store is temporarily unavailable"
     message="Products could not be loaded." href={catalogHref(filters)} label="Retry catalog" />
 
@@ -35,6 +40,7 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
   const emptyTitle = invalidCollection ? "Collection unavailable" : count ? "Page unavailable"
     : filters.q || filters.collection ? "No products match" : "The catalog is empty"
   return <>
+    {presentation && <ShopIntroduction presentation={presentation} />}
     {!applied.length && products.some(product => product.handle === "desk-tray") && <section className={styles.shopFeature} aria-label="Featured desk tray">
       <div><p className={styles.collectionLabel}>The desk collection</p><h2>A place for the things you reach for.</h2>
         <p>Keys, pens, loose change. Give the small things a home in Natural or Walnut.</p>
