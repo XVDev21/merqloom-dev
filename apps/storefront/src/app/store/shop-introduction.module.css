@@ -1,0 +1,6 @@
+/* The published introduction above the catalog. Tokens only, so light, dark and system follow the store. */
+.introduction { display:grid; gap:.5rem; margin:0 0 clamp(1.5rem,4vw,2.5rem); padding:clamp(1.25rem,3vw,2rem); background:var(--brand-mist); color:var(--ink); border-radius:var(--radius-frame,18px); font-family:var(--font-brand); }
+.introduction h2 { margin:0; font:500 clamp(1.6rem,4vw,2.25rem)/1.2 Georgia,serif; letter-spacing:-.02em; overflow-wrap:anywhere; }
+.tagline, .body { margin:0; max-width:60ch; overflow-wrap:anywhere; }
+.tagline { font-size:1.125rem; font-weight:700; }
+.body { white-space:pre-line; line-height:1.55; }
