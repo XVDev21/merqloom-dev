@@ -10,9 +10,9 @@
   {"version": 1, "audience": "merchant", "state": "signed-out", "action": "/sign-in"},
   {"version": 1, "audience": "merchant", "state": "waiting", "action": "/onboarding"},
   {"version": 1, "audience": "merchant", "state": "assigned", "action": "/onboarding"},
-  {"version": 1, "audience": "merchant", "state": "denied", "action": "/start"},
+  {"version": 1, "audience": "merchant", "state": "denied", "action": "/sign-in?mode=create"},
   {"version": 1, "audience": "merchant", "state": "expired", "action": "/sign-in"},
-  {"version": 1, "audience": "merchant", "state": "cancelled", "action": "/start"},
+  {"version": 1, "audience": "merchant", "state": "cancelled", "action": "/sign-in?mode=create"},
   {"version": 1, "audience": "merchant", "state": "unavailable", "action": "/onboarding"},
   {"version": 1, "audience": "merchant", "state": "retry", "action": "/onboarding"}
 ]

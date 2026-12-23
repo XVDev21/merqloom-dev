@@ -1,11 +1,11 @@
 # Merchant Google entry (MG v1)
 
-Contract: [MERCHANT-GOOGLE.md](../handoffs/MERCHANT-GOOGLE.md), Amendment 1 governs. Backend exchange evidence: [MERCHANT-GOOGLE-API.md](../verification/MERCHANT-GOOGLE-API.md). Buyer sign-in stays separate: [BUYER_AUTH0.md](BUYER_AUTH0.md).
+Contract: [MERCHANT-GOOGLE.md](../handoffs/MERCHANT-GOOGLE.md), Amendments 2 and 1 govern. Backend exchange evidence: [MERCHANT-GOOGLE-API.md](../verification/MERCHANT-GOOGLE-API.md). Buyer sign-in stays separate: [BUYER_AUTH0.md](BUYER_AUTH0.md).
 
 ## Flow
 
-1. /sign-in shows one "Continue with Google" link to /merchant-auth/start in both modes. It is a plain anchor, so it works without JavaScript.
-2. `GET /merchant-auth/start` is served by `handleMerchantAuth` in `apps/storefront/src/app/(merchant)/google-auth.ts` via `proxy.ts`.
+1. /sign-in is the only entry page (/start is removed). It shows one "Continue with Google" link to /merchant-auth/google in both modes. It is a plain anchor, so it works without JavaScript.
+2. `GET /merchant-auth/google` is served by `handleMerchantAuth` in `apps/storefront/src/app/(merchant)/google-auth.ts` via `proxy.ts`.
    - Merchant Google off or partly configured: 303 to /sign-in?error=unavailable. No provider call and no cookie.
    - Host is the loopback alias (127.0.0.1 ↔ localhost, same port, plain HTTP only): 303 to the exact canonical start. No query, return target or cookie crosses origins.
    - Any other host: 404.

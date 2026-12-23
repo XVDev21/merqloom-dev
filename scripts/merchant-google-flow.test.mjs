@@ -81,7 +81,7 @@ const names = response => response.setCookies.map(line => parseCookie(line).name
 const stats = async () => JSON.parse((await fetchRaw(issuer + '/fixture/stats')).body)
 
 async function start(jar) {
-  const response = await fetchRaw(canonical.origin + '/merchant-auth/start', { cookies:jar })
+  const response = await fetchRaw(canonical.origin + '/merchant-auth/google', { cookies:jar })
   absorb(jar, response)
   return response
 }
@@ -161,7 +161,7 @@ for (const disabled of ['off', 'partial']) {
   test(`MG-I ${disabled}: both routes refuse before any provider call and set no cookie`, { skip:stage !== disabled }, async () => {
     guard()
     const before = await stats()
-    for (const path of ['/merchant-auth/start', callbackPath + '?code=x&state=y']) {
+    for (const path of ['/merchant-auth/google', callbackPath + '?code=x&state=y']) {
       for (const origin of [canonical.origin, alias.origin]) {
         const response = await fetchRaw(origin + path)
         assert.equal(response.status, 303)
@@ -173,43 +173,45 @@ for (const disabled of ['off', 'partial']) {
     assert.deepEqual(await stats(), before, 'the issuer was never contacted')
     const page = await fetchRaw(canonical.origin + '/sign-in')
     assert.equal(page.status, 200)
-    assert.ok(!page.body.includes('href="/merchant-auth/start"'), 'no active Google control while unavailable')
+    assert.ok(!page.body.includes('href="/merchant-auth/google"'), 'no active Google control while unavailable')
   })
 }
 
 test('MG-I on: route, method, alias and host rules before any provider call', { skip:stage !== 'on' }, async () => {
   guard()
   const before = await stats()
-  const moved = await fetchRaw(alias.origin + '/merchant-auth/start?connection=evil&returnTo=https%3A%2F%2Fevil.example%2F')
+  const moved = await fetchRaw(alias.origin + '/merchant-auth/google?connection=evil&returnTo=https%3A%2F%2Fevil.example%2F')
   assert.equal(moved.status, 303)
-  assert.equal(moved.location, canonical.origin + '/merchant-auth/start', 'exact canonical start, no query forwarded')
+  assert.equal(moved.location, canonical.origin + '/merchant-auth/google', 'exact canonical start, no query forwarded')
   assert.deepEqual(moved.setCookies, [])
   const aliasCallback = await fetchRaw(alias.origin + callbackPath + '?code=x&state=y')
   assert.equal(aliasCallback.status, 303)
   assert.equal(aliasCallback.location, alias.origin + '/sign-in?error=google')
   assert.deepEqual(aliasCallback.setCookies, [])
   for (const host of ['evil.example', 'localhost:9999', 'localhost.evil.example:8000']) {
-    for (const path of ['/merchant-auth/start', callbackPath + '?code=x&state=y']) {
+    for (const path of ['/merchant-auth/google', callbackPath + '?code=x&state=y']) {
       const response = await fetchRaw(canonical.origin + path, { host })
       assert.equal(response.status, 404, `${host}${path} fails closed`)
       assert.deepEqual(response.setCookies, [])
     }
   }
   for (const method of ['POST', 'HEAD', 'PUT']) {
-    const response = await fetchRaw(canonical.origin + '/merchant-auth/start', { method })
+    const response = await fetchRaw(canonical.origin + '/merchant-auth/google', { method })
     assert.equal(response.status, 405)
     assert.equal(response.headers.allow, 'GET')
   }
-  for (const path of ['/merchant-auth', '/merchant-auth/login', '/merchant-auth/register', '/merchant-auth/logout', '/merchant-auth/profile']) {
+  for (const path of ['/merchant-auth', '/merchant-auth/start', '/merchant-auth/login', '/merchant-auth/register', '/merchant-auth/logout', '/merchant-auth/profile']) {
     assert.equal((await fetchRaw(canonical.origin + path)).status, 404, path + ' is not served')
   }
+  // Amendment 2: /start no longer exists; /sign-in is the only entry page.
+  assert.equal((await fetchRaw(canonical.origin + '/start')).status, 404, '/start is gone')
   assert.deepEqual(await stats(), before, 'none of these reached the issuer')
 })
 
 test('MG-I on: the start pins interactive Google login on the merchant client and never forwards the query', { skip:stage !== 'on' }, async () => {
   guard()
   const jar = { ...buyerCookies }
-  const started = await fetchRaw(canonical.origin + '/merchant-auth/start?prompt=none&max_age=9999&connection=evil&client_id=x&redirect_uri=https%3A%2F%2Fevil.example%2F', { cookies:jar })
+  const started = await fetchRaw(canonical.origin + '/merchant-auth/google?prompt=none&max_age=9999&connection=evil&client_id=x&redirect_uri=https%3A%2F%2Fevil.example%2F', { cookies:jar })
   assert.equal(started.status, 307)
   assert.match(started.headers['cache-control'] ?? '', /private, no-store/)
   const location = new URL(started.location)
@@ -356,6 +358,6 @@ test('MG-I switch-off: an existing Google session ends at once while password ac
   const login = await fetch(backend + '/auth/merchant_applicant/merchant-emailpass', { method:'POST',
     headers:{ 'content-type':'application/json' }, body:JSON.stringify(password) })
   assert.equal(login.status, 200, 'password sign-in continues')
-  const response = await fetchRaw(canonical.origin + '/merchant-auth/start')
+  const response = await fetchRaw(canonical.origin + '/merchant-auth/google')
   assert.equal(response.location, canonical.origin + '/sign-in?error=unavailable')
 })

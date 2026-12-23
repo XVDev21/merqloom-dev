@@ -8,11 +8,11 @@ import { applicantCookie, applicantCookieOptions, applicantSignedIn, endApplican
   openApplicantSession } from './session'
 
 // MG v1 merchant Google entry (docs/handoffs/MERCHANT-GOOGLE.md, Amendment 1; docs/architecture/MERCHANT_GOOGLE.md).
-// One start route serves both entry modes: after the provider proves the Google identity, the native register exchange
+// One Google route serves both entry modes (Amendment 2: /merchant-auth/google): after the provider proves the Google identity, the native register exchange
 // resumes a known merchant or creates one waiting applicant. The pinned Auth0 SDK validates the OIDC login. Its session
 // cookie is never sent to the browser: the only merchant session is the existing short-lived opaque applicant session.
 export const merchantAuthPath = '/merchant-auth'
-export const merchantRoutes = { start:merchantAuthPath + '/start', callback:merchantAuthPath + '/callback' }
+export const merchantRoutes = { start:merchantAuthPath + '/google', callback:merchantAuthPath + '/callback' }
 const sdkSessionCookie = 'merqloom_merchant_sdk'
 const transactionPrefix = 'merqloom_merchant_tx_'
 const privateHeaders = { 'Cache-Control':'private, no-store', 'X-Robots-Tag':'noindex, nofollow', 'Referrer-Policy':'no-referrer' }
