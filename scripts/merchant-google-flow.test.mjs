@@ -53,7 +53,9 @@ function fetchRaw(target, { cookies = {}, method = 'GET', host } = {}) {
     const req = send(url, { method, headers:{ ...(cookie && { cookie }), ...(host && { host }) }, timeout:20000 }, res => {
       const chunks = []
       res.on('data', chunk => chunks.push(chunk))
-      res.on('end', () => resolve({ status:res.statusCode, headers:res.headers, setCookies:res.headers['set-cookie'] ?? [],
+      // Next relativizes a same-origin Location, so compare the address the browser would actually follow.
+      const location = res.headers.location ? new URL(res.headers.location, url).href : undefined
+      res.on('end', () => resolve({ status:res.statusCode, headers:res.headers, location, setCookies:res.headers['set-cookie'] ?? [],
         body:Buffer.concat(chunks).toString('utf8') }))
     })
     req.on('timeout', () => req.destroy(new Error('timeout')))
@@ -86,7 +88,7 @@ async function start(jar) {
 async function authorize(jar) {
   const started = await start(jar)
   assert.ok([302, 303, 307].includes(started.status), 'start redirects to the issuer, got ' + started.status)
-  const location = new URL(started.headers.location)
+  const location = new URL(started.location)
   assert.equal(location.origin, issuer)
   const page = await fetchRaw(location.href)
   assert.equal(page.status, 200, 'the issuer accepted the authorization request')
@@ -118,7 +120,7 @@ async function applicant(jar) {
 }
 function signedIn(response) {
   assert.equal(response.status, 303)
-  assert.equal(response.headers.location, canonical.origin + '/onboarding')
+  assert.equal(response.location, canonical.origin + '/onboarding')
   assert.match(response.headers['cache-control'] ?? '', /private, no-store/)
   const session = response.setCookies.map(parseCookie).find(cookie => cookie.name === 'merqloom_applicant')
   assert.ok(session && /^[a-f0-9]{64}$/.test(session.value), 'a new opaque applicant session')
@@ -130,7 +132,7 @@ function signedIn(response) {
 }
 function refused(response, code) {
   assert.equal(response.status, 303)
-  assert.equal(response.headers.location, canonical.origin + '/sign-in?error=' + code)
+  assert.equal(response.location, canonical.origin + '/sign-in?error=' + code)
   assert.ok(!names(response).includes('merqloom_applicant'), 'no session on failure')
   assertNoSdkSession(response)
 }
@@ -163,7 +165,7 @@ for (const disabled of ['off', 'partial']) {
       for (const origin of [canonical.origin, alias.origin]) {
         const response = await fetchRaw(origin + path)
         assert.equal(response.status, 303)
-        assert.equal(response.headers.location, canonical.origin + '/sign-in?error=unavailable', 'the configured origin')
+        assert.equal(response.location, canonical.origin + '/sign-in?error=unavailable', 'the configured origin')
         assert.deepEqual(response.setCookies, [])
         assert.match(response.headers['cache-control'] ?? '', /private, no-store/)
       }
@@ -180,11 +182,11 @@ test('MG-I on: route, method, alias and host rules before any provider call', { 
   const before = await stats()
   const moved = await fetchRaw(alias.origin + '/merchant-auth/start?connection=evil&returnTo=https%3A%2F%2Fevil.example%2F')
   assert.equal(moved.status, 303)
-  assert.equal(moved.headers.location, canonical.origin + '/merchant-auth/start', 'exact canonical start, no query forwarded')
+  assert.equal(moved.location, canonical.origin + '/merchant-auth/start', 'exact canonical start, no query forwarded')
   assert.deepEqual(moved.setCookies, [])
   const aliasCallback = await fetchRaw(alias.origin + callbackPath + '?code=x&state=y')
   assert.equal(aliasCallback.status, 303)
-  assert.equal(aliasCallback.headers.location, canonical.origin + '/sign-in?error=google')
+  assert.equal(aliasCallback.location, canonical.origin + '/sign-in?error=google')
   assert.deepEqual(aliasCallback.setCookies, [])
   for (const host of ['evil.example', 'localhost:9999', 'localhost.evil.example:8000']) {
     for (const path of ['/merchant-auth/start', callbackPath + '?code=x&state=y']) {
@@ -210,7 +212,7 @@ test('MG-I on: the start pins interactive Google login on the merchant client an
   const started = await fetchRaw(canonical.origin + '/merchant-auth/start?prompt=none&max_age=9999&connection=evil&client_id=x&redirect_uri=https%3A%2F%2Fevil.example%2F', { cookies:jar })
   assert.equal(started.status, 307)
   assert.match(started.headers['cache-control'] ?? '', /private, no-store/)
-  const location = new URL(started.headers.location)
+  const location = new URL(started.location)
   assert.equal(location.origin + location.pathname, issuer + '/authorize')
   const q = location.searchParams
   assert.equal(q.get('client_id'), 'merqloom-merchant-disposable')
@@ -276,7 +278,7 @@ test('MG-I on: an unknown Google identity creates exactly one waiting applicant'
   const before = await stats()
   const resumed = await start(jar)
   assert.equal(resumed.status, 303)
-  assert.equal(resumed.headers.location, canonical.origin + '/onboarding')
+  assert.equal(resumed.location, canonical.origin + '/onboarding')
   assert.deepEqual(resumed.setCookies, [])
   assert.deepEqual(await stats(), before)
   assert.equal((await applicant(jar)).id, created.id)
@@ -346,7 +348,7 @@ test('MG-I switch-off: an existing Google session ends at once while password ac
   assert.ok(token, 'the Google session still exists before the merchant returns')
   const page = await onboarding(jar)
   assert.equal(page.status, 303)
-  assert.equal(page.headers.location, canonical.origin + '/sign-in?error=unavailable')
+  assert.equal(page.location, canonical.origin + '/sign-in?error=unavailable')
   assert.ok(page.setCookies.some(line => { const cookie = parseCookie(line); return cookie.name === 'merqloom_applicant' && cookie.removed }))
   assert.equal(await applicantToken(jar), null, 'the session ended')
   const native = await fetch(backend + '/merchant/applicant', { headers:{ authorization:'Bearer ' + token } })
@@ -355,5 +357,5 @@ test('MG-I switch-off: an existing Google session ends at once while password ac
     headers:{ 'content-type':'application/json' }, body:JSON.stringify(password) })
   assert.equal(login.status, 200, 'password sign-in continues')
   const response = await fetchRaw(canonical.origin + '/merchant-auth/start')
-  assert.equal(response.headers.location, canonical.origin + '/sign-in?error=unavailable')
+  assert.equal(response.location, canonical.origin + '/sign-in?error=unavailable')
 })
