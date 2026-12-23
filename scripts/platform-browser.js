@@ -78,8 +78,17 @@ async page => {
   const widths = [320, 390, 768, 1280, 1440]
   // Colour transitions run after a theme or width change; measuring mid-fade reads a blend. Wait for every running animation and transition.
   const settle = async () => {
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))))
+    // A hidden tab never fires animation frames, so this wait is capped too.
+    await page.evaluate(() => new Promise(resolve => { setTimeout(resolve, 1000); requestAnimationFrame(() => requestAnimationFrame(resolve)) }))
+    // Only finite, running animations can settle; an infinite or paused one never would. The wait is capped, and the cap is a finding.
+    const capped = await page.evaluate(() => {
+      const finite = document.getAnimations().filter(animation => animation.playState === 'running' && Number.isFinite(animation.effect?.getComputedTiming().endTime))
+      return Promise.race([
+        Promise.all(finite.map(animation => animation.finished.catch(() => {}))).then(() => false),
+        new Promise(resolve => setTimeout(() => resolve(true), 2000)),
+      ])
+    })
+    expect(!capped, `${phase}: an animation was still running after 2 s of waiting`)
   }
   // Every width, light, dark and system: no horizontal overflow, text contrast, 44px targets. Reduced motion and 200% text follow.
   const matrix = async label => {
@@ -126,7 +135,7 @@ async page => {
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.reload()
     // Not settled on purpose: under reduced motion nothing may be running even right after the load.
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await page.evaluate(() => new Promise(resolve => { setTimeout(resolve, 1000); requestAnimationFrame(() => requestAnimationFrame(resolve)) }))
     const running = await page.evaluate(() => document.getAnimations().filter(animation => animation.playState !== 'finished').length)
     expect(running === 0, `${label}: ${running} animations run under reduced motion`)
     await page.emulateMedia({ reducedMotion: 'no-preference' })
