@@ -297,6 +297,11 @@ async page => {
       await page.getByText('Check these fields').waitFor()
       text = await bodyText()
       expect(/Enter your business name, 2 to 80 characters\./.test(text) && /Describe what you sell in 10 to 280 characters\./.test(text) && /Tick the box so we know we may contact you\./.test(text), `${phase}: field messages are missing`)
+      // The three selects were left on the placeholder: the action sends '' and the server names each one.
+      for (const select of ['catalogSize', 'stockSource', 'launchWindow']) {
+        const message = await page.locator(`#quote-${select}-error`).innerText().catch(() => '')
+        expect(/Choose one\./.test(message), `${phase}: ${select} has no "Choose one." message (got ${JSON.stringify(message)})`)
+      }
       expect(await page.getByRole('alert').filter({ hasText: 'Check these fields' }).evaluate(el => el === document.activeElement || el.contains(document.activeElement)), `${phase}: the summary did not take focus`)
       expect(await page.getByLabel('Business name').inputValue() === 'H' && await page.getByLabel('What do you sell?').inputValue() === 'short', `${phase}: typed input was lost`)
       expect(await page.getByLabel('Business name').getAttribute('aria-invalid') === 'true', `${phase}: the field is not marked invalid`)
