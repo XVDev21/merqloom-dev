@@ -274,7 +274,7 @@ async page => {
       await freshApplicant()
       // The onboarding card, then the form.
       await open('/onboarding')
-      const card = page.locator('section', { has: page.getByRole('heading', { level: 2, name: 'Quote', exact: true }) })
+      const card = page.locator('section[aria-labelledby="quote-card"]')
       expect(await card.count() === 1, `${phase}: the onboarding Quote card is missing`)
       expect(/Ask for a quote for assisted setup\./.test(await card.innerText()), `${phase}: the card does not offer a quote`)
       await card.getByRole('link', { name: 'Request a quote' }).click()
