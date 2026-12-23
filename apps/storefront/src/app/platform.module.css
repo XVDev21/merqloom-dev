@@ -21,6 +21,8 @@
 .header { position:relative; z-index:3; margin:0; padding:0; border:0; }
 .header .wrap { display:flex; flex-wrap:wrap; align-items:center; gap:.25rem 2rem; padding-block:1.1rem; }
 .brand, .header a { text-decoration:none; }
+/* The shared wordmark is nowrap and sized in rem, so it overflows a 320px phone at 200% text. Its size follows the viewport here only. */
+.platform :is(.brand, .footerBrand a) > span { font-size:min(1.6rem,9vw); max-width:100%; }
 .desktopNav, .utilities { display:flex; align-items:center; gap:clamp(.75rem,2vw,2rem); font-size:.9rem; }
 .desktopNav { margin-left:clamp(1rem,4vw,4rem); }
 .utilities { margin-left:auto; gap:.8rem; flex-wrap:wrap; min-width:0; }
