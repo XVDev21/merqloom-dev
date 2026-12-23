@@ -3,8 +3,9 @@
 // Real Medusa production backend, PostgreSQL and Redis on one disposable internal network with no published ports.
 //   node scripts/merchant-google-runner.mjs              the MG-S API stages at the committed HEAD
 //   node scripts/merchant-google-runner.mjs --baseline   red baseline: the on stage must fail where the provider is absent
-//   node scripts/merchant-google-runner.mjs --ui <sha>   MG-U render: HEAD plus the UI candidate's reserved files, the
-//       storefront built and started per Google profile, Sonnet's entry-page browser phases and Opus's screenshots
+//   node scripts/merchant-google-runner.mjs --flow-baseline   MG-I red baseline: the flow on stage must fail without MG-I
+//   node scripts/merchant-google-runner.mjs --ui <sha>   MG-I combined run: HEAD (with MG-I) plus the MG-U candidate's
+//       reserved files, the synthetic merchant issuer, the HTTP flow stages, Sonnet's browser phases and screenshots
 // Every resource carries a unique label and is removed at the end. The shared MG heavy lock is taken atomically and
 // released. Synthetic issuer and accounts only: no tenant, provider, real account or published endpoint is used.
 import { spawn, spawnSync } from 'node:child_process'
@@ -15,8 +16,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const cwd = fileURLToPath(new URL('../', import.meta.url))
-// Accepted main for MG v1: #105 merged after both delta reviews and four green checks.
-const base = '509813120266a0e64304ca57511826c7028aae13'
+// Accepted main for MG-I: #107 and #106 merged on Xyrel's explicit approval, four green checks each.
+const base = '4ec15721fa496c16307518e5446f7e0ab158f801'
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { cwd, encoding:'utf8', timeout:60_000, maxBuffer:64 * 1024 ** 2, ...options })
@@ -38,15 +39,6 @@ const uiPaths = ['access-form.tsx', 'merchant.module.css', 'sign-in/page.tsx', '
     'scripts/merchant-setup-integrated-browser.js', 'scripts/public-copy.test.mjs', 'scripts/merchant-google-panel.test.mjs',
     'scripts/merchant-google-browser.js', 'docs/verification/MERCHANT-GOOGLE-BROWSER.md'])
 const googleConfig = 'apps/storefront/src/app/(merchant)/google-config.ts'
-// INTERIM OVERLAY, not acceptance: stands in for Astra's MG-I google-config.ts inside the disposable worker only.
-const interimConfig = `// INTERIM OVERLAY (Opus MG runner), never committed. Stands in for MG-I google-config.ts; not acceptance.
-import 'server-only'
-export function merchantGoogleEnabled(): boolean {
-  return process.env.MERQLOOM_MERCHANT_GOOGLE === 'yes' && /^[a-f0-9]{64}$/.test(process.env.MERQLOOM_MERCHANT_AUTH0_SECRET ?? '') &&
-    !!process.env.MERQLOOM_MERCHANT_AUTH0_CLIENT_ID && !!process.env.MERQLOOM_MERCHANT_AUTH0_CLIENT_SECRET &&
-    !!process.env.AUTH0_DOMAIN && !!process.env.MERQLOOM_AUTH0_GOOGLE_CONNECTION
-}
-`
 const handoffs = join(git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'merqloom-handoffs')
 const lock = join(handoffs, 'mg-heavy.lock')
 
@@ -103,13 +95,20 @@ const step = (name, ...args) => {
 async function main() {
   const args = process.argv.slice(2)
   const baseline = args.length === 1 && args[0] === '--baseline'
+  const flowBaseline = args.length === 1 && args[0] === '--flow-baseline'
   const ui = args.length === 2 && args[0] === '--ui' ? uiCandidate(args[1]) : null
-  if (args.length && !baseline && !ui) throw new Error('Usage: node scripts/merchant-google-runner.mjs [--baseline | --ui <sha>]')
+  if (args.length && !baseline && !flowBaseline && !ui) {
+    throw new Error('Usage: node scripts/merchant-google-runner.mjs [--baseline | --flow-baseline | --ui <sha>]')
+  }
+  if (ui && !git('ls-tree', '--name-only', 'HEAD', '--', googleConfig)) throw new Error('--ui needs MG-I (google-config.ts) in HEAD')
+  if (flowBaseline && git('ls-tree', '--name-only', 'HEAD', '--', googleConfig)) throw new Error('--flow-baseline must run before MG-I exists')
+  const issuerNeeded = Boolean(ui || flowBaseline)
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only HEAD.')
   const head = git('rev-parse', 'HEAD')
   git('merge-base', '--is-ancestor', base, head)
   console.log(`Inputs: HEAD ${head}; base ${base}${baseline ? '; RED BASELINE (expects the on stage to fail)' : ''}` +
-    (ui ? `; UI candidate ${ui.sha} (${ui.files.length} files); INTERIM OVERLAY ${googleConfig}, not acceptance` : ''))
+    (flowBaseline ? '; MG-I RED BASELINE (expects the flow on stage to fail)' : '') +
+    (ui ? `; UI candidate ${ui.sha} (${ui.files.length} files); MG-I google-config.ts from HEAD, no overlay` : ''))
   mkdirSync(handoffs, { recursive:true })
   mkdirSync(lock)
   let scratch
@@ -132,7 +131,8 @@ async function main() {
         'RUN apt-get update && apt-get install -y --no-install-recommends chromium fonts-dejavu-core && rm -rf /var/lib/apt/lists/*',
         'RUN npm install --global @playwright/cli@0.1.24',
         'WORKDIR /work',
-        `RUN mkdir -p .playwright scripts out/shots && printf '%s' '{"browser":{"browserName":"chromium","launchOptions":{"executablePath":"/usr/bin/chromium"}}}' > .playwright/cli.config.json`,
+        // The synthetic issuer's certificate is disposable; the host rule keeps merchant-issuer.test inside the worker.
+        `RUN mkdir -p .playwright scripts out/shots && printf '%s' '{"browser":{"browserName":"chromium","launchOptions":{"executablePath":"/usr/bin/chromium","args":["--ignore-certificate-errors","--host-resolver-rules=MAP merchant-issuer.test 127.0.0.1"]}}}' > .playwright/cli.config.json`,
       ].join('\n')
       docker(['build', '--label', label, '-t', namespace + ':browser', '-'], { input:recipe, timeout:900_000, stdio:['pipe', 'inherit', 'inherit'] })
     }
@@ -168,26 +168,46 @@ async function main() {
       MERQLOOM_MERCHANT_AUTH0_CLIENT_ID:'merqloom-merchant-disposable',
       MERQLOOM_MERCHANT_AUTH0_CLIENT_SECRET:randomBytes(32).toString('hex'),
       MERQLOOM_MERCHANT_AUTH0_SECRET:randomBytes(32).toString('hex'),
+      // MG-I: the canonical loopback origin and the synthetic issuer, inside the worker only.
+      APP_BASE_URL:'http://localhost:8000',
+      MERQLOOM_TEST_DISPOSABLE:'yes',
+      MG_FIXTURE_APP_ORIGIN:'http://localhost:8000',
+      MG_FIXTURE_TLS_KEY:'/tmp/mg-tls/key.pem',
+      MG_FIXTURE_TLS_CERT:'/tmp/mg-tls/cert.pem',
+      ...(issuerNeeded && { NODE_EXTRA_CA_CERTS:'/tmp/mg-tls/cert.pem' }),
     }
     writeFileSync(envFile, Object.entries(env).map(([key, value]) => `${key}=${value}\n`).join(''), { mode:0o600 })
     docker(['run', ...common, '--name', namespace + '-pg', '--network-alias', 'postgres', '--memory', '768m',
       '--tmpfs', '/var/lib/postgresql/data', '--env-file', envFile, '-e', 'POSTGRES_DB=mq_mg_api', 'postgres:16-alpine'])
     docker(['run', ...common, '--name', redis, '--network-alias', 'redis', '--memory', '128m', 'redis:7-alpine'])
-    docker(['run', ...common, '--name', worker, '--memory', '6g', '--env-file', envFile, '--entrypoint', 'sleep', dependencies, 'infinity'])
+    docker(['run', ...common, '--name', worker, '--memory', '6g', '--env-file', envFile, '--add-host', 'merchant-issuer.test:127.0.0.1',
+      '--entrypoint', 'sleep', dependencies, 'infinity'])
     docker(['cp', '-', worker + ':/workspace'], { input:archive('HEAD'), timeout:120_000 })
-    if (ui) {
-      docker(['cp', '-', worker + ':/workspace'], { input:archive(ui.sha, ui.files), timeout:120_000 })
-      if (git('ls-tree', '--name-only', ui.sha, '--', googleConfig) || git('ls-tree', '--name-only', 'HEAD', '--', googleConfig)) {
-        throw new Error('google-config.ts now exists in Git: run against the real MG-I file instead of the interim overlay')
-      }
-      writeFileSync(join(scratch, 'google-config.ts'), interimConfig)
-      docker(['cp', join(scratch, 'google-config.ts'), worker + ':/workspace/' + googleConfig])
+    if (issuerNeeded) {
+      // A one-day self-signed certificate for the synthetic issuer, trusted only by this worker's Node processes.
+      const tls = join(scratch, 'mg-tls')
+      mkdirSync(tls)
+      run('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=merchant-issuer.test',
+        '-addext', 'subjectAltName=DNS:merchant-issuer.test', '-keyout', join(tls, 'key.pem'), '-out', join(tls, 'cert.pem')])
+      docker(['cp', tls, worker + ':/tmp/mg-tls'])
     }
+    if (ui) docker(['cp', '-', worker + ':/workspace'], { input:archive(ui.sha, ui.files), timeout:120_000 })
     writeFileSync(join(scratch, 'mg-runner.sh'), workerScript)
     docker(['cp', join(scratch, 'mg-runner.sh'), worker + ':/tmp/mg-runner.sh'])
 
     if (ui) {
       await renderUi(ui, results, scratch)
+      console.log('\n' + results.map(line => 'PASS ' + line).join('\n'))
+      return
+    }
+    if (flowBaseline) {
+      await step('prepare-flow')
+      await step('start-backend', 'on')
+      await step('fixture')
+      await step('start-storefront', 'mg-on')
+      const failed = await step('flow', 'on').then(() => false, () => true)
+      if (!failed) throw new Error('Flow baseline unexpectedly passed: merchant Google entry already exists')
+      results.push('MG-I RED BASELINE: the flow on stage fails because /merchant-auth/start and the callback do not exist')
       console.log('\n' + results.map(line => 'PASS ' + line).join('\n'))
       return
     }
@@ -245,54 +265,75 @@ async function main() {
   }
 }
 
-// MG-U render: Sonnet's entry-page phases, then screenshots for Xyrel. Only synthetic local accounts; Google is never clicked.
+// MG-I combined run: the HTTP flow stages, Sonnet's browser phases against the synthetic issuer, and screenshots.
+// Only synthetic local accounts and the disposable issuer; no tenant, provider or published endpoint is involved.
 async function renderUi(ui, results, scratch) {
   await step('prepare-ui')
   results.push('prepare-ui: migrations, storefront lint and typecheck, MG-U panel test, backend and storefront builds')
   await step('start-backend', 'on')
   await step('seed-ui')
+  await step('fixture')
+  await step('start-storefront', 'mg-off')
+  await step('flow', 'off')
+  results.push('flow off: both routes refuse before any provider call, no cookie, no active Google control')
+  await step('start-storefront', 'mg-partial')
+  await step('flow', 'partial')
+  results.push('flow partial: an incomplete merchant configuration stays off')
   await step('start-storefront', 'mg-on')
   await step('public-copy')
   results.push('public copy entry-link cases against the built storefront (merchant Google on)')
+  await step('flow', 'on')
+  results.push('flow on: routes, alias and hosts, interactive start, new and returning merchants, refusals, cancel, replay, ' +
+    'state and browser binding, concurrency, cookie isolation, password independence, no global logout')
   docker(['run', '--detach', '--label', label, '--name', browser, '--network', 'container:' + worker, '--memory', '2g',
     '--entrypoint', 'sleep', namespace + ':browser', 'infinity'])
   docker(['cp', '-', browser + ':/work'], { input:run('git', ['archive', ui.sha, '--', 'scripts/merchant-google-browser.js'], { encoding:'buffer' }) })
   writeFileSync(join(scratch, 'mg-capture.js'), captureSpec)
   docker(['cp', join(scratch, 'mg-capture.js'), browser + ':/work/scripts/mg-capture.js'])
   const shots = join(handoffs, `mg-ui-captures-${id}`)
+  const canonical = 'http://localhost:8000'
+  const aliasOrigin = 'http://127.0.0.1:8000'
   try {
     await cli('open')
-    const phase = async (name, profile) => {
+    const phase = async (name, profile, origin = canonical) => {
       if (profile) await step('start-storefront', profile)
       docker(['exec', browser, 'mkdir', '-p', '/work/out/' + name])
-      await cli('cookie-clear')
-      console.log(`\n== MG-U browser phase: ${name}`)
-      await cli('goto', `http://127.0.0.1:8000/sign-in?phase=${name}`)
+      if (name !== 'mg-switch-b') await cli('cookie-clear')
+      console.log(`\n== MG browser phase: ${name}`)
+      await cli('goto', `${origin}/sign-in?phase=${name}`)
       const output = await cli('run-code', '--filename=scripts/merchant-google-browser.js').catch(() => captured)
-      if (!output.includes('### Result') || output.includes('### Error')) throw new Error(`MG-U browser phase ${name} failed`)
-      results.push(`MG-U browser phase ${name} passed`)
+      if (!output.includes('### Result') || output.includes('### Error')) throw new Error(`MG browser phase ${name} failed`)
+      results.push(`MG browser phase ${name} passed`)
     }
     const screenshots = async set => {
       await cli('cookie-clear')
-      await cli('goto', `http://127.0.0.1:8000/sign-in?set=${set}`)
+      await cli('goto', `${canonical}/sign-in?set=${set}`)
       const output = await cli('run-code', '--filename=scripts/mg-capture.js').catch(() => captured)
       if (!output.includes('### Result') || output.includes('### Error')) throw new Error(`Screenshot set ${set} failed`)
       results.push(`screenshots: ${set}`)
     }
     // Screenshots first, so a failing phase still leaves the renders for review.
     await screenshots('on')
+    for (const name of ['mg-on', 'mg-start', 'mg-returning', 'mg-new', 'mg-refused', 'mg-cancel', 'mg-back']) await phase(name)
+    await phase('mg-host', undefined, aliasOrigin)
+    await phase('mg-switch-a')
+    await step('start-backend', 'off')
     await step('start-storefront', 'mg-off')
+    await phase('mg-switch-b')
+    // The HTTP flow's Google session from the on stage is still open: it must end the same way.
+    await step('flow', 'switch-off')
+    results.push('flow switch-off: an existing Google session ends with the fixed message, the backend refuses it, passwords continue')
     await screenshots('off')
     await phase('mg-off')
     await phase('mg-partial', 'mg-partial')
-    await phase('mg-on', 'mg-on')
-    await phase('mg-start')
   } finally {
     await cli('close').catch(() => {})
     mkdirSync(shots)
     const copied = spawnSync('docker', ['cp', browser + ':/work/out/.', shots], { cwd, encoding:'utf8', timeout:120_000 })
-    console.log(copied.status === 0 ? `MG-U captures copied to ${shots}` : 'No MG-U captures to copy')
+    console.log(copied.status === 0 ? `MG captures copied to ${shots}` : 'No MG captures to copy')
   }
+  await step('leak-check-flow')
+  results.push('storefront and backend logs contain no assertion, Google subject or synthetic merchant email')
 }
 
 // Screenshots only (assertions live in Sonnet's spec). Reduced motion keeps every frame settled.
@@ -397,6 +438,32 @@ case "$1" in
     node --test --test-reporter=spec scripts/merchant-google-panel.test.mjs
     NODE_OPTIONS=--max-old-space-size=3072 pnpm --dir apps/backend build
     NODE_OPTIONS=--max-old-space-size=2048 pnpm --dir apps/storefront build
+    ;;
+  prepare-flow) # MG-I red baseline: build the current storefront and backend without any UI candidate
+    node scripts/container/wait-dependencies.cjs
+    node scripts/container/bootstrap-preflight.cjs
+    pnpm --dir apps/backend exec medusa db:migrate >/tmp/migrate.log 2>&1 || { tail -20 /tmp/migrate.log; exit 1; }
+    node scripts/container/bootstrap-preflight.cjs verify
+    sql mq_mg_api "alter database mq_mg_api set merqloom.mg_api = enabled"
+    NODE_OPTIONS=--max-old-space-size=3072 pnpm --dir apps/backend build
+    NODE_OPTIONS=--max-old-space-size=2048 pnpm --dir apps/storefront build
+    ;;
+  fixture) # the synthetic merchant issuer on https://merchant-issuer.test inside this worker only
+    halt fixture
+    launch fixture /workspace node scripts/test-fixtures/merchant-oidc.mjs
+    ready https://merchant-issuer.test/.well-known/openid-configuration fixture
+    ;;
+  flow) # stage
+    MG_FLOW_STAGE=$2 node --test --test-reporter=spec --test-concurrency=1 scripts/merchant-google-flow.test.mjs
+    ;;
+  leak-check-flow)
+    [ -s /tmp/mg-flow-markers.txt ] || { echo "no synthetic markers were recorded"; exit 1; }
+    for log in /tmp/backend.log /tmp/storefront.log; do
+      if grep -F -f /tmp/mg-flow-markers.txt "$log" >/dev/null; then echo "$log contains a synthetic subject or email"; exit 1; fi
+      if grep -E 'v1\.[A-Za-z0-9_-]{20,}\.[a-f0-9]{64}' "$log" >/dev/null; then echo "$log contains an assertion"; exit 1; fi
+      if grep -E '[?&](code|state)=' "$log" >/dev/null; then echo "$log contains a callback query"; exit 1; fi
+    done
+    echo "no synthetic identifiers, assertions or callback queries in $(cat /tmp/backend.log /tmp/storefront.log | wc -l) log lines"
     ;;
   start-storefront) # profile: mg-on | mg-off | mg-partial
     halt storefront
