@@ -17,7 +17,8 @@ export type QuoteSummary = {
 }
 export type QuoteView =
   | { state: 'none'; contactEmail: string; requestKey: string; canRequest: boolean; nextAt: string | null }
-  | { state: 'open' | 'contacted'; contactEmail: string; request: QuoteSummary }
+  | { state: 'open'; contactEmail: string; request: QuoteSummary }
+  | { state: 'contacted'; contactEmail: string; request: QuoteSummary }
   | { state: 'closed'; contactEmail: string; requestKey: string; canRequest: boolean; nextAt: string | null; request: QuoteSummary }
 
 export type QuoteField = 'businessName' | 'productSummary' | 'catalogSize' | 'stockSource' | 'launchWindow' | 'note' | 'consent'

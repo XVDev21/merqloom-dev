@@ -477,3 +477,67 @@ test('platform: its own stylesheet, the teal and citron palette, no old studio c
   assert.match(css, /min-height:\s*4[4-9]px/)
   assert.match(read('page.tsx'), /platform\.module\.css/)
 })
+
+test('help: no chapter links to the removed order study or sample receipt, and none quotes it', () => {
+  const chapters = compile('help/chapters.ts').chapters
+  const everything = JSON.stringify(chapters)
+  assert.doesNotMatch(everything, /example-order|\/studio\/|recorded|receipt and fulfillment|sample receipt|PHP|Illustrative/i)
+  for (const chapter of chapters) assert.ok(chapter.href.startsWith('/') && !chapter.href.includes('#'), chapter.href)
+  assert.deepEqual(chapters.map(chapter => chapter.href), ['/sign-in?mode=create', '/store', '/store', '/store/cart'])
+  assert.deepEqual(chapters.map(chapter => chapter.slug), ['', 'stock-and-orders', 'shopping', 'checkout'])
+  assert.ok(chapters.find(chapter => chapter.slug === 'checkout').answers.some(([q]) => /Will I be charged or receive a delivery/.test(q)))
+  assert.equal(chapters.find(chapter => chapter.slug === 'checkout').title, 'Checkout and carts')
+})
+
+// ---- The claims register: every visible sentence on `/` and `/onboarding/quote` has a C3 entry, and every entry is on a page. ----
+const leaf = /<(h1|h2|h3|p|li|dt|summary|figcaption|a|label|small|option|button)\b[^>]*>((?:(?!<(?:h1|h2|h3|p|li|dt|dd|summary|figcaption|a|label|small|option|button)\b)[\s\S])*?)<\/\1>/g
+// Typed or account data (the email address, the summary values) is not copy; the sentences around it are.
+const units = markup => [...markup.replace(/<span [^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/span>/g, '').replace(/<strong class="email">[^<]*<\/strong>/g, '').replace(/<dd\b[\s\S]*?<\/dd>/g, '').matchAll(leaf)]
+  .map(match => text(match[2])).filter(Boolean).map(unit => unit
+    .replace(/\d{1,2} [A-Z][a-z]+ \d{4}, \d{1,2}:\d{2} [ap]m/g, '<date and time>').replace(/\d{1,2} [A-Z][a-z]+ \d{4}/g, '<date>').replace(/Currently \d+/g, 'Currently <count>'))
+// Pending labels are hidden while idle, so the unit scan skips them; they are visible copy and are added by hand below.
+async function claimUnits(part) {
+  const found = new Set()
+  const add = markup => units(markup).forEach(unit => found.add(unit))
+  if (part !== 'quote') {
+    for (const options of [{}, { signedIn: true }, { offer: syntheticOffer }, { offer: syntheticOffer, signedIn: true }]) add(await home(options))
+    found.add('Loading the store…')
+  }
+  if (part === 'platform') return [...found].sort()
+  found.add('Sending…'); found.add('Withdrawing…')
+  const input = { requestKey: get('none').requestKey, businessName: 'H', productSummary: 'short', catalogSize: '', stockSource: '', launchWindow: '', note: '', consent: false }
+  const closed = reason => ({ ...get('closed'), request: { ...get('closed').request, closeReason: reason } })
+  const views = [['none'], ['none-rate-limited'], ['open'], ['contacted'], ['open', { notice: 'conflict' }], ['contacted', { notice: 'withdraw-conflict' }],
+    ['none', { initialFeedback: { error: 'invalid', fields: ['businessName', 'productSummary', 'catalogSize', 'stockSource', 'launchWindow', 'note', 'consent', 'bogus'], input } }],
+    ['none', { initialFeedback: { error: 'limit', nextAt: '2026-12-25T02:15:00.000Z', input } }], ['none', { initialFeedback: { error: 'large', input } }], ['none', { initialFeedback: { error: 'service', input } }],
+    ['none', { notice: 'uncertain', retry: { ...input, businessName: 'Halo Desk Goods', productSummary: 'Small-batch timber desk accessories.', catalogSize: '1-10', stockSource: 'held', launchWindow: 'later', consent: true } }]]
+  for (const [name, props] of views) add(render(name, props))
+  for (const reason of ['quoted', 'declined', 'withdrawn', 'no-response', 'something-new']) add(renderToStaticMarkup(h(status().default, { view: closed(reason), submit, withdraw })))
+  add(renderToStaticMarkup(h(status().default, { view: { ...get('closed'), canRequest: false, nextAt: '2026-12-27T01:00:00.000Z' }, submit, withdraw })))
+  for (const kind of ['expired', 'unavailable', 'service']) add(renderToStaticMarkup(h(status().QuoteProblem, { kind })))
+  for (const name of ['none', 'none-rate-limited', 'open', 'contacted', 'closed']) add(renderToStaticMarkup(h(status().QuoteCard, { view: get(name) })))
+  return [...found].sort()
+}
+const register = () => {
+  const doc = readFileSync(new URL('../docs/conversion/CLAIMS_REGISTER.md', import.meta.url), 'utf8')
+  const section = doc.split(/^## /m).find(part => part.startsWith('C3 Platform and quote request')) ?? ''
+  return section.split('\n').filter(line => /^\| C3-\d{3} \|/.test(line)).map(line => line.split('|').slice(1, -1).map(cell => cell.trim()))
+}
+
+test('claims: the C3 section has an entry for every visible sentence, and no entry that is not on a page', async () => {
+  const rows = register()
+  assert.ok(rows.length > 40, 'the C3 section lists the claims')
+  const ids = rows.map(row => row[0])
+  assert.equal(new Set(ids).size, ids.length, 'ids are unique')
+  const registered = rows.map(row => row[1].replace(/’/g, "'"))
+  const shown = await claimUnits()
+  assert.deepEqual(shown.filter(unit => !registered.includes(unit)), [], 'rendered but not registered')
+  assert.deepEqual(registered.filter(entry => !shown.includes(entry)), [], 'registered but never rendered')
+  for (const row of rows) assert.ok(row[2] && row[3] && row[3].length > 12, row[0] + ' names its surface and evidence')
+})
+
+test('claims: no testimonial, count, rating, urgency, instant provisioning or price anywhere in the registered text', async () => {
+  for (const unit of await claimUnits()) {
+    assert.doesNotMatch(unit, /\binstant|\bimmediately|\bhurry|\blimited time|\bonly \d+ left|\d+\+? (?:merchants|shops|customers|stores)|\bstars?\b|\bPHP\b|[$₱]/i, unit)
+  }
+})
