@@ -61,9 +61,11 @@ function stream(args, { timeout = 1_800_000 } = {}) {
 function uiCandidate(sha) {
   if (!/^[0-9a-f]{40}$/.test(sha ?? '')) throw new Error('--ui needs a full 40-character commit SHA')
   git('cat-file', '-e', sha + '^{commit}')
-  // The UI candidate is stacked on this branch: compare it with HEAD, so only its own reserved paths count.
-  git('merge-base', '--is-ancestor', 'HEAD', sha)
-  const changes = git('diff', '--name-status', '--no-renames', 'HEAD', sha).split('\n').filter(Boolean).map(line => line.split('\t'))
+  // The UI candidate is stacked on this branch (possibly on an earlier commit of it): compare it with the shared
+  // commit, so only its own reserved paths count. The tested tree is HEAD plus exactly those changes.
+  const fork = git('merge-base', 'HEAD', sha)
+  git('merge-base', '--is-ancestor', base, fork)
+  const changes = git('diff', '--name-status', '--no-renames', fork, sha).split('\n').filter(Boolean).map(line => line.split('\t'))
   for (const [status, path] of changes) {
     if (!uiPaths.includes(path)) throw new Error(`UI candidate ${sha.slice(0, 7)} changes ${path}, outside its reservation`)
     // Amendment 2 retires /start: only its page may be deleted.
