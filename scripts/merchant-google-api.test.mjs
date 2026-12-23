@@ -288,12 +288,19 @@ if (stage === 'pure') {
         const viaGoogle = await applicantFrom(await token(await exchange(register, google)))
         assert.notEqual(viaGoogle.id, viaPassword.id)
         assert.equal(actor(await token(await call(password, { body:credentials }))), viaPassword.id)
-        // A Google merchant token is never a customer or Admin credential.
-        for (const path of ['/admin/users/me', '/admin/products', '/store/customers/me']) {
+        // A Google merchant token is never a customer or Admin credential. Store routes get a valid disposable
+        // publishable key so the refusal comes from authentication, not from the missing key.
+        const admin = await createOperator(db, origin, `mg-admin-${hex(6)}@example.test`, hex(16))
+        const key = await call('/admin/api-keys', { token:admin, body:{ title:'MG API disposable', type:'publishable' } })
+        assert.equal(key.status, 200)
+        const publishable = (await key.json()).api_key.token
+        for (const path of ['/admin/users/me', '/admin/products']) {
           assert.equal((await call(path, { method:'GET', token:viaGoogle.token })).status, 401, path)
         }
+        const store = await fetch(origin + '/store/customers/me', { redirect:'error',
+          headers:{ authorization:'Bearer ' + viaGoogle.token, 'x-publishable-api-key':publishable } })
+        assert.equal(store.status, 401, '/store/customers/me')
         // A customer or Admin credential never reads the merchant applicant.
-        const admin = await createOperator(db, origin, `mg-admin-${hex(6)}@example.test`, hex(16))
         assert.equal((await call('/merchant/applicant', { method:'GET', token:admin })).status, 401)
         remember(shared, google.sub)
       } finally { await db.end() }
