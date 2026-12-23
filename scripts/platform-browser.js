@@ -76,6 +76,11 @@ async page => {
   const luminance = rgb => { const [r, g, b] = rgb.map(value => { const s = value / 255; return s <= .03928 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4 }); return .2126 * r + .7152 * g + .0722 * b }
   const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m); return (x + .05) / (y + .05) }
   const widths = [320, 390, 768, 1280, 1440]
+  // Colour transitions run after a theme or width change; measuring mid-fade reads a blend. Wait for every running animation and transition.
+  const settle = async () => {
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))))
+  }
   // Every width, light, dark and system: no horizontal overflow, text contrast, 44px targets. Reduced motion and 200% text follow.
   const matrix = async label => {
     const start = page.viewportSize()
@@ -83,11 +88,13 @@ async page => {
       await page.emulateMedia({ colorScheme: scheme })
       for (const mode of ['system', 'light', 'dark']) {
         await page.evaluate(value => { document.documentElement.dataset.appearance = value }, mode)
+        await settle()
         const effective = mode === 'system' ? scheme : mode
         // The explicit modes ignore the system scheme, so test each once.
         if (mode !== 'system' && scheme !== (mode === 'light' ? 'light' : 'dark')) continue
         for (const width of widths) {
           await page.setViewportSize({ width, height: 900 })
+          await settle()
           const result = await page.evaluate(() => {
             const parse = value => (value.match(/[\d.]+/g) ?? []).slice(0, 4).map(Number)
             const backdrop = element => { for (let node = element; node; node = node.parentElement) { const bg = parse(getComputedStyle(node).backgroundColor); if (bg.length === 3 || bg[3] > 0.99) return bg.slice(0, 3) } return [255, 255, 255] }
@@ -118,12 +125,15 @@ async page => {
     await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.reload()
+    // Not settled on purpose: under reduced motion nothing may be running even right after the load.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     const running = await page.evaluate(() => document.getAnimations().filter(animation => animation.playState !== 'finished').length)
     expect(running === 0, `${label}: ${running} animations run under reduced motion`)
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 900 })
       await page.addStyleTag({ content: 'html{font-size:200% !important}' })
+      await settle()
       const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
       expect(over <= 0, `${label} ${width}px at 200% text: horizontal overflow of ${over}px`)
       await page.reload()
