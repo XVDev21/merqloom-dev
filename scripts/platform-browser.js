@@ -83,16 +83,20 @@ async page => {
     // Only finite, running animations can settle; an infinite or paused one never would. The wait is capped, and the cap is a finding.
     const capped = await page.evaluate(() => {
       const finite = document.getAnimations().filter(animation => animation.playState === 'running' && Number.isFinite(animation.effect?.getComputedTiming().endTime))
+      const name = animation => (animation.animationName ?? animation.transitionProperty ?? 'animation') + ' on ' + (animation.effect?.target?.tagName ?? '?').toLowerCase() + ' "' + (animation.effect?.target?.textContent ?? '').trim().slice(0, 30) + '"'
       return Promise.race([
-        Promise.all(finite.map(animation => animation.finished.catch(() => {}))).then(() => false),
-        new Promise(resolve => setTimeout(() => resolve(true), 2000)),
+        Promise.all(finite.map(animation => animation.finished.catch(() => {}))).then(() => []),
+        new Promise(resolve => setTimeout(() => resolve(finite.filter(animation => animation.playState === 'running').map(name)), 2000)),
       ])
     })
-    expect(!capped, `${phase}: an animation was still running after 2 s of waiting`)
+    expect(capped.length === 0, `${phase}: still running after 2 s: ${capped.slice(0, 5).join('; ')}`)
   }
   // Every width, light, dark and system: no horizontal overflow, text contrast, 44px targets. Reduced motion and 200% text follow.
   const matrix = async label => {
     const start = page.viewportSize()
+    // Content inside a closed <details> is not rendered, so its colour transitions never advance and read as a frozen blend.
+    // Open the page's own disclosures so what a reader can open is measured as rendered.
+    await page.evaluate(() => document.querySelectorAll('main details').forEach(details => { details.open = true }))
     for (const scheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme: scheme })
       for (const mode of ['system', 'light', 'dark']) {
@@ -112,6 +116,8 @@ async page => {
               const box = element.getBoundingClientRect()
               const style = getComputedStyle(element)
               if (!box.width || !box.height || style.visibility === 'hidden' || style.display === 'none' || element.closest('[aria-hidden="true"]') || parseFloat(style.opacity) === 0) continue
+              const closed = element.closest('details:not([open])')
+              if (closed && !(element.tagName === 'SUMMARY' && element.parentElement === closed)) continue
               if (!element.textContent.trim() || element.matches('button:disabled')) continue
               rows.push({ tag: element.tagName.toLowerCase(), text: element.textContent.trim().slice(0, 40), color: parse(style.color).slice(0, 3), bg: backdrop(element), size: parseFloat(style.fontSize), weight: parseInt(style.fontWeight, 10) })
             }
