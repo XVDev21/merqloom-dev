@@ -279,12 +279,14 @@ async function renderUi(ui, results, scratch) {
       if (!output.includes('### Result') || output.includes('### Error')) throw new Error(`Screenshot set ${set} failed`)
       results.push(`screenshots: ${set}`)
     }
-    await phase('mg-on')
-    await phase('mg-start')
+    // Screenshots first, so a failing phase still leaves the renders for review.
     await screenshots('on')
-    await phase('mg-off', 'mg-off')
+    await step('start-storefront', 'mg-off')
     await screenshots('off')
+    await phase('mg-off')
     await phase('mg-partial', 'mg-partial')
+    await phase('mg-on', 'mg-on')
+    await phase('mg-start')
   } finally {
     await cli('close').catch(() => {})
     mkdirSync(shots)
