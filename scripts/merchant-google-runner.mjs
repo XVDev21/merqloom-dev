@@ -253,7 +253,7 @@ async function renderUi(ui, results, scratch) {
   await step('seed-ui')
   await step('start-storefront', 'mg-on')
   await step('public-copy')
-  results.push('public copy test against the built storefront (merchant Google on)')
+  results.push('public copy entry-link cases against the built storefront (merchant Google on)')
   docker(['run', '--detach', '--label', label, '--name', browser, '--network', 'container:' + worker, '--memory', '2g',
     '--entrypoint', 'sleep', namespace + ':browser', 'infinity'])
   docker(['cp', '-', browser + ':/work'], { input:run('git', ['archive', ui.sha, '--', 'scripts/merchant-google-browser.js'], { encoding:'buffer' }) })
@@ -422,7 +422,10 @@ case "$1" in
       console.log("seeded the synthetic password applicant")'
     ;;
   public-copy)
-    MERQLOOM_TEST_ORIGIN=http://127.0.0.1:8000 node --test --test-reporter=spec scripts/public-copy.test.mjs
+    # Only the cases that cover the entry links; the catalog cases need a seeded retail catalog this database lacks.
+    MERQLOOM_TEST_ORIGIN=http://127.0.0.1:8000 node --test --test-reporter=spec \
+      --test-name-pattern='^(Studio links to the store and the paired order record|Public help entry links to the merchant and buyer guide)$' \
+      scripts/public-copy.test.mjs
     ;;
   api) # stage
     MG_API_STAGE=$2 node --test --test-reporter=spec scripts/merchant-google-api.test.mjs
