@@ -111,7 +111,7 @@ Not covered by this record: the hosted CI checks (Foundation and Compose) at the
 - **`platform-browser.js` and `public-copy.test.mjs` by me.** Opus ran them in the combined run above. I never ran them directly.
 - **The real React submit outside the runner.** The panel tests render static markup. The `useActionState` round trip, the pending state and focus on the error summary are proven by the `quote-journey` phase of the combined run.
 - **The integration pages.** `quote/page.tsx`, `onboarding/page.tsx`, `actions.ts` and `offer.ts` belong to the integration lane. The panel tests stub them.
-- **No JavaScript.** The `quote-journey` phase opens a second context with scripting off. If the runner could not expose the browser it logs a skip and the panel tests are the only evidence. I was not told which happened; check the phase log in the captures.
+- **No JavaScript.** The `quote-journey` phase opens a second context with scripting off. If the runner cannot expose the browser, the phase records a finding and fails, so a pass proves the no-JavaScript submit and withdraw ran. (Runs up to `f8708b2` only logged a skip, which run-code output does not show; the rerun on the head after this change is the evidence.)
 - **A real Auth0 or Google tenant, email, and any real offer.** None is used or needed.
 - **Contrast of states I could not render statically.** The pending and disabled states are covered by the matrix in the browser phases.
 

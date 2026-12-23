@@ -360,7 +360,7 @@ async page => {
         const stayed = await bare.getByLabel('Business name').inputValue().catch(() => '')
         expect(stayed === 'H' || /Request received/.test(await bodyText(bare)), `${phase} no-JS: the form lost its input (${JSON.stringify(stayed)})`)
         await plain.close()
-      } else console.log(`${phase}: no-JavaScript context unavailable from this runner; covered by the panel tests only`)
+      } else find(`${phase}: no-JavaScript context unavailable from this runner, so the no-JS submit and withdraw did not run`)
     },
     'quote-outcomes': async () => {
       const words = { quoted: /We replied with a quote\./, declined: /We couldn’t take this request on\./, 'no-response': /We closed this request because we didn’t hear back from you\./ }
