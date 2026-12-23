@@ -1,5 +1,5 @@
-import { AccessForm } from '../access-form'
-export const metadata = { title:'Start your shop | Merqloom' }
-export default async function Start({searchParams}:{searchParams:Promise<{error?:string}>}) {
-  return <AccessForm register error={(await searchParams).error} />
+import { permanentRedirect } from 'next/navigation'
+// /start is retired: the single entry page is /sign-in. Nothing from the request is forwarded.
+export default function Start():never {
+  permanentRedirect('/sign-in?mode=create')
 }

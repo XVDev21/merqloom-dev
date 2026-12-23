@@ -101,7 +101,7 @@ async page => {
 
   const phases = {
     async register() {
-      await open(page, '/start')
+      await open(page, '/sign-in?mode=create')
       await page.getByLabel('Email address').fill(applicant.email)
       await page.getByLabel('Password').fill(applicant.password)
       await page.getByRole('button', { name: 'Create merchant account' }).click()

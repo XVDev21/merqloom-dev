@@ -97,7 +97,7 @@ test('Public help entry links to the merchant and buyer guide', async () => {
   assert.match(questions, /No charge or delivery occurs/)
   const footer = html.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/)?.[1] ?? ''
   for (const group of ['Merchants','Shoppers','Help']) assert.ok(footer.includes(`<h3>${group}</h3>`))
-  for (const link of ['/start','/sign-in','#merchant-setup','/store','/store/cart','/help/checkout','#studio-top']) {
+  for (const link of ['/sign-in?mode=create','/sign-in','#merchant-setup','/store','/store/cart','/help/checkout','#studio-top']) {
     assert.ok(footer.includes(`href="${link}"`),`footer links to ${link}`)
   }
   const buyer = await page('/help/checkout')

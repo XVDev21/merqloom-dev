@@ -7,7 +7,7 @@ export const chapters = [
       ["What happens after registration?", "Your account takes you to setup. An operator assigns your store before you can manage products and orders."],
       ["How do I return to setup?", "Use Merchant sign-in on the Platform. Once signed in, choose Resume shop setup. The Store link takes you to the shopping experience."],
     ],
-    action: "Go to merchant setup", href: "/start",
+    action: "Go to merchant setup", href: "/sign-in?mode=create",
   },
   {
     slug: "stock-and-orders", audience: "Merchants", title: "Stock and orders",
