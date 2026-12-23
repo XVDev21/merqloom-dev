@@ -4,9 +4,10 @@
 //   playwright-cli goto 'http://127.0.0.1:8000/sign-in?phase=<phase>'
 //   playwright-cli run-code --filename=scripts/merchant-google-browser.js
 // Phases and storefront profiles: mg-on (all merchant Google settings present), mg-off (switch unset), mg-partial (switch on,
-// client secret missing). These are entry-page phases only. The callback landings, the 127.0.0.1 start redirect and Back after
-// sign-out need Astra's MG-I routes and Opus's synthetic issuer and are written once those exist (see
-// docs/verification/MERCHANT-GOOGLE-BROWSER.md). No real Google or Auth0 account, no tenant call, no click on the Google control.
+// client secret missing). Callback phases (need Astra's MG-I routes and Opus's synthetic issuer https://merchant-issuer.test, profile
+// mg-on, applicant fixture-returning seeded for mg-returning, mg-back and mg-switch-a): mg-returning, mg-new-register, mg-new-signin,
+// mg-refused, mg-cancel, mg-back, mg-host (start the page on http://127.0.0.1:<port>), mg-switch-a then, after the runner turns the
+// switch off, mg-switch-b. Only the synthetic issuer is ever driven; no real Google or Auth0 account and no tenant call.
 async page => {
   const start = new URL(page.url())
   const base = start.origin
@@ -116,6 +117,80 @@ async page => {
     async 'mg-on'() { await common() ; await texts() },
     async 'mg-off'() { await common(); await texts(); await signIn() },
     async 'mg-partial'() { await common(); await texts(); await signIn() },
+    async 'mg-returning'() { await via('/sign-in', 'Continue as returning merchant'); await landed('/onboarding'); await quiet() },
+    async 'mg-new-register'() { await via('/start', 'Continue as new merchant'); await landed('/onboarding'); await quiet() },
+    async 'mg-new-signin'() {
+      await via('/sign-in', 'Continue as new merchant')
+      await landed('/sign-in'); await alerted(messages['start-required'])
+      expect(await page.locator('main a[href="/start"]').count() === 1, 'start-required: the creation link is missing')
+      await page.goto(base + '/onboarding'); await page.waitForURL(/\/sign-in/).catch(() => find('no session expected: /onboarding did not return to sign-in'))
+      await quiet()
+    },
+    async 'mg-refused'() {
+      for (const text of ['Stale sign-in', 'Use another provider', 'Unverified email']) {
+        await via('/sign-in', text); await landed('/sign-in'); await alerted(messages.google, text)
+        await page.goto(base + '/onboarding'); await page.waitForURL(/\/sign-in/).catch(() => find(text + ': a session exists'))
+      }
+      await quiet()
+    },
+    async 'mg-cancel'() {
+      for (const path of ['/sign-in', '/start']) { await via(path, 'Cancel'); await landed(path); await alerted(messages.cancelled, path) }
+      await quiet()
+    },
+    // Sign out, then Back, must not show onboarding; a new Google start must show the provider's login again (prompt=login).
+    async 'mg-back'() {
+      await via('/sign-in', 'Continue as returning merchant'); await landed('/onboarding')
+      await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+      await page.waitForURL(/\/sign-in/)
+      await page.goBack().catch(() => {})
+      await page.waitForTimeout(500)
+      const shown = await page.locator('main').innerText().catch(() => '')
+      expect(!/Sign out/.test(shown) && !/\/onboarding/.test(new URL(page.url()).pathname), 'Back after sign-out shows the signed-in console at ' + page.url())
+      await page.goto(base + '/sign-in')
+      await page.locator('main a[href="/merchant-auth/login"]').click()
+      await page.waitForURL(/merchant-issuer\.test\/authorize/).catch(() => find('a second Google start did not reach the provider login: silent reuse'))
+      await quiet()
+    },
+    // Started from the 127.0.0.1 alias: the browser must end at the configured localhost origin before the provider, with no
+    // merchant transaction cookie left on the alias.
+    async 'mg-host'() {
+      expect(start.hostname === '127.0.0.1', 'mg-host must start on the 127.0.0.1 alias, got ' + start.hostname)
+      await page.goto(start.origin + '/sign-in')
+      await page.locator('main a[href="/merchant-auth/login"]').click()
+      await page.waitForURL(/merchant-issuer\.test\/authorize/)
+      const cookies = await page.context().cookies(start.origin)
+      expect(!cookies.some(c => /merchant/i.test(c.name)), 'a merchant cookie was set on the alias: ' + cookies.map(c => c.name).join(','))
+      await quiet()
+    },
+    async 'mg-switch-a'() { await via('/sign-in', 'Continue as returning merchant'); await landed('/onboarding') },
+    // After the runner turned the switch off: the Google session is refused and the user lands on sign-in with the fixed message.
+    async 'mg-switch-b'() {
+      await page.goto(base + '/onboarding')
+      await page.waitForURL(/\/sign-in\?error=unavailable/).catch(() => find('refused Google session landed at ' + page.url()))
+      await alerted(messages.unavailable)
+      await quiet()
+    },
+  }
+  // From an entry page, press the Google anchor, wait for the synthetic provider, choose one of its exact links.
+  const via = async (path, link) => {
+    await open(path)
+    await page.locator('main a[href^="/merchant-auth/"]').click()
+    await page.waitForURL(/merchant-issuer\.test\/authorize/)
+    await page.getByRole('link', { name: link, exact: true }).click()
+  }
+  const landed = async path => {
+    try { await page.waitForURL(url => url.pathname === path, { timeout: 15000 }) } catch { find(`expected ${path}, at ${page.url()}`) }
+  }
+  const alerted = async (message, label = '') => {
+    const alerts = await page.locator('main [role=alert]').allInnerTexts().catch(() => [])
+    expect(alerts.length === 1 && alerts[0].replaceAll('\u00a0', ' ').trim() === message, `${label} alert ${JSON.stringify(alerts)}`)
+  }
+  // The provider must never have been asked to log out; the buyer account cookie must be untouched.
+  const quiet = async () => {
+    const stats = await page.context().request.get('https://merchant-issuer.test/fixture/stats', { ignoreHTTPSErrors: true }).then(r => r.json()).catch(() => null)
+    expect(stats && stats.logout === 0, 'provider stats: ' + JSON.stringify(stats))
+    const names = (await page.context().cookies()).map(c => c.name)
+    expect(!names.includes('merqloom_store_account'), 'the buyer account cookie exists')
   }
   const common = async () => {
     for (const [path, link] of paths) {

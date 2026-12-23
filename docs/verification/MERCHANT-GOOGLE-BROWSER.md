@@ -2,7 +2,7 @@
 
 Sonnet, 23 December 2026. Contract [MERCHANT-GOOGLE.md](../handoffs/MERCHANT-GOOGLE.md) (merged in #105 at `5098131`). Scope: the Google control, the divider, the fixed messages and the disabled Apple control on `/sign-in` and `/start`. The provider, the SDK routes and the callback are other lanes.
 
-Status: **component test passes; browser phases written, not run.** No browser, build or runner step has executed this lane. Do not read this record as acceptance.
+Status: **component test passes; all browser phases written, none run.** No browser, build or runner step has executed this lane. Do not read this record as acceptance.
 
 ## What changed
 - `apps/storefront/src/app/(merchant)/access-form.tsx`: a plain `<a>` (never `next/link`, which would prefetch the cookie-setting start routes) to `/merchant-auth/login` on `/sign-in` and `/merchant-auth/register` on `/start`, above the label "Or use your email" and the unchanged password form. When `merchantGoogleEnabled()` is false the control is a disabled button marked "Unavailable". Apple is always a disabled "Unavailable" button with no destination. Messages `google`, `cancelled`, `unavailable` and, on `/sign-in` only, `start-required` are fixed sentences in one alert; existing codes are unchanged; unknown codes fall to the existing default. `/sign-in` also says "Registered with a password? Keep signing in with your email and password."
@@ -33,9 +33,22 @@ Runner prep: storefront profile per phase (`mg-on` all settings present, `mg-off
 - The four fixed messages, one alert each; `start-required` only on `/sign-in` with the creation link; no provider text; no request leaves the storefront origin.
 - `mg-off` and `mg-partial` also sign in with email and password and reach `/onboarding`.
 
+## Callback phases (written against Opus's synthetic issuer; need Astra's MG-I routes, never run)
+The provider is only `https://merchant-issuer.test` (Opus's `scripts/test-fixtures/merchant-oidc.mjs`: client `merqloom-merchant-disposable`, `/authorize` requires prompt=login, max_age=0, PKCE S256, nonce, state and connection google-oauth2). The spec presses the Google anchor, then the provider link by exact text, and checks the landing:
+| Phase | Entry and provider link | Expected landing |
+| --- | --- | --- |
+| `mg-returning` | /sign-in, "Continue as returning merchant" (seeded `fixture-returning`) | /onboarding |
+| `mg-new-register` | /start, "Continue as new merchant" | /onboarding (waiting) |
+| `mg-new-signin` | /sign-in, "Continue as new merchant" | /sign-in, alert `start-required`, creation link, no session |
+| `mg-refused` | /sign-in, "Stale sign-in", "Use another provider", "Unverified email" | /sign-in, alert `google`, no session each time |
+| `mg-cancel` | /sign-in and /start, "Cancel" | same page, alert `cancelled` |
+| `mg-back` | returning merchant, Sign out, then Back; then Google again | Back never shows the console; the second start reaches the provider login (no silent reuse) |
+| `mg-host` | started on `http://127.0.0.1:<port>/sign-in`, press Google | reaches the provider with no merchant cookie on the alias |
+| `mg-switch-a` then `mg-switch-b` | sign in with the returning merchant; the runner turns the switch off; open /onboarding | `/sign-in?error=unavailable` with the fixed message |
+After each landing phase the spec reads `/fixture/stats`: `logout` must stay 0 (no global provider logout), and the buyer cookie `merqloom_store_account` must not exist. Runner needs: `merchant-issuer.test` resolvable from the browser, `/work/out/<phase>/` present, and the fixtures reset per phase.
+
 ## Not covered yet
-- Callback landings (`google`, `cancelled`, `unavailable`, `start-required` reached through a real flow), sign-out then Back, a stale `auth_time`, session rotation and the refused-after-switch-off landing `/sign-in?error=unavailable`: need Astra's MG-I routes and Opus's synthetic issuer (planned paths Continue, Cancel, Stale sign-in, Use another provider; identities fixture-returning and a fresh unknown subject).
-- The `127.0.0.1` to `localhost` start redirect and its cookie rule: same dependency.
+- Concurrent registration, repeat after interruption, replay and tampering are backend and SDK vectors (Opus, Astra), not browser phases.
 - The Google control is never clicked here against any provider; a real Google or Auth0 tenant is never driven.
 - Reduced motion has no motion to test (no transitions added); no-JS submission of the password form is covered by the existing P1 specs.
 
