@@ -353,14 +353,14 @@ export async function quotePage(handle?:string) {
   if (session.status !== 'active') return session
   const result = await readQuote(session.token)
   if (result.status !== 'ready') return result
-  if (!valid(handle)) return result
+  if (!valid(handle)) return {...result,retry:undefined}
   const {readStoredInput} = await import('./onboarding/quote/read')
   const slot = quoteSlot(session.id,handle)
   const retry = readStoredInput(await sessionRedis().get(slot))
   // The request landed: the status is the answer and the retry record has no further use.
   if (result.view.state === 'open' || result.view.state === 'contacted') {
     await sessionRedis().del(slot)
-    return result
+    return {...result,retry:undefined}
   }
   return {...result,retry}
 }

@@ -18,7 +18,7 @@ export default async function Quote({searchParams}:{searchParams:Promise<{attemp
   if (page.status === 'signed-out') redirect('/sign-in')
   const banner = notice === 'conflict' || notice === 'withdraw-conflict' ? notice : undefined
   const ready = page.status === 'ready' ? page : null
-  const retry = ready && 'retry' in ready ? ready.retry : undefined
+  const retry = ready?.retry
   return <div className={styles.activation}>
     <aside className={styles.rail} aria-label="Merchant workspace">
       <a href="/onboarding" className={styles.railItem}>{copy.back}</a>
