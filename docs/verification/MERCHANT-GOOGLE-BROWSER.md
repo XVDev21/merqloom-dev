@@ -49,7 +49,7 @@ After each landing phase the spec reads `/fixture/stats`: `logout` must stay 0 (
 
 ## Not covered yet
 - Concurrent registration, repeat after interruption, replay and tampering are backend and SDK vectors (Opus, Astra), not browser phases.
-- The Google control is never clicked here against any provider; a real Google or Auth0 tenant is never driven.
+- The entry-page phases never click the Google control; the callback phases click it only against the synthetic issuer. A real Google or Auth0 tenant is never driven.
 - Reduced motion has no motion to test (no transitions added); no-JS submission of the password form is covered by the existing P1 specs.
 
 ## Limits and rollback
