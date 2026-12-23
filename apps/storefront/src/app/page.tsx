@@ -3,149 +3,118 @@ import Image from "next/image"
 import Link from "next/link"
 import { readApplicant } from "./(merchant)/session"
 import { Appearance } from "./components/appearance"
-import ShopPerspectives from "./components/shop-perspectives"
 import Brand from "./components/brand"
+import PlatformMenu from "./components/platform-menu"
+import { platformOffer, quoteActionEnabled } from "./offer"
 import NavigationPending from "./store/navigation-pending"
-import StudioMenu from "./components/studio-menu"
-import styles from "./studio.module.css"
+import styles from "./platform.module.css"
 
 export const metadata: Metadata = {
-  title: "Merqloom | Commerce operations for independent shops",
-  description: "Connect your catalog, stock and fulfillment. Follow a recorded order through a working storefront.",
+  title: "Merqloom | Assisted setup for independent shops",
+  description: "Create a merchant account and an operator connects you to your own store. Explore the demo store, which uses fictional products.",
 }
 
-const scenarios = [
-  { title:"Pack from your shelves.", type:"Direct stock", image:"monitor-riser", alt:"Timber monitor riser", copy:"Show the stock available to shoppers. When an order comes in, review the item and record its fulfillment.", link:"/store", action:"Browse the catalog" },
-  { title:"Price each finish.", type:"Variants", image:"tray-walnut", alt:"Walnut desk tray", copy:"Natural and Walnut share a product page. Each finish keeps its own price and stock count, and the selection follows the shopper into the cart.", link:"/store/desk-tray", action:"Compare tray finishes" },
-  { title:"Separate sourced stock.", type:"Supplier catalog", image:"pouch-natural", alt:"Natural canvas organizer pouch", copy:"Keep supplier availability separate from stock you hold. The organizer pouch shows how shoppers can inspect a sourced item even when ordering is unavailable.", link:"/store/organizer-pouch", action:"Inspect the organizer pouch" },
+const capabilities = [
+  "An operator connects your account to a store.",
+  "You save the shop name you want to see in your workspace.",
+  "You open Products in Admin to manage your catalog and stock.",
+  "You preview your shop privately.",
 ]
 
-const setupSteps = [
-  { title:"Create your merchant account", copy:"Register with an email you can return to. Sign in later to check the same application." },
-  { title:"Wait for your store assignment", copy:"An operator connects your account to a store. When the assignment is ready, save the shop name you want to see in your workspace." },
-  { title:"Open Products in Admin", copy:"Use your workspace to open Products. Your separately authorized Admin account gives you access to the catalog and stock tools." },
-]
-
-const questions = [
+type Question = { question:string; answer:string; href?:string; label?:string }
+const questions: Question[] = [
   { question:"What happens after I create an account?", answer:"You can return to setup with the same merchant sign-in. An operator assigns your store before you can name your shop and open your workspace.", href:"/help", label:"Read the setup guide" },
   { question:"Does saving a shop name publish my store?", answer:"Saving updates only the name in your private workspace. To view and manage the catalog, open Products and sign in with your authorized Admin account." },
   { question:"How does sourced stock differ from stock I hold?", answer:"Direct stock is inventory you hold and fulfill. Sourced items use a separate supplier stock record. Check availability on the product page before adding an item to the cart.", href:"/help/stock-and-orders", label:"Read about stock and orders" },
-  { question:"Can a shopper share a particular finish?", answer:"Yes. Choose a finish on the product page and copy the address. The recipient opens the same finish and sees its current price and availability.", href:"/help/shopping", label:"Read about products and finishes" },
-  { question:"Will trying the public Store charge me or send a parcel?", answer:"No. The public Store lets you browse products and review a cart. The recorded receipt and shipment come from a separate simulated order. No charge or delivery occurs.", href:"/help/checkout", label:"Read about checkout and receipts" },
+  { question:"Will trying the public Store charge me or send a parcel?", answer:"No. The public Store lets you browse products and review a cart. No charge or delivery occurs.", href:"/help/checkout", label:"Read about checkout" },
 ]
+const commitment: Question = { question:"Is a quote request a commitment?", answer:"A quote request doesn’t assign a store, publish anything, take payment or create a commitment." }
 
-function OrderSheet() {
-  return <figure className={styles.board} aria-label="Illustrated fulfillment sheet based on a recorded order">
-    <div className={styles.sheet}>
-      <div className={styles.sheetTop}><span>Fulfillment sheet</span><span>Direct stock</span></div>
-      <div className={styles.sheetItem}>
-        <Image src="/catalog/tray-natural.webp" alt="Natural timber desk tray" width={240} height={180} priority />
-        <div><strong>Desk tray</strong><span>Natural finish · 1 unit</span></div>
-      </div>
-      <dl className={styles.sheetRows}><div><dt>Order received</dt><dd>Natural × 1</dd></div><div><dt>Fulfillment</dt><dd>Manual</dd></div><div><dt>Shipment record</dt><dd>Marked shipped</dd></div></dl>
-      <div className={styles.sheetFoot}><span aria-hidden="true" className={styles.barcode}/><span>Merqloom / Order record</span></div>
-    </div>
-    <figcaption>Recorded fulfillment · simulated shipment</figcaption>
-  </figure>
-}
-
-export default async function Studio() {
+export default async function Platform() {
   const signedIn = !!await readApplicant().catch(()=>null)
-  const destination = signedIn ? "/onboarding" : "/sign-in?mode=create"
-  const action = signedIn ? "Resume shop setup" : "Start your shop"
-  return <div id="studio-top" className={styles.studio}>
-    <a className={styles.skip} href="#studio-content">Skip to content</a>
+  const quote = quoteActionEnabled()
+  const offer = platformOffer()
+  // One label and one destination for the primary action, repeated in the hero and the closing section.
+  const destination = quote ? (signedIn ? "/onboarding/quote" : "/sign-in?mode=create") : (signedIn ? "/onboarding" : "/sign-in?mode=create")
+  const action = quote ? "Request a quote" : signedIn ? "Resume shop setup" : "Start your shop"
+  const faq = quote ? [...questions, commitment] : questions
+  const closing = signedIn
+    ? (quote ? "Ask for a quote to start assisted setup, or check where you are in setup." : "Return to your merchant workspace or check where you are in setup.")
+    : (quote ? "Create a merchant account, then ask for a quote to start assisted setup." : "Create a merchant account to start assisted setup. Come back with the same sign-in to check your assignment.")
+  const steps = [
+    { title: quote ? "Request a quote" : "Create your account", copy: quote ? "Sign in, then tell us about your shop. An operator reviews your request." : "Register with an email you can return to. Sign in later to check the same application." },
+    { title: "We review your shop with you", copy: "Before setup begins, an operator talks through your shop and what you want to sell." },
+    { title: "An operator assigns your store and you finish setup", copy: "When your store is ready, you name your shop and open Products in Admin with your separately authorized Admin account." },
+  ]
+  return <div id="platform-top" className={styles.platform}>
+    <a className={styles.skip} href="#platform-content">Skip to content</a>
     <header className={styles.header}><div className={styles.wrap}>
       <Link href="/" className={styles.brand}><Brand /></Link>
-      <nav className={styles.desktopNav} aria-label="Platform"><a href="#showcase">How it works</a><a href="#example-order">Order study</a><Link href="/store">Storefront ↗</Link></nav>
-      <div className={styles.utilities}><Appearance/><Link className={styles.login} href={signedIn?"/onboarding":"/sign-in"}>{signedIn?"Shop setup":"Merchant sign-in"}</Link><StudioMenu signedIn={signedIn}/></div>
+      <nav className={styles.desktopNav} aria-label="Platform"><a href="#how-it-works">How it works</a><a href="#included">What’s included</a><Link href="/store">Storefront ↗</Link></nav>
+      <div className={styles.utilities}><Appearance/><Link className={styles.login} href={signedIn?"/onboarding":"/sign-in"}>{signedIn?"Shop setup":"Merchant sign-in"}</Link><PlatformMenu signedIn={signedIn}/></div>
     </div></header>
-    <main id="studio-content" tabIndex={-1}>
+    <main id="platform-content" tabIndex={-1}>
       <section className={styles.hero}><div className={styles.wrap}>
-        <div className={styles.pitch}><p className={styles.label}>Commerce for independent shops</p>
-          <h1>Keep stock and orders <em>in step.</em></h1>
-          <p className={styles.lead}>Give shoppers a clear view of what’s available. See which finish they chose, what they paid, and what you need to pack.</p>
-          <div className={styles.actions}><Link href={destination} className={styles.button}>{action} <span aria-hidden="true">→</span></Link><Link href="/store" prefetch={false} className={styles.storeAction}>Explore the store ↗<NavigationPending label="Loading the store…" /></Link></div>
-          <p className={styles.notice}>The order study is simulated. No charges or deliveries.</p>
-        </div><OrderSheet/>
-      </div></section>
-      <section id="showcase" className={styles.process} aria-labelledby="workflow-title">
-        <div className={styles.wrap}>
-          <div className={styles.processPhoto}>
-            <Image src="/studio/concept-visualization.webp" alt="A wooden desk tray and folded canvas pouch in window light" width={960} height={720} sizes="(max-width: 800px) 90vw, 44vw" />
+        <div className={styles.pitch}>
+          <h1>Set up your own shop with an operator’s help.</h1>
+          <p className={styles.lead}>Create a merchant account and an operator connects you to your own store. You name your shop, add products and preview it privately.</p>
+          <div className={styles.actions}>
+            <Link href={destination} className={styles.button}>{action} <span aria-hidden="true">→</span></Link>
+            <Link href="/store" prefetch={false} className={styles.storeAction}>Explore the store ↗<NavigationPending label="Loading the store…" /></Link>
           </div>
-          <div>
-            <p className={styles.label}>How it works</p>
-            <h2 id="workflow-title">From the shelf to the packing table.</h2>
-            <dl className={styles.workflow}>
-              <dt>Set up the shelf</dt><dd>Choose a product and give each finish its own price and available quantity.</dd>
-              <dt>Let the buyer choose</dt><dd>A shopper can open a finish by link, check availability, and review the selected item and its subtotal in the cart.</dd>
-              <dt>Pack the right item</dt><dd>The order records the finish and quantity. A merchant can use that record to prepare the parcel and record shipment.</dd>
-            </dl>
-            <a href="#example-order">Follow a recorded order ↓</a>
-          </div>
+          {quote && !signedIn && <p className={styles.aside}>You’ll create a merchant account first.</p>}
+          <p className={styles.notice}>The demo store uses fictional products. No charges or deliveries.</p>
         </div>
-      </section>
-      <section className={styles.chapter}><div className={styles.wrap}>
-        <div className={styles.sectionIntro}><p className={styles.label}>Catalog operations</p><h2>Different products.<br/>Different ways to sell.</h2></div>
-        <div className={styles.scenarios}>{scenarios.map(item=><article key={item.type}>
-          <Image src={'/catalog/'+item.image+'.webp'} width={960} height={720} alt={item.alt}/>
-          <p className={styles.label}>{item.type}</p><h3>{item.title}</h3><p>{item.copy}</p><Link href={item.link}>{item.action} ↗</Link>
-        </article>)}</div>
+        <figure className={styles.figure}>
+          <Image src="/catalog/tray-natural.webp" alt="A natural timber desk tray from the demo store" width={960} height={720} sizes="(max-width: 800px) 90vw, 40vw" priority />
+          <figcaption>Demo store with fictional products</figcaption>
+        </figure>
       </div></section>
-      <section id="example-order" className={styles.study}><div className={styles.wrap}>
-        <div className={styles.studyIntro}><p className={styles.label}>Recorded order study</p><h2>What happened to one Natural tray?</h2>
-          <p>A shopper ordered a PHP 450 tray with PHP 10 shipping. The merchant then recorded its shipment. Both records below come from that transaction.</p></div>
-        <div className={styles.records}><div><h3>Shopper receipt</h3><strong>PHP 460</strong><p>One Natural tray, shipping included.</p><a href="/studio/recorded-confirmation.png">Open original receipt ↗</a></div>
-          <div><h3>Merchant fulfillment</h3><strong>Marked shipped</strong><p>The merchant recorded fulfillment manually.</p><a href="/studio/recorded-fulfillment.png">Open fulfillment record ↗</a></div></div>
+      <section id="included" className={`${styles.section} ${styles.includes}`} aria-labelledby="included-title"><div className={styles.wrap}>
+        <div className={styles.intro}><h2 id="included-title">What assisted setup includes</h2><p>These steps are available now.</p></div>
+        <ul className={styles.list}>{capabilities.map(item=><li key={item}>{item}</li>)}</ul>
+        {offer && <aside className={styles.offer}>
+          <h3>{offer.label}</h3>
+          <p>Included</p><ul>{offer.includes.map(item=><li key={item}>{item}</li>)}</ul>
+          <p>Not included</p><ul>{offer.excludes.map(item=><li key={item}>{item}</li>)}</ul>
+          <p>{offer.quoteBasis}</p>
+          <p>{offer.replyWindow}</p>
+        </aside>}
       </div></section>
-      <section id="merchant-setup" className={styles.setup} aria-labelledby="setup-title"><div className={styles.wrap}>
-        <div className={styles.setupIntro}>
-          <p className={styles.label}>Assisted setup</p>
-          <h2 id="setup-title">From account to catalog.</h2>
-          <p>Start with an account and follow the steps to your first product. You can leave and pick up setup when your store is assigned.</p>
-          <Link href="/help">See the merchant setup guide <span aria-hidden="true">↗</span></Link>
+      <section id="how-it-works" className={`${styles.section} ${styles.steps}`} aria-labelledby="how-it-works-title"><div className={styles.wrap}>
+        <h2 id="how-it-works-title">How it works</h2>
+        <ol className={styles.stepList}>{steps.map(step=><li key={step.title}><h3>{step.title}</h3><p>{step.copy}</p></li>)}</ol>
+      </div></section>
+      <section id="not-yet" className={`${styles.section} ${styles.later}`} aria-labelledby="not-yet-title"><div className={styles.wrap}>
+        <div className={styles.intro}><h2 id="not-yet-title">What is not available yet</h2></div>
+        <div className={styles.plain}>
+          <p>Live payments, supplier ordering and delivery tracking are not available yet.</p>
+          <p>The demo store simulates checkout. No payment is taken and nothing is delivered.</p>
         </div>
-        <ol className={styles.setupSteps}>{setupSteps.map(step=><li key={step.title}>
-          <h3>{step.title}</h3><p>{step.copy}</p>
-        </li>)}</ol>
       </div></section>
-      <section id="shop-stories" className={styles.voices} aria-labelledby="voices-title">
-        <div className={styles.wrap}>
-          <div className={styles.voiceIntro}>
-            <p className={styles.label}>Shop perspectives</p>
-            <h2 id="voices-title">On the other side of the order.</h2>
-            <Image src="/catalog/pouch-natural.webp" alt="The canvas organizer pouch used in the supplier walkthrough" width={960} height={720} sizes="(max-width: 800px) 70vw, 28vw" />
-          </div>
-          <ShopPerspectives/>
-        </div>
-      </section>
-      <section id="questions" className={styles.faq} aria-labelledby="questions-title"><div className={styles.wrap}>
-        <div><h2 id="questions-title">Frequently asked questions</h2><Link href="/help">Visit the Help Center <span aria-hidden="true">↗</span></Link></div>
-        <div className={styles.questions}>{questions.map(({question,answer,href,label})=><details key={question}>
+      <section id="questions" className={`${styles.section} ${styles.faq}`} aria-labelledby="questions-title"><div className={styles.wrap}>
+        <div className={styles.intro}><h2 id="questions-title">Frequently asked questions</h2><Link href="/help">Visit the Help Center <span aria-hidden="true">↗</span></Link></div>
+        <div className={styles.questions}>{faq.map(({question,answer,href,label})=><details key={question}>
           <summary>{question}<span className={styles.disclosure} aria-hidden="true"/></summary>
           <div className={styles.answer}><p>{answer}</p>{href && <Link href={href}>{label} <span aria-hidden="true">↗</span></Link>}</div>
         </details>)}</div>
       </div></section>
-      <section className={styles.closing} aria-labelledby="closing-title"><div className={styles.wrap}>
-        <div className={styles.closingPanel}>
-          <h2 id="closing-title">Make room for <em>your shop.</em></h2>
-          <div className={styles.closingAction}>
-            <p>{signedIn ? "Return to your merchant workspace or check where you are in setup." : "Create a merchant account to start assisted setup. Come back with the same sign-in to check your assignment."}</p>
-            <Link href={destination} className={styles.button}>{action} <span aria-hidden="true">→</span></Link>
-          </div>
+      <section className={`${styles.section} ${styles.closing}`} aria-labelledby="closing-title"><div className={styles.wrap}>
+        <h2 id="closing-title">Make room for your shop.</h2>
+        <div className={styles.closingAction}>
+          <p>{closing}</p>
+          <Link href={destination} className={styles.button}>{action} <span aria-hidden="true">→</span></Link>
         </div>
       </div></section>
     </main>
     <footer className={styles.footer}><div className={styles.wrap}>
       <div className={styles.footerBrand}><Link href="/" aria-label="Merqloom home"><Brand/></Link><p>Commerce for independent shops.</p></div>
       <nav className={styles.footerNav} aria-label="Footer">
-        <div><h3>Merchants</h3><Link href={destination}>{action}</Link>{!signedIn && <Link href="/sign-in">Merchant sign-in</Link>}<a href="#merchant-setup">How setup works</a></div>
-        <div><h3>Shoppers</h3><Link href="/store">Browse the Store</Link><Link href="/store/cart">View cart</Link><a href="#example-order">Recorded order</a></div>
-        <div><h3>Help</h3><Link href="/help">Help Center</Link><Link href="/help/stock-and-orders">Stock and orders</Link><Link href="/help/checkout">Checkout and receipts</Link></div>
+        <div><h3>Merchants</h3><Link href={destination}>{action}</Link>{!signedIn && <Link href="/sign-in">Merchant sign-in</Link>}<a href="#how-it-works">How setup works</a></div>
+        <div><h3>Shoppers</h3><Link href="/store">Browse the Store</Link><Link href="/store/cart">View cart</Link></div>
+        <div><h3>Help</h3><Link href="/help">Help Center</Link><Link href="/help/stock-and-orders">Stock and orders</Link><Link href="/help/checkout">Checkout and carts</Link></div>
       </nav>
-      <div className={styles.footerSignature}><a href="#studio-top">Back to top <span aria-hidden="true">↑</span></a></div>
-      </div>
-    </footer>
+      <div className={styles.footerBack}><a href="#platform-top">Back to top <span aria-hidden="true">↑</span></a></div>
+    </div></footer>
   </div>
 }
