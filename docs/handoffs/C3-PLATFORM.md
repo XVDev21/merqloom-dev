@@ -44,6 +44,7 @@ These changes come from Sonnet's contract review. Opus accepted them as acting l
 - **Withdraw** has a native `<details>` confirmation stating that closing is final and that a later request counts toward the limit.
 - **Withdraw conflict:** `CLOSED` and `REVISION_CONFLICT` reload the status with the notice "Your request changed before we could withdraw it. Check the status below."
 - **Revoked (403):** shows "Shop access is unavailable."
+- **Withdraw of an unknown request, or one that belongs to another applicant:** 404 `NOT_FOUND`. The page reloads the status.
 - **Expired:** reuses the existing expired panel.
 - **Never displayed:** request IDs and revisions.
 

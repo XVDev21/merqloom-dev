@@ -161,6 +161,13 @@
       "note": "Proof off. Empty body, including HEAD."
     },
     {
+      "status": 404,
+      "body": {
+        "code": "NOT_FOUND"
+      },
+      "note": "Withdraw of an unknown request or one that belongs to another applicant."
+    },
+    {
       "status": 409,
       "body": {
         "code": "REQUEST_REUSED"
