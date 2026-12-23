@@ -76,6 +76,15 @@
   - the onboarding card hid the limit after a closed request.
 - One interpretation, agreed with Sonnet: when the follow-up read after a lost reply shows the request, the page shows the status and clears the retry record. The uncertain retry applies when the read shows no request.
 
+## Review decisions (Sonnet's review of #115, `20261223-C3-S-SONNET-REVIEW.md`)
+
+| Note | Decision |
+| --- | --- |
+| N1 | Accepted. `close` with `no-response` is allowed only from `contacted`, because the contract defines it as the merchant not answering the operator's contact. From `open`, the command answers `invalid` and writes nothing. Test first. |
+| N2 | Kept by design. Replaying a submission key after its request has closed returns the original result, `{id, status:'open'}`, which is the contract's idempotent replay. The storefront then reads the real status. |
+| N3 | Accepted. `readView` computes `canRequest` and `nextAt` on the database clock, the same clock `submitRequest` enforces the limit with. |
+| N4 | Accepted. A comment now records that the marker check is cached per process, positive or negative, and that only failed queries are retried. |
+
 ## Limits
 
 - Browser behaviour, the storefront actions, the uncertain-outcome retry and the Platform page are C3-U and C3-I evidence.

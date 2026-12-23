@@ -58,6 +58,8 @@ const database = (container:MedusaContainer) => container.resolve<Database>(Cont
 
 // The quote marker (setrole 0) on the connected proof database; a session override never counts.
 let verification:Promise<boolean> | undefined
+// The answer, positive or negative, is cached for the life of the process: the marker is a deployment setting, so adding
+// or removing it takes effect at the next restart. Only a failed query is not cached; it answers false and is retried.
 export function quoteDatabaseVerified(container:MedusaContainer) {
   verification ??= database(container).raw(`
     select current_database() = any(?) as named, exists (
@@ -180,7 +182,8 @@ async function windowRows(db:any, applicantId:string, now:Date):Promise<Date[]> 
 export async function readView(container:MedusaContainer, applicantId:string, contactEmail:string):Promise<Outcome<View>> {
   if (!await access(container, applicantId)) return fail(403, 'FORBIDDEN')
   const db = database(container)
-  const now = new Date()
+  // The database clock, the same one submitRequest enforces the allowance with, so the view and the limit never disagree.
+  const now = new Date((await db.raw('select now() as now')).rows[0].now)
   const [latest] = await requests(db).where({ applicant_id:applicantId }).whereNull('deleted_at')
     .orderBy([{ column:'created_at', order:'desc' }, { column:'id', order:'desc' }]).limit(1).select('*')
   if (latest && latest.status !== 'closed') {
@@ -277,6 +280,8 @@ export async function operatorTransition(container:MedusaContainer, id:string, r
       await requests(trx).where({ id }).update({ status:'contacted', contacted_at:trx.fn.now(), updated_at:trx.fn.now(), revision:revision + 1 })
     } else {
       if (row.status === 'closed') return 'invalid' as const
+      // no-response means the merchant did not answer the operator's contact, so the request must have been contacted.
+      if (transition.reason === 'no-response' && row.status !== 'contacted') return 'invalid' as const
       await requests(trx).where({ id }).update({ status:'closed', close_reason:transition.reason, closed_at:trx.fn.now(),
         updated_at:trx.fn.now(), revision:revision + 1 })
     }
