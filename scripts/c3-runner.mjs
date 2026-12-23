@@ -6,6 +6,8 @@
 //   node scripts/c3-runner.mjs --combined the whole C3 tree at HEAD (C3-S, C3-U and C3-I merged): every unit and producer stage,
 //                                         the storefront read tests, then a fresh install for the browser phases of
 //                                         scripts/platform-browser.js behind a pass-through fault proxy and a control endpoint.
+//   node scripts/c3-runner.mjs --combined --browser-only [--from <phase>]
+//                                         iteration only, never acceptance evidence: prepare, then the browser phases from <phase>.
 // Every resource carries a unique label and is removed at the end, and the C3 heavy lock is taken atomically and released.
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -79,12 +81,17 @@ function cleanup() {
 async function main() {
   const argv = process.argv.slice(2)
   const red = argv.length === 1 && argv[0] === '--red'
-  const combined = argv.length === 1 && argv[0] === '--combined'
-  if (argv.length && !red && !combined) throw new Error('Usage: node scripts/c3-runner.mjs [--red | --combined]')
+  const combined = argv[0] === '--combined'
+  const browserOnly = combined && argv[1] === '--browser-only'
+  const from = browserOnly && argv[2] === '--from' ? argv[3] : undefined
+  const expected = !combined ? (red ? 1 : 0) : !browserOnly ? 1 : from === undefined ? 2 : 4
+  if (argv.length !== expected || (from !== undefined && !phases.some(([name]) => name === from))) {
+    throw new Error('Usage: node scripts/c3-runner.mjs [--red | --combined [--browser-only [--from <phase>]]]')
+  }
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only HEAD.')
   const head = git('rev-parse', 'HEAD')
   git('merge-base', '--is-ancestor', base, head)
-  console.log(`Inputs: HEAD ${head}; base ${base}${red ? '; RED BASELINE (expects the api stage to fail)' : combined ? '; COMBINED C3' : ''}`)
+  console.log(`Inputs: HEAD ${head}; base ${base}${red ? '; RED BASELINE (expects the api stage to fail)' : combined ? '; COMBINED C3' : ''}${browserOnly ? '; BROWSER ONLY' + (from ? ' FROM ' + from : '') + ' (iteration only, not acceptance evidence)' : ''}`)
   if (combined) for (const path of browserInputs) console.log(`  ${git('rev-parse', 'HEAD:' + path)}  ${path}`)
   mkdirSync(lock)
   let scratch
@@ -146,7 +153,7 @@ async function main() {
 
     await step('prepare', red ? 'red' : combined ? 'combined' : 'full')
     if (combined) {
-      for (const stage of await producerStages()) results.push(stage)
+      if (!browserOnly) for (const stage of await producerStages()) results.push(stage)
       results.push(...await browserPhases())
     } else if (red) {
       await step('start-backend', 'quote')
@@ -196,7 +203,7 @@ async function main() {
       let current
       try {
         await cli('open')
-        for (const [phase, profile] of phases) {
+        for (const [phase, profile] of phases.slice(from ? phases.findIndex(([name]) => name === from) : 0)) {
           if (current !== profile) {
             await step('start-backend', profiles[profile][0])
             await step('start-storefront', profiles[profile][1])
