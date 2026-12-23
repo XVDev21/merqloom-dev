@@ -32,6 +32,15 @@ if (publicationRequested && (!presentationRequested || process.env.MERQLOOM_C2_S
   throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Publication proof requires the setup and presentation proofs')
 }
 const publicationProof = publicationRequested && presentationProof
+// C3 v1: the quote request module (and its guarded migration) loads only on the disposable proof database. Requesting
+// it anywhere else refuses to start; without the flag the module and table are absent.
+const quoteRequested = process.env.MERQLOOM_C3_QUOTE_PROOF === 'yes'
+if (quoteRequested) {
+  const target = URL.parse(process.env.DATABASE_URL ?? '')
+  if (!target || !['postgres:', 'postgresql:'].includes(target.protocol) || target.pathname !== '/mq_c2_setup') {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Quote request proof requires a disposable proof database')
+  }
+}
 // MG v1: merchant Google is off unless its switch and every backend setting are present (partial means off).
 const merchantGoogle = merchantGoogleSettings(process.env)
 
@@ -43,6 +52,7 @@ module.exports = defineConfig({
     ...(bindingProof ? [{ resolve:'./src/modules/buyer-ownership' }] : []),
     ...(presentationProof ? [{ resolve:'./src/modules/merchant-presentation' }] : []),
     ...(publicationProof ? [{ resolve:'./src/modules/merchant-publication' }] : []),
+    ...(quoteRequested ? [{ resolve:'./src/modules/merchant-quote' }] : []),
     { resolve:'@medusajs/medusa/auth', options: { providers: [
       { resolve:'@medusajs/medusa/auth-emailpass', id:'emailpass' },
       { resolve:'./src/providers/merchant-emailpass', id:'merchant-emailpass' },
