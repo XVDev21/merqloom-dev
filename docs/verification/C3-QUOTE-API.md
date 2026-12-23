@@ -46,6 +46,36 @@
 - **Disabled again:** stored requests preserved and every route closed.
 - **Leak check:** 68 synthetic markers (names, summaries, notes and email addresses) appear in no backend or migration log, and no request key appears in the backend log.
 
+## Combined C3 acceptance
+
+**Command:** `node scripts/c3-runner.mjs --combined` at the local merge `f8708b204ad7570b9a9c1224b0a95ae657de4560`. All three heads sit on the Amendment 1 head `c6669b7`:
+- C3-S `328d5c1` (this branch);
+- C3-U `7f3114d` (Sonnet);
+- C3-I `ff5ad21`.
+
+**Result:** exit 0. Cleanup verified. Captures in `.git/merqloom-handoffs/c3-captures-b1496f1a1d52b56b`.
+
+| Stage | Result |
+| --- | --- |
+| Prepare | Lint: backend and storefront, 0 errors; only existing warnings in older fixture scripts and `appearance.tsx`. Typecheck: backend and storefront pass. `merchant-quote-read` 8/8. `merchant-quote-panel` 36/36. Built-module rules. Both production builds. |
+| C3-S producer stages | All of Run 1, repeated. |
+| Fresh install | Marker set and migration applied; backend with the proof on; pass-through fault proxy and control endpoint started; storefront with the proof on. |
+| `public-copy` | The Platform page, every destination on it, and the help entry links, against the built storefront. |
+| Browser (Playwright CLI, Chromium) | All ten phases of `scripts/platform-browser.js`, in order: `platform-off`, `platform-on`, `quote-journey`, `quote-outcomes`, `quote-limit`, `quote-uncertain`, `quote-conflict`, `quote-expiry`, `quote-service` (storefront flag only), `quote-revoked`. |
+| Leak check | 86 synthetic markers in no backend, migration, storefront or proxy log. No request key in the backend log. |
+
+**How the browser part ran:**
+- The browser shares the worker's internal network namespace.
+- The storefront reaches the backend through the proxy. The proxy can lose a reply after the commit, delay a request by 5 s, or answer 503 before the backend, once per request.
+- The control endpoint creates synthetic applicants, runs the real operator command, moves the rolling window in the disposable database, expires sessions, revokes access, and reports the retry-record TTL.
+
+**Iterations before acceptance:** `--combined --browser-only` iteration runs (never acceptance evidence) and five earlier full runs found these, each fixed before this run:
+- Sonnet's own spec issues: timing, a locator, the placeholder select, the validation target, and the wait for the server-action redirect.
+- Two real interface bugs in C3-U:
+  - the wordmark overflowed at 320 px with 200 % text;
+  - the onboarding card hid the limit after a closed request.
+- One interpretation, agreed with Sonnet: when the follow-up read after a lost reply shows the request, the page shows the status and clears the retry record. The uncertain retry applies when the read shows no request.
+
 ## Limits
 
 - Browser behaviour, the storefront actions, the uncertain-outcome retry and the Platform page are C3-U and C3-I evidence.
