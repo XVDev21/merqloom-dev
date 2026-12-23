@@ -213,7 +213,7 @@ test('styles: the heading fits a phone line and sits clear of the switch; the di
   assert.match(css, /\.entry h1 \{[^}]*text-wrap:balance/)
   assert.match(css, /\.entry h1 \{[^}]*font-size:clamp\(/)
   assert.match(css, /\.entry h1 \{[^}]*margin-bottom:(1\.[5-9]\d*|[2-9])/)
-  assert.match(css, /\.divider \{[^}]*display:flex/)
+  assert.match(css, /\.divider \{[^}]*max-width:none[^}]*display:flex/, 'a paragraph max-width must not shorten the rules')
   assert.match(css, /\.divider::before, \.divider::after \{[^}]*content:""[^}]*border-top:1px solid var\(--edge-line\)/)
 })
 
