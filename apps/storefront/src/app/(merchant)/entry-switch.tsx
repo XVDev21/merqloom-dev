@@ -52,10 +52,9 @@ export function EntryPanel({ initial, message, signIn, create, social }: {
       <a href="/sign-in" aria-current={register ? undefined : 'page'} onClick={go('sign-in')}>Sign in</a>
       <a href="/sign-in?mode=create" aria-current={register ? 'page' : undefined} onClick={go('create')}>Create account</a>
     </nav>
-    <p className={styles.swap}>{both(mode, 'Sign in to check your shop setup.', 'Create a merchant account to begin assisted shop setup. An operator will need to connect your store before you can manage it.')}</p>
+    <p className={styles.swap}>{both(mode, 'Sign in to check your shop setup.', 'Create an account to start assisted shop setup.')}</p>
     {shown && <p role="alert">{shown}</p>}
     {social}
-    <p className={`${styles.methodNote} ${styles.swap}`}>{both(mode, 'Registered with a password? Keep signing in with your email and password.', null)}</p>
     <p className={styles.divider}>Or use your email</p>
     <form action={register ? create : signIn}>
       <label>Email address<input name="email" type="email" autoComplete="username" maxLength={254} required /></label>
@@ -63,5 +62,7 @@ export function EntryPanel({ initial, message, signIn, create, social }: {
       <small id="password-guidance" className={styles.swap}>{both(mode, null, 'Use at least 12 characters.')}</small>
       <PendingButton key={mode} pending={register?'Creating account…':'Signing in…'}>{register?'Create merchant account':'Sign in'}</PendingButton>
     </form>
+    {/* One shared note slot after the button: nothing above the submit button depends on the mode. */}
+    <p className={`${styles.methodNote} ${styles.swap}`}>{both(mode, 'Registered with a password? Keep signing in with your email and password.', 'An operator connects your store before you can manage it.')}</p>
   </div>
 }

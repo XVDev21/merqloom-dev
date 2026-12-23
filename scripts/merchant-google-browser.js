@@ -67,7 +67,7 @@ async page => {
     expect(await page.locator('main hr, main img').count() === 0, `${label}: rule or image in the entry page`)
     const body = await mainText(page)
     expect(/Registered with a password\? Keep signing in with your email and password\./.test(body) === (mode === 'sign-in'), `${label}: password guidance`)
-    expect(/An operator will need to connect your store/.test(body) === (mode === 'create'), `${label}: operator-assignment sentence`)
+    expect(/An operator connects your store before you can manage it\./.test(body) === (mode === 'create'), `${label}: operator explanation`)
     expect(await page.getByRole('button', { name: mode === 'create' ? 'Create merchant account' : 'Sign in', exact: true }).count() === 1, `${label}: submit button name`)
     expect(await page.locator('main svg[aria-hidden=true]').count() >= 1, `${label}: the Google mark is missing or not aria-hidden`)
   }
@@ -149,18 +149,20 @@ async page => {
   const positions = async () => [await page.getByRole('link', { name: 'Continue with Google', exact: true }).boundingBox(), await page.locator('main form button').boundingBox()].map(box => Math.round(box.y))
   const switching = async () => {
     for (const [from, to, link, title, heading, submit, autocomplete, minLength] of [
-      ['/sign-in?error=google', 'create', 'Create account', 'Create merchant account | Merqloom', 'Start your shop.', 'Create merchant account', 'new-password', '12'],
-      ['/sign-in?mode=create&error=google', 'sign-in', 'Sign in', 'Merchant sign-in | Merqloom', 'Merchant sign-in', 'Sign in', 'current-password', '1'],
+      ['/sign-in', 'create', 'Create account', 'Create merchant account | Merqloom', 'Start your shop.', 'Create merchant account', 'new-password', '12'],
+      ['/sign-in?mode=create', 'sign-in', 'Sign in', 'Merchant sign-in | Merqloom', 'Merchant sign-in', 'Sign in', 'current-password', '1'],
     ]) {
       const label = `switch to ${to}`
       await page.emulateMedia({ reducedMotion: 'no-preference' })
       await open(from)
+      // The first-load entrance animations (fill: both) stay listed as finished; wait for them, then only a running one is a switch effect.
+      await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished)))
       await page.evaluate(() => { window.__switchMarker = 'alive'; window.__navigations = performance.getEntriesByType('navigation').length; window.__history = history.length })
       const before = await positions(), seen = []
       const watch = request => seen.push({ url: request.url(), document: request.isNavigationRequest() || request.resourceType() === 'document', rsc: 'rsc' in request.headers() || /[?&]_rsc=/.test(request.url()) })
       page.on('request', watch)
       await switchLink(link).click()
-      const animations = await page.evaluate(() => document.getAnimations().map(a => ({ target: a.effect.target?.matches('[class*=indicator]') ? 'indicator' : a.effect.target?.closest('[data-for]') ? 'text' : a.effect.target?.matches('main form button span') ? 'label' : (a.effect.target?.tagName ?? 'none') + '.' + (a.effect.target?.className ?? ''),
+      const animations = await page.evaluate(() => document.getAnimations().filter(a => a.playState !== 'finished').map(a => ({ target: a.effect.target?.matches('[class*=indicator]') ? 'indicator' : a.effect.target?.closest('[data-for]') ? 'text' : a.effect.target?.matches('main form button span') ? 'label' : (a.effect.target?.tagName ?? 'none') + '.' + (a.effect.target?.className ?? ''),
         props: [...new Set(a.effect.getKeyframes().flatMap(k => Object.keys(k)))].filter(k => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)), total: a.effect.getComputedTiming().endTime })))
       const during = await positions()
       await page.waitForTimeout(400)
@@ -171,7 +173,6 @@ async page => {
       const url = new URL(page.url())
       expect(url.pathname === '/sign-in' && url.searchParams.get('mode') === (to === 'create' ? 'create' : null) && !url.searchParams.has('error'), `${label}: URL is ${page.url()}`)
       expect(await page.title() === title, `${label}: title is ${await page.title()}`)
-      expect(await page.locator('main [role=alert]').count() === 0, `${label}: the error alert stayed`)
       expect(await switchLink(link).getAttribute('aria-current') === 'page' && await switchLink(link === 'Sign in' ? 'Create account' : 'Sign in').getAttribute('aria-current') === null, `${label}: aria-current`)
       expect(await page.evaluate(() => document.activeElement?.textContent?.trim()) === link, `${label}: focus left the activated link`)
       expect((await page.locator('h1').innerText()).trim() === heading, `${label}: heading ${await page.locator('h1').innerText()}`)
@@ -183,10 +184,15 @@ async page => {
       expect(JSON.stringify(before) === JSON.stringify(during) && JSON.stringify(before) === JSON.stringify(await positions()), `${label}: layout moved (before ${before}, during ${during}, after ${await positions()})`)
       expect(animations.length >= 1 && animations.every(a => ['indicator', 'text', 'label'].includes(a.target) && a.props.every(p => ['opacity', 'transform', 'visibility'].includes(p)) && a.total <= 250), `${label}: motion ${JSON.stringify(animations)}`)
     }
+    // An error alert is dismissed by a switch (the one deliberate change of height), and ?error leaves the URL.
+    await open('/sign-in?error=google')
+    await switchLink('Create account').click()
+    expect(await page.locator('main [role=alert]').count() === 0 && !new URL(page.url()).searchParams.has('error'), 'the error alert or ?error stayed after a switch')
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await open('/sign-in')
+    await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished)))
     await switchLink('Create account').click()
-    expect(await page.evaluate(() => document.getAnimations().length) === 0, 'reduced motion: the switch still animates')
+    expect(await page.evaluate(() => document.getAnimations().filter(a => a.playState !== 'finished').length) === 0, 'reduced motion: the switch still animates')
     expect(new URL(page.url()).searchParams.get('mode') === 'create', 'reduced motion: the switch did not apply')
     await page.emulateMedia({ reducedMotion: null })
   }

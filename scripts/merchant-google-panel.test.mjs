@@ -58,6 +58,7 @@ const messages = {
 test('sign-in is the default mode: heading, switch, one Google anchor, divider, one form', async () => {
   const html = await page({})
   assert.match(visible(html), /Merchant sign-in/); assert.doesNotMatch(visible(html), /Start your shop/)
+  assert.match(visible(html), /Sign in to check your shop setup\./)
   assert.match(html, /<a href="\/sign-in" aria-current="page">Sign in<\/a>/)
   assert.match(html, /<a href="\/sign-in\?mode=create">Create account<\/a>/)
   assert.doesNotMatch(html, /aria-current="page">Create account/)
@@ -67,12 +68,13 @@ test('sign-in is the default mode: heading, switch, one Google anchor, divider, 
   assert.match(visible(html), /Registered with a password\? Keep signing in with your email and password\./)
 })
 
-test('create mode: the switch marks Create account, the operator-assignment note stays, the form keeps its create validation', async () => {
+test('create mode: the switch marks Create account, the operator explanation stays (as the bottom note), the form keeps its create validation', async () => {
   const html = await page(create), t = visible(html)
   assert.match(t, /Start your shop\./); assert.doesNotMatch(t, /Merchant sign-in/)
+  assert.match(t, /Create an account to start assisted shop setup\./)
   assert.match(html, /<a href="\/sign-in\?mode=create" aria-current="page">Create account<\/a>/)
   assert.match(html, /<a href="\/sign-in">Sign in<\/a>/)
-  assert.match(t, /An operator will need to connect your store before you can manage it\./)
+  assert.match(t, /An operator connects your store before you can manage it\./)
   assert.match(html, /<button type="submit">Create merchant account<\/button>/)
   assert.match(html, /autoComplete="new-password"/); assert.match(t, /Use at least 12 characters\./)
   assert.doesNotMatch(t, /Registered with a password\?/)
@@ -264,6 +266,23 @@ test('markup: both modes are stacked in one cell, only the active one is exposed
     assert.equal((html.match(/<h1/g) ?? []).length, 1)
     assert.ok(html.includes(`aria-hidden="true">${hidden}</span>`), 'the other mode is aria-hidden')
     assert.equal((html.match(/data-for="sign-in"/g) ?? []).length, (html.match(/data-for="create"/g) ?? []).length, 'every stacked slot has both modes')
+  }
+})
+
+test('one shared note slot sits after the form, so nothing above the submit button depends on the mode', async () => {
+  for (const [props, shown, hidden] of [[{}, /Registered with a password\? Keep signing in/, /An operator connects/], [create, /An operator connects your store before you can manage it\./, /Registered with a password/]]) {
+    const html = await page(props), after = html.slice(html.indexOf('</form>'))
+    assert.equal((html.match(/class="methodNote swap"/g) ?? []).length, 1, 'one note slot')
+    assert.match(visible(after), shown); assert.doesNotMatch(visible(after), hidden)
+    assert.doesNotMatch(visible(html.slice(0, html.indexOf('</form>'))), /Registered with a password|An operator connects/, 'no mode-dependent note above the button')
+  }
+  assert.doesNotMatch(text(source + entrySource), /operator will need to connect/)
+})
+
+test('the two descriptions are one short sentence each, so their slot is about one line in both modes', async () => {
+  for (const [props, sentence] of [[{}, 'Sign in to check your shop setup.'], [create, 'Create an account to start assisted shop setup.']]) {
+    const description = (await page(props)).match(/<p class="swap">([\s\S]*?)<\/p>/)[1]
+    assert.ok(visible(description).trim() === sentence && sentence.length <= 50, sentence)
   }
 })
 
