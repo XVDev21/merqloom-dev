@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { chapters } from "./app/help/chapters"
 import { accountPath, handleBuyerAuth } from "./app/store/account/auth0"
+import { handleMerchantAuth, merchantAuthPath, refuseDisabledGoogleSession } from "./app/(merchant)/google-auth"
 import { restoreAppearance } from "./appearance"
 import { hasPublishedProduct } from "./app/store/catalog"
 import { productUnavailable } from "./app/store/product-unavailable"
@@ -55,6 +56,8 @@ export async function proxy(request: NextRequest) {
     const closed = publication && (process.env.MERQLOOM_C2_PUBLICATION_PROOF !== "yes"
       || !/^\/onboarding\/publish(?:\/versions(?:\/[1-9]\d{0,9})?)?$/.test(path)
       || !["GET", "HEAD", "POST"].includes(request.method))
+    const refused = request.method === "GET" ? await refuseDisabledGoogleSession(request) : null
+    if (refused) return refused
     const response = closed || (!enabled && path.startsWith("/onboarding/"))
       ? new NextResponse(null, { status: 404 }) : NextResponse.next()
     response.headers.set("Cache-Control", "private, no-store")
@@ -63,6 +66,9 @@ export async function proxy(request: NextRequest) {
     return response
   }
   if (request.nextUrl.pathname.startsWith(accountPath + "/auth/")) return handleBuyerAuth(request)
+  if (request.nextUrl.pathname === merchantAuthPath || request.nextUrl.pathname.startsWith(merchantAuthPath + "/")) {
+    return handleMerchantAuth(request)
+  }
   if (request.nextUrl.pathname === accountPath) {
     const response = NextResponse.next()
     response.headers.set("Cache-Control", "private, no-store")
@@ -89,4 +95,4 @@ function tryDecode(handle: string) {
   try { return decodeURIComponent(handle) } catch { return undefined }
 }
 
-export const config = { matcher: ["/onboarding/:path*", "/store/:handle", "/help/:path*", "/store/account/auth/:path*"] }
+export const config = { matcher: ["/onboarding/:path*", "/store/:handle", "/help/:path*", "/store/account/auth/:path*", "/merchant-auth", "/merchant-auth/:path*"] }

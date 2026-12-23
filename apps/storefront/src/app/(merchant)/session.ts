@@ -5,8 +5,11 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { cookies } from 'next/headers'
 import { sessionRedis } from '../store/session'
 
-const cookieName = 'merqloom_applicant'
+export const applicantCookie = 'merqloom_applicant'
+const cookieName = applicantCookie
 const key = (id: string) => 'merqloom:applicant:session:' + id
+// Marks a session that Google opened, so turning merchant Google off can end it with the fixed message.
+const googleKey = (id: string) => key(id) + ':google'
 const valid = (value?: string): value is string => !!value && /^[a-f0-9]{64}$/.test(value)
 const ttl = 1800
 type Applicant = { id:string; email:string }
@@ -108,20 +111,67 @@ export async function enterApplicant(email:string,password:string,register:boole
   }
 
   const jar = await cookies()
-  const old = jar.get(cookieName)?.value
+  const id = await openApplicantSession(token,jar.get(cookieName)?.value)
+  jar.set(cookieName,id,applicantCookieOptions())
+  return true
+}
+
+// Exchanges a confirmed native applicant token for a new opaque session id and ends the previous one atomically.
+export async function openApplicantSession(token:string, previous?:string, method:'password' | 'google' = 'password') {
   const id = randomBytes(32).toString('hex')
   const transaction = sessionRedis().multi().set(key(id),token,'EX',ttl)
-  if (valid(old)) transaction.del(key(old))
+  if (method === 'google') transaction.set(googleKey(id),'1','EX',ttl)
+  if (valid(previous)) transaction.del(key(previous),googleKey(previous))
   const result = await transaction.exec()
   if (!result || result.some(([error])=>error)) throw new Error('Session unavailable')
-  jar.set(cookieName,id,{httpOnly:true,secure:process.env.MERQLOOM_LOOPBACK_HTTP !== 'true',sameSite:'lax',path:'/',maxAge:ttl})
-  return true
+  return id
+}
+
+export function applicantCookieOptions() {
+  return {httpOnly:true,secure:process.env.MERQLOOM_LOOPBACK_HTTP !== 'true',sameSite:'lax' as const,path:'/',maxAge:ttl}
+}
+
+export async function googleSession(id?:string) {
+  return valid(id) && await sessionRedis().exists(googleKey(id)) === 1
+}
+
+export async function endApplicantSession(id?:string) {
+  if (valid(id)) await sessionRedis().del(key(id),googleKey(id))
+}
+
+// For route handlers that hold the request cookie directly: is this browser already a live applicant?
+export async function applicantSignedIn(id?:string) {
+  if (!valid(id)) return false
+  const token = await sessionRedis().get(key(id))
+  return token ? !!await authenticatedApplicant(token) : false
+}
+
+// MG v1: the native register exchange resumes a known Google identity or creates an unknown one, then the applicant
+// is confirmed with a fresh native token, exactly like an interrupted password registration. Each exchange needs its
+// own one-use assertion, so the caller supplies a factory. Returns null when the backend refuses.
+export async function exchangeGoogleApplicant(assertion:() => string) {
+  const endpoint = '/auth/merchant_applicant/merchant-google/register'
+  const exchange = async () => {
+    const response = await request(endpoint,'POST',undefined,{assertion:assertion()})
+    if ([400,401,403,404].includes(response.status)) return null
+    if (!response.ok) throw new Error('Authentication unavailable')
+    const {token} = await response.json()
+    return typeof token === 'string' ? token : null
+  }
+  let token = await exchange()
+  if (!token) return null
+  if (!await authenticatedApplicant(token)) {
+    const response = await request('/merchant/applicant','POST',token)
+    if (!response.ok) throw new Error('Applicant setup unavailable')
+    token = await exchange()
+    if (!token || !await authenticatedApplicant(token)) return null
+  }
+  return token
 }
 
 export async function leaveApplicant() {
   const jar = await cookies()
-  const id = jar.get(cookieName)?.value
-  if (valid(id)) await sessionRedis().del(key(id))
+  await endApplicantSession(jar.get(cookieName)?.value)
   jar.delete(cookieName)
 }
 

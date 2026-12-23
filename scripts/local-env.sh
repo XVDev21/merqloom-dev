@@ -13,6 +13,18 @@ if ! grep -q '^MERQLOOM_CHECKOUT_SECRET=' .env; then
 fi
 checkout_secret=$(sed -n 's/^MERQLOOM_CHECKOUT_SECRET=//p' .env)
 [[ "$checkout_secret" =~ ^[a-f0-9]{64}$ ]] || { echo 'Expected a generated checkout signing secret in .env' >&2; exit 1; }
+# Merchant Google: separate generated merchant SDK and assertion secrets. Never copies or reuses buyer values.
+for name in MERQLOOM_MERCHANT_AUTH0_SECRET MERQLOOM_MERCHANT_ASSERTION_SECRET; do
+  if ! grep -q "^$name=" .env; then
+    printf '%s=%s\n' "$name" "$(openssl rand -hex 32)" >> .env
+  fi
+  [[ "$(sed -n "s/^$name=//p" .env)" =~ ^[a-f0-9]{64}$ ]] || { echo "Expected a generated $name in .env" >&2; exit 1; }
+done
+if [[ "$(sed -n 's/^MERQLOOM_MERCHANT_AUTH0_SECRET=//p' .env)" == "$(sed -n 's/^MERQLOOM_MERCHANT_ASSERTION_SECRET=//p' .env)" ||
+      "$(sed -n 's/^MERQLOOM_MERCHANT_AUTH0_SECRET=//p' .env)" == "$(sed -n 's/^AUTH0_SECRET=//p' .env)" ]]; then
+  echo 'The merchant SDK secret must differ from the assertion secret and the buyer session secret.' >&2
+  exit 1
+fi
 if [[ ! -e apps/backend/.env ]]; then
   cat > apps/backend/.env <<ENV
 DATABASE_URL=postgres://merqloom:$password@127.0.0.1:15432/merqloom
