@@ -362,6 +362,8 @@ test('Quote request v1 against the real backend', { skip:stage !== 'api', timeou
       assert.equal((await f.operator('contacted', { MERQLOOM_QUOTE_ID:open.id, MERQLOOM_QUOTE_REVISION:'2' })).ok, false, 'stale revision')
       assert.equal((await f.operator('close', { MERQLOOM_QUOTE_ID:open.id, MERQLOOM_QUOTE_REVISION:'1', MERQLOOM_QUOTE_REASON:'withdrawn' })).ok, false,
         'the operator cannot withdraw for the merchant')
+      assert.equal((await f.operator('close', { MERQLOOM_QUOTE_ID:open.id, MERQLOOM_QUOTE_REVISION:'1', MERQLOOM_QUOTE_REASON:'no-response' })).ok, false,
+        'no-response means the merchant did not answer a contact, so it needs a contacted request')
       const contacted = await f.operator('contacted', { MERQLOOM_QUOTE_ID:open.id, MERQLOOM_QUOTE_REVISION:'1' })
       assert.deepEqual(contacted.value, { id:open.id, result:'applied' })
       assert.deepEqual((await f.operator('contacted', { MERQLOOM_QUOTE_ID:open.id, MERQLOOM_QUOTE_REVISION:'1' })).value, { id:open.id, result:'repeated' })
