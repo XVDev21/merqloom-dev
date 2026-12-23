@@ -76,6 +76,26 @@
   - the onboarding card hid the limit after a closed request.
 - One interpretation, agreed with Sonnet: when the follow-up read after a lost reply shows the request, the page shows the status and clears the retry record. The uncertain retry applies when the read shows no request.
 
+## Final combined acceptance (after review)
+
+**Command:** `node scripts/c3-runner.mjs --combined` at the local merge `cbb0be6b923e69d72c10c6d6bed8f91d619519aa`. All three heads sit on `c6669b7`:
+- C3-S `3e3df96` (review fixes N1, N3, N4);
+- C3-U `72d61f0` (the no-JavaScript skip is now a finding);
+- C3-I `ff5ad21`.
+
+**Result:** exit 0. Cleanup verified. Captures in `.git/merqloom-handoffs/c3-captures-b8ea49dd8ce7b02e`.
+
+**Stages:** the same as the run above.
+- Prepare: lint with 0 errors, typechecks, read 8/8, panel 36/36, both builds.
+- Every C3-S producer stage, including the new N1 assertion.
+- `public-copy`.
+- All ten browser phases.
+- Leak check: 86 markers, none in any log.
+
+**No-JavaScript journey:** `quote-journey` now fails if the runner can't open a context with scripting off. Its pass is direct evidence that the no-JavaScript submit and withdraw ran. Earlier runs only logged a skip in that case.
+
+**N1 red baseline:** `node scripts/c3-runner.mjs` at `12a8b27` (test only). The operator subtest failed exactly on "no-response ... needs a contacted request", and nothing else failed. Cleanup verified.
+
 ## Review decisions (Sonnet's review of #115, `20261223-C3-S-SONNET-REVIEW.md`)
 
 | Note | Decision |
