@@ -291,7 +291,7 @@ async page => {
       await keyboard(`${phase} none`)
       // Field errors come from the server: turn off the browser's own validation so the server's rules are exercised.
       await open('/onboarding/quote')
-      await page.evaluate(() => { document.querySelector('main form').noValidate = true })
+      await page.evaluate(() => { document.querySelector('#quote-businessName').form.noValidate = true })
       await fill(page, { businessName: 'H', productSummary: 'short', catalogSize: '', stockSource: '', launchWindow: '' }, { consent: false })
       await send()
       await page.getByText('Check these fields').waitFor()
