@@ -2,6 +2,21 @@
 
 Xyrel approved Google for merchant entry on 23 December 2026. A new registration creates a private applicant only. An operator still assigns the store by ID. [Role separation](../decisions/ADR-008-commercial-pilot.md) applies even when the same human signs in to the [buyer account](../architecture/BUYER_AUTH0.md) with Google. Xyrel authorized creation of a dedicated local merchant application in the same Auth0 tenant. No migration, deployment or production access is authorized.
 
+## Amendment 2 · /sign-in only · 23 December 2026
+
+Xyrel decided on 23 December 2026 that /sign-in is the only merchant entry endpoint for every use case. Where this amendment conflicts with Amendment 1 or the rest of this contract, it governs.
+
+- /start is removed and answers 404. There is no redirect: the pilot has not launched and no published link uses it. Every link and redirect for account creation uses /sign-in?mode=create.
+- The Google control links to /merchant-auth/google, which replaces /merchant-auth/start. Its behaviour is unchanged. /merchant-auth/callback and the tenant configuration do not change.
+- The Sign in / Create account switch keeps its two ordinary links, so it still works without JavaScript.
+  - With JavaScript it changes mode in place: no document navigation and no server round trip.
+  - The URL (?mode=create) and the document title stay in sync through the History API.
+  - Any error alert clears on switch.
+- Motion on switch is limited to the parts that change: the switch indicator, and the mode-dependent heading, text and form labels.
+  - It uses transform and opacity only, under 250 ms, with no layout shift, and is removed by prefers-reduced-motion.
+  - The page's entrance animation runs only on first load.
+- Password creation and sign-in keep their server actions, validation, generic messages and mode-preserving error redirects.
+
 ## Amendment 1 · single entry page · 23 December 2026
 
 Xyrel decided on 23 December 2026 to replace the two entry pages with one page. Where this amendment conflicts with the rest of this contract, the amendment governs.

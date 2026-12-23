@@ -421,7 +421,7 @@ async function prep(step) {
       await createOperator(db, backend, journey.operator, journey.operatorPassword)
     } else if (step === 'assign' || step === 'revoke') {
       const id = await applicantId()
-      assert.ok(id, 'the journey applicant registered through /start')
+      assert.ok(id, 'the journey applicant registered through /sign-in create mode')
       assert.ok(await operate(step, id, await ownerOf(journey.operator)), 'native operator ' + step)
     } else if (step === 'kit') {
       const item = await seedKit(query, await operatorToken(), 'journey')

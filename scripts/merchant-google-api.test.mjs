@@ -193,7 +193,7 @@ if (stage === 'pure') {
         await refused(await exchange(login, { ...person, intent:'login', nonce:hex() }), 'Registration required')
         assert.equal((await identities(db, person.sub)).length, 0)
         assert.equal((await db.query('select count(*)::int as n from merchant_applicant')).rows[0].n, before)
-        // New identity at /start: one actorless native token, then the existing bootstrap creates the applicant.
+        // New identity (register intent from the /sign-in Google control): one actorless native token, then the existing bootstrap creates the applicant.
         const first = await token(await exchange(register, person))
         assert.equal(actor(first), '')
         const applicant = await applicantFrom(first)
@@ -204,7 +204,7 @@ if (stage === 'pure') {
         // Known identity at /sign-in: a native token already bound to the applicant.
         const again = await token(await exchange(login, { ...person, intent:'login', nonce:hex() }))
         assert.equal(actor(again), applicant.id)
-        // Known identity at /start: resumes the same applicant; no duplicate identity or applicant.
+        // Known identity (register intent): resumes the same applicant; no duplicate identity or applicant.
         const resumed = await applicantFrom(await token(await exchange(register, { ...person, nonce:hex() })))
         assert.equal(resumed.id, applicant.id)
         assert.deepEqual(await identities(db, person.sub), [identity])
