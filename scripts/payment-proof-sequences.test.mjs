@@ -64,12 +64,14 @@ test('gate off: a system-default checkout is the same as on a fresh install', on
   const done = await complete(cartId)
   assert.equal(done.type, 'order')
   const { regions } = await store('/store/regions?fields=id,currency_code,*payment_providers')
-  const observed = {
+  // Held as JSON in both runs, so an absent field compares the same before and after.
+  const seen = {
     providers:regions.map(region => [region.currency_code, region.payment_providers.map(item => item.id).sort()]).sort(),
     session:[chosen.provider_id, chosen.status, chosen.amount, chosen.currency_code],
     collection:[collection.amount, collection.currency_code],
     order:[done.order.status, done.order.payment_status, done.order.total, done.order.currency_code],
   }
+  const observed = JSON.parse(JSON.stringify(seen))
   const path = '/tmp/c4-gate-off.json'
   if (existsSync(path)) assert.deepEqual(observed, JSON.parse(readFileSync(path, 'utf8')))
   else writeFileSync(path, JSON.stringify(observed))
