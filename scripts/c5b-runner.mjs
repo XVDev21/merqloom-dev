@@ -2,6 +2,7 @@
 // C5b-0 proof (docs/handoffs/C5B-0-PAYMENT-DISPATCH.md): the real Medusa production backend on one disposable internal network
 // with no published ports, tmpfs PostgreSQL, Redis and key material, synthetic data only.
 //   node scripts/c5b-runner.mjs --red     red baseline: the C5b-0-S unit stage, offline, must fail by named tests at this HEAD
+//   node scripts/c5b-runner.mjs --cases   iteration only: the C5b-0-S api stage, one boot per gate case, and the boot refusals
 //   node scripts/c5b-runner.mjs --mq203   the MQ-203 routing and dispatch suite, unchanged, with the combined flag unset
 // The C4-0 regression is its own command, run first (it takes the same lock): node scripts/c4-runner.mjs
 // Every resource carries a unique label and is removed at the end, and the shared heavy lock is taken atomically and released.
@@ -29,6 +30,7 @@ const namespace = 'c5b-coeng-' + id
 const network = namespace + '-net'
 const worker = namespace + '-worker'
 const apiTest = 'scripts/c5b-dispatch-api.test.mjs'
+const gateCases = ['combined', 'unmarked-c5b', 'unmarked-c4', 'no-routing-flag', 'no-dispatch-flag', 'no-disposable-flag', 'no-c4-flag']
 const handoffs = join(git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'merqloom-handoffs')
 const lock = join(handoffs, 'c5-heavy.lock') // shared by every heavy proof run
 
@@ -71,16 +73,16 @@ function cleanup() {
 
 async function main() {
   const argv = process.argv.slice(2)
-  const mode = argv.length === 1 && ['--red', '--mq203'].includes(argv[0]) ? argv[0].slice(2) : null
-  if (!mode) throw new Error('Usage: node scripts/c5b-runner.mjs --red | --mq203')
+  const mode = argv.length === 1 && ['--red', '--cases', '--mq203'].includes(argv[0]) ? argv[0].slice(2) : null
+  if (!mode) throw new Error('Usage: node scripts/c5b-runner.mjs --red | --cases | --mq203')
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only HEAD.')
   const head = git('rev-parse', 'HEAD')
   git('merge-base', '--is-ancestor', base, head)
-  if (mode === 'red' && spawnSync('git', ['cat-file', '-e', 'HEAD:' + apiTest], { cwd }).status !== 0) {
-    throw new Error(`${apiTest} is required for the red baseline`)
+  if (mode !== 'mq203' && spawnSync('git', ['cat-file', '-e', 'HEAD:' + apiTest], { cwd }).status !== 0) {
+    throw new Error(`${apiTest} is required for --${mode}`)
   }
   console.log(`Inputs: HEAD ${head}; base ${git('rev-parse', base)}; ${mode === 'red'
-    ? `RED BASELINE, ${apiTest} ${git('rev-parse', 'HEAD:' + apiTest)}` : 'MQ-203 REGRESSION with the combined flag unset'}`)
+    ? `RED BASELINE, ${apiTest} ${git('rev-parse', 'HEAD:' + apiTest)}` : mode === 'cases' ? 'GATE CASES, ITERATION ONLY, not acceptance evidence' : 'MQ-203 REGRESSION with the combined flag unset'}`)
   mkdirSync(lock)
   let scratch
   const stop = () => { interrupted = true; child?.kill('SIGTERM') }
@@ -135,13 +137,28 @@ async function main() {
     docker(['run', ...common, '--name', worker, '--memory', '6g', '--tmpfs', '/run/c5b:mode=0700', '--env-file', envFile,
       '--entrypoint', 'sleep', dependencies, 'infinity'])
     docker(['cp', '-', worker + ':/workspace'], { input:archive('HEAD'), timeout:120_000 })
-    writeFileSync(join(scratch, 'c5b.sh'), workerScript)
-    docker(['cp', join(scratch, 'c5b.sh'), worker + ':/tmp/c5b.sh'])
+    for (const [name, content] of [['c5b.sh', workerScript], ['c5b-fixture.ts', fixtureScript], ['c5b-operators.mjs', operatorScript]]) {
+      writeFileSync(join(scratch, name), content)
+      docker(['cp', join(scratch, name), worker + ':/tmp/' + name])
+    }
 
     await step('build')
-    await step('mq203-install')
-    await step('mq203-backend')
-    await step('mq203-suite')
+    if (mode === 'mq203') {
+      await step('mq203-install')
+      await step('mq203-backend')
+      await step('mq203-suite')
+    } else {
+      await step('template')
+      // no-c4-flag runs last: a boot without the C4 flag disables the simulator's payment_provider row (C4-0 A9).
+      for (const gateCase of gateCases) {
+        await step('reset', gateCase)
+        await step('seed')
+        await step('start', gateCase)
+        await step('api', gateCase)
+      }
+      await step('refused', 'no-combined-flag')
+      await step('refused', 'wrong-database')
+    }
     await step('leak-check')
   } catch (error) {
     console.error(error.message)
@@ -153,6 +170,7 @@ async function main() {
     if (scratch) rmSync(scratch, { recursive:true, force:true })
     rmSync(lock, { recursive:true, force:true })
     if (!process.exitCode) console.log(mode === 'red' ? 'PASS RED BASELINE: the C5b-0 unit stage fails at this HEAD'
+      : mode === 'cases' ? 'PASS gate cases and boot refusals (iteration only)'
       : 'PASS MQ-203 routing and dispatch suite with the combined flag unset; checkout secret in no log')
   }
 }
@@ -181,6 +199,16 @@ install() { # database
   DATABASE_URL="$DATABASE_SERVER/$1?sslmode=disable" pnpm --dir apps/backend exec medusa db:migrate >>/tmp/migrate.log 2>&1 ||
     { tail -20 /tmp/migrate.log; exit 1; }
 }
+sql() { # database, statement
+  node -e '
+    const { Client } = require("./apps/storefront/node_modules/pg")
+    const url = new URL(process.env.DATABASE_SERVER); url.pathname = "/" + process.argv[1]
+    ;(async () => {
+      const db = new Client({ connectionString:url.href }); await db.connect()
+      try { await db.query(process.argv[2]) } finally { await db.end() }
+    })().catch(error => { console.error(error.message); process.exit(1) })
+  ' "$1" "$2"
+}
 wait_health() { # port
   PORT=$1 node --input-type=module -e '
     for (let i = 0; i < 240; i++) {
@@ -198,7 +226,97 @@ mq203_env() {
   export MERQLOOM_SUPPLIER_DISPATCH_PROOF=true MERQLOOM_SUPPLIER_MERCHANT_RETRY_PROOF=true
   export MQ204_TEST_BINDING_DIR=/run/c5b/mq203 MERQLOOM_SUPPLIER_OWNER_FILE=/run/c5b/mq203/mq204-proof-owner.json
 }
+# Every combined flag (D1); a gate case removes exactly one piece.
+combined_env() {
+  export DATABASE_URL="$DATABASE_SERVER/mq_c5b?sslmode=disable"
+  export MQ203A_PROOF_DATABASE_URL="$DATABASE_URL" MQ203A_PROOF_ORIGIN=http://127.0.0.1:19001
+  export MERQLOOM_C5B_PAYMENT_DISPATCH_PROOF=yes MERQLOOM_C4_PAYMENT_PROOF=yes MERQLOOM_MQ203A_DISPOSABLE=yes
+  export MERQLOOM_SUPPLIER_ROUTING_PROOF=true MERQLOOM_SUPPLIER_DISPATCH_PROOF=true
+  export MERQLOOM_C4_SIM_KEY_FILE=/run/c5b/sim.key MERQLOOM_C4_OWNER_FILE=/run/c5b/owner.json
+  export MQ204_TEST_BINDING_DIR=/run/c5b MERQLOOM_SUPPLIER_OWNER_FILE=/run/c5b/supplier-owner.json
+  export SUPPLIER_FRESHNESS_MS=86400000 C5B_FIXTURE=/tmp/c5b-fixture.json
+}
+case_env() { # gate case
+  combined_env
+  case "$1" in
+    combined|unmarked-c5b|unmarked-c4) ;;
+    no-c4-flag) unset MERQLOOM_C4_PAYMENT_PROOF ;;
+    no-routing-flag) unset MERQLOOM_SUPPLIER_ROUTING_PROOF ;;
+    no-dispatch-flag) unset MERQLOOM_SUPPLIER_DISPATCH_PROOF ;;
+    no-disposable-flag) unset MERQLOOM_MQ203A_DISPOSABLE ;;
+    *) echo "unknown gate case $1"; exit 1 ;;
+  esac
+}
+serve() { # start the built backend with the current environment, in shared mode so webhooks and subscribers run
+  (cd apps/backend/.medusa/server && setsid bash -c 'echo $$ > /tmp/backend.pid; exec "$@"' _ env NODE_ENV=production \
+    node ../../node_modules/@medusajs/cli/cli.js start --host 127.0.0.1 --port 19001 >>/tmp/backend.log 2>&1 &)
+}
+fixture() { # script, then NAME=value settings
+  local script=$1; shift
+  env "$@" pnpm --dir apps/backend exec medusa exec "./src/scripts/$script" >>/tmp/fixture.log 2>&1 || { tail -30 /tmp/fixture.log; exit 1; }
+}
 case "$1" in
+  template) # one demo install; each case copies it. Database settings (the markers) are never copied.
+    node -e '
+      const { randomBytes } = require("node:crypto"); const { writeFileSync, appendFileSync } = require("node:fs")
+      const key = randomBytes(32)
+      writeFileSync("/run/c5b/sim.key", key.toString("hex"), { mode:0o600 })
+      appendFileSync("/run/c5b/markers.txt", key.toString("hex") + "\n" + key.toString("base64") + "\n", { mode:0o600 })
+    '
+    install c5b_template
+    # Run from the source tree with medusa exec; copied in after the build so it never enters the build.
+    cp /tmp/c5b-fixture.ts apps/backend/src/scripts/c5b-fixture.ts
+    ;;
+  reset) # gate case: a fresh mq_c5b with exactly the markers that case has
+    halt
+    sql postgres "drop database if exists mq_c5b with (force)"
+    sql postgres "create database mq_c5b template c5b_template"
+    node -e 'const R = require("./apps/storefront/node_modules/ioredis"); const r = new R(process.env.REDIS_URL); r.flushall().then(() => r.disconnect())'
+    rm -f /run/c5b/owner.json /run/c5b/supplier-owner.json /run/c5b/operators.json /tmp/c5b-fixture.json
+    combined_env
+    [ "$2" = unmarked-c4 ] || sql mq_c5b "alter database mq_c5b set merqloom.c4_payment = enabled"
+    [ "$2" = unmarked-c5b ] || sql mq_c5b "alter database mq_c5b set merqloom.c5b_dispatch = enabled"
+    # The C4 ledger migration refuses an unmarked database, which is what unmarked-c4 starts from.
+    if pnpm --dir apps/backend exec medusa db:migrate >>/tmp/migrate.log 2>&1; then
+      [ "$2" != unmarked-c4 ] || { echo "the C4 migration ran without its marker"; exit 1; }
+    else
+      [ "$2" = unmarked-c4 ] || { tail -20 /tmp/migrate.log; exit 1; }
+    fi
+    ;;
+  seed) # always with every flag, before the case removes one
+    combined_env
+    for action in init-operation link; do fixture mq203a-routing-fixture.ts MQ203A_FIXTURE_ACTION=$action; done
+    fixture mq203a-routing-fixture.ts MQ203A_FIXTURE_ACTION=import MQ203A_IMPORT_KEY=routing-c5b MQ203A_IMPORT_QUANTITY=1000
+    fixture c5b-fixture.ts C5B_SEED=yes
+    [ -s /tmp/c5b-fixture.json ] || { echo "the fixture wrote no summary"; exit 1; }
+    ;;
+  start) # gate case
+    halt
+    case_env "$2"
+    serve
+    wait_health 19001
+    node /tmp/c5b-operators.mjs
+    ;;
+  api) # gate case
+    case_env "$2"
+    C5B_STAGE=api C5B_CASE=$2 node --test --test-concurrency=1 --test-reporter=spec scripts/c5b-dispatch-api.test.mjs
+    ;;
+  refused) # no-combined-flag | wrong-database: configuration must refuse before it connects
+    halt
+    combined_env
+    case "$2" in
+      no-combined-flag) unset MERQLOOM_C5B_PAYMENT_DISPATCH_PROOF ;;
+      wrong-database) export DATABASE_URL="$DATABASE_SERVER/mq_c5b_other?sslmode=disable" MQ203A_PROOF_DATABASE_URL="$DATABASE_SERVER/mq_c5b_other?sslmode=disable" ;;
+      *) echo "unknown refusal $2"; exit 1 ;;
+    esac
+    status=0
+    (cd apps/backend/.medusa/server && NODE_ENV=production timeout 90 node ../../node_modules/@medusajs/cli/cli.js start \
+      --host 127.0.0.1 --port 19001 >/tmp/refused.log 2>&1) || status=$?
+    cat /tmp/refused.log >>/tmp/backend.log
+    [ "$status" != 0 ] && [ "$status" != 124 ] || { echo "$2: the backend was not refused (status $status)"; exit 1; }
+    grep -qiE 'proof requires|proof database' /tmp/refused.log || { echo "$2: it failed for another reason"; tail -20 /tmp/refused.log; exit 1; }
+    echo "$2: refused at configuration"
+    ;;
   unit) rm -f /tmp/unit.tap
     env -u C5B_STAGE node --test --test-reporter=spec --test-reporter-destination=stdout \
       --test-reporter=tap --test-reporter-destination=/tmp/unit.tap scripts/c5b-dispatch-api.test.mjs ;;
@@ -222,13 +340,13 @@ case "$1" in
     ;;
   leak-check)
     [ -s /run/c5b/markers.txt ] || { echo "no markers were recorded"; exit 1; }
-    for log in /tmp/backend.log /tmp/migrate.log; do
+    for log in /tmp/backend.log /tmp/migrate.log /tmp/fixture.log; do
       [ -f "$log" ] && grep -qF -f /run/c5b/markers.txt -- "$log" && { echo "a synthetic marker reached $log"; exit 1; }
     done
     echo "leak check: $(wc -l < /run/c5b/markers.txt) markers, none in any log"
     ;;
   logs)
-    [ -f /tmp/backend.log ] && { echo "== backend (last 60 lines)"; tail -60 /tmp/backend.log; }
+    for name in backend migrate fixture; do [ -f /tmp/$name.log ] && { echo "== $name (last 60 lines)"; tail -60 /tmp/$name.log; }; done
     true
     ;;
   *) echo "unknown step $1"; exit 1 ;;
@@ -250,6 +368,84 @@ const problem = results.some(result => /\.mjs$/.test(result.name)) ? 'a test fil
   : failures.length === 0 ? 'no named test failed' : ''
 if (problem) { console.log('RED INVALID: ' + problem); process.exit(1) }
 console.log('red verdict: ' + failures.length + ' of ' + results.length + ' named tests failed')
+`
+
+// Runs in the worker with medusa exec, after the MQ-203 fixture has linked the supplier topology (D7). Disposable data only: the
+// demo region that holds `ph` is switched to USD (a country belongs to one region), and the supplier variant and shipping option
+// gain USD prices beside their PHP ones.
+const fixtureScript = String.raw`
+import { writeFileSync } from 'node:fs'
+import type { MedusaContainer } from '@medusajs/framework'
+import { ContainerRegistrationKeys, MedusaError } from '@medusajs/framework/utils'
+import { updateProductVariantsWorkflow, updateRegionsWorkflow, updateShippingOptionsWorkflow } from '@medusajs/medusa/core-flows'
+
+export default async function c5bFixture({ container }: { container:MedusaContainer }) {
+  if (process.env.C5B_SEED !== 'yes') throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'Disposable C5b seed only.')
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const one = async (entity: string, fields: string[], filters: Record<string, unknown>) => {
+    const { data } = await query.graph({ entity, fields, filters })
+    if (data.length !== 1) throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Expected one ' + entity)
+    return data[0] as Record<string, any>
+  }
+  const variant = await one('product_variant', ['id'], { sku:'MQ-SUPPLIER-POUCH' })
+  const option = await one('shipping_option', ['id'], { name:'Simulated supplier shipping' })
+  const region = await one('region', ['id'], { currency_code:'php' })
+  const supplier = await one('supplier', ['id'], { code:'fictional-north' })
+  const channel = await one('sales_channel', ['id'], { name:'MQ-203a supplier routing proof' })
+  const key = await one('api_key', ['token'], { title:'MQ-203a supplier proof key' })
+  const store = await one('store', ['id'], {})
+  await updateProductVariantsWorkflow(container).run({ input:{ selector:{ id:variant.id },
+    update:{ prices:[{ currency_code:'php', amount:320 }, { currency_code:'usd', amount:7 }] } } })
+  await updateShippingOptionsWorkflow(container).run({ input:[{ id:option.id,
+    prices:[{ currency_code:'php', amount:10 }, { currency_code:'usd', amount:5 }] }] })
+  await updateRegionsWorkflow(container).run({ input:{ selector:{ id:region.id },
+    update:{ currency_code:'usd', payment_providers:['pp_system_default', 'pp_mq-sim_mq-sim'] } } })
+  writeFileSync('/tmp/c5b-fixture.json', JSON.stringify({ storeId:store.id, regionId:region.id, publishableKey:key.token,
+    channelId:channel.id, variantId:variant.id, supplierId:supplier.id, shippingOptionName:'Simulated supplier shipping',
+    providerId:'pp_mq-sim_mq-sim', otherProviderId:'pp_system_default' }), { mode:0o600 })
+}
+`
+
+// Runs in the worker against the started backend: two native Admin users (one the C4 owner, A7) and one buyer for the suites.
+const operatorScript = String.raw`
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+const { createOperator } = await import('/workspace/scripts/native-admin-test-helper.mjs')
+const { Client } = createRequire('/workspace/apps/storefront/package.json')('pg')
+const backend = 'http://127.0.0.1:19001'
+const fixture = JSON.parse(readFileSync('/tmp/c5b-fixture.json', 'utf8'))
+
+const db = new Client({ connectionString:process.env.DATABASE_URL })
+await db.connect()
+const operators = {}
+try {
+  for (const role of ['owner', 'other']) {
+    const email = 'c5b-' + role + '-' + randomBytes(6).toString('hex') + '@c5b.example.test'
+    const password = randomBytes(20).toString('hex')
+    await createOperator(db, backend, email, password)
+    const { rows:[user] } = await db.query('select id from "user" where email=$1 and deleted_at is null', [email])
+    operators[role] = { id:user.id, email, password }
+  }
+} finally { await db.end() }
+writeFileSync('/run/c5b/operators.json', JSON.stringify(operators), { mode:0o600 })
+writeFileSync('/run/c5b/owner.json', JSON.stringify({ ownerId:operators.owner.id, storeId:fixture.storeId, adminOrigin:backend,
+  channelIds:[fixture.channelId], sources:[], permissions:['read'] }), { mode:0o600 })
+
+async function call(path, body, headers = {}) {
+  const answer = await fetch(backend + path, { method:'POST', headers:{ 'content-type':'application/json',
+    'x-publishable-api-key':fixture.publishableKey, ...headers }, body:JSON.stringify(body) })
+  assert.equal(answer.status, 200, path + ' answered ' + answer.status)
+  return answer.json()
+}
+const customerEmail = 'c5b-buyer-' + randomBytes(6).toString('hex') + '@c5b.example.test'
+const customerPassword = randomBytes(20).toString('hex')
+appendFileSync('/run/c5b/markers.txt', customerPassword + '\n')
+const credentials = { email:customerEmail, password:customerPassword }
+const registered = await call('/auth/customer/emailpass/register', credentials)
+await call('/store/customers', { email:customerEmail, first_name:'Synthetic', last_name:'Buyer' }, { authorization:'Bearer ' + registered.token })
+writeFileSync('/tmp/c5b-fixture.json', JSON.stringify({ ...fixture, customerEmail, customerPassword }), { mode:0o600 })
 `
 
 main().catch(error => { console.error(error.message); process.exitCode = 1 })
