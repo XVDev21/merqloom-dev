@@ -3,7 +3,10 @@
 // internal network with no published ports, tmpfs PostgreSQL, Redis and key material, synthetic data only.
 //   node scripts/c4-runner.mjs            acceptance: gate stages, the C4-0-S api stage, then the sequence suite
 //   node scripts/c4-runner.mjs --red      red baseline: the api stage must fail at this HEAD
-//   node scripts/c4-runner.mjs --iterate  iteration only, never acceptance evidence: boot gate-on and run whatever HEAD has
+// Iteration modes, never acceptance evidence (--iterate and --probe skip lint and typecheck):
+//   node scripts/c4-runner.mjs --iterate  seed, mark, migrate, start gate-on, then the api stage if HEAD has one
+//   node scripts/c4-runner.mjs --probe    mark, migrate, start gate-on, then C4_STAGE=probe (the A6 provider-access probe)
+//   node scripts/c4-runner.mjs --gates    the gate stages this HEAD can run
 // Every resource carries a unique label and is removed at the end, and the shared heavy lock is taken atomically and released.
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -74,16 +77,17 @@ function cleanup() {
 
 async function main() {
   const argv = process.argv.slice(2)
-  const mode = argv.length === 0 ? 'full' : argv.length === 1 && ['--red', '--iterate'].includes(argv[0]) ? argv[0].slice(2) : null
-  if (!mode) throw new Error('Usage: node scripts/c4-runner.mjs [--red | --iterate]')
+  const mode = argv.length === 0 ? 'full' : argv.length === 1 && ['--red', '--iterate', '--probe', '--gates'].includes(argv[0]) ? argv[0].slice(2) : null
+  if (!mode) throw new Error('Usage: node scripts/c4-runner.mjs [--red | --iterate | --probe | --gates]')
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only HEAD.')
   const head = git('rev-parse', 'HEAD')
   git('merge-base', '--is-ancestor', base, head)
   const tracked = path => spawnSync('git', ['cat-file', '-e', 'HEAD:' + path], { cwd }).status === 0
   if (mode === 'full') for (const path of [moduleDirectory, apiTest, helper, sequenceTest]) if (!tracked(path)) throw new Error(`${path} is required for acceptance`)
   if (mode === 'red' && !tracked(apiTest)) throw new Error(`${apiTest} is required for the red baseline`)
+  if (mode === 'probe') for (const path of [moduleDirectory, apiTest]) if (!tracked(path)) throw new Error(`${path} is required for the probe`)
   const has = { module:tracked(moduleDirectory), api:tracked(apiTest), helper:tracked(helper) }
-  console.log(`Inputs: HEAD ${head}; base ${git('rev-parse', base)}${mode === 'red' ? '; RED BASELINE (expects the api stage to fail)' : mode === 'iterate' ? '; ITERATION ONLY, not acceptance evidence' : ''}`)
+  console.log(`Inputs: HEAD ${head}; base ${git('rev-parse', base)}${mode === 'red' ? '; RED BASELINE (expects the api stage to fail)' : mode === 'full' ? '' : `; ${mode.toUpperCase()}, ITERATION ONLY, not acceptance evidence`}`)
   for (const path of [apiTest, helper, sequenceTest]) console.log(`  ${tracked(path) ? git('rev-parse', 'HEAD:' + path) : '(absent)'.padEnd(40)}  ${path}`)
   mkdirSync(lock)
   let scratch
@@ -133,7 +137,7 @@ async function main() {
       docker(['cp', join(scratch, name), worker + ':/tmp/' + name])
     }
 
-    await step('prepare')
+    await step('prepare', mode === 'iterate' || mode === 'probe' ? 'quick' : 'checked')
     if (mode === 'red') {
       // The fixture and migration run first, so the api stage fails for missing behaviour, not missing data.
       await gateOn()
@@ -141,6 +145,21 @@ async function main() {
       try { await step('api', 'api') } catch { failed = true }
       if (!failed) throw new Error('The api stage unexpectedly passed at this HEAD')
       results.push('RED BASELINE: the C4-0 api stage fails at this HEAD')
+    } else if (mode === 'probe') {
+      // The probe seeds what it needs itself: no fixture, operators or owner file.
+      await step('mark-c4')
+      await step('migrate-c4', 'applied')
+      await step('start-backend', 'on')
+      await step('api', 'probe')
+      await step('leak-check')
+      results.push('A6 probe ran (iteration only)')
+    } else if (mode === 'iterate') {
+      if (!has.module) throw new Error(`${moduleDirectory} is absent: nothing to start gate-on`)
+      await gateOn()
+      if (has.api) await step('api', 'api')
+      await step('logs')
+      await step('leak-check')
+      results.push('gate-on stack started (iteration only)')
     } else {
       await step('fixture', 'seed')
       for (const profile of ['off', 'on']) {
@@ -165,10 +184,7 @@ async function main() {
         await step('start-backend', 'on')
         await step('fixture', 'link')
         await step('operators')
-        if (mode === 'iterate') {
-          if (has.api) await step('api', 'api')
-          await step('logs')
-        } else {
+        if (mode === 'full') {
           await step('api', 'api')
           await step('api', 'api-concurrency')
           // The sequence suite starts from a fresh database so nothing the producer tests wrote can satisfy it.
@@ -243,8 +259,7 @@ case "$1" in
   prepare)
     new_key
     install
-    pnpm --dir apps/backend lint
-    pnpm --dir apps/backend typecheck
+    if [ "$2" = checked ]; then pnpm --dir apps/backend lint; pnpm --dir apps/backend typecheck; fi
     NODE_OPTIONS=--max-old-space-size=3072 pnpm --dir apps/backend build
     # The fixture runs from the source tree with medusa exec; it is copied in after the build so it never enters the build.
     cp /tmp/c4-fixture.ts apps/backend/src/scripts/c4-fixture.ts
