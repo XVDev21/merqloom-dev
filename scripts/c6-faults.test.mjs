@@ -3,7 +3,7 @@
 // Holds are database triggers on this disposable database; recovery happens without any edit.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { after, before, describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -51,6 +51,44 @@ describe('C6 faults', { concurrency:false }, () => {
       const { order:detail } = await h.ok(`/admin/orders/${order.orderId}?fields=id,fulfillment_status`, undefined, h.admin)
       assert.equal(detail.fulfillment_status, 'partially_shipped')
       assert.deepEqual(await h.counts(order.orderId), one)
+    })
+
+    // The synthetic ownership fence of the C5b-0 sequences holds dispatch, so a paid order has no request row.
+    test('a paid order that could not be sent yet reads Paid; not yet sent', async () => {
+      const order = await h.openOrder(await h.buyerHeaders())
+      const fence = randomUUID()
+      await h.db.query("insert into supplier_proof_operation (id, supplier_id, kind, target) values ($1, $2, 'dispatch', $3)",
+        [fence, h.facts.supplierId, fence])
+      try {
+        await h.send(order, 'captured')
+        await h.captured(order)
+        await h.bothSay(order, 'paid_sending', ['Preparing with supplier', 'Paid; not yet sent'])
+        assert.deepEqual(await h.requests(order.orderId), [])
+      } finally {
+        await delay(5000) // the capture subscriber runs after the webhook has answered
+        await h.db.query('delete from supplier_proof_operation where id = $1', [fence])
+      }
+    })
+
+    // Native cancellation refunds a captured payment itself. Whatever it leaves, the two views must match the native amounts.
+    test('a cancelled, captured order matches the captured and refunded amounts', async () => {
+      const order = await dispatched()
+      await h.settled(order.orderId, 'accepted')
+      await h.ok(`/admin/orders/${order.orderId}/cancel`, {}, h.admin)
+      const [money] = await h.rows(`select
+        coalesce((select sum(c.amount) from capture c join payment p on p.id = c.payment_id
+          where p.payment_session_id = $1 and c.deleted_at is null), 0)::float as captured,
+        coalesce((select sum(r.amount) from refund r join payment p on p.id = r.payment_id
+          where p.payment_session_id = $1 and r.deleted_at is null), 0)::float as refunded`, [order.session.id])
+      const view = await h.buyerView(order)
+      console.log(`cancelled and captured: ${JSON.stringify({ ...money, state:view.state })}`)
+      if (money.refunded >= money.captured) assert.equal(view.state.key, 'refunded')
+      else {
+        assert.equal(view.state.key, 'cancelled')
+        assert.equal(view.state.refund_pending, true)
+        assert.equal(view.state.label, 'Cancelled (refund pending)')
+      }
+      assert.equal((await h.merchantView(order)).state, view.state.key)
     })
 
     test('a partial refund reads Partly refunded and money before anything else', async () => {
@@ -146,6 +184,18 @@ describe('C6 faults', { concurrency:false }, () => {
       await h.ship(order)
       await h.bothSay(order, 'shipped', ['On its way', 'Shipped'])
       assert.deepEqual(await h.counts(order.orderId), counted)
+    })
+  })
+
+  // This group boots with both D4 settings and the C6 flag off.
+  describe('C6 settings without the C6 flag', only('off'), () => {
+    test('neither the fault knob nor the late threshold does anything', async () => {
+      const order = await dispatched()
+      await h.settled(order.orderId, 'accepted')
+      await delay(35000)
+      const { buyer } = await h.bothSay(order, 'preparing', ['Preparing with supplier', 'With supplier'])
+      assert.equal(buyer.state.expected_by, null)
+      assert.deepEqual(await h.counts(order.orderId), one)
     })
   })
 

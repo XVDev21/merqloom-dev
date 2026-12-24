@@ -4,6 +4,9 @@
 //   node scripts/c6-runner.mjs --boot      iteration only: build, then boot profiles C, A and B once each and probe them
 //   node scripts/c6-runner.mjs --api       iteration only: the J2, denial and fault suites, one fresh profile B per group
 //   node scripts/c6-runner.mjs --red       red baseline: the same suites at a HEAD without C6-S must fail by named tests
+//   node scripts/c6-runner.mjs --browser   iteration only: the browser rehearsal on profiles C, A and B
+//   node scripts/c6-runner.mjs             acceptance: the C4-0 and C5b-0 regressions (with MQ-203), lint, typecheck, build,
+//                                          the API groups with their fault screenshots, the browser rehearsal and the leak check
 // Every resource carries a unique label and is removed at the end, and the shared heavy lock is taken atomically and released.
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -37,9 +40,11 @@ const groups = [
   ['restart', 'scripts/c6-faults.test.mjs'],
   ['late', 'scripts/c6-faults.test.mjs', 'MERQLOOM_C6_LATE_SECONDS=30'],
   ['fail', 'scripts/c6-faults.test.mjs', 'MERQLOOM_C6_FAIL_SUBMITS=3'],
+  ['off', 'scripts/c6-faults.test.mjs', 'MERQLOOM_C6_JOURNEY_PROOF=no', 'MERQLOOM_C6_LATE_SECONDS=30', 'MERQLOOM_C6_FAIL_SUBMITS=3'],
 ]
 const handoffs = join(git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'merqloom-handoffs')
 const lock = join(handoffs, 'c5-heavy.lock') // shared by every heavy proof run
+const specPath = 'scripts/c6-browser.js'
 
 let child
 let interrupted = false
@@ -53,6 +58,24 @@ function stream(args, { timeout = 1_800_000 } = {}) {
       child = undefined
       if (code === 0 && !interrupted) resolve()
       else reject(new Error(`${args.slice(3).join(' ')} failed`))
+    })
+  })
+}
+const browser = namespace + '-browser'
+// playwright-cli runs inside the browser container; its report is echoed and returned.
+function cli(...args) {
+  return new Promise((resolve, reject) => {
+    child = spawn('docker', ['exec', '-w', '/work', browser, 'playwright-cli', ...args], { cwd, stdio:['ignore', 'pipe', 'inherit'] })
+    let output = ''
+    child.stdout.on('data', data => { output += data })
+    const timer = setTimeout(() => child.kill('SIGTERM'), 900_000)
+    child.once('error', reject)
+    child.once('close', code => {
+      clearTimeout(timer)
+      child = undefined
+      if (args[0] === 'run-code') console.log(output.slice(-3000))
+      if (code === 0 && !interrupted) resolve(output)
+      else reject(new Error(`playwright-cli ${args[0]} failed`))
     })
   })
 }
@@ -80,18 +103,27 @@ function cleanup() {
 
 async function main() {
   const argv = process.argv.slice(2)
-  const mode = argv.length === 1 && ['--boot', '--api', '--red'].includes(argv[0]) ? argv[0].slice(2) : null
-  if (!mode) throw new Error('Usage: node scripts/c6-runner.mjs --boot | --api | --red')
+  const mode = argv.length === 0 ? 'full'
+    : argv.length === 1 && ['--boot', '--api', '--red', '--browser'].includes(argv[0]) ? argv[0].slice(2) : null
+  if (!mode) throw new Error('Usage: node scripts/c6-runner.mjs [--boot | --api | --red | --browser]')
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only HEAD.')
   const head = git('rev-parse', 'HEAD')
   git('merge-base', '--is-ancestor', base, head)
-  console.log(`Inputs: HEAD ${head}; base ${git('rev-parse', base)}; ${mode === 'red' ? 'RED BASELINE' : mode.toUpperCase() + ' ONLY, not acceptance evidence'}`)
+  console.log(`Inputs: HEAD ${head}; base ${git('rev-parse', base)}; ${mode === 'red' ? 'RED BASELINE' : mode === 'full' ? 'FULL RUN' : mode.toUpperCase() + ' ONLY, not acceptance evidence'}`)
+  const browsing = mode === 'browser' || mode === 'full'
+  if (mode === 'full') for (const runner of ['c4-runner.mjs', 'c5b-runner.mjs']) {
+    console.log(`\n== regression: ${runner}`)
+    const result = spawnSync(process.execPath, ['scripts/' + runner], { cwd, stdio:'inherit', timeout:3_600_000 })
+    if (result.status !== 0) throw new Error(`${runner} failed; the C6 stages did not run`)
+  }
   mkdirSync(lock)
   let scratch
   const stop = () => { interrupted = true; child?.kill('SIGTERM') }
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
   const failed = []
+  // The spec is a single async function preceded by comments; the wrapper calls it.
+  const spec = git('show', 'HEAD:' + specPath).split('\n').filter(line => !line.startsWith('//')).join('\n').trim()
   try {
     writeFileSync(join(lock, 'owner'), `${namespace} ${process.env.USER ?? 'user'} C6 runner from ${cwd} ${new Date().toISOString()}\n`)
     scratch = mkdtempSync(join(tmpdir(), 'merqloom-c6-'))
@@ -100,6 +132,18 @@ async function main() {
     const dependencies = namespace + ':dependencies'
     docker(['build', '--target', 'dependencies', '--label', label, '-t', dependencies, '-'],
       { input:archive('HEAD', manifests), timeout:900_000, stdio:['pipe', 'inherit', 'inherit'] })
+    if (browsing) {
+      // Network is used only while building this image; at run time the browser shares the worker's internal namespace.
+      const recipe = [
+        `FROM ${dependencies}`,
+        'RUN apt-get update && apt-get install -y --no-install-recommends chromium fonts-dejavu-core && rm -rf /var/lib/apt/lists/*',
+        'RUN npm install --global @playwright/cli@0.1.24',
+        'WORKDIR /work',
+        `RUN mkdir -p .playwright scripts out && printf '%s' '{"browser":{"browserName":"chromium","launchOptions":{"executablePath":"/usr/bin/chromium"}}}' > .playwright/cli.config.json`,
+      ].join('\n')
+      docker(['build', '--label', label, '-t', namespace + ':browser', '-'],
+        { input:recipe, timeout:900_000, stdio:['pipe', 'inherit', 'inherit'] })
+    }
     docker(['network', 'create', '--internal', '--label', label, network])
     const common = ['--detach', '--network', network, '--label', label]
     const password = randomBytes(24).toString('hex')
@@ -139,19 +183,115 @@ async function main() {
       docker(['cp', join(scratch, name), worker + ':/tmp/' + name])
     }
 
-    await step('build')
+    await step('build', ...(mode === 'full' ? ['checked'] : []))
     await step('issuer')
     await step('template')
+    const read = path => {
+      const result = spawnSync('docker', ['exec', worker, 'cat', path], { encoding:'utf8' })
+      return result.status === 0 ? result.stdout : ''
+    }
+    // One browser phase. The facts it may need are read from the worker and set as globalThis.C6.
+    const phase = async (name, extra = {}) => {
+      const facts = JSON.parse(read('/tmp/c6-fixture.json') || '{}')
+      const users = JSON.parse(read('/run/c6/operators.json') || '{}')
+      const orderId = JSON.parse(read('/tmp/c6-journey.json') || '{}').orderId
+      const settings = { phase:name, buyer:facts.buyer, otherBuyer:facts.otherBuyer, operator:users.owner, orderId, ...extra }
+      writeFileSync(join(scratch, 'phase.js'),
+        `async page => {\n  globalThis.C6 = ${JSON.stringify(settings)}\n  return await (${spec})(page)\n}\n`)
+      docker(['cp', join(scratch, 'phase.js'), browser + ':/work/scripts/phase.js'])
+      const folder = name === 'state' ? 'state' : name
+      docker(['exec', browser, 'mkdir', '-p', '/work/out/' + folder])
+      console.log(`\n== browser: ${name}${extra.key ? ' ' + extra.key : ''}`)
+      await cli('goto', 'http://127.0.0.1:8000/store')
+      const output = await cli('run-code', '--filename=scripts/phase.js')
+      if (!output.includes('### Result') || output.includes('### Error')) throw new Error(`browser phase ${name} failed`)
+    }
+    const act = name => step('act', name)
+    const screenshotState = key => phase('state', { key })
+    // The states the suites reached: the last one recorded for each order, one order per state.
+    const reached = () => {
+      const last = new Map(read('/tmp/c6-states.jsonl').split('\n').filter(Boolean).map(line => JSON.parse(line))
+        .map(item => [item.orderId, item.key]))
+      return [...new Map([...last].map(([orderId, key]) => [key, orderId]))]
+    }
+    const openBrowser = async () => {
+      docker(['run', '--detach', '--label', label, '--name', browser, '--network', 'container:' + worker, '--memory', '2g',
+        '--entrypoint', 'sleep', namespace + ':browser', 'infinity'])
+      await cli('open')
+    }
+    // Screenshots of the faults' states while their profile is still booted.
+    const faultScreens = async group => {
+      // Two states the suites pass through but do not end on.
+      if (group === 'late') { await act('order'); await act('wait-late'); await screenshotState('late') }
+      if (group === 'fail') { await act('order'); await screenshotState('retrying') }
+      for (const [key, orderId] of reached()) await phase('state', { key, orderId })
+    }
+    const apiGroups = async () => {
+      for (const [group, file, ...settings] of groups) {
+        // A failed group is recorded and the later ones still run; the exit code is still non-zero.
+        await step('profile', 'b', ...settings)
+        await step('suite', file, group).catch(error => {
+          if (interrupted) throw error
+          failed.push(group)
+        })
+        if (mode === 'full') await faultScreens(group).catch(error => {
+          if (interrupted) throw error
+          failed.push(group + ' screenshots')
+        })
+      }
+    }
+    const rehearsal = async () => {
+      // Profile C: J1a, the support page and an expired guest session.
+      await step('profile', 'c')
+      await act('admin')
+      await phase('j1a')
+      await act('fulfil')
+      await phase('support')
+      await phase('j1a-add')
+      await act('expire-guest')
+      await phase('j1a-expired')
+      // Profile A: J1b and lost direct stock.
+      await step('profile', 'a')
+      await phase('j1b')
+      await phase('stock-add')
+      await act('drain')
+      await phase('stock-denied')
+      await act('refused')
+      // Profile B: J2 through the storefront, with the payment and completion through the API.
+      await step('profile', 'b')
+      await phase('j2-cart')
+      await act('complete')
+      await screenshotState('awaiting_payment')
+      await phase('status-matrix', { key:'awaiting_payment' })
+      await act('capture')
+      await screenshotState('preparing')
+      await act('ship')
+      await screenshotState('shipped')
+      await act('deliver')
+      await screenshotState('delivered')
+      await phase('denials')
+      await act('expire-buyer')
+      await phase('expired')
+    }
+
     if (mode === 'boot') for (const profile of ['c', 'a', 'b']) {
       await step('profile', profile)
       await step('probe', profile)
-    } else for (const [group, file, ...settings] of groups) {
-      // A failed group is recorded and the later ones still run; the exit code is still non-zero.
-      await step('profile', 'b', ...settings)
-      await step('suite', file, group).catch(error => {
-        if (interrupted) throw error
-        failed.push(group)
-      })
+    }
+    if (mode === 'api' || mode === 'red') await apiGroups()
+    if (browsing) {
+      await openBrowser()
+      const captures = join(handoffs, `c6-captures-${id}`)
+      try {
+        if (mode === 'full') await apiGroups()
+        await rehearsal()
+      } finally {
+        await cli('close').catch(() => {})
+        mkdirSync(captures)
+        const copied = spawnSync('docker', ['cp', browser + ':/work/out/.', captures], { encoding:'utf8', timeout:120_000 })
+        console.log(copied.status === 0 ? `Browser captures copied to ${captures}` : 'No browser captures to copy')
+        spawnSync('docker', ['rm', '--force', browser], { stdio:'ignore' })
+      }
     }
     await step('leak-check')
   } catch (error) {
@@ -173,7 +313,9 @@ async function main() {
     } else {
       if (failed.length) { console.error('FAILED groups: ' + failed.join(', ')); process.exitCode = 1 }
       if (!process.exitCode) console.log(mode === 'boot' ? 'PASS profiles C, A and B boot and answer (iteration only)'
-        : 'PASS the C6 API groups (iteration only)')
+        : mode === 'api' ? 'PASS the C6 API groups (iteration only)'
+        : mode === 'browser' ? 'PASS the browser rehearsal (iteration only)'
+        : 'PASS regressions, lint, typecheck, API groups, browser rehearsal and leak check')
     }
   }
 }
@@ -262,6 +404,7 @@ fact() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileS
 case "$1" in
   build)
     printf '%s\n' "$MERQLOOM_CHECKOUT_SECRET" "$C6_BINDING_SECRET" "$AUTH0_CLIENT_SECRET" "$AUTH0_SECRET" >/run/c6/markers.txt
+    if [ "$#" -gt 1 ]; then pnpm --dir apps/backend lint; pnpm --dir apps/backend typecheck; pnpm --dir apps/storefront lint; pnpm --dir apps/storefront typecheck; fi
     DATABASE_URL="$DATABASE_SERVER/build_only?sslmode=disable" NODE_OPTIONS=--max-old-space-size=3072 pnpm --dir apps/backend build
     NODE_OPTIONS=--max-old-space-size=2048 pnpm --dir apps/storefront build
     DATABASE_URL="$DATABASE_SERVER/postgres?sslmode=disable" node scripts/container/wait-dependencies.cjs
@@ -284,7 +427,7 @@ case "$1" in
   profile) # a | b | c [NAME=value ...]: a fresh database, redis and processes for that profile
     halt storefront; halt backend
     node -e 'const R = require("./apps/storefront/node_modules/ioredis"); const r = new R(process.env.REDIS_URL); r.flushall().then(() => r.disconnect())'
-    rm -f /run/c6/owner.json /run/c6/supplier-owner.json /run/c6/operators.json /tmp/c6-fixture.json /tmp/c5b-fixture.json
+    rm -f /run/c6/owner.json /run/c6/supplier-owner.json /run/c6/operators.json /tmp/c6-fixture.json /tmp/c5b-fixture.json /tmp/c6-journey.json /tmp/c6-states.jsonl
     wanted=$2; shift; profile_env "$@"
     . /tmp/c6-profile.sh
     case "$wanted" in
@@ -324,6 +467,10 @@ case "$1" in
           MERQLOOM_C6_JOURNEY_PROOF=yes
         ;;
     esac
+    ;;
+  act) # one action between browser phases, in the current profile
+    . /tmp/c6-profile.sh
+    node scripts/c6-fixtures.mjs "$2"
     ;;
   restart) # the backend alone, with the current profile's environment (F-c)
     halt backend
