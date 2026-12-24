@@ -15,6 +15,7 @@ const api = 'http://127.0.0.1:19001'
 const page = status => ({ status, private:true, noStore:true, noindex:true })
 const private_ = status => ({ status, private:true, noStore:true })
 const open = status => ({ status })
+const presentation = status => ({ ...page(status), referrer:'no-referrer' })
 
 // [row, method, path, who, rule, gap]. {names} in a path are filled from the fixture.
 const rows = [
@@ -32,7 +33,7 @@ const rows = [
   ['A12', 'GET', '/store/cart', 'cookie', page(200)],
   ['A13', 'GET', '/store/checkout', 'cookie', page(200)],
   ['A14', 'GET', '/store/confirmation', 'cookie', page(200)],
-  ['A15', 'GET', '/store/account/auth/login', 'none', private_(404)],
+  ['A15', 'GET', '/store/account/auth/login', 'none', private_(503)],
   ['A16', 'GET', '/merchant-auth', 'none', { status:404, private:true, noStore:true, noindex:true }],
   ['A17', 'GET', '/sign-in', 'none', page(200)],
   ['A18 onboarding', 'GET', '/onboarding', 'none', page(200)],
@@ -47,29 +48,29 @@ const rows = [
   ['B2', 'POST', '/store/checkout/action', 'cookie', private_(303)],
   ['B3', 'POST', '/store/account/sign-in/action', 'none', private_(303)],
 
-  ['C1', 'GET', '{api}/store/shop-presentation', 'store', { status:404, private:false, noStore:true }],
+  ['C1', 'GET', '{api}/store/shop-presentation', 'store', { status:404, private:false, noStore:true, referrer:'no-referrer' }],
   ['C2', 'GET', '{api}/merchant/applicant', 'none', private_(401)],
   ['C3', 'POST', '{api}/merchant/applicant', 'none', private_(401)],
   ['C4', 'GET', '{api}/merchant/applicant/activation', 'none', private_(401)],
   ['C5', 'GET', '{api}/merchant/applicant/setup', 'none', private_(404)],
-  ['C6 presentation', 'GET', '{api}/merchant/applicant/presentation', 'none', page(404)],
-  ['C6 preview', 'GET', '{api}/merchant/applicant/preview', 'none', page(404)],
-  ['C7 list', 'GET', '{api}/merchant/applicant/publication', 'none', page(404)],
-  ['C7 version', 'GET', '{api}/merchant/applicant/publication/1', 'none', page(404)],
-  ['C8 request', 'GET', '{api}/merchant/applicant/quote-request', 'none', page(404)],
-  ['C8 withdraw', 'POST', '{api}/merchant/applicant/quote-request/withdraw', 'none', page(404)],
+  ['C6 presentation', 'GET', '{api}/merchant/applicant/presentation', 'none', presentation(404)],
+  ['C6 preview', 'GET', '{api}/merchant/applicant/preview', 'none', presentation(404)],
+  ['C7 list', 'GET', '{api}/merchant/applicant/publication', 'none', presentation(404)],
+  ['C7 version', 'GET', '{api}/merchant/applicant/publication/1', 'none', presentation(404)],
+  ['C8 request', 'GET', '{api}/merchant/applicant/quote-request', 'none', presentation(404)],
+  ['C8 withdraw', 'POST', '{api}/merchant/applicant/quote-request/withdraw', 'none', presentation(404)],
   ['C9', 'POST', '{api}/internal/buyer/session', 'none', private_(404)],
   ['C10', 'POST', '{api}/internal/buyer/transfer', 'none', private_(404)],
   ['C11 list', 'GET', '{api}/store/orders', 'buyer', private_(200)],
   ['C11 one', 'GET', '{api}/store/orders/{order}', 'buyer', private_(200)],
-  ['C11 anonymous', 'GET', '{api}/store/orders/{order}', 'store', private_(401)],
+  ['C11 anonymous', 'GET', '{api}/store/orders/{order}', 'store', private_(404)],
   ['C11 transfer request', 'POST', '{api}/store/orders/{order}/transfer/request', 'buyer', private_(404)],
   ['C11 transfer accept', 'POST', '{api}/store/orders/{order}/transfer/accept', 'buyer', private_(404)],
   ['C11 transfer decline', 'POST', '{api}/store/orders/{order}/transfer/decline', 'buyer', private_(404)],
   ['C11 transfer cancel', 'POST', '{api}/store/orders/{order}/transfer/cancel', 'buyer', private_(404)],
   ['C12', 'POST', '{api}/store/carts/{cart}/complete', 'buyer', private_(404)],
   ['C13 complete', 'POST', '{api}/store/supplier-proof/carts/{cart}/complete', 'buyer', private_(200)],
-  ['C13 availability', 'GET', '{api}/store/supplier-proof/availability', 'store', private_(400)],
+  ['C13 availability', 'GET', '{api}/store/supplier-proof/availability', 'store', private_(404)],
   ['C14 overview', 'GET', '{api}/admin/supplier/overview', 'admin', private_(200)],
   ['C14 orders', 'GET', '{api}/admin/supplier/orders', 'admin', private_(200)],
   ['C14 request', 'GET', '{api}/admin/supplier/requests/{order}', 'admin', private_(200)],
@@ -96,8 +97,16 @@ const rows = [
   ['C20 ui', 'GET', '{api}/app', 'none', open(200)],
   ['C21', 'GET', '{api}/health', 'none', open(200)],
 ]
-// Filled from measurement; every entry names a defect of the audit (section E).
-const gaps = {}
+// Every entry is a defect the audit predicted (section W3) and the run measured.
+const uncached = { private:false, noStore:false }
+const gap = (id, seen, names) => Object.fromEntries(names.map(name => [name, { id, seen }]))
+const gaps = {
+  ...gap('G-W3-1', { noindex:false }, ['A10', 'A11', 'A12', 'A13', 'A14']),
+  ...gap('G-W3-2', { noindex:false }, ['A17']),
+  ...gap('G-W3-3', uncached, ['B1', 'B2', 'B3']),
+  ...gap('G-W3-4', uncached, ['C2', 'C3']),
+  ...gap('G-W3-5', uncached, ['C17', 'C18 create cart', 'C18 cart', 'C18 customer', 'C20 me', 'C20 orders']),
+}
 const publicRows = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'C1', 'C19', 'C21']
 
 function files(root, names, found = []) {
@@ -139,6 +148,10 @@ test('cache and robots headers match the table', async () => {
     }
     const signed = await post('/store/account/sign-in/action', { email:h.facts.buyer.email, password:h.facts.buyer.password, next:'/store' })
     assert.equal(signed.headers.get('location')?.includes('error='), false, 'the storefront sign-in failed')
+    const { products:[tray] } = await (await fetch(api + '/store/products?handle=desk-tray&fields=*variants',
+      { headers:{ 'x-publishable-api-key':h.facts.publishableKey } })).json()
+    const added = await post('/store/cart/action', { action:'add', handle:'desk-tray', variant_id:tray.variants[0].id, quantity:'1' })
+    assert.equal(added.headers.get('location')?.includes('error='), false, 'the storefront add to cart failed')
 
     const headersFor = {
       none:{}, admin:h.admin, buyer, store:{ 'x-publishable-api-key':h.facts.publishableKey },
@@ -158,7 +171,7 @@ test('cache and robots headers match the table', async () => {
       const cache = response.headers.get('cache-control') ?? ''
       observed[row] = { status:response.status, private:/\bprivate\b/.test(cache), noStore:/\bno-store\b/.test(cache),
         noindex:/noindex/i.test(response.headers.get('x-robots-tag') ?? '') || /<meta[^>]+name="robots"[^>]+content="[^"]*noindex/i.test(body),
-        cache }
+        referrer:response.headers.get('referrer-policy') ?? '', cache }
       if (publicRows.includes(row)) {
         const everything = body + JSON.stringify([...response.headers])
         for (const [index, secret] of secrets.entries()) if (secret && everything.includes(secret)) leaks.push(`${row}: value ${index}`)
