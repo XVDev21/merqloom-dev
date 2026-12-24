@@ -138,7 +138,7 @@ describe('C6 faults', { concurrency:false }, () => {
         idempotencyKey:'c6-zero-' + randomBytes(6).toString('hex'),
         csv:`external_sku,variant_sku,quantity,observed_at\nPOUCH-NATURAL,MQ-SUPPLIER-POUCH,0,${new Date().toISOString()}\n` }, h.admin)
       assert.ok([200, 201].includes(imported.status), `import answered ${imported.status} ${imported.text.slice(0, 200)}`)
-      assert.equal(imported.data.status, 'succeeded')
+      assert.equal(imported.data.run.status, 'succeeded')
 
       const answer = await h.tryComplete(cart)
       assert.notEqual(answer.status, 200, 'completion was accepted with no stock')
