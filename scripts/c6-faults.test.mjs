@@ -68,6 +68,8 @@ describe('C6 faults', { concurrency:false }, () => {
         email:'c6-direct@example.test', items:[{ variant_id:variant, quantity:2, unit_price:5 }],
         shipping_methods:[{ name:'Synthetic shipping', shipping_option_id:option, amount:0 }] }, h.admin)
       const { order } = await h.ok(`/admin/draft-orders/${draft.id}/convert-to-order`, {}, h.admin)
+      // The order keeps its own fulfilments; supplier checkout needs the channel to hold supplier stock only again.
+      await h.ok(`/admin/stock-locations/${location}/sales-channels`, { remove:[h.facts.channelId] }, h.admin)
       const { order:detail } = await h.ok(`/admin/orders/${order.id}?fields=id,total,items.id`, undefined, h.admin)
       const { payment_collection:collection } = await h.ok('/admin/payment-collections',
         { order_id:order.id, amount:Number(detail.total) }, h.admin)
