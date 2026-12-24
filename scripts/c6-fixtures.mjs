@@ -317,23 +317,29 @@ const actions = {
     keep({ orderId:order.id })
     console.log('fulfilled one guest order')
   },
-  // F-a direct stock: the native level of the desk tray goes to zero before sign-in.
+  // F-a direct stock: the native level of the desk tray goes to zero before sign-in. The cart under test is the newest one.
   async drain() {
-    await withDb(rows => rows(`update inventory_level set stocked_quantity = 0, raw_stocked_quantity = '{"value":"0","precision":20}'
-      where reserved_quantity = 0 and deleted_at is null`))
+    await withDb(async rows => {
+      const [{ id }] = await rows('select id from cart order by created_at desc limit 1')
+      const [{ nonces }] = await rows('select count(*)::int as nonces from buyer_binding_nonce')
+      await rows(`update inventory_level set stocked_quantity = 0, raw_stocked_quantity = '{"value":"0","precision":20}'
+        where reserved_quantity = 0 and deleted_at is null`)
+      keep({ cartId:id, nonces })
+    })
     console.log('native stock set to zero')
   },
   async refused() {
+    const { cartId, nonces } = journey()
     const [state] = await withDb(rows => rows(`select
       (select count(*)::int from "order") as orders,
-      (select count(*)::int from guest_transfer_intent) as intents,
+      (select count(*)::int from guest_transfer_intent where cart_id = $1) as intents,
       (select count(*)::int from buyer_binding_nonce) as nonces,
-      (select count(*)::int from cart c join customer u on u.id = c.customer_id where u.has_account) as owned`))
+      (select count(*)::int from cart c join customer u on u.id = c.customer_id where c.id = $1 and u.has_account) as owned`, [cartId]))
     assert.equal(state.orders, 0, 'an order exists')
-    assert.equal(state.intents, 0, 'a transfer intent was written')
-    assert.equal(state.owned, 0, 'a cart was adopted')
-    assert.ok(state.nonces > 0, 'the transfer was never attempted')
-    console.log('adoption refused: no order, no intent, no adopted cart')
+    assert.equal(state.intents, 0, 'a transfer intent was written for the drained cart')
+    assert.equal(state.owned, 0, 'the drained cart was adopted')
+    assert.ok(state.nonces > nonces, 'the transfer was never attempted')
+    console.log('adoption refused: no order, no intent, the cart still guest-owned')
   },
   // J2: the cart the storefront made is completed through the API with the simulator (labelled in the evidence).
   async complete() {
