@@ -340,7 +340,7 @@ if (group) {
   // holds the supplier's ownership row: the dispatch gate refuses every attempt while it exists. Dispatch is then driven from the fixture.
   async function fenced(during) {
     const id = 'c5b-fence-' + randomBytes(4).toString('hex')
-    await db.query("insert into supplier_proof_operation (id, supplier_id, kind, target) values ($1, $2, 'dispatch', $1)", [id, fixture().supplierId])
+    await db.query("insert into supplier_proof_operation (id, supplier_id, kind, target) values ($1, $2, 'dispatch', $3)", [id, fixture().supplierId, id])
     try { await during() }
     finally {
       await delay(5000) // the capture subscriber runs after the request that captured has answered
