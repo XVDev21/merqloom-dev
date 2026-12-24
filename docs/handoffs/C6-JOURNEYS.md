@@ -1,6 +1,6 @@
 # C6 · Two controlled journeys and incident recovery
 
-**Status:** DRAFT, revision 2. Opus is acting lead for Astra, 24 December 2026. Revision 2 folds in the read-only reviews by the Co-Engineer (`20261224-C6-COENG-REVIEW.md`, 7 blocking, 5 non-blocking) and Sonnet (`20261224-C6-SONNET-REVIEW.md`, 9 blocking, 6 non-blocking). Code starts after both reviewers confirm this revision and Xyrel approves the merge.
+**Status:** DRAFT, revision 3 (revision 2 plus both reviewers' confirm-pass fixes). Opus is acting lead for Astra, 24 December 2026. Revision 2 folds in the read-only reviews by the Co-Engineer (`20261224-C6-COENG-REVIEW.md`, 7 blocking, 5 non-blocking) and Sonnet (`20261224-C6-SONNET-REVIEW.md`, 9 blocking, 6 non-blocking). Code starts after both reviewers confirm this revision and Xyrel approves the merge.
 
 **Base:** main `2905924` (C1–C5b-0 accepted in isolation; main CI green).
 
@@ -24,12 +24,12 @@ Everything stays simulated and labelled. There is no real provider, supplier, em
 - **A simulator choice in the storefront checkout.** Payment screens are C4-U, which waits on owner answers.
 - **Shared order links and a guest order view.** Neither exists. A copied status URL opened by anyone but its owner is denied.
 - **A dark theme for buyer pages.** The store stylesheets have one theme. C6 checks that both system colour schemes render legibly, and records the missing dark theme as a separate UI task.
-- **Widening the proof guards to one shared database** (both reviews: five database pins in merged security code). C6 uses two profiles instead (D6).
+- **Widening the proof guards to one shared database** (both reviews: five database pins in merged security code). C6 uses separate profiles instead (D6).
 - **The webhook-first capture** that Medusa refunds natively. It stays covered by C5b-0 P-d.
 
 ## The journeys
 
-**J1a · Direct stock, guest order** (existing simulation checkout path, as M1):
+**J1a · Direct stock, guest order, PHP** (existing simulation checkout path, as M1, on profile C; USD is proven by J2):
 1. A signed-out buyer selects a direct-stock variant and sees the price, availability and the simulation notice.
 2. The buyer completes a simulated guest order with the system provider.
 3. The buyer's view is the session receipt at `/store/confirmation`.
@@ -52,11 +52,13 @@ Everything stays simulated and labelled. There is no real provider, supplier, em
 | Fault | Journey | Inject | Buyer sees | Merchant sees | No-duplicate assertion |
 | --- | --- | --- | --- | --- | --- |
 | F-a supplier stock | J2 | CSV import with quantity 0 (newer `observed_at`), before completion | Cart: item unavailable; no order | Stock freshness panel shows zero | orders, payments, reservations, requests 0 |
-| F-a direct stock | J1b | native level set to 0 before sign-in | Adoption refused, item unavailable, cart kept | none (native levels) | cart still guest-owned, no completed intent, orders 0 |
+| F-a direct stock | J1b | native level set to 0 before sign-in | Adoption refused: the existing denied view (`entry-panel.tsx:30`, "This account view is not available. Return to your cart to continue."), cart kept | none (native levels) | cart still guest-owned, no completed intent, orders 0 |
 | F-b duplicate event | J2 | replay plus concurrent delivery of the signed capture (C4-0 method; 30 s settle, 5 s delay) | Preparing with supplier | With supplier | 1 capture, 1 request, 1 receipt, 1 fulfilment |
 | F-c worker restart | J2 | trigger-held lock then `SIGKILL` and restart (`supplier-routing.test.mjs:197,225-239` method); no new checkpoints | Preparing with supplier, during and after | Retrying, then With supplier | 1 request, 1 fulfilment, 1 receipt, same request key |
 | F-d late | J2 | short C6 threshold, no shipment, then a native shipment | Taking longer than expected (with a simulated expected-by date), then On its way | Late: no shipment by the expected date, then Shipped | dispatch counts unchanged; late clears on shipment |
 | F-e no answer | J2 | the C6 fault knob (D4), "fail the next N submits" | We're checking your order | Problem: supplier not answering | 3 attempts, 0 receipts, 1 request, 1 fulfilment |
+
+F-a direct stock also asserts the transfer intent's final state; unresolved is terminal (`buyer-ownership/service.ts:193`).
 
 F-d observes "no shipment recorded by the expected date", not carrier tracking, and is worded that way.
 
@@ -77,13 +79,14 @@ F-d observes "no shipment recorded by the expected date", not carrier tracking, 
 | --- | --- | --- | --- | --- |
 | refunded | refunded ≥ captured > 0 | Refunded | Refunded | none / none |
 | partly refunded | captured > refunded > 0 | Partly refunded: {refunded} of {total} returned | Partly refunded | Contact the store / Review the order |
-| cancelled | order `canceled`, nothing captured | Cancelled | Cancelled | none / none |
+| cancelled | order `canceled`, whatever was captured; when captured > refunded, add "refund pending" | Cancelled (refund pending) | Cancelled (refund pending) | Nothing to do yet / Check the refund |
 | payment failed | mq-sim derived `failed`, or `payment_status` `canceled` with order open | Payment didn't go through | Payment failed | Contact the store / Contact the buyer |
 | awaiting payment | mq-sim: captured < session amount and no accepted request; system: not authorised | Waiting for payment | Waiting for capture | Nothing to do yet / Capture the payment |
 | delivered, partly delivered | `fulfillment_status` `delivered`, `partially_delivered` | Delivered / Partly delivered | same | none / none |
 | shipped, partly shipped | `shipped`, `partially_shipped` | On its way / Partly on its way | Shipped / Partly shipped | none / Mark delivered when received |
 | late | accepted request (or confirmed direct order), no shipment, older than the C6 threshold | Taking longer than expected; expected by {date} (simulated) | Late: no shipment by {date} | Contact the store / Contact the supplier |
 | supplier problem | request `failed` (reason from a whitelisted `error_code` map, never raw), or `pending` with attempts at max | We're checking your order | Problem: {reason} | Nothing to do yet / the reason's own next step |
+| paid, sending to supplier | captured ≥ amount, supplier line, no request row (includes a `blocked` dispatch); becomes supplier problem past the C6 threshold from capture | Preparing with supplier | Paid; not yet sent | none / none (or the block reason) |
 | retrying | request `pending`, attempts below max | Preparing with supplier | Retrying | none / none |
 | preparing with supplier | request `accepted`, no shipment | Preparing with supplier | With supplier | none / Mark shipped when sent |
 | confirmed (direct) | system provider authorised or captured, no supplier line, no shipment | Order confirmed | Ready to fulfil | none / Fulfil in Admin |
@@ -93,6 +96,7 @@ F-d observes "no shipment recorded by the expected date", not carrier tracking, 
   - `TRANSIENT_TRANSPORT` and max attempts read "supplier not answering";
   - `UNKNOWN_SKU` reads "supplier item not recognised; check the mapping".
   - Any other code reads "submission failed; contact your operator".
+- **Shipped, then refunded:** reads only "Refunded", because refunded comes first. That is intended.
 - **Amounts:** shown as the original order total. After a refund `order.total` reads 0, so use the cart total, as `proofOrderTotal` does. Tested on a refunded order.
 - **Format:** every state shows dates, not durations. Where no date is known it says so. Money comes before percentages, and nothing is shown by colour alone.
 
@@ -101,6 +105,7 @@ F-d observes "no shipment recorded by the expected date", not carrier tracking, 
    - `account/orders/[id]/page.tsx:33` accepts store currencies, and `:45` formats with the order's currency.
    - `checkoutCurrency` (`cart-native.ts:105-108`) follows the region's currency for the supplier-proof path instead of forcing PHP, so J2 runs in USD.
    - Historical PHP fixtures still read correctly. Both are tested.
+   - `checkoutCurrency` takes no region today. C6-S names the region source in its PR, and lists each existing test whose expectation changes (the C1 account USD proof and the PHP supplier tests), so no change is read as a regression.
 2. **Payment-aware buyer status:** the buyer projection (`api/store/orders/access.ts`) uses D1.
 3. **The merchant sees reasons and waiting orders:**
    - a new grant-scoped, order-driven Admin read lists channel orders with their D1 merchant state, including orders awaiting capture that have no request row;
@@ -116,7 +121,8 @@ F-d observes "no shipment recorded by the expected date", not carrier tracking, 
 **D4 · Late, missing and the fault knob.**
 - **Activation:** a new flag `MERQLOOM_C6_JOURNEY_PROOF=yes` plus the database marker `merqloom.c6_journeys=enabled`, honoured only when `proofProfile()` returns `combined`. Otherwise late is never derived, there is no default threshold, and the fault knob is ignored. Tests prove that the default and refused profiles ignore both.
 - **Threshold:** read inside that guard and clamped between 30 s and 1 day. The late start is the supplier acknowledgement time (an attempt with a receipt) or, for a direct order, the order time. Times are database time (`clock_timestamp()`). The expected-by date is that start plus the threshold, labelled simulated.
-- **Fault knob:** "fail the next N submits", read inside the same guard, in the dispatch submit path. It must not race the live subscriber.
+- **Fault knob:** "fail while the request's `attempts` < N", read inside the same guard, in the dispatch submit path. It is derived from the request row, never a process counter, so it survives `SIGKILL` and holds across processes.
+- **Profile edit:** the C6 flag and marker get their own check in `proof-profile.ts`. They do not enter the C5b-0 `missingFlags` list, so the C5b-0 `combined` rule is unchanged. Literal flag-off tests prove it.
 
 **D5 · Order access.**
 - Order reads stay scoped to the verified buyer and the bound owner and grant. Every denial reads the same "Order unavailable", 404, with `private, no-store`.
@@ -131,10 +137,11 @@ F-d observes "no shipment recorded by the expected date", not carrier tracking, 
 - **New response checks:** no name, address, payment id or supplier reference.
 - **Expiry:** simulated by deleting the session key, as in C1. The guest receipt expires with the guest session (30 days); the test deletes it and expects the receipt to be unavailable.
 
-**D6 · Two profiles, one runner.**
+**D6 · Three profiles, one runner.**
 - **Profile A, C1 database:** J1b, the F-a direct-stock fault, expiry and the C1 denials.
 - **Profile B, `mq_c5b` combined plus the C6 flag and marker:** J2, F-a supplier stock to F-e, the D1 states and the merchant read.
-- **J1a:** runs on whichever profile already has the simulation checkout path, and the runner records the choice.
+- **Profile C, plain simulation:** J1a only. Its own database and a demo PHP install, as the M1 path, with no proof flags and no guard changes. Profile A blocks payment sessions while C1 transfer is on (`api/middlewares.ts`), and profile B's seed makes the only region USD while the demo direct products and shipping are priced in PHP.
+- **Profile B storefront:** runs with `MERQLOOM_BOOTSTRAP_PROFILE=commercial`, so the catalog browses in the region's USD (`catalog.ts` uses `checkoutCurrency()` without a buyer).
 - **Boot order for B** is the one `c5b-runner` proved:
   1. demo template;
   2. copy;
