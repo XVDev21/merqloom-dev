@@ -1,8 +1,8 @@
 # C5a · Supplier mapping review and exception queue
 
-Version 1 · contract draft · 24 December 2026 · design base `07e5f3de9ae5053f4a7b68c6726bbc0e867e08d8` · author Opus (acting lead)
+Version 1 · contract · 24 December 2026 · design base `07e5f3de9ae5053f4a7b68c6726bbc0e867e08d8` · author Opus (acting lead)
 
-**Status:** draft. Implementation needs Xyrel's approval of this contract, the decisions below, and a dated START in the common Git handoff directory.
+**Status:** Xyrel approved this contract and decisions E1 to E5 on 24 December 2026. Implementation starts only after this contract merges and a dated START is recorded in the common Git handoff directory.
 
 **Goal.** An operator decides explicitly which supplier SKU supplies each of the merchant's variants. The operator records the supplier's cost in its own currency and sees one queue of everything that stops a supplied variant from selling, each with a safe next action.
 
@@ -43,7 +43,7 @@ The [MQ-204](../verification/MQ-204.md) owner binding is the only operator autho
 
 ## Owner decisions
 
-Each item has a recommendation. Engineering may start on the recommended defaults after Xyrel approves them.
+**Decided 24 December 2026:** Xyrel accepted every recommendation. E5's value holds for the proof only. A real supplier needs O4's limit.
 
 | ID | Decision | Recommendation | Needed |
 | --- | --- | --- | --- |

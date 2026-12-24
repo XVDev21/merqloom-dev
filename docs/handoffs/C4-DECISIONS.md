@@ -22,7 +22,7 @@ Answer what you can now. "Not yet" is a fine answer. Nothing here is a recommend
 
 This uses no provider account, network or secret. It's the same kind of work as the existing offline supplier adapter.
 
-**Recommendation:** release C4-0 after C5-Q. It makes the later provider step small.
+**Approved by Xyrel, 24 December 2026:** C4-0 follows C5-Q, under its own contract and a dated START. Every question below stays open.
 
 ## Payments (O3, O6)
 
