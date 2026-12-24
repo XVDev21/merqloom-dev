@@ -88,6 +88,8 @@ if (stage === 'probe') {
 
   test('A6: the provider reads the ledger, session, collection, order and database time, and writes the ledger', {timeout:240000}, async () => {
     const db = new pg.Client({connectionString:databaseUrl}); await db.connect()
+    // Ids and flags only: what Medusa's boot left in the provider table before this stage touched anything.
+    console.log(`A6_PROVIDERS_AT_START ${JSON.stringify((await db.query('select id, is_enabled from payment_provider order by id')).rows)}`)
     const token = await createOperator(db, backend, 'c4-probe-operator@example.test', `Probe-${Date.now()}-pw`)
     await db.end()
     // A non-2xx answer names Medusa's own fixed `type` and `message` (framework strings, no secrets), and for a region also the
