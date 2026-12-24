@@ -118,6 +118,8 @@ async function main() {
       MERQLOOM_LOOPBACK_HTTP:'true',
       MERQLOOM_C4_SIM_KEY_FILE:'/run/c4/sim.key',
       MERQLOOM_C4_OWNER_FILE:'/run/c4/owner.json',
+      // The store's completion route on main asks for a signed proof; the secret is per run.
+      MERQLOOM_CHECKOUT_SECRET:randomBytes(32).toString('hex'),
       C4_WORKER:'yes',
       JWT_SECRET:randomBytes(32).toString('hex'),
       COOKIE_SECRET:randomBytes(32).toString('hex'),
@@ -258,6 +260,7 @@ new_key() { # A8: 32 random bytes as hex, 0600, on tmpfs; its forms are the firs
 case "$1" in
   prepare)
     new_key
+    printf '%s\n' "$MERQLOOM_CHECKOUT_SECRET" >>/run/c4/markers.txt
     install
     if [ "$2" = checked ]; then pnpm --dir apps/backend lint; pnpm --dir apps/backend typecheck; fi
     NODE_OPTIONS=--max-old-space-size=3072 pnpm --dir apps/backend build

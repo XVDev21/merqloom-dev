@@ -2,6 +2,7 @@
 // scripts/c4-runner.mjs starts, which sets C4_STAGE: closed | gate-off | migration | sequences.
 // The sequence cases are added with the C4-0-S simulator helper (scripts/payment-proof-sim.mjs).
 import assert from 'node:assert/strict'
+import { createHmac } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
@@ -11,13 +12,21 @@ const only = name => ({ skip:stage === name ? false : `runs in the C4 runner's $
 const backend = 'http://127.0.0.1:19000'
 const fixture = () => JSON.parse(readFileSync('/tmp/c4-fixture.json', 'utf8'))
 
-async function store(path, body) {
+async function store(path, body, headers = {}) {
   const answer = await fetch(backend + path, { method:body === undefined ? 'GET' : 'POST',
-    headers:{ 'content-type':'application/json', 'x-publishable-api-key':fixture().publishableKey },
+    headers:{ 'content-type':'application/json', 'x-publishable-api-key':fixture().publishableKey, ...headers },
     body:body === undefined ? undefined : JSON.stringify(body) })
   const result = await answer.json().catch(() => null)
   assert.equal(answer.status, 200, `${path} answered ${answer.status} ${result?.message ?? ''}`)
   return result
+}
+
+// The native completion, with the proof the storefront would send (api/store/carts/completion-access.ts).
+function complete(cartId) {
+  const expiry = Math.floor(Date.now() / 1000) + 60
+  const mac = createHmac('sha256', Buffer.from(process.env.MERQLOOM_CHECKOUT_SECRET, 'hex'))
+    .update(`merqloom:store:complete:v1\n${cartId}\n${fixture().publishableKey}\n${expiry}`).digest('hex')
+  return store(`/store/carts/${cartId}/complete`, {}, { 'x-merqloom-checkout-proof':`${expiry}.${mac}` })
 }
 
 // A native checkout up to a payment session for the given provider.
@@ -51,7 +60,7 @@ test('gate off: the owner routes are an empty private 404 before authentication'
 // Compared before and after the migration, without ids or times.
 test('gate off: a system-default checkout is the same as on a fresh install', only('gate-off'), async () => {
   const { cartId, collection, session:chosen } = await session('pp_system_default')
-  const done = await store(`/store/carts/${cartId}/complete`, {})
+  const done = await complete(cartId)
   assert.equal(done.type, 'order')
   const { regions } = await store('/store/regions?fields=id,currency_code,*payment_providers')
   const observed = {
