@@ -90,19 +90,26 @@ if (stage === 'probe') {
     const db = new pg.Client({connectionString:databaseUrl}); await db.connect()
     const token = await createOperator(db, backend, 'c4-probe-operator@example.test', `Probe-${Date.now()}-pw`)
     await db.end()
-    const ok = (response, what) => assert.ok(response.status >= 200 && response.status < 300, `${what}: ${response.status}`)
-    const channel = await json('POST', '/admin/sales-channels', token, {name:'C4 probe channel'}); ok(channel, 'channel')
-    const key = await json('POST', '/admin/api-keys', token, {title:'c4 probe', type:'publishable'}); ok(key, 'api key')
-    ok(await json('POST', `/admin/api-keys/${key.json.api_key.id}/sales-channels`, token, {add:[channel.json.sales_channel.id]}), 'key channel')
-    const region = await json('POST', '/admin/regions', token, {name:'C4 probe region', currency_code:'usd', payment_providers:[PROVIDER]}); ok(region, 'region')
+    // A non-2xx answer names Medusa's own fixed `type` and `message` (framework strings, no secrets), and for a region also the
+    // provider rows Medusa knows (ids and flags only), so a setup failure states its cause instead of a bare status.
+    const ok = async (response, what) => {
+      if (response.status >= 200 && response.status < 300) return
+      const detail = response.json && typeof response.json === 'object' ? ` type=${String(response.json.type).slice(0, 80)} message=${String(response.json.message).slice(0, 300)}` : ' (not JSON)'
+      const providers = what === 'region' ? ` payment_provider=${JSON.stringify(await sql('select id, is_enabled from payment_provider order by id'))}` : ''
+      assert.fail(`${what}: ${response.status}${detail}${providers}`)
+    }
+    const channel = await json('POST', '/admin/sales-channels', token, {name:'C4 probe channel'}); await ok(channel, 'channel')
+    const key = await json('POST', '/admin/api-keys', token, {title:'c4 probe', type:'publishable'}); await ok(key, 'api key')
+    await ok(await json('POST', `/admin/api-keys/${key.json.api_key.id}/sales-channels`, token, {add:[channel.json.sales_channel.id]}), 'key channel')
+    const region = await json('POST', '/admin/regions', token, {name:'C4 probe region', currency_code:'usd', payment_providers:[PROVIDER]}); await ok(region, 'region')
     const product = await json('POST', '/admin/products', token, {title:'C4 probe product', status:'published',
       options:[{title:'Size', values:['One']}], sales_channels:[{id:channel.json.sales_channel.id}],
-      variants:[{title:'One', options:{Size:'One'}, manage_inventory:false, prices:[{amount:25, currency_code:'usd'}]}]}); ok(product, 'product')
+      variants:[{title:'One', options:{Size:'One'}, manage_inventory:false, prices:[{amount:25, currency_code:'usd'}]}]}); await ok(product, 'product')
     const storeHeaders = {'x-publishable-api-key':key.json.api_key.token}
-    const cart = await json('POST', '/store/carts', undefined, {region_id:region.json.region.id, sales_channel_id:channel.json.sales_channel.id}, storeHeaders); ok(cart, 'cart')
-    ok(await json('POST', `/store/carts/${cart.json.cart.id}/line-items`, undefined, {variant_id:product.json.product.variants[0].id, quantity:1}, storeHeaders), 'line item')
-    const collection = await json('POST', '/store/payment-collections', undefined, {cart_id:cart.json.cart.id}, storeHeaders); ok(collection, 'collection')
-    const session = await json('POST', `/store/payment-collections/${collection.json.payment_collection.id}/payment-sessions`, undefined, {provider_id:PROVIDER}, storeHeaders); ok(session, 'session')
+    const cart = await json('POST', '/store/carts', undefined, {region_id:region.json.region.id, sales_channel_id:channel.json.sales_channel.id}, storeHeaders); await ok(cart, 'cart')
+    await ok(await json('POST', `/store/carts/${cart.json.cart.id}/line-items`, undefined, {variant_id:product.json.product.variants[0].id, quantity:1}, storeHeaders), 'line item')
+    const collection = await json('POST', '/store/payment-collections', undefined, {cart_id:cart.json.cart.id}, storeHeaders); await ok(collection, 'collection')
+    const session = await json('POST', `/store/payment-collections/${collection.json.payment_collection.id}/payment-sessions`, undefined, {provider_id:PROVIDER}, storeHeaders); await ok(session, 'session')
     const sessionId = session.json.payment_collection.payment_sessions[0].id
 
     const [stored] = await sql('select data->\'a6\' as a6 from payment_session where id = $1', [sessionId])
