@@ -1,4 +1,6 @@
-// C5b-0 combined proof profile (docs/handoffs/C5B-0-PAYMENT-DISPATCH.md, D1). Dependency-free on purpose: the supplier proof, the C4-0
+import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
+
+// C5b-0 combined proof profile (docs/handoffs/C5B-0-PAYMENT-DISPATCH.md, D1). Free of project imports on purpose: the supplier proof, the C4-0
 // payment proof, the config file and the subscribers all import it, and importing it changes nothing while the combined flag is off.
 export const COMBINED_FLAG = 'MERQLOOM_C5B_PAYMENT_DISPATCH_PROOF'
 export const COMBINED_DATABASE = 'mq_c5b'
@@ -71,8 +73,8 @@ export function createProfileResolver(query: ProfileQuery, env: Env = process.en
 type Raw = {raw: (sql: string, bindings: unknown[]) => Promise<{rows: Record<string, unknown>[]}>}
 type Container = {resolve: <T>(key: string) => T}
 let shared: (() => Promise<Profile>) | undefined
-// The process-wide resolver over the application connection ('__pg_connection__' is Medusa's PG_CONNECTION key).
+// The process-wide resolver over the application connection (Medusa's PG_CONNECTION).
 export function proofProfile(container: Container): Promise<Profile> {
-  shared ??= createProfileResolver(async (sql, params) => (await container.resolve<Raw>('__pg_connection__').raw(sql, params)).rows)
+  shared ??= createProfileResolver(async (sql, params) => (await container.resolve<Raw>(ContainerRegistrationKeys.PG_CONNECTION).raw(sql, params)).rows)
   return shared()
 }
