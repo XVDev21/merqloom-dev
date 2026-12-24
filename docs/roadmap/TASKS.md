@@ -1,6 +1,6 @@
 # Task ledger
 
-Updated 2026-12-21, Asia/Manila. M0 foundation tasks are accepted. Each M0 entry references the common publication record in docs/verification/M0_ACCEPTANCE.md. Each task requires tests, a verified remote SHA and review. Git states are independent of implementation states.
+Updated 2026-12-24, Asia/Manila. M0 foundation tasks are accepted. Each M0 entry references the common publication record in docs/verification/M0_ACCEPTANCE.md. Each task requires tests, a verified remote SHA and review. Git states are independent of implementation states.
 
 ## Commercial release · 17 December 2026
 
@@ -11,7 +11,7 @@ The [C0–C7 pilot plan](COMMERCIAL_PILOT.md) extends the original MQ identifier
 | C0 | ACCEPTED | #58 merged at f5e3c93 after independent review and four successful checks. |
 | C1 | IN_PROGRESS | Bootstrap, receipts, binding and transfer merged through #64. Conflict contract and owner decisions #66–67, private signal #68, buyer panel #69 and default-off consumer #70 merged. On 20 December: receipt fence #72 and its browser journeys #73, matrix runner #74, expiry journeys #75 and #77, and the read-only transfer audit #76 merged at 8382419. Isolated proof only, with no commercial sign-off. [Open items](../governance/ACTIVE_WORK.md#open-before-c1-closure) include production activation of buyer binding, commercial USD outside disposable profiles, pilot visibility of unresolved transfers, and hosted coverage. Adopted cart checkout is unreleased. |
 | C2 | IN_PROGRESS | Readiness #84–86 and [workspace integration](../governance/ACTIVE_WORK.md#c2-integration) #87–89 accepted in isolation. [Private presentation](../handoffs/C2-PRESENTATION.md) accepted in isolation at `5011d0a` (#92, #91, #93). [C2-Products P1](../handoffs/C2-PRODUCT.md) accepted in isolation through #96 at `1b3cf60`. [P1-H](../governance/ACTIVE_WORK.md#c2-product-setup) accepted through #100 at `fdaf616`. [Publication and restore](../handoffs/C2-PUBLICATION.md): contract #101, then #103, #104 and #102 merged on 23 December at `fe1d2b6` after combined disposable run `ab1e39a29d27d0f9`. All C2 slices are accepted in isolation only. Live activation remains blocked on O5 policy content and Xyrel's release. |
-| C3 | PLANNED | Contract/copy drafts after C0. C2, staffed offer and claims proof before publication. |
+| C3 | IN_PROGRESS | [Contract](../handoffs/C3-PLATFORM.md) #113 and Amendment 1 #114 (`498a2fc`). The Platform page and quote requests merged on 24 December through #116 at `07e5f3d`, which carries the producer lane #115 and the interface lane #117, after combined disposable run `cbb0be6` ([API record](../verification/C3-QUOTE-API.md), [browser record](../verification/C3-PLATFORM-BROWSER.md)). Accepted in isolation only and off by default. Publication waits for D2 offer content, D3 staffing, D4 retention and D7 unverified password emails. |
 | C4 | PLANNED | C1, C2 prices, O3/O6. Verified USD payment/refund and separate notification evidence. |
 | C5 | PLANNED | C2 mapping, O4. Dispatch requires verified C4 payment, recovery and O6. Preserve MQ-201–205 proof boundaries. |
 | C6 | PLANNED | C2–C5 combined. Two controlled journeys plus incident recovery. |
