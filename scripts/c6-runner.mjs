@@ -139,7 +139,7 @@ async function main() {
     if (browsing) {
       // Network is used only while building this image; at run time the browser shares the worker's internal namespace.
       const recipe = [
-        `FROM ${dependencies}`,
+        'FROM node:22.23.4-bookworm-slim',
         'RUN apt-get update && apt-get install -y --no-install-recommends chromium fonts-dejavu-core && rm -rf /var/lib/apt/lists/*',
         'RUN npm install --global @playwright/cli@0.1.24',
         'WORKDIR /work',
