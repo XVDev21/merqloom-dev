@@ -595,7 +595,7 @@ if (stackStages.includes(stage)) {
         const before = {mappings:(await sql('select count(*)::int as n from supplier_mapping'))[0].n, level:await level('C5-PRICED-B')}
         const mixed = await call(await T(), 'POST', 'imports', {supplierId:north, idempotencyKey:key(), csv:CSV +
           `C5-EXT-A,C5-PRICED-A,9,${minutesAgo(0.2)}\n` +      // approved: written (the pin is lifted)
-          `C5-EXT-NOPE,C5-PRICED-B,5,${minutesAgo(0.2)}\n` +   // no review and no base row
+          `C5-EXT-NOPE,C5-DRAFT,5,${minutesAgo(0.2)}\n` +     // no review and no base row (variant SKUs must be distinct in a file)
           `C5-EXT-B,C5-PRICED-B,5,${minutesAgo(0.2)}\n` +      // a draft
           `C5-EXT-LEGACY,C5-LEGACY,5,${minutesAgo(0.2)}\n`})   // a legacy-adopted draft
         assert.equal(mixed.status, 200, mixed.text)
