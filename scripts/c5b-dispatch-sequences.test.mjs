@@ -5,7 +5,7 @@
 // failures are database triggers on this disposable database only.
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { appendFileSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { after, before, describe, test } from 'node:test'
@@ -214,7 +214,7 @@ if (group) {
     })
   })
 
-  describe('order and event order', only('ordering'), () => {
+  describe('an event before completion', only('webhook-first'), () => {
     test('6: an event before completion gives no order; the buyer completion then creates one order and one request (P-d)', async () => {
       const cart = await openCart()
       const id = await send(cart, 'captured')
@@ -223,9 +223,18 @@ if (group) {
       assert.equal(await orderOf(cart.cartId), undefined, 'no order from the event')
       assert.equal((await rows('select count(*)::int as n from supplier_proof_dispatch'))[0].n, 0, 'no request without an order')
       console.log(`PROVE P-d native rows after a webhook-first capture: ${JSON.stringify(await native(cart))}`)
-      const order = await complete(cart)
+      let order
+      try { order = await complete(cart) }
+      finally {
+        const fences = (await rows('select kind from supplier_proof_operation')).map(row => row.kind)
+        console.log(`PROVE P-d after buyer completion: ${JSON.stringify({ orderLinked:Boolean(await orderOf(cart.cartId)), fences,
+          native:await native(cart) })}`)
+      }
       await sentOnce(order.orderId)
     })
+  })
+
+  describe('order and event order', only('ordering'), () => {
     test('7: cancelled before capture: no request, and later events are refused', async () => {
       const order = await authorize(await openOrder())
       await asAdmin(`/admin/orders/${order.orderId}/cancel`, {})
@@ -297,9 +306,11 @@ if (group) {
         await holdWhen(atClaim, async ({ reached, release }) => {
           await send(order, 'captured')
           await reached()
-          await refund(order)
-          // The admin route cannot leave a refund unfinished, so the synthetic row is set directly, as in C4-0.
-          await db.query('update refund set status = $1 where payment_id = $2', [status, (await paymentOf(order)).id])
+          // The admin route cannot leave a refund unfinished, and a finished one also lowers the order total, so only the
+          // unfinished row is written.
+          const payment = await paymentOf(order)
+          await db.query('insert into refund (id, payment_id, amount, raw_amount, status) values ($1, $2, $3, $4, $5)',
+            ['ref_c5b' + randomBytes(8).toString('hex'), payment.id, payment.amount, { value:payment.amount, precision:20 }, status])
           await release()
           await sentOnce(order.orderId)
         })
@@ -339,7 +350,7 @@ if (group) {
   // Sequences 8 and 10 need a capture that dispatches nothing. Medusa 2.23 runs subscribers in server mode too, so instead the test
   // holds the supplier's ownership row: the dispatch gate refuses every attempt while it exists. Dispatch is then driven from the fixture.
   async function fenced(during) {
-    const id = 'c5b-fence-' + randomBytes(4).toString('hex')
+    const id = randomUUID()
     await db.query("insert into supplier_proof_operation (id, supplier_id, kind, target) values ($1, $2, 'dispatch', $3)", [id, fixture().supplierId, id])
     try { await during() }
     finally {
