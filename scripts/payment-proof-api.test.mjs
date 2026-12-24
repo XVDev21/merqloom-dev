@@ -403,14 +403,15 @@ if (stage === 'api' || stage === 'api-concurrency' || stage === 'unmarked') {
       const markers = {bad:eventId(), stale:eventId(), future:eventId(), malformed:eventId(), unsigned:eventId()}
       // One case at a time, each waited for on its own, so a failure names the case that never recorded and the counts seen (numbers only).
       // Wrong key, missing header, malformed header and an extra field in a valid JSON body (strict body): BAD_SIGNATURE.
-      // A valid signature over an old and over a future time: STALE_SIGNATURE.
+      // A valid signature over an old and over a future time: STALE_SIGNATURE. The provider judges the time after Medusa's 5 s webhook delay,
+      // so a signature only just outside the 300 s window can be inside it by then (+301 became +296); stay well outside, at 360 s.
       const cases = [
         ['wrong key', 'BAD_SIGNATURE', () => send(body(sessionId, 'payment.authorized', {id:markers.bad}), {key:'cd'.repeat(32)})],
         ['missing header', 'BAD_SIGNATURE', () => send(body(sessionId, 'payment.authorized', {id:markers.unsigned}), {header:''})],
         ['malformed header', 'BAD_SIGNATURE', () => send(body(sessionId, 'payment.authorized', {id:markers.malformed}), {header:'t=abc,v1=zz'})],
         ['extra field', 'BAD_SIGNATURE', () => send(null, {raw:JSON.stringify({...body(sessionId, 'payment.authorized'), extra:1})})],
-        ['old timestamp', 'STALE_SIGNATURE', () => send(body(sessionId, 'payment.authorized', {id:markers.stale}), {t:now() - 301})],
-        ['future timestamp', 'STALE_SIGNATURE', () => send(body(sessionId, 'payment.authorized', {id:markers.future}), {t:now() + 301})],
+        ['old timestamp', 'STALE_SIGNATURE', () => send(body(sessionId, 'payment.authorized', {id:markers.stale}), {t:now() - 360})],
+        ['future timestamp', 'STALE_SIGNATURE', () => send(body(sessionId, 'payment.authorized', {id:markers.future}), {t:now() + 360})],
       ]
       for (const [name, code, run] of cases) {
         const start = await refusals(code)
@@ -430,6 +431,16 @@ if (stage === 'api' || stage === 'api-concurrency' || stage === 'unmarked') {
       assert.deepEqual(columns, ['code', 'created_at', 'deleted_at', 'id', 'received_at', 'updated_at'], 'the table holds nothing from a request')
       assert.deepEqual((await state(sessionId)).json, {state:'pending', partiallyRefunded:false, events:[]})
       void f
+    })
+
+    test('a signature well inside the 300 s window is accepted in both directions, despite the 5 s webhook delay (A3)', {timeout:300000}, async () => {
+      for (const offset of [-240, 240]) {
+        const { sessionId } = await newSession()
+        const event = body(sessionId, 'payment.failed')
+        assert.equal((await send(event, {t:now() + offset})).status, 200)
+        const row = await waitFor(() => ledger(event.id), `the ledger row at ${offset} s`)
+        assert.deepEqual([row.decision, row.code], ['accepted', null], `${offset} s is inside the window`)
+      }
     })
 
     test('post-signature refusals claim the id with their code: unknown session, amount, currency and a conflicting repeat (A3)', {timeout:300000}, async () => {
