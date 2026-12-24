@@ -45,14 +45,14 @@ the simulator provider. Each gate case and sequence group starts from a freshly 
 
 ## Observed behaviour (the contract's "prove" items)
 
-Observed on Medusa 2.23.0 in this stack, implementation at `3ab9dd6`, iteration runs.
+Observed on Medusa 2.23.0 in this stack, iteration runs (P-a to P-c with the implementation at `3ab9dd6`, P-d at `7146fd6`).
 
 | Item | Observed |
 |---|---|
 | P-a `payment.captured` | data is `{id}` (a `pay_` id) for a captured event on a completed order, a captured event after `authorized`, and an operator capture |
 | P-b unpaid completion | order `pending`, `order_cart` linked, session `pending_authorization`, collection `awaiting`, no payment row; the owner route reads `pending` with no events |
 | P-c fulfillment cancel, then order cancel | the fulfillment has `canceled_at` and fulfilled quantity 0; after the order cancel (200) reservations are gone and the level's reserved quantity is 0; the dispatch request stays `pending` with no attempt |
-| P-d captured event before completion | the webhook completion is refused and Medusa refunds the capture (1 payment, 1 capture, 1 refund); no order from the event |
+| P-d captured event before completion | the webhook completion is refused and Medusa refunds the capture (1 payment, 1 capture, 1 refund); no order from the event; the buyer's later completion is refused (400) before any order, leaves no fence, and the next checkout works |
 
 ## Limits
 
@@ -60,7 +60,9 @@ Observed on Medusa 2.23.0 in this stack, implementation at `3ab9dd6`, iteration 
   question for the owner; C5b-0 accepts Medusa's native compensation.
 - Sequence 15 records what happens and claims no expectation.
 - The probe for P-a used a temporary subscriber that is on no branch.
-- The full mode has not yet completed a passing run: sequences 6, 10 and 11 failed at `3ab9dd6` and wait for C5b-0-S fixes.
+- Sequences 6, 10 and 11 failed at `3ab9dd6` and pass with the C5b-0-S fixes at `7146fd6`.
+- Iteration run of the full mode on a scratch merge of `44b65c0` and `7146fd6`: unit 32/32, gate cases and both boot
+  refusals, sequences 17/17, MQ-203 7/7, leak check of 36 markers, cleanup verified. Not acceptance evidence.
 
 ## Rollback
 
