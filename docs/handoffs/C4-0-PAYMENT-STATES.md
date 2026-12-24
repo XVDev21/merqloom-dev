@@ -287,3 +287,14 @@ C4-0-S seeds its own fixture for its own API test; some duplication is better th
   - This replaces the late-`authorized` rule in A5.
 - **Strict bodies.** Bodies have exactly the six fields of E3, and any other field is a parse failure. The leak markers are therefore the event ids, the key and the signatures, not a body field. "A body marker" in A8 means a marker event id.
 - **Owner binding.** `MERQLOOM_C4_OWNER_FILE` is read on each request, as the supplier owner binding is, so the fixture may create or change the owner after the backend starts.
+
+### A11 · Follow-ups to Amendment 1 (Sonnet, at `bef9295`)
+
+- **The webhook delay** (prove). Check whether the webhook route sees `webhook_delay` from the gated payment-module options; the Medusa source notes the option may be absent. It's recorded with the retry behaviour in the first iteration. If it isn't seen, the delay stays 5000 ms, which A7's polling deadline already covers.
+- **Concurrent duplicates.** A3's "same action again" applies only when the earlier delivery is settled: `last_received_at` is more than 30 s before the database time. A duplicate that arrives inside that window returns `not_supported`.
+  - So two concurrent deliveries of one id run the workflow at most once.
+  - Redelivery after a genuinely failed workflow still recovers, after the window.
+  - The concurrent permutations assert exactly one native payment and capture.
+- **Ordering.** Any accepted `authorized` or `captured` event for the session wins over `payment.failed`, whatever arrived later. In A2, the provider answers from the strongest accepted event. In A5, `failed` requires that the session has **no** accepted `authorized` or `captured` event.
+  - This matches "a late failed changes nothing".
+  - It replaces "the latest accepted ledger event" in A5's `failed` row.
