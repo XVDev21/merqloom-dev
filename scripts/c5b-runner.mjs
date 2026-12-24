@@ -147,7 +147,7 @@ halt() {
   rm -f /tmp/backend.pid
 }
 install() { # database
-  DATABASE_URL="$DATABASE_SERVER/$1?sslmode=disable" node scripts/container/wait-dependencies.cjs
+  DATABASE_URL="$DATABASE_SERVER/postgres?sslmode=disable" node scripts/container/wait-dependencies.cjs
   DATABASE_URL="$DATABASE_SERVER/$1?sslmode=disable" node -e '
     const { Client } = require("./apps/storefront/node_modules/pg")
     const url = new URL(process.env.DATABASE_URL); const name = url.pathname.slice(1); url.pathname = "/postgres"
