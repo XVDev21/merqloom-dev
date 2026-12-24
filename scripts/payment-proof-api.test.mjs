@@ -430,7 +430,6 @@ if (stage === 'api' || stage === 'api-concurrency' || stage === 'unmarked') {
       const columns = (await sql("select column_name from information_schema.columns where table_name='payment_proof_refusal' order by 1")).map(row => row.column_name)
       assert.deepEqual(columns, ['code', 'created_at', 'deleted_at', 'id', 'received_at', 'updated_at'], 'the table holds nothing from a request')
       assert.deepEqual((await state(sessionId)).json, {state:'pending', partiallyRefunded:false, events:[]})
-      void f
     })
 
     test('a signature well inside the 300 s window is accepted in both directions, despite the 5 s webhook delay (A3)', {timeout:300000}, async () => {
