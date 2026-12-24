@@ -32,7 +32,7 @@ const network = namespace + '-net'
 const worker = namespace + '-worker'
 const apiTest = 'scripts/c5b-dispatch-api.test.mjs'
 const sequenceTest = 'scripts/c5b-dispatch-sequences.test.mjs'
-const sequenceGroups = ['payment', 'ordering', 'holds']
+const sequenceGroups = ['payment', 'ordering', 'holds', 'fenced']
 const gateCases = ['combined', 'unmarked-c5b', 'unmarked-c4', 'no-routing-flag', 'no-dispatch-flag', 'no-disposable-flag', 'no-c4-flag']
 const handoffs = join(git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'merqloom-handoffs')
 const lock = join(handoffs, 'c5-heavy.lock') // shared by every heavy proof run
@@ -168,12 +168,6 @@ async function main() {
         await step('start', 'combined')
         await check('suite', groupName)
       }
-      await step('reset', 'combined')
-      await step('seed')
-      await step('start', 'combined')
-      await step('suite', 'server-prepare') // the server group has nothing to assert on without these orders
-      await step('start-server')
-      await check('suite', 'server')
     } else {
       await step('template')
       // no-c4-flag runs last: a boot without the C4 flag disables the simulator's payment_provider row (C4-0 A9).
@@ -325,13 +319,6 @@ case "$1" in
     serve
     wait_health 19001
     node /tmp/c5b-operators.mjs
-    ;;
-  start-server) # the same backend with no subscribers or jobs
-    halt
-    case_env combined
-    export MEDUSA_WORKER_MODE=server
-    serve
-    wait_health 19001
     ;;
   suite) # group
     case_env combined

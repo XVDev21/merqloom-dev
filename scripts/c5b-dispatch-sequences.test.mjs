@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { after, before, describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -14,7 +14,6 @@ import { setTimeout as delay } from 'node:timers/promises'
 const group = process.env.C5B_GROUP
 const only = name => ({ skip:group === name ? false : `runs in the C5b runner's ${name} group`, concurrency:false })
 const origin = process.env.MQ203A_PROOF_ORIGIN
-const serverState = '/tmp/c5b-server.json'
 const notVerified = 'PAYMENT_NOT_VERIFIED'
 
 if (group) {
@@ -337,33 +336,34 @@ if (group) {
     })
   })
 
-  // Sequences 8 and 10 need a capture that triggers nothing. Orders are authorized while the backend runs subscribers; the
-  // runner then restarts it in server mode, with no subscribers or job, and dispatch is driven from the fixture.
-  describe('prepare orders for server mode', only('server-prepare'), () => {
-    test('authorize three orders and record them', async () => {
-      const orders = {}
-      for (const name of ['full', 'partial', 'retry']) {
-        const { cartId, session, orderId } = await authorize(await openOrder())
-        orders[name] = { cartId, session, orderId }
-      }
-      writeFileSync(serverState, JSON.stringify(orders), { mode:0o600 })
-    })
-  })
+  // Sequences 8 and 10 need a capture that dispatches nothing. Medusa 2.23 runs subscribers in server mode too, so instead the test
+  // holds the supplier's ownership row: the dispatch gate refuses every attempt while it exists. Dispatch is then driven from the fixture.
+  async function fenced(during) {
+    const id = 'c5b-fence-' + randomBytes(4).toString('hex')
+    await db.query("insert into supplier_proof_operation (id, supplier_id, kind, target) values ($1, $2, 'dispatch', $1)", [id, fixture().supplierId])
+    try { await during() }
+    finally {
+      await delay(5000) // the capture subscriber runs after the request that captured has answered
+      await db.query('delete from supplier_proof_operation where id = $1', [id])
+    }
+  }
 
-  describe('server mode, nothing triggers', only('server'), () => {
-    const orders = () => JSON.parse(readFileSync(serverState, 'utf8'))
+  describe('refunds with nothing triggering', only('fenced'), () => {
     for (const [name, share] of [['full', 1], ['partial', 0.5]]) {
       test(`8: a ${name} refund before allocation: no request row`, async () => {
-        const order = orders()[name]
-        await capture(order)
-        await refund(order, share)
-        assert.deepEqual(await requests(order.orderId), [], 'nothing allocated by the capture itself')
+        const order = await authorize(await openOrder())
+        await fenced(async () => {
+          await capture(order)
+          await refund(order, share)
+        })
+        assert.deepEqual(await requests(order.orderId), [], 'nothing allocated while held')
         await noRequest(order.orderId)
       })
     }
     test('10: a refund between a transient failure and the retry stores failed', async () => {
-      const order = orders().retry
-      await capture(order)
+      const order = await authorize(await openOrder())
+      await fenced(() => capture(order))
+      assert.deepEqual(await requests(order.orderId), [])
       await dispatch(order.orderId, 'pending', 'transient')
       const [first] = await requests(order.orderId)
       assert.deepEqual(await attempts(first.request_key), [{ number:1, outcome:'retryable' }])
