@@ -309,6 +309,9 @@ if (stage === 'api' || stage === 'api-concurrency' || stage === 'unmarked') {
   const now = () => Math.floor(Date.now() / 1000)
 
   let setup
+  // The runner runs `api` and then `api-concurrency` against one database with no reset between them, so every unique value
+  // in the fixture (product handle comes from the title, region and channel names) carries a per-process suffix.
+  const run = randomBytes(4).toString('hex')
   const fixture = () => setup ??= (async () => {
     const key = (await readFile(process.env.MERQLOOM_C4_SIM_KEY_FILE, 'utf8')).trim()
     const db = new pg.Client({connectionString:databaseUrl}); await db.connect()
@@ -318,11 +321,11 @@ if (stage === 'api' || stage === 'api-concurrency' || stage === 'unmarked') {
     const [{ id:storeId }] = (await db.query('select id from store where deleted_at is null limit 1')).rows
     await db.end()
     const ok = (response, what) => assert.ok(response.status >= 200 && response.status < 300, `${what}: ${response.status} ${String(response.json?.type)} ${String(response.json?.message).slice(0, 200)}`)
-    const channel = await call('POST', '/admin/sales-channels', {token, body:{name:'C4 api channel'}}); ok(channel, 'channel')
-    const publishable = await call('POST', '/admin/api-keys', {token, body:{title:'c4 api', type:'publishable'}}); ok(publishable, 'api key')
+    const channel = await call('POST', '/admin/sales-channels', {token, body:{name:`C4 api channel ${run}`}}); ok(channel, 'channel')
+    const publishable = await call('POST', '/admin/api-keys', {token, body:{title:`c4 api ${run}`, type:'publishable'}}); ok(publishable, 'api key')
     ok(await call('POST', `/admin/api-keys/${publishable.json.api_key.id}/sales-channels`, {token, body:{add:[channel.json.sales_channel.id]}}), 'key channel')
-    const region = await call('POST', '/admin/regions', {token, body:{name:'C4 api region', currency_code:'usd', payment_providers:[PROVIDER]}}); ok(region, 'region')
-    const product = await call('POST', '/admin/products', {token, body:{title:'C4 api product', status:'published', options:[{title:'Size', values:['One']}],
+    const region = await call('POST', '/admin/regions', {token, body:{name:`C4 api region ${run}`, currency_code:'usd', payment_providers:[PROVIDER]}}); ok(region, 'region')
+    const product = await call('POST', '/admin/products', {token, body:{title:`C4 api product ${run}`, status:'published', options:[{title:'Size', values:['One']}],
       sales_channels:[{id:channel.json.sales_channel.id}], variants:[{title:'One', options:{Size:'One'}, manage_inventory:false, prices:[{amount:25, currency_code:'usd'}]}]}}); ok(product, 'product')
     await writeFile(process.env.MERQLOOM_C4_OWNER_FILE, JSON.stringify({ownerId:userId, storeId, adminOrigin:backend, channelIds:[channel.json.sales_channel.id], sources:[], permissions:['read']}))
     const storeHeaders = {'x-publishable-api-key':publishable.json.api_key.token}
