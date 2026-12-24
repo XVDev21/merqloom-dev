@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // C5b-0 proof (docs/handoffs/C5B-0-PAYMENT-DISPATCH.md): the real Medusa production backend on one disposable internal network
 // with no published ports, tmpfs PostgreSQL, Redis and key material, synthetic data only.
+//   node scripts/c5b-runner.mjs           acceptance: lint, typecheck, build, unit stage, gate cases, sequences, MQ-203 suite, leak check
 //   node scripts/c5b-runner.mjs --red     red baseline: the C5b-0-S unit stage, offline, must fail by named tests at this HEAD
 //   node scripts/c5b-runner.mjs --cases   iteration only: the C5b-0-S api stage, one boot per gate case, and the boot refusals
 //   node scripts/c5b-runner.mjs --sequences  iteration only: the dispatch sequences, one freshly reset database per group
@@ -76,20 +77,21 @@ function cleanup() {
 
 async function main() {
   const argv = process.argv.slice(2)
-  const mode = argv.length === 1 && ['--red', '--cases', '--sequences', '--mq203'].includes(argv[0]) ? argv[0].slice(2) : null
-  if (!mode) throw new Error('Usage: node scripts/c5b-runner.mjs --red | --cases | --sequences | --mq203')
+  const mode = argv.length === 0 ? 'full'
+    : argv.length === 1 && ['--red', '--cases', '--sequences', '--mq203'].includes(argv[0]) ? argv[0].slice(2) : null
+  if (!mode) throw new Error('Usage: node scripts/c5b-runner.mjs [--red | --cases | --sequences | --mq203]')
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only HEAD.')
   const head = git('rev-parse', 'HEAD')
   git('merge-base', '--is-ancestor', base, head)
   if (mode !== 'mq203' && spawnSync('git', ['cat-file', '-e', 'HEAD:' + apiTest], { cwd }).status !== 0) {
     throw new Error(`${apiTest} is required for --${mode}`)
   }
-  if (mode === 'sequences' && spawnSync('git', ['cat-file', '-e', 'HEAD:' + sequenceTest], { cwd }).status !== 0) {
-    throw new Error(`${sequenceTest} is required for --sequences`)
+  if ((mode === 'sequences' || mode === 'full') && spawnSync('git', ['cat-file', '-e', 'HEAD:' + sequenceTest], { cwd }).status !== 0) {
+    throw new Error(`${sequenceTest} is required for --${mode}`)
   }
   console.log(`Inputs: HEAD ${head}; base ${git('rev-parse', base)}; ${mode === 'red'
     ? `RED BASELINE, ${apiTest} ${git('rev-parse', 'HEAD:' + apiTest)}` : mode === 'cases' ? 'GATE CASES, ITERATION ONLY, not acceptance evidence'
-    : mode === 'sequences' ? 'SEQUENCES, ITERATION ONLY, not acceptance evidence' : 'MQ-203 REGRESSION with the combined flag unset'}`)
+    : mode === 'sequences' ? 'SEQUENCES, ITERATION ONLY, not acceptance evidence' : mode === 'full' ? 'FULL RUN' : 'MQ-203 REGRESSION with the combined flag unset'}`)
   mkdirSync(lock)
   let scratch
   const stop = () => { interrupted = true; child?.kill('SIGTERM') }
@@ -155,21 +157,12 @@ async function main() {
       docker(['cp', join(scratch, name), worker + ':/tmp/' + name])
     }
 
-    await step('build')
-    if (mode === 'mq203') {
+    const mq203 = async () => {
       await step('mq203-install')
       await step('mq203-backend')
       await step('mq203-suite')
-    } else if (mode === 'sequences') {
-      await step('template')
-      for (const groupName of sequenceGroups) {
-        await step('reset', 'combined')
-        await step('seed')
-        await step('start', 'combined')
-        await check('suite', groupName)
-      }
-    } else {
-      await step('template')
+    }
+    const gates = async () => {
       // no-c4-flag runs last: a boot without the C4 flag disables the simulator's payment_provider row (C4-0 A9).
       for (const gateCase of gateCases) {
         await step('reset', gateCase)
@@ -180,6 +173,21 @@ async function main() {
       await check('refused', 'no-combined-flag')
       await check('refused', 'wrong-database')
     }
+    const sequences = async () => {
+      for (const groupName of sequenceGroups) {
+        await step('reset', 'combined')
+        await step('seed')
+        await step('start', 'combined')
+        await check('suite', groupName)
+      }
+    }
+
+    await step('build', ...(mode === 'full' ? ['checked'] : []))
+    if (mode === 'full') await step('unit')
+    if (mode !== 'mq203') await step('template')
+    if (mode === 'full' || mode === 'cases') await gates()
+    if (mode === 'full' || mode === 'sequences') await sequences()
+    if (mode === 'full' || mode === 'mq203') await mq203()
     await step('leak-check')
   } catch (error) {
     console.error(error.message)
@@ -194,6 +202,7 @@ async function main() {
     if (!process.exitCode) console.log(mode === 'red' ? 'PASS RED BASELINE: the C5b-0 unit stage fails at this HEAD'
       : mode === 'cases' ? 'PASS gate cases and boot refusals (iteration only)'
       : mode === 'sequences' ? 'PASS dispatch sequences (iteration only)'
+      : mode === 'full' ? 'PASS unit stage, MQ-203 suite, gate cases, boot refusals, dispatch sequences and leak check'
       : 'PASS MQ-203 routing and dispatch suite with the combined flag unset; checkout secret in no log')
   }
 }
@@ -350,6 +359,7 @@ case "$1" in
   red-verdict) node /tmp/c5b-red.cjs /tmp/unit.tap ;;
   build)
     printf '%s\n' "$MERQLOOM_CHECKOUT_SECRET" >/run/c5b/markers.txt
+    if [ "${2:-}" = checked ]; then pnpm --dir apps/backend lint; pnpm --dir apps/backend typecheck; fi
     DATABASE_URL="$DATABASE_SERVER/build_only?sslmode=disable" NODE_OPTIONS=--max-old-space-size=3072 pnpm --dir apps/backend build
     ;;
   mq203-install) install mq203a_proof ;;

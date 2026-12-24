@@ -214,23 +214,25 @@ if (group) {
     })
   })
 
+  // Sequence 6 keeps its own database, so a fence it left could not be mistaken for another test's result.
   describe('an event before completion', only('webhook-first'), () => {
-    test('6: an event before completion gives no order; the buyer completion then creates one order and one request (P-d)', async () => {
+    test('6: an early capture is refunded natively, the later completion is refused with no order, and checkout stays open (P-d)', async () => {
       const cart = await openCart()
       const id = await send(cart, 'captured')
       assert.equal((await decision(id)).decision, 'accepted')
-      await delay(8000) // the webhook-driven completion has run and been refused
+      await applied(cart, { payments:1, captures:1, refunds:1 }) // Medusa's compensation of the refused webhook completion
       assert.equal(await orderOf(cart.cartId), undefined, 'no order from the event')
-      assert.equal((await rows('select count(*)::int as n from supplier_proof_dispatch'))[0].n, 0, 'no request without an order')
-      console.log(`PROVE P-d native rows after a webhook-first capture: ${JSON.stringify(await native(cart))}`)
-      let order
-      try { order = await complete(cart) }
-      finally {
-        const fences = (await rows('select kind from supplier_proof_operation')).map(row => row.kind)
-        console.log(`PROVE P-d after buyer completion: ${JSON.stringify({ orderLinked:Boolean(await orderOf(cart.cartId)), fences,
-          native:await native(cart) })}`)
-      }
-      await sentOnce(order.orderId)
+      const answer = await call(`/store/supplier-proof/carts/${cart.cartId}/complete`, {}, cart.headers)
+      const fences = (await rows('select kind from supplier_proof_operation')).map(row => row.kind)
+      console.log(`PROVE P-d buyer completion after the refund: ${JSON.stringify({ status:answer.status,
+        orderLinked:Boolean(await orderOf(cart.cartId)), fences, native:await native(cart) })}`)
+      assert.ok(answer.status >= 400 && answer.status < 500, `completion answered ${answer.status}`)
+      assert.equal(await orderOf(cart.cartId), undefined, 'refused before any order')
+      assert.deepEqual(fences, [], 'no lasting fence')
+      assert.equal((await rows('select count(*)::int as n from supplier_proof_dispatch'))[0].n, 0, 'no request')
+      const next = await openOrder() // the next supplier checkout on the same database
+      await send(next, 'captured')
+      await sentOnce(next.orderId)
     })
   })
 
