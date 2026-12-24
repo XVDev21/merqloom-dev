@@ -182,6 +182,9 @@ async page => {
     },
     // Profile B. J2 in the storefront: browse, sign in, cart. The runner then completes that cart through the API.
     async 'j2-cart'() {
+      // A new profile is a new store: nothing from the earlier profiles' sign-ins or carts may follow the browser into it.
+      await page.context().unrouteAll()
+      await page.context().clearCookies()
       await buyerSignIn(page, C6.buyer, '/store/organizer-pouch')
       await page.goto(store + '/store/organizer-pouch')
       const product = await look(page, 'product')
@@ -189,7 +192,7 @@ async page => {
       check(await page.locator('[data-simulation-notice]').count(), 'no simulation notice on the supplier product')
       await page.getByRole('button', { name:/^Add .* to cart$/ }).click()
       await page.waitForURL(url => url.pathname === '/store/cart')
-      await look(page, 'cart')
+      check((await look(page, 'cart')).includes('Organizer pouch'), 'the supplier cart does not show the pouch')
     },
     // One D1 state: the buyer's order page and the merchant's Suppliers list, both widths.
     async state() {
