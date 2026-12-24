@@ -27,7 +27,7 @@ export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) 
     .whereIn('o.sales_channel_id', grant.channelIds).where('s.is_disabled', false).where('o.is_draft_order', false)
     .whereNull('o.deleted_at').whereNull('s.deleted_at')
   const [{ count }] = await scope().count('o.id as count')
-  const ids = await scope().orderBy('o.id').offset(query.data.offset).limit(query.data.limit).pluck('o.id')
+  const ids = await scope().orderBy([{ column: 'o.created_at', order: 'desc' }, { column: 'o.id', order: 'desc' }]).offset(query.data.offset).limit(query.data.limit).pluck('o.id')
   const views = await readOrderViews(req.scope, ids)
   const orders = ids.flatMap(id => {
     const view = views.get(id)

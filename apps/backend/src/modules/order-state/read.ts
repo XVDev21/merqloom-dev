@@ -4,7 +4,7 @@ import { dispatchRequests } from '../supplier/proof-dispatch-allocation'
 import { MQ_SIM_PROVIDER } from '../supplier/proof-payment-gate'
 import { proofC6 } from '../proof-profile'
 import {
-  deriveOrderState, merchantReason, orderWording, originalTotal, type OrderFacts, type OrderStateKey, type RequestFacts, type Wording,
+  deriveOrderState, maxRequestAttempts, merchantReason, orderWording, originalTotal, type OrderFacts, type OrderStateKey, type RequestFacts, type Wording,
 } from './rules'
 import { expectedByDate, lateSeconds } from './thresholds'
 
@@ -120,7 +120,7 @@ export async function readOrderViews(container: MedusaContainer, orderIds: strin
     }
     const state = deriveOrderState(facts)
     const paid = mine('payments').reduce((sum, payment) => sum + num(payment.amount), 0)
-    const attemptsExhausted = request?.status === 'pending' && request.attempts >= 3
+    const attemptsExhausted = request?.status === 'pending' && request.attempts >= maxRequestAttempts
     views.set(order.id, {
       orderId: order.id, displayId: num(order.display_id), currencyCode: String(order.currency_code), key: state.key,
       refundPending: state.refundPending, expectedBy: state.expectedBy?.toISOString() ?? null, refunded,

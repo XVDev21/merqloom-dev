@@ -328,3 +328,18 @@ test('the Suppliers admin page lists orders with their state (D2.3)', () => {
   assert.match(page, /data-orders-list/)
   assert.match(page, /data-order-state/)
 })
+
+test('the merchant orders read lists the newest orders first, with the id as the tie-break (D2.3)', () => {
+  const source = backend('api/admin/supplier/orders/route.ts')
+  assert.match(source, /orderBy\(\[\{ column: 'o\.created_at', order: 'desc' \}, \{ column: 'o\.id', order: 'desc' \}\]\)/)
+  assert.doesNotMatch(source, /orderBy\('o\.id'\)/)
+})
+
+test('the attempt ceiling has one source: rules.ts equals maxDispatchAttempts and read.ts holds no literal 3 (D1)', () => {
+  const dispatch = backend('modules/supplier/proof-dispatch.ts')
+  const ceiling = Number(/export const maxDispatchAttempts = (\d+)/.exec(dispatch)?.[1])
+  assert.ok(Number.isInteger(ceiling) && ceiling > 0)
+  assert.equal(rules().maxRequestAttempts, ceiling)
+  assert.doesNotMatch(backend('modules/order-state/read.ts'), />=\s*3\b/)
+  assert.match(backend('modules/order-state/read.ts'), /maxRequestAttempts/)
+})
