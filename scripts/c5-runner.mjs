@@ -35,7 +35,7 @@ const network = namespace + '-net'
 const worker = namespace + '-worker'
 const browser = namespace + '-browser'
 const specPath = 'scripts/supplier-mapping-browser.js'
-const unitTests = ['scripts/supplier-exceptions.test.mjs', 'scripts/supplier-mapping-view.test.mjs']
+const unitTests = ['scripts/supplier-exceptions.test.mjs', 'scripts/supplier-mapping-view.test.mjs'] // the API test's unit stage also runs offline
 const apiTest = 'scripts/supplier-mapping-api.test.mjs'
 const handoffs = join(git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'merqloom-handoffs')
 const lock = join(handoffs, 'c5-heavy.lock')
@@ -195,10 +195,13 @@ async function main() {
       await step('api', 'gate-off')
       await step('halt-backend')
       await step('migrate-c5', 'refused')
+      await step('api', 'migration', 'absent')
       await step('mark-c5')
       await step('migrate-c5', 'applied')
+      await step('api', 'migration', 'present')
       await step('start-backend', 'on')
       await step('api', 'api')
+      await step('api', 'api-concurrency')
       await step('start-backend', 'off')
       await step('api', 'closed')
       await step('api', 'gate-off')
@@ -307,7 +310,7 @@ install() {
   node scripts/container/bootstrap-preflight.cjs verify
 }
 units() { # required | optional
-  for test in scripts/supplier-exceptions.test.mjs scripts/supplier-mapping-view.test.mjs; do
+  for test in scripts/supplier-exceptions.test.mjs scripts/supplier-mapping-view.test.mjs scripts/supplier-mapping-api.test.mjs; do
     if [ -f "$test" ]; then node --test --test-reporter=spec "$test"
     elif [ "$1" = required ]; then echo "$test is missing"; exit 1
     else echo "skipping absent $test (iteration only)"; fi
@@ -371,8 +374,9 @@ case "$1" in
       [ "$2" = refused ] || { tail -20 /tmp/migrate-c5.log; exit 1; }
     fi
     ;;
-  api) # stage
-    C5_STAGE=$2 node --test --test-reporter=spec scripts/supplier-mapping-api.test.mjs
+  api) # stage [expect]
+    expect=; if [ $# -ge 3 ]; then expect=$3; fi
+    C5_STAGE=$2 C5_EXPECT=$expect node --test --test-reporter=spec scripts/supplier-mapping-api.test.mjs
     ;;
   leak-check)
     [ -s /tmp/c5-markers.txt ] || { echo "no markers were recorded"; exit 1; }
@@ -396,12 +400,13 @@ esac
 // Runs in the worker with medusa exec, from the source tree. Synthetic catalog for C5: two suppliers (north is in the binding's
 // scope, south is not), their stock locations, one supplier sales channel, supplied variants covering the price and
 // availability cases, and one legacy MQ-201 mapping. Prices are Medusa major units (25 = USD 25.00).
+// The in-scope supplier is the one MQ-202 pins (import-plan.ts supplierLocation): code fictional-north and its synthetic
+// "Fictional North supplier stock" location, which must have no sales channel link. The channel is on the products only.
 const fixtureScript = String.raw`
 import { writeFileSync } from 'node:fs'
 import type { MedusaContainer } from '@medusajs/framework'
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
-import { createInventoryLevelsWorkflow, createProductsWorkflow, createSalesChannelsWorkflow, createStockLocationsWorkflow,
-  linkSalesChannelsToStockLocationWorkflow } from '@medusajs/medusa/core-flows'
+import { createInventoryLevelsWorkflow, createProductsWorkflow, createSalesChannelsWorkflow, createStockLocationsWorkflow } from '@medusajs/medusa/core-flows'
 import { SUPPLIER_MODULE } from '../modules/supplier'
 import SupplierModuleService from '../modules/supplier/service'
 import { createSupplierMappingWorkflow } from '../workflows/create-supplier-mapping'
@@ -419,16 +424,13 @@ const items = [
 export default async function c5Fixture({ container }: { container:MedusaContainer }) {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const service = container.resolve<SupplierModuleService>(SUPPLIER_MODULE)
-  const [north, south] = await service.createSuppliers([{ code:'c5-north', name:'C5 North (synthetic)' }, { code:'c5-south', name:'C5 South (synthetic)' }])
+  const [north, south] = await service.createSuppliers([{ code:'fictional-north', name:'Fictional North' }, { code:'c5-south', name:'C5 South (synthetic)' }])
   const { result:locations } = await createStockLocationsWorkflow(container).run({ input:{ locations:[
-    { name:'C5 North supplier stock', metadata:{ supplier_code:'c5-north', synthetic:true } },
+    { name:'Fictional North supplier stock', metadata:{ supplier_code:'fictional-north', synthetic:true } },
     { name:'C5 South supplier stock', metadata:{ supplier_code:'c5-south', synthetic:true } },
   ] } })
   const location = { north:locations[0].id, south:locations[1].id }
   const { result:[channel] } = await createSalesChannelsWorkflow(container).run({ input:{ salesChannelsData:[{ name:'C5 supplier channel' }] } })
-  for (const locationId of Object.values(location)) {
-    await linkSalesChannelsToStockLocationWorkflow(container).run({ input:{ id:locationId, add:[channel.id] } })
-  }
   await createProductsWorkflow(container).run({ input:{ products:items.map(item => ({
     title:'C5 synthetic ' + item.sku, status:item.status as 'published' | 'draft',
     metadata:{ source:'supplier', synthetic:true },
@@ -448,7 +450,7 @@ export default async function c5Fixture({ container }: { container:MedusaContain
   const { data:[store] } = await query.graph({ entity:'store', fields:['id'] })
   writeFileSync('/tmp/c5-fixture.json', JSON.stringify({
     store:store.id, channel:channel.id,
-    suppliers:{ north:{ id:north.id, code:'c5-north', locationId:location.north }, south:{ id:south.id, code:'c5-south', locationId:location.south } },
+    suppliers:{ north:{ id:north.id, code:'fictional-north', locationId:location.north }, south:{ id:south.id, code:'c5-south', locationId:location.south } },
     variants:Object.fromEntries(items.map(item => [item.sku, { id:bySku[item.sku].id, productId:bySku[item.sku].product_id, supplier:item.supplier,
       status:item.status, usd:item.usd }])),
     legacy:{ mappingId:legacy.id, externalSku:'C5-EXT-LEGACY', variantSku:'C5-LEGACY' },
