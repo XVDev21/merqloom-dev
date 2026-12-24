@@ -10,6 +10,9 @@
 // The browser specification declares its phases on one line:  // c5-phases: [["phase", "off" | "on"], ...]
 // Gate-off phases come first; the database marker and guarded migration are applied once, before the first gate-on phase.
 // Every resource carries a unique label and is removed at the end, and the C5 heavy lock is taken atomically and released.
+// Control faults are one-shot and the Admin mounts an extension route twice, cancelling the first read, so a fault armed for a
+// page-load read can be used up by the cancelled request. Specs fault page-load reads in the browser (page.route) and keep the
+// control faults for writes, which are sent once.
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -255,6 +258,11 @@ async function main() {
         await cli('close').catch(() => {})
         mkdirSync(captures)
         const copied = spawnSync('docker', ['cp', browser + ':/work/out/.', captures], { cwd, encoding:'utf8', timeout:120_000 })
+        // The playwright-cli console logs are synthetic page output; keeping them lets a reviewer read every console entry a
+        // phase reported instead of inferring it from the count.
+        mkdirSync(join(captures, 'console'))
+        const consoles = spawnSync('docker', ['cp', browser + ':/work/.playwright-cli/.', join(captures, 'console')], { cwd, encoding:'utf8', timeout:120_000 })
+        console.log(consoles.status === 0 ? 'Browser console logs copied with the captures' : 'No browser console logs to copy')
         console.log(copied.status === 0 ? `C5 browser captures copied to ${captures}` : 'No C5 browser captures to copy')
         spawnSync('docker', ['rm', '--force', browser], { stdio:'ignore' })
       }
