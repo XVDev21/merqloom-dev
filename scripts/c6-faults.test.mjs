@@ -158,16 +158,11 @@ describe('C6 faults', { concurrency:false }, () => {
       assert.deepEqual(await h.counts(order.orderId), { requests:0, fulfillments:0, receipts:0 })
     })
 
-    test('a failed payment event reads as the native payment facts say', async () => {
+    // The C4-0 event leaves the native payment uncanceled; the simulator's own derived status is what says it failed.
+    test('a signed failed event reads as a payment failure on both sides and sends nothing', async () => {
       const order = await h.openOrder(await h.buyerHeaders())
       await h.send(order, 'failed')
-      await delay(10000) // the event is processed after the webhook has answered
-      const native = await h.rows(`select p.canceled_at is not null as canceled, s.status from payment_session s
-        left join payment p on p.payment_session_id = s.id and p.deleted_at is null where s.id = $1`, [order.session.id])
-      console.log(`mq-sim failure on an ordered session: ${JSON.stringify(native)}`)
-      const failed = native.length > 0 && native.every(row => row.canceled)
-      await h.bothSay(order, failed ? 'payment_failed' : 'awaiting_payment',
-        failed ? ['Payment didn\'t go through', 'Payment failed'] : ['Waiting for payment', 'Waiting for capture'])
+      await h.bothSay(order, 'payment_failed', ['Payment didn\'t go through', 'Payment failed'])
       assert.deepEqual(await h.counts(order.orderId), { requests:0, fulfillments:0, receipts:0 })
     })
   })
