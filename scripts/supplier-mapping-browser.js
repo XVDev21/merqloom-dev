@@ -9,6 +9,7 @@
 //   exceptions   on   Price, currency and stock kinds from real state, skipped import rows, then two stubbed link states.
 //   render       on   320 to 1440 px, light, dark and system, 200% text, keyboard focus and reduced motion.
 //
+// Page-load reads are delayed or failed with page.route, since the control faults are one-shot and a route mounts twice.
 // Stubbed with page.route, because the stack cannot produce them on demand: the truly empty list and queue, an unfinished
 // retirement, and a reconciliation item. Each is marked where it is used.
 async page => {
@@ -30,6 +31,19 @@ async page => {
     return body
   }
   const fault = (mode, route) => ctl('/fault', { mode, route })
+  // The control faults are one-shot, and the cancelled first read of a route mount would use one up, so a page-load read
+  // is faulted in the browser until the returned function lifts it.
+  const faultRead = async (mode, pattern) => {
+    const handler = async route => {
+      if (mode === 'down') return route.fulfill({ status: 503, body: '' })
+      await page.waitForTimeout(4000)
+      await route.continue().catch(() => {})
+    }
+    await page.route(pattern, handler)
+    return () => page.unroute(pattern, handler)
+  }
+  const listRead = /\/admin\/supplier\/mappings\?/
+  const detailRead = /\/admin\/supplier\/mappings\/[^/?]+$/
   const all = ['read', 'import', 'retry', 'map']
   const signIn = async (permissions = all) => {
     const operator = await ctl('/operator', { permissions })
@@ -131,10 +145,11 @@ async page => {
 
     'read-states': async () => {
       await signIn()
-      await fault('hold', 'mappings')
+      let lift = await faultRead('hold', listRead)
       await openSuppliers()
       expect(await mappings.count() === 0 && await exceptions.count() === 0, 'a section flashed before the gate was known')
       await mappings.waitFor()
+      await lift()
       await see('Demo import SKU POUCH-NATURAL')
       await see('Imported before review', exceptions)
       await see('C5-EXT-LEGACY', mappings)
@@ -154,9 +169,11 @@ async page => {
       await button('Try again', exceptions).click()
       await see('Imported before review', exceptions)
 
-      await fault('down', 'mappings')
+      lift = await faultRead('down', listRead)
       await openSuppliers()
       await see('Mappings could not be loaded.', mappings)
+      await shot('mappings-failed')
+      await lift()
       await button('Try again', mappings).click()
       await see('C5-EXT-LEGACY', mappings)
 
@@ -178,10 +195,11 @@ async page => {
       await pick('Status', 'Needs adoption')
       await see('C5-EXT-LEGACY', mappings)
 
-      await fault('hold', 'mapping')
+      lift = await faultRead('hold', detailRead)
       await mappings.getByRole('link', { name: 'Open mapping C5-EXT-LEGACY' }).click()
       await see('Loading mapping…')
       await heading('Mapping C5-EXT-LEGACY')
+      await lift()
       const legacy = page.url()
 
       await ctl('/binding', { permissions: ['read', 'import', 'retry'] })
