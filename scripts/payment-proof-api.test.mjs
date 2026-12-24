@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
+import { createRequire } from 'node:module'
 import { test } from 'node:test'
 
 // C4-0-S (docs/handoffs/C4-0-PAYMENT-STATES.md, A1 to A11).
@@ -7,6 +8,12 @@ import { test } from 'node:test'
 // Stage `unit` (the default, no C4_STAGE) is offline: the simulator helper only, no stack, no network, no clock.
 // The stack stages run under scripts/c4-runner.mjs with C4_STAGE set and are added below the unit section. They never run on the owner host.
 const stage = process.env.C4_STAGE ?? 'unit'
+
+process.env.TS_NODE_PROJECT = new URL('../apps/backend/tsconfig.json', import.meta.url).pathname
+const require = createRequire(new URL('../apps/backend/package.json', import.meta.url))
+require('ts-node/register/transpile-only')
+// Loaded per call so a missing module fails each case on its own.
+const rules = () => require('./src/modules/payment-proof/rules.ts')
 
 if (stage === 'unit') {
   const sim = () => import('./payment-proof-sim.mjs')
@@ -66,84 +73,135 @@ if (stage === 'unit') {
     assert.throws(() => eventBody({id:'a', type:'payment.captured', sessionId:'s', amount:25, currency:'USD'}), TypeError, 'amounts are decimal strings (A4)')
     assert.throws(() => eventBody({id:'a', type:'payment.captured', sessionId:'s', amount:'1,5', currency:'USD'}), TypeError)
   })
-}
 
-// Stage `probe` (A6, A1, A11): runs once against a gate-on backend on the disposable mq_c4 stack, in the runner's worker. It proves
-// what the provider can read and write from where Medusa builds it, and records the webhook delay and retry behaviour. It prints one
-// A6_RESULT line with booleans, counts and timings only: no key material and no row contents.
-if (stage === 'probe') {
-  const { createRequire } = await import('node:module')
-  const { createOperator } = await import('./native-admin-test-helper.mjs')
-  const pg = createRequire(new URL('../apps/storefront/package.json', import.meta.url))('pg')
-  const backend = process.env.C4_BACKEND_URL ?? 'http://127.0.0.1:19000'
-  const databaseUrl = process.env.C4_DATABASE_URL ?? process.env.DATABASE_URL
-  const PROVIDER = 'pp_mq-sim_mq-sim'
-  const sql = async (text, values = []) => { const db = new pg.Client({connectionString:databaseUrl}); await db.connect(); try { return (await db.query(text, values)).rows } finally { await db.end() } }
-  const json = async (method, path, token, body, headers = {}) => {
-    const response = await fetch(`${backend}${path}`, {method, headers:{'content-type':'application/json', ...(token ? {authorization:`Bearer ${token}`} : {}), ...headers}, body:body === undefined ? undefined : JSON.stringify(body)})
-    const text = await response.text()
-    return {status:response.status, text, json:(() => { try { return JSON.parse(text) } catch { return null } })()}
-  }
-  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+  // --- Pure rules (A1 to A5, A10, A11) ---------------------------------------------------------------------------------------
+  const sigKey = 'ab'.repeat(32)
+  const goodBody = () => ({id:'evt_1', type:'payment.authorized', sessionId:'payses_1', amount:'25.00', currency:'USD', occurredAt:'2026-12-24T00:00:00.000Z'})
 
-  test('A6: the provider reads the ledger, session, collection, order and database time, and writes the ledger', {timeout:240000}, async () => {
-    const db = new pg.Client({connectionString:databaseUrl}); await db.connect()
-    // Ids and flags only: what Medusa's boot left in the provider table before this stage touched anything.
-    console.log(`A6_PROVIDERS_AT_START ${JSON.stringify((await db.query('select id, is_enabled from payment_provider order by id')).rows)}`)
-    const token = await createOperator(db, backend, 'c4-probe-operator@example.test', `Probe-${Date.now()}-pw`)
-    await db.end()
-    // A non-2xx answer names Medusa's own fixed `type` and `message` (framework strings, no secrets), and for a region also the
-    // provider rows Medusa knows (ids and flags only), so a setup failure states its cause instead of a bare status.
-    const ok = async (response, what) => {
-      if (response.status >= 200 && response.status < 300) return
-      const detail = response.json && typeof response.json === 'object' ? ` type=${String(response.json.type).slice(0, 80)} message=${String(response.json.message).slice(0, 300)}` : ' (not JSON)'
-      const providers = what === 'region' ? ` payment_provider=${JSON.stringify(await sql('select id, is_enabled from payment_provider order by id'))}` : ''
-      assert.fail(`${what}: ${response.status}${detail}${providers}`)
+  test('the signature header value is exactly t=<digits>,v1=<64 hex> and nothing else', async () => {
+    const { parseSignatureHeader } = rules()
+    assert.deepEqual(parseSignatureHeader(`t=1766534400,v1=${'a'.repeat(64)}`), {t:1766534400, v1:'a'.repeat(64)})
+    for (const bad of [undefined, null, 7, '', 't=1,v1=ab', `t=,v1=${'a'.repeat(64)}`, `t=1.5,v1=${'a'.repeat(64)}`, `t=-1,v1=${'a'.repeat(64)}`,
+      `v1=${'a'.repeat(64)},t=1`, `t=1,v1=${'A'.repeat(64)}`, `t=1,v1=${'a'.repeat(64)},v0=x`, `t=1, v1=${'a'.repeat(64)}`, ` t=1,v1=${'a'.repeat(64)}`,
+      `t=99999999999999999999,v1=${'a'.repeat(64)}`, `t=1,v1=${'a'.repeat(63)}`, `t=1,v1=${'a'.repeat(65)}`]) {
+      assert.equal(parseSignatureHeader(bad), null, String(bad))
     }
-    const channel = await json('POST', '/admin/sales-channels', token, {name:'C4 probe channel'}); await ok(channel, 'channel')
-    const key = await json('POST', '/admin/api-keys', token, {title:'c4 probe', type:'publishable'}); await ok(key, 'api key')
-    await ok(await json('POST', `/admin/api-keys/${key.json.api_key.id}/sales-channels`, token, {add:[channel.json.sales_channel.id]}), 'key channel')
-    const region = await json('POST', '/admin/regions', token, {name:'C4 probe region', currency_code:'usd', payment_providers:[PROVIDER]}); await ok(region, 'region')
-    const product = await json('POST', '/admin/products', token, {title:'C4 probe product', status:'published',
-      options:[{title:'Size', values:['One']}], sales_channels:[{id:channel.json.sales_channel.id}],
-      variants:[{title:'One', options:{Size:'One'}, manage_inventory:false, prices:[{amount:25, currency_code:'usd'}]}]}); await ok(product, 'product')
-    const storeHeaders = {'x-publishable-api-key':key.json.api_key.token}
-    const cart = await json('POST', '/store/carts', undefined, {region_id:region.json.region.id, sales_channel_id:channel.json.sales_channel.id}, storeHeaders); await ok(cart, 'cart')
-    await ok(await json('POST', `/store/carts/${cart.json.cart.id}/line-items`, undefined, {variant_id:product.json.product.variants[0].id, quantity:1}, storeHeaders), 'line item')
-    const collection = await json('POST', '/store/payment-collections', undefined, {cart_id:cart.json.cart.id}, storeHeaders); await ok(collection, 'collection')
-    const session = await json('POST', `/store/payment-collections/${collection.json.payment_collection.id}/payment-sessions`, undefined, {provider_id:PROVIDER}, storeHeaders); await ok(session, 'session')
-    const sessionId = session.json.payment_collection.payment_sessions[0].id
+  })
 
-    const [stored] = await sql('select data->\'a6\' as a6 from payment_session where id = $1', [sessionId])
-    const initiate = stored.a6
-    const failedInitiate = Object.entries(initiate.reads).filter(([, read]) => !read.ok).map(([name, read]) => `${name}:${read.error}`)
+  test('a signature verifies only for the same key, time and exact bytes, and agrees with the simulator helper', async () => {
+    const { verifySignature } = rules()
+    const { signEvent } = await sim()
+    const signed = signEvent(sigKey, goodBody(), 1766534400)
+    const v1 = signed.headers['merqloom-sim-signature'].split('v1=')[1]
+    assert.equal(verifySignature(sigKey, 1766534400, signed.rawBody, v1), true)
+    assert.equal(verifySignature('cd'.repeat(32), 1766534400, signed.rawBody, v1), false)
+    assert.equal(verifySignature(sigKey, 1766534401, signed.rawBody, v1), false)
+    assert.equal(verifySignature(sigKey, 1766534400, signed.rawBody + ' ', v1), false)
+    assert.equal(verifySignature(sigKey, 1766534400, signed.rawBody, 'f'.repeat(64)), false)
+    assert.equal(verifySignature(sigKey, 1766534400, signed.rawBody, 'zz'), false, 'a malformed value is false, never a throw')
+  })
 
-    // Webhook path: how long the route waits (A11), what the provider can read there, and how a throwing provider is retried (A1).
-    const [{ now:t0 }] = await sql('select now() as now')
-    const hook = await json('POST', '/hooks/payment/mq-sim_mq-sim', undefined, {sessionId, probe:'delay'})
-    assert.equal(hook.status, 200, hook.text)
-    let rows = []
-    for (let waited = 0; waited < 20000 && rows.length === 0; waited += 250) {
-      await sleep(250)
-      rows = await sql('select code, received_at from payment_proof_refusal where received_at >= $1 order by received_at', [t0])
+  test('the event body has exactly the six fields, each strictly shaped (A10)', async () => {
+    const { parseEventBody } = rules()
+    const ok = parseEventBody(JSON.stringify(goodBody()))
+    assert.deepEqual(ok, {ok:true, event:goodBody()})
+    for (const type of ['payment.authorized', 'payment.captured', 'payment.failed']) assert.equal(parseEventBody(JSON.stringify({...goodBody(), type})).ok, true, type)
+    const bad = [
+      'not json', '[]', 'null', '7', '{}', JSON.stringify({...goodBody(), extra:1}), JSON.stringify({...goodBody(), type:'payment.canceled'}),
+      JSON.stringify({...goodBody(), type:'payment.refunded'}), JSON.stringify({...goodBody(), id:''}), JSON.stringify({...goodBody(), id:'x'.repeat(129)}),
+      JSON.stringify({...goodBody(), id:'bad id'}), JSON.stringify({...goodBody(), sessionId:'a b'}), JSON.stringify({...goodBody(), amount:25}),
+      JSON.stringify({...goodBody(), amount:'25,00'}), JSON.stringify({...goodBody(), amount:'-1'}), JSON.stringify({...goodBody(), amount:'1.1234567'}),
+      JSON.stringify({...goodBody(), amount:''}), JSON.stringify({...goodBody(), currency:'US'}), JSON.stringify({...goodBody(), currency:'USDX'}),
+      JSON.stringify({...goodBody(), currency:5}), JSON.stringify({...goodBody(), occurredAt:'yesterday'}), JSON.stringify({...goodBody(), occurredAt:7}),
+    ]
+    for (const raw of bad) assert.equal(parseEventBody(raw).ok, false, raw)
+    const dropped = goodBody(); delete dropped.currency
+    assert.equal(parseEventBody(JSON.stringify(dropped)).ok, false, 'a missing field')
+  })
+
+  test('amounts compare as exact decimals and currencies ignore case (A4)', async () => {
+    const { decimalEquals, currencyEquals } = rules()
+    for (const [a, b] of [['25.00', '25'], ['25', 25], ['25.50', '25.5'], ['0.10', '0.1'], ['0', '0.00'], ['1234567.123456', '1234567.123456'], [25, '25.000000']]) {
+      assert.equal(decimalEquals(a, b), true, `${a} ${b}`)
     }
-    assert.equal(rows.length, 1, 'the webhook reached the provider exactly once')
-    const delayMs = Date.parse(rows[0].received_at) - Date.parse(t0)
-
-    const [{ now:t1 }] = await sql('select now() as now')
-    assert.equal((await json('POST', '/hooks/payment/mq-sim_mq-sim', undefined, {sessionId, probe:'PROBE_THROW'})).status, 200)
-    await sleep(Math.min(120000, Math.max(30000, delayMs * 6 + 20000)))
-    const throwing = await sql('select received_at from payment_proof_refusal where received_at >= $1 order by received_at', [t1])
-
-    const result = {
-      initiate:{via:initiate.via, keys:initiate.keys, readsOk:Object.entries(initiate.reads).filter(([, read]) => read.ok).map(([name]) => name), readsFailed:failedInitiate},
-      webhookRead:{allReadsOk:rows[0].code === 'BAD_SIGNATURE'},
-      webhookDelayMs:delayMs, webhookDelaySeesOption:delayMs < 4000,
-      throwing:{invocations:throwing.length, gapsMs:throwing.slice(1).map((row, i) => Date.parse(row.received_at) - Date.parse(throwing[i].received_at))},
+    for (const [a, b] of [['25.00', '25.01'], ['25', '250'], ['0.1', '0.10001'], ['1', '-1'], ['abc', '1'], ['1', ''], [null, '1'], ['25', undefined]]) {
+      assert.equal(decimalEquals(a, b), false, `${a} ${b}`)
     }
-    console.log(`A6_RESULT ${JSON.stringify(result)}`)
-    assert.deepEqual(failedInitiate, [], 'every probe read worked from initiatePayment')
-    assert.ok(initiate.via, 'the provider found a way to read the database')
-    assert.equal(rows[0].code, 'BAD_SIGNATURE', 'every probe read worked from the webhook path')
+    assert.equal(decimalEquals('0.1', 0.1 + 0.2 - 0.2), false, 'no float rescue: 0.1 + 0.2 - 0.2 is not exactly 0.1')
+    assert.equal(currencyEquals('USD', 'usd'), true)
+    assert.equal(currencyEquals('USD', 'PHP'), false)
+    assert.equal(currencyEquals('USD', undefined), false)
+  })
+
+  test('the signature time is within 300 seconds of the database time, in both directions (A3)', async () => {
+    const { timestampFresh } = rules()
+    assert.equal(timestampFresh(1000, 1000), true)
+    assert.equal(timestampFresh(700, 1000), true, '300 s old is accepted')
+    assert.equal(timestampFresh(699, 1000), false)
+    assert.equal(timestampFresh(1300, 1000), true, '300 s ahead is accepted')
+    assert.equal(timestampFresh(1301, 1000), false, 'the future is refused too')
+  })
+
+  test('a replay changes nothing unless the earlier delivery failed and has settled for more than 30 seconds (A3, A11)', async () => {
+    const { decideReplay } = rules()
+    const base = {digestMatches:true, firstDecision:'accepted', effectShown:false, secondsSinceLast:31}
+    assert.equal(decideReplay(base), 'repeat', 'accepted, no effect, settled: the same action again')
+    assert.equal(decideReplay({...base, secondsSinceLast:30}), 'not_supported', 'exactly 30 s is still inside the window')
+    assert.equal(decideReplay({...base, secondsSinceLast:0}), 'not_supported', 'a concurrent duplicate runs nothing')
+    assert.equal(decideReplay({...base, effectShown:true}), 'not_supported', 'the effect is already native')
+    assert.equal(decideReplay({...base, firstDecision:'refused'}), 'not_supported')
+    assert.equal(decideReplay({...base, digestMatches:false}), 'conflict', 'same id, other bytes')
+    assert.equal(decideReplay({...base, digestMatches:false, firstDecision:'refused'}), 'conflict')
+  })
+
+  test('the provider answers from the strongest accepted event, and a failed event never beats it (A2, A11)', async () => {
+    const { strongestAcceptedEvent } = rules()
+    assert.equal(strongestAcceptedEvent([]), null)
+    assert.equal(strongestAcceptedEvent(['payment.failed']), null, 'failed is not an authorization')
+    assert.equal(strongestAcceptedEvent(['payment.authorized']), 'authorized')
+    assert.equal(strongestAcceptedEvent(['payment.failed', 'payment.authorized']), 'authorized')
+    assert.equal(strongestAcceptedEvent(['payment.authorized', 'payment.captured', 'payment.failed']), 'captured')
+    assert.equal(strongestAcceptedEvent(['payment.captured', 'payment.authorized']), 'captured', 'order never matters')
+  })
+
+  const facts = (over = {}) => ({orderCanceled:false, paymentCanceled:false, collectionCanceled:false, paymentExists:false, captured:'0', refunded:'0',
+    acceptedStrong:false, acceptedFailed:false, ...over})
+
+  test('the state table of A5, in precedence order', async () => {
+    const { derivePaymentState } = rules()
+    const state = over => derivePaymentState(facts(over))
+    assert.deepEqual(state(), {state:'pending', partiallyRefunded:false}, 'nothing at all')
+    assert.deepEqual(state({acceptedFailed:true}), {state:'failed', partiallyRefunded:false})
+    assert.deepEqual(state({acceptedFailed:true, acceptedStrong:true}), {state:'pending', partiallyRefunded:false}, 'an accepted authorization beats failed even before the cart completes')
+    assert.deepEqual(state({acceptedFailed:true, paymentExists:true}), {state:'verified', partiallyRefunded:false})
+    assert.deepEqual(state({paymentExists:true}), {state:'verified', partiallyRefunded:false})
+    assert.deepEqual(state({paymentExists:true, captured:'25'}), {state:'verified', partiallyRefunded:false})
+    assert.deepEqual(state({paymentExists:true, captured:'25', refunded:'10'}), {state:'verified', partiallyRefunded:true})
+    assert.deepEqual(state({paymentExists:true, captured:'25', refunded:'25'}), {state:'refunded', partiallyRefunded:false})
+    assert.deepEqual(state({paymentExists:true, captured:'25.00', refunded:'25'}), {state:'refunded', partiallyRefunded:false}, 'exact decimals')
+    assert.deepEqual(state({paymentExists:true, captured:'25', refunded:'30'}), {state:'refunded', partiallyRefunded:false}, 'never less than refunded')
+    assert.deepEqual(state({paymentExists:true, refunded:'0', captured:'0'}), {state:'verified', partiallyRefunded:false}, 'an authorization with no capture is not refunded')
+    for (const cancel of [{orderCanceled:true}, {paymentCanceled:true}, {collectionCanceled:true}]) {
+      assert.deepEqual(state({...cancel, paymentExists:true}), {state:'cancelled', partiallyRefunded:false}, JSON.stringify(cancel))
+      assert.deepEqual(state({...cancel, acceptedFailed:true}), {state:'cancelled', partiallyRefunded:false}, 'cancelled beats failed')
+    }
+    assert.equal(state({orderCanceled:true, paymentExists:true, captured:'25'}).state, 'verified', 'a captured payment is not cancelled')
+    assert.equal(state({orderCanceled:true, paymentExists:true, captured:'25', refunded:'25'}).state, 'refunded', 'a native cancel that refunded a capture is refunded')
+  })
+
+  test('a late authorized or captured event is refused once the session is cancelled (A10)', async () => {
+    const { transitionRefused } = rules()
+    for (const type of ['payment.authorized', 'payment.captured']) {
+      assert.equal(transitionRefused(type, {cancelled:true}), true, type)
+      assert.equal(transitionRefused(type, {cancelled:false}), false, type)
+    }
+    assert.equal(transitionRefused('payment.failed', {cancelled:true}), false, 'failed is recorded either way and changes nothing')
+  })
+
+  test('the ledger digest is the sha256 of the signed raw body, and nothing else', async () => {
+    const { digestOf } = rules()
+    assert.equal(digestOf('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+    assert.notEqual(digestOf('abc'), digestOf('abc '))
   })
 }
+

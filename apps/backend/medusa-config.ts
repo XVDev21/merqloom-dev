@@ -72,8 +72,8 @@ module.exports = defineConfig({
     ...(c5Requested ? [{ resolve:'./src/modules/supplier-review' }] : []),
     ...(c4Requested ? [
       { resolve:'./src/modules/payment-proof' },
-      // webhook_delay is read by Medusa's webhook route (A1, A11: prove that the route sees it from here).
-      { resolve:'@medusajs/medusa/payment', options:{ webhook_delay:1, providers:[{ resolve:'./src/modules/payment-proof/provider', id:'mq-sim' }] } },
+      // Medusa's webhook route does not see a `webhook_delay` set here in 2.23 (proven on the stack): the delay stays 5000 ms.
+      { resolve:'@medusajs/medusa/payment', options:{ providers:[{ resolve:'./src/modules/payment-proof/provider', id:'mq-sim' }] } },
     ] : []),
     { resolve:'@medusajs/medusa/auth', options: { providers: [
       { resolve:'@medusajs/medusa/auth-emailpass', id:'emailpass' },
