@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
+import { allowedDatabases } from '../proof-profile'
 
 export const proofDatabase = 'mq203a_proof'
+// The legacy database, plus mq_c5b only under the combined flag (C5b-0 D1).
+export const proofDatabaseNames = (env: NodeJS.ProcessEnv = process.env) => allowedDatabases(proofDatabase, env)
 
 export const supplierDispatchProofEnabled = () =>
   process.env.MERQLOOM_SUPPLIER_DISPATCH_PROOF === 'true' && supplierRoutingProofEnabled()
@@ -25,7 +28,7 @@ export function requireProofDatabase(env: NodeJS.ProcessEnv) {
   assert.ok(env.MQ203A_PROOF_DATABASE_URL === env.DATABASE_URL, 'the proof and backend database URLs must match')
   assert.ok(URL.canParse(env.MQ203A_PROOF_DATABASE_URL), 'invalid disposable database URL')
   const url = new URL(env.MQ203A_PROOF_DATABASE_URL)
-  assert.ok(['postgres:', 'postgresql:'].includes(url.protocol) && url.pathname === `/${proofDatabase}`,
+  assert.ok(['postgres:', 'postgresql:'].includes(url.protocol) && proofDatabaseNames(env).some(name => url.pathname === `/${name}`),
     'select the dedicated mq203a_proof PostgreSQL database')
   return url
 }

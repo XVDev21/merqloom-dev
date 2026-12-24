@@ -8,10 +8,11 @@ import {
   linkProductsToSalesChannelWorkflow, linkSalesChannelsToApiKeyWorkflow,
   linkSalesChannelsToStockLocationWorkflow,
 } from '@medusajs/medusa/core-flows'
+import { proofProfile } from '../modules/proof-profile'
 import { database } from '../modules/supplier/import-audit'
 import { proofChannelName } from '../modules/supplier/routing-proof'
 import { startSupplierImport } from '../workflows/import-supplier-csv'
-import { proofDatabase, requireProofDatabase, supplierDispatchProofEnabled, supplierMerchantRetryEnabled } from '../modules/supplier/routing-proof-target'
+import { proofDatabaseNames, requireProofDatabase, supplierDispatchProofEnabled, supplierMerchantRetryEnabled } from '../modules/supplier/routing-proof-target'
 import { completeSupplierProofCart } from '../modules/supplier/proof-checkout'
 import { dispatchSupplierProofOrder, merchantRetries, reconcileSupplierProofDispatch } from '../modules/supplier/proof-dispatch'
 import supplierProofDispatch from '../subscribers/supplier-proof-dispatch'
@@ -21,7 +22,7 @@ export default async function routingFixture({ container }: { container: MedusaC
   requireProofDatabase(process.env)
   const db = database(container)
   const { rows } = await db.raw('select current_database() as database')
-  assert.equal(rows[0]?.database, proofDatabase, 'verify the connected database before any fixture writes')
+  assert.ok(proofDatabaseNames().includes(rows[0]?.database), 'verify the connected database before any fixture writes')
   const action = process.env.MQ203A_FIXTURE_ACTION
   if (action === 'init-operation') {
     await db.raw(`create table supplier_proof_operation (
@@ -81,6 +82,11 @@ export default async function routingFixture({ container }: { container: MedusaC
     )`, [merchantRetries])
     return
   }
+  if (action === 'profile') {
+    // C5b-0: which proof profile this process resolves (default, combined or refused).
+    console.log(JSON.stringify({ profile: await proofProfile(container) }))
+    return
+  }
   if (action === 'dispatch-scan') {
     assert.ok(supplierDispatchProofEnabled())
     await reconcileSupplierProofDispatch(container, process.env.MQ203B_SCAN_FIRST === 'yes' ? 1 : undefined)
@@ -98,7 +104,7 @@ export default async function routingFixture({ container }: { container: MedusaC
     const submit = failure === 'transient' ? () => { throw new Error('Synthetic transport failure') }
       : failure === 'permanent' ? () => ({ ok: false as const, reason: 'UNKNOWN_SKU' as const }) : undefined
     const status = await dispatchSupplierProofOrder(container, orderId, submit)
-    assert.equal(status, process.env.MQ203B_EXPECT_STATE ?? 'accepted', `supplier dispatch status: ${status}`)
+    assert.ok((process.env.MQ203B_EXPECT_STATE ?? 'accepted').split(',').includes(status), `supplier dispatch status: ${status}`)
     return
   }
   if (action === 'infrastructure') {
