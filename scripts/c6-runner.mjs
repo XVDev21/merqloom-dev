@@ -124,6 +124,7 @@ async function main() {
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
   const failed = []
+  const unsummarised = []
   const chosen = argv[1] ? groups.filter(([name]) => name === argv[1]) : groups
   if (!chosen.length) throw new Error('No such group: ' + argv[1])
   // The spec is a single async function preceded by comments; the wrapper calls it.
@@ -234,10 +235,20 @@ async function main() {
       for (const [group, file, ...settings] of chosen) {
         // A failed group is recorded and the later ones still run; the exit code is still non-zero.
         await step('profile', 'b', ...settings)
+        let refused = false
         await step('suite', file, group).catch(error => {
           if (interrupted) throw error
-          failed.push(group)
+          refused = true
         })
+        // The verdict is the summary the suite wrote inside the worker: an exec that lost its stream has reported success
+        // over failing tests.
+        const summary = read('/tmp/suite.tap')
+        const count = name => Number(new RegExp(`^# ${name} (\\d+)$`, 'm').exec(summary)?.[1] ?? NaN)
+        const passes = count('pass'), failures = count('fail')
+        const summarised = Number.isInteger(passes) && Number.isInteger(failures)
+        console.log(`group ${group}: ${summarised ? `${passes} passed, ${failures} failed` : 'no summary'}`)
+        if (!summarised) unsummarised.push(group)
+        if (refused || !summarised || failures !== 0 || passes === 0) failed.push(group)
         if (mode === 'full') await faultScreens(group).catch(error => {
           if (interrupted) throw error
           failed.push(group + ' screenshots')
@@ -310,7 +321,7 @@ async function main() {
     if (mode === 'red') {
       // Red counts only when the run was sound and every group that needs C6-S failed. Lost stock already refuses on main.
       const expected = groups.map(([group]) => group).filter(group => group !== 'stock')
-      const valid = !process.exitCode && expected.every(group => failed.includes(group)) && failed.length === expected.length
+      const valid = !process.exitCode && !unsummarised.length && expected.every(group => failed.includes(group)) && failed.length === expected.length
       console.log(valid ? `PASS RED BASELINE: ${expected.join(', ')} fail at this HEAD`
         : `RED INVALID: failed groups were ${failed.join(', ') || 'none'}`)
       if (!valid) process.exitCode = 1
@@ -490,7 +501,9 @@ case "$1" in
     ;;
   suite) # file, group
     . /tmp/c6-profile.sh
-    C6_GROUP=$3 node --test --test-concurrency=1 --test-reporter=spec "$2"
+    rm -f /tmp/suite.tap
+    C6_GROUP=$3 node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout \
+      --test-reporter=tap --test-reporter-destination=/tmp/suite.tap "$2"
     ;;
   probe) # the catalog renders and the backend answers for this profile
     . /tmp/c6-profile.sh
