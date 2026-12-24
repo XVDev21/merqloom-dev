@@ -32,6 +32,8 @@ Each guard compares against `allowedDatabases(base, env)`: its own name, plus `m
 | `api/admin/supplier/requests.ts` | proof database check |
 | `scripts/mq203a-routing-fixture.ts` | connected-database assert |
 
+**Migration timing (review N2).** The guard SQL of the C4 migration is built from the environment at migrate time, so `mq_c5b` is accepted only when `db:migrate` runs with the combined flag. Databases where the migration is already applied are unaffected: Medusa tracks it by name and does not run it again. The `requireProofDatabase` error text still names only `mq203a_proof` (review N1, optional, left as is; the tests match `/dedicated/`).
+
 ## Payment gate (D2)
 
 `modules/supplier/proof-payment-gate.ts`. A request is allowed only when all of this holds, read through the C4-0 ledger (`payment-proof/ledger.ts`, `rules.ts`), not the admin route:
