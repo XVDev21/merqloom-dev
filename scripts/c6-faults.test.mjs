@@ -163,6 +163,10 @@ describe('C6 faults', { concurrency:false }, () => {
       const order = await h.openOrder(await h.buyerHeaders())
       await h.send(order, 'failed')
       await h.bothSay(order, 'payment_failed', ['Payment didn\'t go through', 'Payment failed'])
+      // Evidence: the session, and whether a native payment exists and was canceled.
+      console.log(`mq-sim failed, native rows: ${JSON.stringify(await h.rows(`select s.status as session, p.id is not null as payment,
+        p.canceled_at from payment_session s left join payment p on p.payment_session_id = s.id and p.deleted_at is null
+        where s.id = $1`, [order.session.id]))}`)
       assert.deepEqual(await h.counts(order.orderId), { requests:0, fulfillments:0, receipts:0 })
     })
   })
