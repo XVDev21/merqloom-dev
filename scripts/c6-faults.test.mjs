@@ -62,6 +62,8 @@ describe('C6 faults', { concurrency:false }, () => {
         where p.handle = 'desk-tray' and v.deleted_at is null limit 1`)
       const [{ id:option }] = await h.rows('select id from shipping_option where deleted_at is null order by id limit 1')
       const [{ id:location }] = await h.rows("select id from stock_location where name = 'Demo warehouse' and deleted_at is null")
+      // The granted channel sells supplier stock only; a draft needs the direct warehouse in it too.
+      await h.ok(`/admin/stock-locations/${location}/sales-channels`, { add:[h.facts.channelId] }, h.admin)
       const { draft_order:draft } = await h.ok('/admin/draft-orders', { region_id:h.facts.regionId, sales_channel_id:h.facts.channelId,
         email:'c6-direct@example.test', items:[{ variant_id:variant, quantity:2, unit_price:5 }],
         shipping_methods:[{ name:'Synthetic shipping', shipping_option_id:option, amount:0 }] }, h.admin)
