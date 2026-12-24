@@ -1,6 +1,7 @@
 import { loadEnv, defineConfig, MedusaError } from '@medusajs/framework/utils'
 import { safeLogger } from './src/lib/safe-logger'
 import { merchantGoogleSettings } from './src/providers/merchant-google'
+import { c4ProofDatabase, c4ProofRequested } from './src/modules/payment-proof/gate'
 
 loadEnv(process.env.NODE_ENV || 'development', process.cwd())
 
@@ -43,6 +44,12 @@ if (quoteRequested) {
 }
 // C5a v1: the supplier mapping review module (and its guarded migration) loads only on the disposable `mq_c5` proof database.
 // Requesting it anywhere else refuses to start; without the flag the module and its tables are absent.
+// C4-0 v1: the simulator payment provider and its ledger module load only on the disposable `mq_c4` proof database. Requesting them
+// anywhere else refuses to start; without the flag neither exists and region payment providers are unchanged.
+const c4Requested = c4ProofRequested()
+if (c4Requested && !c4ProofDatabase()) {
+  throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Payment proof requires the disposable mq_c4 database')
+}
 const c5Requested = process.env.MERQLOOM_C5_MAPPING_PROOF === 'yes'
 if (c5Requested) {
   const target = URL.parse(process.env.DATABASE_URL ?? '')
@@ -63,6 +70,11 @@ module.exports = defineConfig({
     ...(publicationProof ? [{ resolve:'./src/modules/merchant-publication' }] : []),
     ...(quoteRequested ? [{ resolve:'./src/modules/merchant-quote' }] : []),
     ...(c5Requested ? [{ resolve:'./src/modules/supplier-review' }] : []),
+    ...(c4Requested ? [
+      { resolve:'./src/modules/payment-proof' },
+      // webhook_delay is read by Medusa's webhook route (A1, A11: prove that the route sees it from here).
+      { resolve:'@medusajs/medusa/payment', options:{ webhook_delay:1, providers:[{ resolve:'./src/modules/payment-proof/provider', id:'mq-sim' }] } },
+    ] : []),
     { resolve:'@medusajs/medusa/auth', options: { providers: [
       { resolve:'@medusajs/medusa/auth-emailpass', id:'emailpass' },
       { resolve:'./src/providers/merchant-emailpass', id:'merchant-emailpass' },

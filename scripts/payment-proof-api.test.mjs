@@ -67,3 +67,74 @@ if (stage === 'unit') {
     assert.throws(() => eventBody({id:'a', type:'payment.captured', sessionId:'s', amount:'1,5', currency:'USD'}), TypeError)
   })
 }
+
+// Stage `probe` (A6, A1, A11): runs once against a gate-on backend on the disposable mq_c4 stack, in the runner's worker. It proves
+// what the provider can read and write from where Medusa builds it, and records the webhook delay and retry behaviour. It prints one
+// A6_RESULT line with booleans, counts and timings only: no key material and no row contents.
+if (stage === 'probe') {
+  const { createRequire } = await import('node:module')
+  const { createOperator } = await import('./native-admin-test-helper.mjs')
+  const pg = createRequire(new URL('../apps/storefront/package.json', import.meta.url))('pg')
+  const backend = process.env.C4_BACKEND_URL ?? 'http://127.0.0.1:19000'
+  const databaseUrl = process.env.C4_DATABASE_URL ?? process.env.DATABASE_URL
+  const PROVIDER = 'pp_mq-sim_mq-sim'
+  const sql = async (text, values = []) => { const db = new pg.Client({connectionString:databaseUrl}); await db.connect(); try { return (await db.query(text, values)).rows } finally { await db.end() } }
+  const json = async (method, path, token, body, headers = {}) => {
+    const response = await fetch(`${backend}${path}`, {method, headers:{'content-type':'application/json', ...(token ? {authorization:`Bearer ${token}`} : {}), ...headers}, body:body === undefined ? undefined : JSON.stringify(body)})
+    const text = await response.text()
+    return {status:response.status, text, json:(() => { try { return JSON.parse(text) } catch { return null } })()}
+  }
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+  test('A6: the provider reads the ledger, session, collection, order and database time, and writes the ledger', {timeout:240000}, async () => {
+    const db = new pg.Client({connectionString:databaseUrl}); await db.connect()
+    const token = await createOperator(db, backend, 'c4-probe-operator@example.test', `Probe-${Date.now()}-pw`)
+    await db.end()
+    const ok = (response, what) => assert.ok(response.status >= 200 && response.status < 300, `${what}: ${response.status}`)
+    const channel = await json('POST', '/admin/sales-channels', token, {name:'C4 probe channel'}); ok(channel, 'channel')
+    const key = await json('POST', '/admin/api-keys', token, {title:'c4 probe', type:'publishable'}); ok(key, 'api key')
+    ok(await json('POST', `/admin/api-keys/${key.json.api_key.id}/sales-channels`, token, {add:[channel.json.sales_channel.id]}), 'key channel')
+    const region = await json('POST', '/admin/regions', token, {name:'C4 probe region', currency_code:'usd', payment_providers:[PROVIDER]}); ok(region, 'region')
+    const product = await json('POST', '/admin/products', token, {title:'C4 probe product', status:'published',
+      options:[{title:'Size', values:['One']}], sales_channels:[{id:channel.json.sales_channel.id}],
+      variants:[{title:'One', options:{Size:'One'}, manage_inventory:false, prices:[{amount:25, currency_code:'usd'}]}]}); ok(product, 'product')
+    const storeHeaders = {'x-publishable-api-key':key.json.api_key.token}
+    const cart = await json('POST', '/store/carts', undefined, {region_id:region.json.region.id, sales_channel_id:channel.json.sales_channel.id}, storeHeaders); ok(cart, 'cart')
+    ok(await json('POST', `/store/carts/${cart.json.cart.id}/line-items`, undefined, {variant_id:product.json.product.variants[0].id, quantity:1}, storeHeaders), 'line item')
+    const collection = await json('POST', '/store/payment-collections', undefined, {cart_id:cart.json.cart.id}, storeHeaders); ok(collection, 'collection')
+    const session = await json('POST', `/store/payment-collections/${collection.json.payment_collection.id}/payment-sessions`, undefined, {provider_id:PROVIDER}, storeHeaders); ok(session, 'session')
+    const sessionId = session.json.payment_collection.payment_sessions[0].id
+
+    const [stored] = await sql('select data->\'a6\' as a6 from payment_session where id = $1', [sessionId])
+    const initiate = stored.a6
+    const failedInitiate = Object.entries(initiate.reads).filter(([, read]) => !read.ok).map(([name, read]) => `${name}:${read.error}`)
+
+    // Webhook path: how long the route waits (A11), what the provider can read there, and how a throwing provider is retried (A1).
+    const [{ now:t0 }] = await sql('select now() as now')
+    const hook = await json('POST', '/hooks/payment/mq-sim_mq-sim', undefined, {sessionId, probe:'delay'})
+    assert.equal(hook.status, 200, hook.text)
+    let rows = []
+    for (let waited = 0; waited < 20000 && rows.length === 0; waited += 250) {
+      await sleep(250)
+      rows = await sql('select code, received_at from payment_proof_refusal where received_at >= $1 order by received_at', [t0])
+    }
+    assert.equal(rows.length, 1, 'the webhook reached the provider exactly once')
+    const delayMs = Date.parse(rows[0].received_at) - Date.parse(t0)
+
+    const [{ now:t1 }] = await sql('select now() as now')
+    assert.equal((await json('POST', '/hooks/payment/mq-sim_mq-sim', undefined, {sessionId, probe:'PROBE_THROW'})).status, 200)
+    await sleep(Math.min(120000, Math.max(30000, delayMs * 6 + 20000)))
+    const throwing = await sql('select received_at from payment_proof_refusal where received_at >= $1 order by received_at', [t1])
+
+    const result = {
+      initiate:{via:initiate.via, keys:initiate.keys, readsOk:Object.entries(initiate.reads).filter(([, read]) => read.ok).map(([name]) => name), readsFailed:failedInitiate},
+      webhookRead:{allReadsOk:rows[0].code === 'BAD_SIGNATURE'},
+      webhookDelayMs:delayMs, webhookDelaySeesOption:delayMs < 4000,
+      throwing:{invocations:throwing.length, gapsMs:throwing.slice(1).map((row, i) => Date.parse(row.received_at) - Date.parse(throwing[i].received_at))},
+    }
+    console.log(`A6_RESULT ${JSON.stringify(result)}`)
+    assert.deepEqual(failedInitiate, [], 'every probe read worked from initiatePayment')
+    assert.ok(initiate.via, 'the provider found a way to read the database')
+    assert.equal(rows[0].code, 'BAD_SIGNATURE', 'every probe read worked from the webhook path')
+  })
+}
