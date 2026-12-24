@@ -67,6 +67,21 @@ export function paymentConflict(profile: Profile, input: {
     payment.payment_currency !== order.currency_code || !MathBN.eq(payment.payment_amount as never, order.total as never)
 }
 
+// Completion preflight, combined only (sequence 6). Medusa refunds a webhook-first capture and recreates the session; the new session
+// then looks pending with no payment while the old payment is still in the collection. Completing would create an order that
+// verifiedOrderState then refuses, leaving a fence. Refuse before completeCartWorkflow instead.
+export function preflightPaymentConflict(profile: Profile, payment: PaymentRow, collectionPaymentIds: string[]) {
+  if (profile === 'refused') return true
+  if (profile !== 'combined') return false
+  return collectionPaymentIds.some(id => id !== payment.payment_id) || (Boolean(payment.payment_id) && Boolean(payment.canceled_at))
+}
+
+// The order total an mq-sim order is checked against (sequence 11). An admin refund can set order.total to 0; the cart total and the
+// original payment amount do not change, so they stay the reference. Anything else keeps the order total as on main.
+export function proofOrderTotal<T>(profile: Profile, payment: PaymentRow, order: {total: T}, cart: {total: T}): T {
+  return profile === 'combined' && isSim(payment) ? cart.total : order.total
+}
+
 export type GateResult = {ok: boolean; code: typeof PAYMENT_NOT_VERIFIED | null}
 const verified: GateResult = {ok: true, code: null}
 const notVerified: GateResult = {ok: false, code: PAYMENT_NOT_VERIFIED}

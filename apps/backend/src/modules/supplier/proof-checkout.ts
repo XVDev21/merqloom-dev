@@ -7,7 +7,7 @@ import { database, type Database } from './import-audit'
 import { proofProfile, type Profile } from '../proof-profile'
 import { singleManagedItem } from './native-inventory'
 import { verifyPersistedAllocation, type VerifiedDispatchOrder } from './proof-dispatch-allocation'
-import { orderPaymentReady, matchesCartPayment, paymentConflict, pendingAuthorization, type PaymentRow } from './proof-payment-gate'
+import { orderPaymentReady, matchesCartPayment, paymentConflict, pendingAuthorization, preflightPaymentConflict, proofOrderTotal, type PaymentRow } from './proof-payment-gate'
 import { operationConflict, recordProofStockExpiry, withProofOwnership } from './proof-ownership'
 import { isProofChannel, proofSupplier, proofTopology, validateSupplierProofCart } from './routing-proof'
 
@@ -60,22 +60,24 @@ const reservations = (db: Database, order: ProofOrder) => db('reservation_item')
   .select('id', 'line_item_id', 'location_id', 'inventory_item_id', 'quantity')
 
 async function verifiedOrderState(db: Database, cart: ProofCart, order: ProofOrder, profile: Profile) {
+  const payments = await paymentState(db, cart.id)
+  const payment = payments[0]
+  if (payments.length !== 1) throw operationConflict()
+  // An mq-sim order is compared against the cart total: an admin refund can set order.total to 0 (sequence 11).
+  const total = proofOrderTotal(profile, payment, order, cart)
   if (!cart.completed_at || order.currency_code !== cart.currency_code ||
-      !MathBN.eq(order.total, cart.total) || order.items.length !== 1 || cart.items.length !== 1) throw operationConflict()
+      !MathBN.eq(total, cart.total) || order.items.length !== 1 || cart.items.length !== 1) throw operationConflict()
   const [cartLine] = cart.items
   const [line] = order.items
   if (line.variant_id !== cartLine.variant_id || !MathBN.eq(line.quantity, cartLine.quantity) ||
       !MathBN.eq(line.unit_price, cartLine.unit_price)) throw operationConflict()
-
-  const payments = await paymentState(db, cart.id)
-  const payment = payments[0]
-  if (payments.length !== 1 || !matchesCartPayment(profile, cart, payment)) throw operationConflict()
+  if (!matchesCartPayment(profile, cart, payment)) throw operationConflict()
   const orderCollections = await db('order_payment_collection').where({ order_id: order.id })
     .whereNull('deleted_at').select('payment_collection_id')
   if (orderCollections.length !== 1 || orderCollections[0].payment_collection_id !== payment.collection_id) throw operationConflict()
   const collectionPayments = await db('payment').where({ payment_collection_id: payment.collection_id }).whereNull('deleted_at').select('id')
   const capture = payment.payment_id ? await db('capture').where({ payment_id: payment.payment_id }).whereNull('deleted_at').first('id') : undefined
-  if (paymentConflict(profile, { payment, collectionPaymentIds: collectionPayments.map(row => String(row.id)), hasCapture: Boolean(capture), order })) throw operationConflict()
+  if (paymentConflict(profile, { payment, collectionPaymentIds: collectionPayments.map(row => String(row.id)), hasCapture: Boolean(capture), order: { currency_code: order.currency_code, total } })) throw operationConflict()
   const fulfillments = await db('order_fulfillment').where({ order_id: order.id }).whereNull('deleted_at').select('fulfillment_id')
   const topology = await proofTopology(db, cart.sales_channel_id)
   const inventoryId = await singleManagedItem(db, line.variant_id)
@@ -84,7 +86,7 @@ async function verifiedOrderState(db: Database, cart: ProofCart, order: ProofOrd
   const exactReservation = rows.length === 1 && rows[0].line_item_id === line.id && rows[0].location_id === topology.locationId &&
     rows[0].inventory_item_id === inventoryId && MathBN.eq(rows[0].quantity, line.quantity)
   return { payment, exactReservation, reservationId: exactReservation ? String(rows[0].id) : undefined,
-    noReservations: rows.length === 0, topology, inventoryId, fulfillments }
+    noReservations: rows.length === 0, topology, inventoryId, fulfillments, total }
 }
 
 const hasAuthorization = (payment: PaymentRow) =>
@@ -135,7 +137,7 @@ async function dispatchOrderState(
   return {
     payload: { orderId: order.id, cartId: cart.id, ...topology, inventoryId: state.inventoryId, lineId: line.id,
       variantId: line.variant_id, quantity, optionId, currency: order.currency_code,
-      total: MathBN.convert(order.total).toFixed() },
+      total: MathBN.convert(state.total).toFixed() },
     reservationId: state.reservationId,
     noReservations: state.noReservations,
     fulfillmentIds: state.fulfillments.map(link => String(link.fulfillment_id)),
@@ -171,6 +173,11 @@ export async function completeSupplierProofCart(
         if (cart.completed_at || cart.items.length !== 1 || payments.length !== 1 ||
             !pendingAuthorization(profile, payments[0]) || !matchesCartPayment(profile, cart, payments[0])) {
           throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Supplier cart payment does not match the order total.')
+        }
+        // Sequence 6: refuse before completeCartWorkflow when the collection already holds a payment this session did not make.
+        const held = await db('payment').where({ payment_collection_id: payments[0].collection_id }).whereNull('deleted_at').select('id')
+        if (preflightPaymentConflict(profile, payments[0], held.map(row => String(row.id)))) {
+          throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Supplier cart payment collection already holds a payment.')
         }
         const observation = await validateSupplierProofCart(container, cart.sales_channel_id, cart.items)
         if (!observation || observation.supplierId !== supplier.id) throw operationConflict()

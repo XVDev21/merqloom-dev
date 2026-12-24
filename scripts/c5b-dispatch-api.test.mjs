@@ -349,6 +349,31 @@ if (stage === 'unit') {
     assert.equal(paymentConflict('refused', sim()), true, 'refused is always a conflict')
   })
 
+  test('preflightPaymentConflict (sequence 6): combined refuses a collection that already holds another or a cancelled payment; default never does', () => {
+    const { preflightPaymentConflict } = paymentGate()
+    const fresh = simState({status: 'pending', payment_id: null})
+    // Observed shape: the webhook-first capture was refunded and the session recreated, so the new session is pending with no payment
+    // while the old payment is still in the collection.
+    assert.equal(preflightPaymentConflict('combined', fresh, ['pay_old']), true)
+    assert.equal(preflightPaymentConflict('combined', fresh, []), false)
+    assert.equal(preflightPaymentConflict('combined', simState(), ['pay_1']), false, 'its own payment')
+    assert.equal(preflightPaymentConflict('combined', simState(), ['pay_1', 'pay_old']), true)
+    assert.equal(preflightPaymentConflict('combined', simState({canceled_at: '2026-12-24T00:00:00Z'}), ['pay_1']), true, 'a cancelled payment')
+    assert.equal(preflightPaymentConflict('combined', state({status: 'pending', payment_id: null}), ['pay_old']), true)
+    assert.equal(preflightPaymentConflict('default', fresh, ['pay_old']), false, 'default keeps the old preflight')
+    assert.equal(preflightPaymentConflict('refused', fresh, []), true)
+  })
+
+  test('proofOrderTotal (sequence 11): combined mq-sim uses the cart total, which an admin refund does not change; everything else keeps the order total', () => {
+    const { proofOrderTotal } = paymentGate()
+    const refunded = {status: 'pending', currency_code: 'usd', total: 0}
+    assert.equal(proofOrderTotal('combined', simState(), refunded, {total: 12}), 12)
+    assert.equal(proofOrderTotal('combined', state(), refunded, {total: 12}), 0, 'system default unchanged')
+    assert.equal(proofOrderTotal('default', simState(), refunded, {total: 12}), 0)
+    assert.equal(proofOrderTotal('default', state(), {...refunded, total: 12}, {total: 12}), 12)
+    assert.equal(proofOrderTotal('refused', simState(), refunded, {total: 12}), 0)
+  })
+
   const facts = (over = {}) => ({
     orderCanceled: false, paymentCanceled: false, collectionCanceled: false, paymentExists: true, captured: '25', refunded: '0',
     acceptedStrong: true, acceptedFailed: false, ...over,
