@@ -180,6 +180,8 @@ async function main() {
       if (!browserOnly) results.push(...await producerStages())
       results.push(...await browserPhases())
     } else if (red) {
+      // The red run seeds the same fixture as the producer stages, so the api stage fails for missing behaviour, not missing data.
+      await step('fixture')
       await step('mark-c5')
       await step('migrate-c5', 'applied')
       await step('start-backend', 'on')
