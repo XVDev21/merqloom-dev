@@ -149,7 +149,8 @@ test('cache and robots headers match the table', async () => {
     const signed = await post('/store/account/sign-in/action', { email:h.facts.buyer.email, password:h.facts.buyer.password, next:'/store' })
     assert.equal(signed.headers.get('location')?.includes('error='), false, 'the storefront sign-in failed')
     const added = await post('/store/cart/action', { action:'add', handle:'desk-tray', variant_id:h.facts.variantId, quantity:'1' })
-    assert.equal(added.headers.get('location')?.includes('error='), false, 'the storefront add to cart failed')
+    assert.equal(added.headers.get('location')?.includes('error='), false,
+      `the storefront add to cart answered ${added.status} ${added.headers.get('location')}`)
 
     const headersFor = {
       none:{}, admin:h.admin, buyer, store:{ 'x-publishable-api-key':h.facts.publishableKey },
