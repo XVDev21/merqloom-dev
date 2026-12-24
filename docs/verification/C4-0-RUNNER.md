@@ -60,4 +60,11 @@ test-only files; reverting the commits removes them. No shared or retained resou
 
 ## Results
 
-Pending the combined run.
+Final run, 24 December 2026. Source: Opus's acceptance evidence comment on #126 and #127.
+
+- **Full mode:** local `2e62ab4` = `b1cc2d6` + `f24f154`, base `a34eea9`, exit 0.
+- **Stages:** gate stages pass; `unmarked` 1/1; `api` 7/7; `api-concurrency` 3/3.
+- **Sequence suite:** 26 pass, 0 fail, 5 skipped (the gate tests of other stages).
+- **Leak check:** 102 markers, none in any log.
+- **Strict red:** local `c55e9d9`, valid, 7/7.
+- **Cleanup:** verified.

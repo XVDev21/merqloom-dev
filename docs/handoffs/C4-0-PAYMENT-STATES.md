@@ -1,6 +1,6 @@
 # C4-0 · Local payment state machine
 
-**Status:** draft for engineering review. It's based on main `417b8f1`.
+**Status:** accepted in isolation on 24 December 2026 through #127 (`1fdce53`) and #126 (`3bcf937`), with [Amendment 2](#amendment-2--observed-in-the-stack--24-december-2026). The draft was based on main `417b8f1`.
 
 **Approved by Xyrel on 24 December 2026:** "ok go with C4-0 after C5 is merged". C5 merged with #122.
 
