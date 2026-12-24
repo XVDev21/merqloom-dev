@@ -37,6 +37,9 @@ the simulator provider. Each gate case and sequence group starts from a freshly 
 - Sequences 8 and 10 need a capture that dispatches nothing. Medusa 2.23.0 still runs subscribers in `server` worker mode, so the
   contract's server-mode method does not work. The test instead inserts a synthetic `supplier_proof_operation` row, which the
   dispatch gate already respects, captures, waits and deletes the row. Disposable database only.
+- That backend also runs the one-minute reconciliation job, which could send sequence 10's order after the row was deleted and
+  before the test's own transient send, or retry it before the refund. Until sequence 10 ends, two triggers refuse a dispatch
+  owner row and a claim from every database connection except the test's own worker (`PGAPPNAME=c5b-own-worker`).
 - Sequences 9, 12 and 15 hold the worker at the claim with a database trigger and an advisory lock.
 - Sequence 11 fails `accept()`'s write once with a database trigger.
 - Sequence 12 inserts only the unfinished refund row: a real admin refund also lowers `order.total`.

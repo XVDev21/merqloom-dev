@@ -142,8 +142,8 @@ if (group) {
     const result = await exec(action, settings)
     assert.ok(result.ok, `${action} failed: ${result.output}`)
   }
-  const dispatch = (orderId, expect, failure) => run('dispatch', { MQ203B_PROOF_ORDER_ID:orderId, MQ203B_EXPECT_STATE:expect,
-    ...(failure && { MQ203B_DISPATCH_FAILURE:failure }) })
+  const dispatch = (orderId, expect, failure, settings) => run('dispatch', { MQ203B_PROOF_ORDER_ID:orderId, MQ203B_EXPECT_STATE:expect,
+    ...(failure && { MQ203B_DISPATCH_FAILURE:failure }), ...settings })
 
   // No request, however the worker is asked: directly, by the event subscriber and by three reconciliation calls.
   async function noRequest(orderId) {
@@ -361,6 +361,24 @@ if (group) {
     }
   }
 
+  // Sequence 10 sends twice itself, and the one-minute reconciliation job must not send in between. A held ownership row would
+  // refuse the test's own dispatch too, so until the returned function runs, the database refuses a new owner row and a claim
+  // from every connection except a worker started with PGAPPNAME set to this name.
+  const ownWorker = 'c5b-own-worker'
+  async function dispatchOnlyFromOwnWorker() {
+    await db.query(`create function c5b_own_worker() returns trigger language plpgsql as $$
+      begin if current_setting('application_name') <> '${ownWorker}' then raise exception 'c5b dispatch held'; end if; return new; end $$`)
+    await db.query(`create trigger c5b_own_owner before insert on supplier_proof_operation for each row
+      when (new.kind = 'dispatch') execute function c5b_own_worker()`)
+    await db.query(`create trigger c5b_own_claim before update on supplier_proof_dispatch for each row
+      when (${atClaim}) execute function c5b_own_worker()`)
+    return async () => {
+      await db.query('drop trigger c5b_own_owner on supplier_proof_operation')
+      await db.query('drop trigger c5b_own_claim on supplier_proof_dispatch')
+      await db.query('drop function c5b_own_worker()')
+    }
+  }
+
   describe('refunds with nothing triggering', only('fenced'), () => {
     for (const [name, share] of [['full', 1], ['partial', 0.5]]) {
       test(`8: a ${name} refund before allocation: no request row`, async () => {
@@ -375,17 +393,24 @@ if (group) {
     }
     test('10: a refund between a transient failure and the retry stores failed', async () => {
       const order = await authorize(await openOrder())
-      await fenced(() => capture(order))
-      assert.deepEqual(await requests(order.orderId), [])
-      await dispatch(order.orderId, 'pending', 'transient')
-      const [first] = await requests(order.orderId)
-      assert.deepEqual(await attempts(first.request_key), [{ number:1, outcome:'retryable' }])
-      await refund(order)
-      await db.query('update supplier_proof_dispatch set next_attempt_at = clock_timestamp() where order_id = $1', [order.orderId])
-      await dispatch(order.orderId, 'failed')
-      const [request] = await requests(order.orderId)
-      assert.deepEqual([request.status, request.error_code], ['failed', notVerified])
-      assert.equal((await attempts(request.request_key)).length, 1, 'no further send')
+      let lift
+      await fenced(async () => {
+        await capture(order)
+        lift = await dispatchOnlyFromOwnWorker() // before the fence is released
+      })
+      try {
+        const own = { PGAPPNAME:ownWorker }
+        assert.deepEqual(await requests(order.orderId), [])
+        await dispatch(order.orderId, 'pending', 'transient', own)
+        const [first] = await requests(order.orderId)
+        assert.deepEqual(await attempts(first.request_key), [{ number:1, outcome:'retryable' }])
+        await refund(order)
+        await db.query('update supplier_proof_dispatch set next_attempt_at = clock_timestamp() where order_id = $1', [order.orderId])
+        await dispatch(order.orderId, 'failed', undefined, own)
+        const [request] = await requests(order.orderId)
+        assert.deepEqual([request.status, request.error_code], ['failed', notVerified])
+        assert.equal((await attempts(request.request_key)).length, 1, 'no further send')
+      } finally { await lift() }
     })
   })
 }
