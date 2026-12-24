@@ -1,11 +1,17 @@
 import { defineRouteConfig } from '@medusajs/admin-sdk'
 import { Badge, Button, Container, Heading, Text } from '@medusajs/ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import type { merchantRequest } from '../../../api/admin/supplier/requests'
 import type { FreshnessDecision } from '../../../modules/supplier/freshness'
 import type { PublicImportRun } from '../../../modules/supplier/import-audit'
+import { call, exceptionsKey, forbidden, mappingsKey, RequestFailed, send } from './api'
+import { ExceptionsPanel, historySectionId, jump, stockSectionId, useExceptions } from './exceptions-panel'
+import type { SkippedRow } from './mapping-types'
+import { skippedSummary } from './mapping-view'
+import { MappingsPanel, useMappings, type MappingFilter } from './mappings-panel'
+import { asTime, Pagination, Panel } from './ui'
 import './suppliers.css'
 
 type RequestView = ReturnType<typeof merchantRequest>
@@ -35,36 +41,7 @@ const importStatus: Record<PublicImportRun['status'], string> = {
   running:'Importing', succeeded:'Imported', rejected:'CSV rejected', failed:'Import failed', reconciliation:'Needs reconciliation',
 }
 
-class RequestFailed extends Error {
-  constructor(readonly status:number, readonly code?:string) { super('Supplier request failed.') }
-}
-
-async function call<T>(path:string, options:RequestInit = {}):Promise<T> {
-  const response = await fetch(`/admin/supplier/${path}`, {credentials:'same-origin', cache:'no-store', ...options})
-  const result = await response.json().catch(() => null)
-  if (!response.ok || !result) throw new RequestFailed(response.status, result?.error?.code ?? result?.run?.error?.code)
-  return result
-}
-
-const send = (body:unknown):RequestInit => ({method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
-const dateFormat = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'short'})
-const asTime = (value:string) => <time dateTime={value}>{dateFormat.format(new Date(value))}</time>
-const forbidden = (error:unknown) => error instanceof RequestFailed && [401,403].includes(error.status)
 const supplierRequestKey = (id:string) => ['supplier-request', id]
-
-function Panel({title, children}: {title:string; children:ReactNode}) {
-  return <Container className="mq-supplier-panel"><Heading level="h2">{title}</Heading>{children}</Container>
-}
-
-function Pagination({offset, next, change, working, name}: {
-  offset:number; next:number | null; change:(value:number)=>void; working:boolean; name:string
-}) {
-  if (!offset && next === null) return null
-  return <div className="mq-supplier-actions" role="group" aria-label={`${name} pages`}>
-    <Button variant="secondary" size="small" disabled={!offset || working} onClick={() => change(Math.max(0, offset - 12))}>Previous</Button>
-    <Button variant="secondary" size="small" disabled={next === null || working} onClick={() => {if (next !== null) change(next)}}>Next</Button>
-  </div>
-}
 
 function ImportForm({source, refresh}: {source:Overview['sources'][number]; refresh:()=>void}) {
   const fileInput = useRef<HTMLInputElement>(null)
@@ -75,13 +52,13 @@ function ImportForm({source, refresh}: {source:Overview['sources'][number]; refr
   const [error, setError] = useState('')
   const mutation = useMutation({
     mutationFn:async ({file, key}:{file:File; key:string}) =>
-      call<{run:PublicImportRun}>('imports', send({supplierId:source.id, idempotencyKey:key, csv:await file.text()})),
-    onSuccess:({run}) => {
+      call<{run:PublicImportRun; skipped?:SkippedRow[]}>('imports', send({supplierId:source.id, idempotencyKey:key, csv:await file.text()})),
+    onSuccess:({run, skipped}) => {
       if (run.status === 'succeeded') {
         action.current = null
         setFile(undefined)
         if (fileInput.current) fileInput.current.value = ''
-        setMessage(`Import complete. ${run.appliedCount} of ${run.rowCount} rows applied.`)
+        setMessage(`Import complete. ${run.appliedCount} of ${run.rowCount} rows applied. ${skippedSummary(skipped)}`.trim())
       } else if (run.status === 'running') {
         setMessage('This import is still running. Check import history for the result.')
       } else {
@@ -178,12 +155,21 @@ const SuppliersPage = () => {
   const [importsOffset, setImportsOffset] = useState(0)
   const [requestsOffset, setRequestsOffset] = useState(0)
   const [selected, setSelected] = useState<string>()
+  const [mappingFilter, setMappingFilter] = useState<MappingFilter>('all')
+  const [mappingOffset, setMappingOffset] = useState(0)
+  const mappings = useMappings(mappingFilter, mappingOffset)
+  const exceptions = useExceptions(mappings.shown)
   const overview = useQuery({
     queryKey:['supplier-overview', importsOffset, requestsOffset],
     queryFn:({signal}) => call<Overview>(`overview?importsOffset=${importsOffset}&requestsOffset=${requestsOffset}`, {signal}),
     placeholderData:previous => previous, gcTime:0, retry:false,
   })
-  const refresh = () => { void overview.refetch() }
+  const refresh = () => {
+    void overview.refetch()
+    if (!mappings.shown) return
+    void queryClient.invalidateQueries({queryKey:mappingsKey})
+    void queryClient.invalidateQueries({queryKey:exceptionsKey})
+  }
   function refreshOpenView() {
     refresh()
     if (selected) void queryClient.invalidateQueries({queryKey:supplierRequestKey(selected), exact:true})
@@ -193,20 +179,29 @@ const SuppliersPage = () => {
     <Container className="mq-supplier-title">
       <div><Heading id="supplier-title" level="h1">Suppliers</Heading>
         <Text size="small" className="text-ui-fg-subtle">Check stock freshness, import history and supplier requests.</Text></div>
-      {data && !overview.isError && <Button size="small" variant="secondary" aria-disabled={overview.isFetching}
-        onClick={() => {if (!overview.isFetching) refreshOpenView()}}>Refresh</Button>}
+      {data && !overview.isError && <div className="mq-supplier-actions">
+        {mappings.shown && !exceptions.isError && !!exceptions.data?.exceptions.length &&
+          <a className="mq-supplier-link" href="#mq-supplier-exceptions" onClick={event => jump(event, 'mq-supplier-exceptions')}>
+            {exceptions.data.exceptions.length} {exceptions.data.exceptions.length === 1 ? 'exception' : 'exceptions'}
+          </a>}
+        <Button size="small" variant="secondary" aria-disabled={overview.isFetching}
+          onClick={() => {if (!overview.isFetching) refreshOpenView()}}>Refresh</Button>
+      </div>}
     </Container>
     {overview.isFetching && <Text role="status">{data ? 'Refreshing supplier operations…' : 'Loading supplier operations…'}</Text>}
     {overview.isError ? <Container>
       <Text role="alert">{forbidden(overview.error) ? 'Supplier operations are available to the configured store owner.' : 'Supplier operations are temporarily unavailable.'}</Text>
       {!forbidden(overview.error) && <Button size="small" variant="secondary" onClick={refresh}>Try again</Button>}
     </Container> : data && <>
-      <Panel title="Stock freshness">
+      <Panel title="Stock freshness" id={stockSectionId}>
         {data.sources.length ? data.sources.map(source => <div key={source.id} className="mq-supplier-stock">
           <div><Text weight="plus">{source.name}</Text>
             <Text size="small" className="text-ui-fg-subtle">{source.freshness.observedAt ?
               <>Last observation {asTime(source.freshness.observedAt)}</> : 'No observation available'}</Text></div>
-          <Badge color={source.freshness.eligible ? 'green' : 'grey'}>{freshnessLabel[source.freshness.reason]}</Badge>
+          <div className="mq-supplier-badge">
+            <Badge color={source.freshness.eligible ? 'green' : 'grey'}>{freshnessLabel[source.freshness.reason]}</Badge>
+            {mappings.query.data && <Text size="small" className="text-ui-fg-subtle">Demo import SKU POUCH-NATURAL</Text>}
+          </div>
           {data.canImport && <ImportForm source={source} refresh={refresh} />}
         </div>) : <Text size="small">No approved supplier is configured for this store.</Text>}
       </Panel>
@@ -229,7 +224,7 @@ const SuppliersPage = () => {
           <Pagination offset={requestsOffset} next={data.nextRequestsOffset} working={overview.isFetching}
             change={value => {setSelected(undefined); setRequestsOffset(value)}} name="Supplier request" />
         </Panel>
-        <Panel title="Import history">
+        <Panel title="Import history" id={historySectionId}>
           {!data.imports.length && <Text size="small">No stock imports yet.</Text>}
           <ul className="mq-supplier-list">
             {data.imports.map(run => <li key={run.id} className="mq-supplier-row">
@@ -241,6 +236,12 @@ const SuppliersPage = () => {
           <Pagination offset={importsOffset} next={data.nextImportsOffset} working={overview.isFetching} change={setImportsOffset} name="Import history" />
         </Panel>
       </div>
+      {mappings.shown && <>
+        <ExceptionsPanel queue={exceptions}
+          noMappings={mappingFilter === 'all' && mappingOffset === 0 && mappings.query.data?.mappings.length === 0} />
+        <MappingsPanel query={mappings.query} filter={mappingFilter} offset={mappingOffset} setFilter={setMappingFilter}
+          setOffset={setMappingOffset} sources={data.sources} />
+      </>}
     </>}
   </section>
 }
