@@ -3,6 +3,7 @@
 // with no published ports, tmpfs PostgreSQL, Redis and key material, synthetic data only.
 //   node scripts/c5b-runner.mjs --red     red baseline: the C5b-0-S unit stage, offline, must fail by named tests at this HEAD
 //   node scripts/c5b-runner.mjs --cases   iteration only: the C5b-0-S api stage, one boot per gate case, and the boot refusals
+//   node scripts/c5b-runner.mjs --sequences  iteration only: the dispatch sequences, one freshly reset database per group
 //   node scripts/c5b-runner.mjs --mq203   the MQ-203 routing and dispatch suite, unchanged, with the combined flag unset
 // The C4-0 regression is its own command, run first (it takes the same lock): node scripts/c4-runner.mjs
 // Every resource carries a unique label and is removed at the end, and the shared heavy lock is taken atomically and released.
@@ -30,6 +31,8 @@ const namespace = 'c5b-coeng-' + id
 const network = namespace + '-net'
 const worker = namespace + '-worker'
 const apiTest = 'scripts/c5b-dispatch-api.test.mjs'
+const sequenceTest = 'scripts/c5b-dispatch-sequences.test.mjs'
+const sequenceGroups = ['payment', 'ordering', 'holds']
 const gateCases = ['combined', 'unmarked-c5b', 'unmarked-c4', 'no-routing-flag', 'no-dispatch-flag', 'no-disposable-flag', 'no-c4-flag']
 const handoffs = join(git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'merqloom-handoffs')
 const lock = join(handoffs, 'c5-heavy.lock') // shared by every heavy proof run
@@ -73,16 +76,20 @@ function cleanup() {
 
 async function main() {
   const argv = process.argv.slice(2)
-  const mode = argv.length === 1 && ['--red', '--cases', '--mq203'].includes(argv[0]) ? argv[0].slice(2) : null
-  if (!mode) throw new Error('Usage: node scripts/c5b-runner.mjs --red | --cases | --mq203')
+  const mode = argv.length === 1 && ['--red', '--cases', '--sequences', '--mq203'].includes(argv[0]) ? argv[0].slice(2) : null
+  if (!mode) throw new Error('Usage: node scripts/c5b-runner.mjs --red | --cases | --sequences | --mq203')
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only HEAD.')
   const head = git('rev-parse', 'HEAD')
   git('merge-base', '--is-ancestor', base, head)
   if (mode !== 'mq203' && spawnSync('git', ['cat-file', '-e', 'HEAD:' + apiTest], { cwd }).status !== 0) {
     throw new Error(`${apiTest} is required for --${mode}`)
   }
+  if (mode === 'sequences' && spawnSync('git', ['cat-file', '-e', 'HEAD:' + sequenceTest], { cwd }).status !== 0) {
+    throw new Error(`${sequenceTest} is required for --sequences`)
+  }
   console.log(`Inputs: HEAD ${head}; base ${git('rev-parse', base)}; ${mode === 'red'
-    ? `RED BASELINE, ${apiTest} ${git('rev-parse', 'HEAD:' + apiTest)}` : mode === 'cases' ? 'GATE CASES, ITERATION ONLY, not acceptance evidence' : 'MQ-203 REGRESSION with the combined flag unset'}`)
+    ? `RED BASELINE, ${apiTest} ${git('rev-parse', 'HEAD:' + apiTest)}` : mode === 'cases' ? 'GATE CASES, ITERATION ONLY, not acceptance evidence'
+    : mode === 'sequences' ? 'SEQUENCES, ITERATION ONLY, not acceptance evidence' : 'MQ-203 REGRESSION with the combined flag unset'}`)
   mkdirSync(lock)
   let scratch
   const stop = () => { interrupted = true; child?.kill('SIGTERM') }
@@ -153,6 +160,20 @@ async function main() {
       await step('mq203-install')
       await step('mq203-backend')
       await step('mq203-suite')
+    } else if (mode === 'sequences') {
+      await step('template')
+      for (const groupName of sequenceGroups) {
+        await step('reset', 'combined')
+        await step('seed')
+        await step('start', 'combined')
+        await check('suite', groupName)
+      }
+      await step('reset', 'combined')
+      await step('seed')
+      await step('start', 'combined')
+      await step('suite', 'server-prepare') // the server group has nothing to assert on without these orders
+      await step('start-server')
+      await check('suite', 'server')
     } else {
       await step('template')
       // no-c4-flag runs last: a boot without the C4 flag disables the simulator's payment_provider row (C4-0 A9).
@@ -178,6 +199,7 @@ async function main() {
     if (failed.length) { console.error('FAILED steps: ' + failed.join('; ')); process.exitCode = 1 }
     if (!process.exitCode) console.log(mode === 'red' ? 'PASS RED BASELINE: the C5b-0 unit stage fails at this HEAD'
       : mode === 'cases' ? 'PASS gate cases and boot refusals (iteration only)'
+      : mode === 'sequences' ? 'PASS dispatch sequences (iteration only)'
       : 'PASS MQ-203 routing and dispatch suite with the combined flag unset; checkout secret in no log')
   }
 }
@@ -303,6 +325,17 @@ case "$1" in
     serve
     wait_health 19001
     node /tmp/c5b-operators.mjs
+    ;;
+  start-server) # the same backend with no subscribers or jobs
+    halt
+    case_env combined
+    export MEDUSA_WORKER_MODE=server
+    serve
+    wait_health 19001
+    ;;
+  suite) # group
+    case_env combined
+    C5B_GROUP=$2 node --test --test-concurrency=1 --test-reporter=spec scripts/c5b-dispatch-sequences.test.mjs
     ;;
   api) # gate case
     case_env "$2"
