@@ -104,7 +104,9 @@ export async function readOrderViews(container: MedusaContainer, orderIds: strin
     for (const order of orders) {
       const scope = await sessionsOfOrder(query, order.id)
       if (!scope.found || !scope.sessionIds.length) continue
-      proofStates.set(order.id, derivePaymentState(await nativeFacts(query, scope.sessionIds, scope.collectionIds)).state)
+      const facts = await nativeFacts(query, scope.sessionIds, scope.collectionIds)
+      // derivePaymentState reads `verified` whenever a payment row exists, so the failed event is taken from the facts themselves.
+      proofStates.set(order.id, facts.acceptedFailed && !facts.acceptedStrong ? 'failed' : derivePaymentState(facts).state)
     }
   }
 

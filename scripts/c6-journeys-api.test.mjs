@@ -363,6 +363,10 @@ test('payment failed: an mq-sim failed fact on a session with no payment reads P
   assert.equal(paymentFailedFact({ ...cancelledPayment, captured: 10 }), false)
   assert.equal(paymentFailedFact({ ...cancelledPayment, orderStatus: 'canceled' }), false)
   assert.equal(paymentFailedFact({ ...cancelledPayment, livePaymentCount: 1 }), false)
+  // the native payment may stay live after a signed failed event: failed with nothing captured still reads failed
+  assert.equal(paymentFailedFact({ ...failedSession, paymentCount: 1, livePaymentCount: 1 }), true)
+  assert.equal(paymentFailedFact({ ...failedSession, paymentCount: 1, livePaymentCount: 1, captured: 10 }), false)
+  assert.equal(paymentFailedFact({ ...failedSession, paymentCount: 1, livePaymentCount: 1, orderStatus: 'canceled' }), false)
   // a failed fact never beats a capture or a cancelled order
   assert.equal(paymentFailedFact({ ...failedSession, captured: 10 }), false)
   assert.equal(paymentFailedFact({ ...failedSession, orderStatus: 'canceled' }), false)
@@ -375,6 +379,8 @@ test('the order read takes the C4-0 derived payment state only where the C4 gate
   assert.match(source, /nativeFacts/)
   assert.match(source, /derivePaymentState/)
   assert.match(source, /paymentFailedFact\(/)
+  // derivePaymentState says verified whenever a payment row exists, so the failed event is read from the facts themselves
+  assert.match(source, /acceptedFailed && !facts\.acceptedStrong/)
   assert.doesNotMatch(source, /any\(\?\)/)
 })
 
