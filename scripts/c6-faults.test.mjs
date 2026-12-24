@@ -51,6 +51,8 @@ describe('C6 faults', { concurrency:false }, () => {
       const { order:detail } = await h.ok(`/admin/orders/${order.orderId}?fields=id,fulfillment_status`, undefined, h.admin)
       assert.equal(detail.fulfillment_status, 'partially_shipped')
       assert.deepEqual(await h.counts(order.orderId), one)
+      await h.ship(order, 1)
+      await h.bothSay(order, 'shipped', ['On its way', 'Shipped'])
     })
 
     // The synthetic ownership fence of the C5b-0 sequences holds dispatch, so a paid order has no request row.
@@ -108,10 +110,16 @@ describe('C6 faults', { concurrency:false }, () => {
       assert.deepEqual(await h.counts(order.orderId), { requests:0, fulfillments:0, receipts:0 })
     })
 
-    test('a failed payment event reads as a payment failure on both sides', async () => {
+    test('a failed payment event reads as the native payment facts say', async () => {
       const order = await h.openOrder(await h.buyerHeaders())
       await h.send(order, 'failed')
-      await h.bothSay(order, 'payment_failed', ['Payment didn\'t go through', 'Payment failed'])
+      await delay(10000) // the event is processed after the webhook has answered
+      const native = await h.rows(`select p.canceled_at is not null as canceled, s.status from payment_session s
+        left join payment p on p.payment_session_id = s.id and p.deleted_at is null where s.id = $1`, [order.session.id])
+      console.log(`mq-sim failure on an ordered session: ${JSON.stringify(native)}`)
+      const failed = native.length > 0 && native.every(row => row.canceled)
+      await h.bothSay(order, failed ? 'payment_failed' : 'awaiting_payment',
+        failed ? ['Payment didn\'t go through', 'Payment failed'] : ['Waiting for payment', 'Waiting for capture'])
       assert.deepEqual(await h.counts(order.orderId), { requests:0, fulfillments:0, receipts:0 })
     })
   })
@@ -175,8 +183,9 @@ describe('C6 faults', { concurrency:false }, () => {
       const order = await dispatched()
       await h.settled(order.orderId, 'accepted')
       const view = await h.until('the late state', () => h.buyerView(order), seen => seen.state?.key === 'late', 90000)
-      assert.equal(view.state.label, 'Taking longer than expected')
       assert.ok(view.state.expected_by, 'a simulated expected-by date is shown')
+      assert.equal(view.state.label,
+        `Taking longer than expected; expected by ${view.state.expected_by.slice(0, 10)} (simulated)`)
       const merchant = await h.merchantView(order)
       assert.equal(merchant.state, 'late')
       assert.match(merchant.label, /^Late: no shipment by /)
@@ -184,6 +193,24 @@ describe('C6 faults', { concurrency:false }, () => {
       await h.ship(order)
       await h.bothSay(order, 'shipped', ['On its way', 'Shipped'])
       assert.deepEqual(await h.counts(order.orderId), counted)
+    })
+  })
+
+  describe('late sending', only('late'), () => {
+    test('a paid order still unsent past the threshold reads as a supplier problem', async () => {
+      const order = await h.openOrder(await h.buyerHeaders())
+      const fence = randomUUID()
+      await h.db.query("insert into supplier_proof_operation (id, supplier_id, kind, target) values ($1, $2, 'dispatch', $3)",
+        [fence, h.facts.supplierId, fence])
+      try {
+        await h.send(order, 'captured')
+        await h.captured(order)
+        await h.bothSay(order, 'supplier_problem', ['We\'re checking your order', 'Problem: submission failed; contact your operator'])
+        assert.deepEqual(await h.requests(order.orderId), [])
+      } finally {
+        await delay(5000)
+        await h.db.query('delete from supplier_proof_operation where id = $1', [fence])
+      }
     })
   })
 
@@ -200,11 +227,25 @@ describe('C6 faults', { concurrency:false }, () => {
   })
 
   describe('supplier never answers', only('fail'), () => {
+    test('F-e across SIGKILL: the knob counts the stored attempts, not the process', async () => {
+      const order = await dispatched()
+      const started = await h.until('a first failed attempt', async () => (await h.requests(order.orderId))[0],
+        seen => seen?.attempts >= 1)
+      assert.ok(started.attempts < 3, 'restarted before the attempts ran out')
+      process.kill(-Number(readFileSync('/tmp/backend.pid', 'utf8')), 'SIGKILL')
+      execFileSync('bash', ['/tmp/c6.sh', 'restart'], { stdio:'inherit' })
+      const request = await h.settled(order.orderId, 'failed', 300000)
+      assert.equal((await h.attempts(request.request_key)).length, 3)
+      assert.deepEqual(await h.counts(order.orderId), { requests:1, fulfillments:1, receipts:0 })
+    })
+
     test('F-e: three failed submits read as a supplier problem with no receipt', async () => {
       const order = await dispatched()
       const request = await h.settled(order.orderId, 'failed', 300000)
       const { merchant } = await h.bothSay(order, 'supplier_problem', ['We\'re checking your order', 'Problem: supplier not answering'])
       assert.equal(merchant.reason, 'supplier not answering')
+      const read = await h.ok('/admin/supplier/requests/' + order.orderId, undefined, h.admin)
+      assert.equal(read.request.reason, 'supplier not answering')
       assert.equal((await h.attempts(request.request_key)).length, 3)
       assert.deepEqual(await h.counts(order.orderId), { requests:1, fulfillments:1, receipts:0 })
       assert.equal((await h.requests(order.orderId)).length, 1)

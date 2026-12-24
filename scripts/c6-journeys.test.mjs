@@ -68,6 +68,12 @@ describe('J2: supplier stock, signed-in buyer, simulated payment, USD', { concur
       unavailable(await h.call(`/store/orders/${draft.draft_order.id}`, undefined, order.headers))
     })
 
+    test("the owner's list carries the same state as the single read", async () => {
+      const [single, list] = [await h.buyerView(order), await h.ok('/store/orders', undefined, order.headers)]
+      assert.ok(single.state?.key, 'the single read has a state')
+      assert.deepEqual(list.orders.find(item => item.id === order.orderId)?.state, single.state)
+    })
+
     test('list filters naming another buyer show nothing of theirs', async () => {
       const other = await h.buyerHeaders(h.facts.otherBuyer)
       const [{ customer_id:customer }] = await h.rows('select customer_id from "order" where id = $1', [order.orderId])
