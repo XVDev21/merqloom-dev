@@ -86,7 +86,8 @@ test('flag without the marker: the webhook is answered and nothing is authorized
     assert.equal(answer.status, 200)
     await new Promise(resolve => setTimeout(resolve, 8000)) // past the 5 s webhook delay
     assert.deepEqual(await native(), before)
-    await complete(cartId) // asks the provider to authorize
+    // Asks the provider to authorize. The inert provider may refuse the completion with a 400, which authorizes nothing either.
+    await complete(cartId).catch(error => { if (!/answered 400/.test(error.message)) throw error })
     const after = await native()
     assert.equal(after.payments, before.payments)
     assert.notEqual(after.status, 'authorized')
