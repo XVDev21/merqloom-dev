@@ -359,7 +359,7 @@ case "$1" in
   red-verdict) node /tmp/c5b-red.cjs /tmp/unit.tap ;;
   build)
     printf '%s\n' "$MERQLOOM_CHECKOUT_SECRET" >/run/c5b/markers.txt
-    if [ "${2:-}" = checked ]; then pnpm --dir apps/backend lint; pnpm --dir apps/backend typecheck; fi
+    if [ "$#" -gt 1 ]; then pnpm --dir apps/backend lint; pnpm --dir apps/backend typecheck; fi
     DATABASE_URL="$DATABASE_SERVER/build_only?sslmode=disable" NODE_OPTIONS=--max-old-space-size=3072 pnpm --dir apps/backend build
     ;;
   mq203-install) install mq203a_proof ;;
