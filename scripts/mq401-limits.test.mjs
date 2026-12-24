@@ -10,7 +10,7 @@ import { verdict } from './mq401-runner.mjs'
 const store = 'http://127.0.0.1:8000'
 const api = 'http://127.0.0.1:19001'
 const KB = 1024
-const sizes = [150 * KB, 1536 * KB, 6144 * KB]
+const sizes = [50 * KB, 150 * KB, 1536 * KB]
 
 // Class "declared": [path, bytes of the sizeLimit in apps/backend/src/api/middlewares.ts].
 const declared = [
@@ -82,8 +82,10 @@ test('oversized bodies and request rate match the table', async () => {
     const observed = {}
     for (const [path, limit] of declared) {
       const headers = { 'content-type':'application/json', ...(path.startsWith('/admin') ? h.admin : {}) }
-      observed[path] = { over:await status(api + path, headers, json(limit + KB)),
-        underRefused:await status(api + path, headers, json(Math.floor(limit / 2))) === 413 }
+      const answer = await fetch(api + path, { method:'POST', headers, body:json(limit + KB), signal:AbortSignal.timeout(60000) })
+      observed[path] = { over:answer.status, answered:(await answer.text()).slice(0, 80),
+        underRefused:await status(api + path, headers, json(Math.floor(limit / 2))) === 413,
+        at1536kb:await status(api + path, headers, json(1536 * KB)) }
     }
     for (const [path, who] of framework) {
       const headers = { 'content-type':'application/json', ...headersFor[who] }
@@ -92,7 +94,7 @@ test('oversized bodies and request rate match the table', async () => {
     }
     for (const path of unlimited) {
       const headers = { origin:store, 'content-type':'application/x-www-form-urlencoded' }
-      observed[path] = { large:await status(store + path, headers, 'mq401=' + 'x'.repeat(sizes.at(-1))) }
+      observed[path] = { large:await status(store + path, headers, 'mq401=' + 'x'.repeat(6144 * KB)) }
     }
     // A server action is addressed by the ID in the build's manifest.
     const manifest = 'apps/storefront/.next/server/server-reference-manifest.json'
