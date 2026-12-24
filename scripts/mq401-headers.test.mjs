@@ -148,9 +148,10 @@ test('cache and robots headers match the table', async () => {
     }
     const signed = await post('/store/account/sign-in/action', { email:h.facts.buyer.email, password:h.facts.buyer.password, next:'/store' })
     assert.equal(signed.headers.get('location')?.includes('error='), false, 'the storefront sign-in failed')
-    const { products:[tray] } = await (await fetch(api + '/store/products?handle=desk-tray&fields=*variants',
-      { headers:{ 'x-publishable-api-key':h.facts.publishableKey } })).json()
-    const added = await post('/store/cart/action', { action:'add', handle:'desk-tray', variant_id:tray.variants[0].id, quantity:'1' })
+    const product = await (await fetch(store + '/store/desk-tray')).text()
+    const variant = /name="variant_id" value="(variant_[A-Za-z0-9]+)"/.exec(product)?.[1]
+    assert.ok(variant, 'the product page offers no variant')
+    const added = await post('/store/cart/action', { action:'add', handle:'desk-tray', variant_id:variant, quantity:'1' })
     assert.equal(added.headers.get('location')?.includes('error='), false, 'the storefront add to cart failed')
 
     const headersFor = {
