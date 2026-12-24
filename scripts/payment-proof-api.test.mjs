@@ -220,6 +220,35 @@ if (stage === 'unit') {
     assert.equal(await createMarkerCheck(async () => [{ok:'true'}])(), false, 'only boolean true counts')
   })
 
+  // Medusa's module manager (MikroORM) inlines `?` values into the SQL itself, so an array binding becomes `any('a', 'b')` or
+  // `any('a')`, which is invalid. The owner route's knex connection accepts arrays, so only the provider path broke. Every statement
+  // must therefore use scalar placeholders only (found by the first runner pass: real sessions never reached the ledger).
+  test('no ledger statement passes an array binding, so it runs the same through the module manager and knex', async () => {
+    const ledger = require('./src/modules/payment-proof/ledger.ts')
+    const seen = []
+    const query = async (sql, params = []) => {
+      seen.push({sql, params})
+      if (/from payment_session s join payment_collection c/.test(sql)) return [{id:'payses_1', amount:'25', currency:'usd', collection_id:'paycol_1', collection_canceled:false}]
+      if (/from payment where payment_session_id/.test(sql)) return [{id:'pay_1', cancelled:false}]
+      if (/sum\(amount\)/.test(sql)) return [{total:'0'}]
+      return []
+    }
+    await ledger.sessionFacts(query, 'payses_1')
+    await ledger.nativeFacts(query, ['payses_1', 'payses_2'], ['paycol_1', 'paycol_2'])
+    await ledger.nativeFacts(query, ['payses_1'], ['paycol_1'])
+    await ledger.eventsOf(query, ['payses_1', 'payses_2'])
+    await ledger.eventsOf(query, ['payses_1'])
+    await ledger.sessionsOfOrder(query, 'order_1')
+    await ledger.sessionOnly(query, 'payses_1')
+    await ledger.strongestForSession(query, 'payses_1')
+    assert.ok(seen.length >= 12, `statements seen: ${seen.length}`)
+    for (const { sql, params } of seen) {
+      assert.ok(!params.some(Array.isArray), `an array binding in: ${sql.replace(/\s+/g, ' ').slice(0, 120)}`)
+      assert.ok(!/any\s*\(\s*\?/i.test(sql), `any(?) in: ${sql.replace(/\s+/g, ' ').slice(0, 120)}`)
+      assert.equal((sql.match(/(?<!\\)\?/g) ?? []).length, params.length, `one value per placeholder in: ${sql.replace(/\s+/g, ' ').slice(0, 120)}`)
+    }
+  })
+
   test('the ledger digest is the sha256 of the signed raw body, and nothing else', async () => {
     const { digestOf } = rules()
     assert.equal(digestOf('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')

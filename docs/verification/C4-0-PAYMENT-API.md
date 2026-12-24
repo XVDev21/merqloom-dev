@@ -38,6 +38,7 @@ State, computed on every read (A5): `cancelled` (order, collection or payment ca
 
 ## Operational limits
 
+- **No SQL here binds an array.** Medusa's module manager (MikroORM) inlines `?` values into the SQL, so `= any(?)` with an array becomes an invalid list there while the application's knex connection accepts it. Found by the first runner pass: events for real sessions never reached the ledger. Every list is spelled `in (?, ?, ...)` with scalar values, and a unit test asserts it.
 - **A natively cancelled payment makes the session count as cancelled.** Medusa cancels a payment itself when authorization fails after the payment row exists, so later authorized or captured events for that session are refused with `INVALID_TRANSITION`. This fails closed.
 - **A post-signature refusal claims the event id for good.** For example, `UNKNOWN_SESSION` sent before the session exists keeps that id refused on every redelivery. A sender must use a new event id once the session exists.
 - **Any Medusa boot against `mq_c4` without the flag disables the provider row** (`payment_provider.is_enabled = false`), as does any run that does not register it. `createOperator` (`medusa user --invite`) and any `medusa exec` must carry the flag and the key file.
@@ -48,4 +49,4 @@ State, computed on every read (A5): `cancelled` (order, collection or payment ca
 
 ## Verification status
 
-Run offline in the pinned image (`--network none`): the unit stage (16 tests), `pnpm --dir apps/backend typecheck`, `pnpm --dir apps/backend lint` (0 errors, 5 warnings, none in these files) and `pnpm --dir apps/backend build`. **Not run by the author:** the `api`, `api-concurrency` and `unmarked` stages, the migration, and any browser. They need the guarded runner, and nothing in this file is evidence of them. SQL against `payment`, `capture`, `refund`, `order_cart`, `cart_payment_collection` and `payment_session` assumes Medusa 2.23's column names (`payment_session_id`, `status` on refunds, `canceled_at`), which the first runner pass will confirm.
+Run offline in the pinned image (`--network none`): the unit stage (17 tests), `pnpm --dir apps/backend typecheck`, `pnpm --dir apps/backend lint` (0 errors, 5 warnings, none in these files) and `pnpm --dir apps/backend build`. **Not run by the author:** the `api`, `api-concurrency` and `unmarked` stages, the migration, and any browser. They need the guarded runner, and nothing in this file is evidence of them. SQL against `payment`, `capture`, `refund`, `order_cart`, `cart_payment_collection` and `payment_session` assumes Medusa 2.23's column names (`payment_session_id`, `status` on refunds, `canceled_at`), which the first runner pass will confirm.

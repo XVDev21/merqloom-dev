@@ -6,6 +6,9 @@ import { strongestAcceptedEvent, type SimEvent } from './rules'
 export type Rows = Record<string, unknown>[]
 export type Query = (sql: string, params?: unknown[]) => Promise<Rows>
 export const PROVIDER_ID = 'pp_mq-sim_mq-sim'
+// Medusa's module manager inlines `?` values into the SQL, so an array binding turns `any(?)` into an invalid list. Every list is
+// therefore spelled out with one scalar placeholder per value, which behaves the same through the manager and through knex.
+const marks = (values: readonly unknown[]) => `(${values.map(() => '?').join(', ')})`
 export type LedgerRow = {id: string; session_id: string; type: string; digest: string; decision: 'accepted' | 'refused'; code: string | null
   deliveries: number; first_received_at: Date; last_received_at: Date; seconds_since_last: number}
 
@@ -36,7 +39,7 @@ async function cancelledFlags(query: Query, collectionId: string, sessionIds: st
   const [order, payment] = await Promise.all([
     query(`select 1 as hit from cart_payment_collection x join order_cart oc on oc.cart_id = x.cart_id join "order" o on o.id = oc.order_id
       where x.payment_collection_id = ? and o.status = 'canceled' limit 1`, [collectionId]),
-    query('select 1 as hit from payment where payment_session_id = any(?) and canceled_at is not null limit 1', [sessionIds]),
+    query(`select 1 as hit from payment where payment_session_id in ${marks(sessionIds)} and canceled_at is not null limit 1`, sessionIds),
   ])
   return {order:order.length > 0, payment:payment.length > 0}
 }
@@ -92,15 +95,15 @@ export async function sessionOnly(query: Query, sessionId: string) {
 
 export async function nativeFacts(query: Query, sessionIds: string[], collectionIds: string[]) {
   if (sessionIds.length === 0) return {orderCanceled:false, paymentCanceled:false, collectionCanceled:false, paymentExists:false, captured:'0', refunded:'0', acceptedStrong:false, acceptedFailed:false}
-  const payments = await query('select id, canceled_at is not null as cancelled from payment where payment_session_id = any(?) and deleted_at is null', [sessionIds])
+  const payments = await query(`select id, canceled_at is not null as cancelled from payment where payment_session_id in ${marks(sessionIds)} and deleted_at is null`, sessionIds)
   const paymentIds = payments.map(row => String(row.id))
   const [captured, refunded, collections, orders, ledger] = await Promise.all([
-    paymentIds.length ? query('select coalesce(sum(amount), 0)::text as total from capture where payment_id = any(?) and deleted_at is null', [paymentIds]) : [{total:'0'}],
-    paymentIds.length ? query("select coalesce(sum(amount), 0)::text as total from refund where payment_id = any(?) and deleted_at is null and status = 'succeeded'", [paymentIds]) : [{total:'0'}],
-    query("select 1 as hit from payment_collection where id = any(?) and status = 'canceled' limit 1", [collectionIds]),
+    paymentIds.length ? query(`select coalesce(sum(amount), 0)::text as total from capture where payment_id in ${marks(paymentIds)} and deleted_at is null`, paymentIds) : [{total:'0'}],
+    paymentIds.length ? query(`select coalesce(sum(amount), 0)::text as total from refund where payment_id in ${marks(paymentIds)} and deleted_at is null and status = 'succeeded'`, paymentIds) : [{total:'0'}],
+    query(`select 1 as hit from payment_collection where id in ${marks(collectionIds)} and status = 'canceled' limit 1`, collectionIds),
     query(`select 1 as hit from cart_payment_collection x join order_cart oc on oc.cart_id = x.cart_id join "order" o on o.id = oc.order_id
-      where x.payment_collection_id = any(?) and o.status = 'canceled' limit 1`, [collectionIds]),
-    query("select type from payment_proof_event where session_id = any(?) and decision = 'accepted' and deleted_at is null", [sessionIds]),
+      where x.payment_collection_id in ${marks(collectionIds)} and o.status = 'canceled' limit 1`, collectionIds),
+    query(`select type from payment_proof_event where session_id in ${marks(sessionIds)} and decision = 'accepted' and deleted_at is null`, sessionIds),
   ])
   const types = ledger.map(row => String(row.type))
   return {
@@ -113,7 +116,7 @@ export async function nativeFacts(query: Query, sessionIds: string[], collection
 export async function eventsOf(query: Query, sessionIds: string[]) {
   if (sessionIds.length === 0) return []
   const rows = await query(`select id, type, decision, code, deliveries, first_received_at, last_received_at from payment_proof_event
-    where session_id = any(?) and deleted_at is null order by first_received_at, id`, [sessionIds])
+    where session_id in ${marks(sessionIds)} and deleted_at is null order by first_received_at, id`, sessionIds)
   return rows.map(row => ({id:String(row.id), type:String(row.type), decision:String(row.decision), code:row.code === null ? null : String(row.code),
     deliveries:Number(row.deliveries), firstReceivedAt:new Date(row.first_received_at as string).toISOString(), lastReceivedAt:new Date(row.last_received_at as string).toISOString()}))
 }
