@@ -1,0 +1,196 @@
+# C5a · Supplier mapping review and exception queue
+
+Version 1 · contract draft · 24 December 2026 · design base `07e5f3de9ae5053f4a7b68c6726bbc0e867e08d8` · author Opus (acting lead)
+
+**Status:** draft. Implementation needs Xyrel's approval of this contract, the decisions below, and a dated START in the common Git handoff directory.
+
+**Goal.** An operator decides explicitly which supplier SKU supplies each of the merchant's variants. The operator records the supplier's cost in its own currency and sees one queue of everything that stops a supplied variant from selling, each with a safe next action.
+
+**What the current code does.** MQ-202 creates a mapping as a side effect of a stock CSV import, and only for one fictional demo target.
+
+**What C5a changes.** Under its gate, a mapping is created only by operator review. The import only updates stock for approved mappings.
+
+**What C5a does not do.** It sends nothing to a supplier. Dispatch (C5b) waits for verified C4 payment and O6.
+
+The following remain in force:
+- the [pilot plan](../roadmap/COMMERCIAL_PILOT.md);
+- [ADR-008](../decisions/ADR-008-commercial-pilot.md), including explicit USD prices, original supplier costs kept in their own currency, no automatic FX, and single-source carts;
+- [ADR-007](../decisions/ADR-007-supplier-routing-proof.md);
+- the MQ-201 to MQ-205 proof boundaries.
+
+The [MQ-204](../verification/MQ-204.md) owner binding is the only operator authority.
+
+## Release boundary
+
+**Not authorized:**
+- real suppliers, supplier names, SKUs, costs or credentials;
+- supplier network calls;
+- dispatch or purchase requests;
+- payment or email providers;
+- deployment;
+- published ports or retained services;
+- host database access;
+- dependency edits;
+- merchant-facing changes;
+- new native Admin roles.
+
+**Test data:** fictional suppliers, SKUs and costs, in a disposable stack only.
+
+**Gate off:** with the C5 gate off, current behaviour is unchanged.
+- The MQ-202 demo import still creates its single demo mapping.
+- The MQ-203a and MQ-203b proofs and the MQ-204 Suppliers screen behave exactly as today.
+- C5 routes return an empty private 404 before authentication.
+
+## Owner decisions
+
+Each item has a recommendation. Engineering may start on the recommended defaults after Xyrel approves them.
+
+| ID | Decision | Recommendation | Needed |
+| --- | --- | --- | --- |
+| E1 | How mappings are created | **Operator review only.** Under the gate a CSV import never creates or changes a mapping. Rows for unmapped SKUs are reported and skipped. | Before START |
+| E2 | Who approves a mapping | **The bound operator, recording who drafted and who approved.** The pilot has one operator, so a second approver isn't required. A second approver can be added later without a data change. | Before START |
+| E3 | Supplier cost at or above the USD price | **Approval allowed, but the mapping stays in the queue as `PRICE_AT_OR_BELOW_COST` until the price or cost changes.** A cost in another currency is never converted. It shows as `COST_CURRENCY_DIFFERS`, so the margin is unverified. | Before START |
+| E4 | Merchant visibility | **None in C5a.** The merchant workspace is unchanged. What a merchant sees about supplied items is decided with C5b and O4. | Before START |
+| E5 | Stock age limit | **15 minutes, the existing freshness rule, for the proof only.** The real limit is part of O4 and is needed before any real supplier. | Before real supplier |
+
+## Gate
+
+Both of the following are required. Otherwise every C5 route answers an empty private 404 before authentication, and the import keeps its MQ-202 behaviour.
+1. The environment variable `MERQLOOM_C5_MAPPING_PROOF=yes` on the backend.
+2. The database marker `merqloom.c5_mapping=enabled`, a database-level setting (`pg_db_role_setting`, setrole 0), as in C3.
+
+The marker check follows C3's caching rule: the answer is cached for the life of the process, and only a failed query is retried.
+
+## Model
+
+A guarded, additive migration extends `supplier_mapping`. It runs only when the marker is present, and it refuses to run without it.
+
+| Field | Rule |
+| --- | --- |
+| `status` | `draft`, `approved` or `retired`. Existing rows become `approved` with origin `legacy-import`, so the gate-off demo keeps working. |
+| `origin` | `review` or `legacy-import` |
+| `supplier_cost_amount` | Integer in minor units, ≥ 0. Required for approval. |
+| `supplier_cost_currency` | Three uppercase letters (ISO 4217). Required for approval. Never converted. |
+| `drafted_by`, `approved_by`, `retired_by` | The native Admin user ID taken from the authenticated request, never from the body |
+| `approved_at`, `retired_at`, `retire_reason` | `retire_reason` is one of `supplier-discontinued`, `wrong-sku`, `replaced`, `merchant-request` |
+| `revision` | Integer starting at 1. Each change needs the exact current revision; a mismatch writes nothing and answers 409. |
+
+**Invariants**, enforced by partial unique indexes and checked inside one transaction:
+- A variant has at most one mapping that isn't retired.
+- A `(supplier, external_sku)` pair has at most one mapping that isn't retired.
+- A retired mapping is never revived. A replacement is a new draft.
+- The existing uniqueness on `(supplier_id, external_sku)` becomes partial on these terms.
+
+**Variant scope.** The variant must belong to the deployment's store and must be published. Price checks use the variant's base USD price. A missing USD price is itself an exception. No other currency is ever relabelled.
+
+## Operator API
+
+These are native Admin routes under `/admin/supplier/`. Each request:
+- is authenticated as a native Admin user;
+- rereads the MQ-204 owner binding;
+- requires a new binding permission `map` for writes and `read` for reads (the capability list in `access.ts` gains `map`, and its maximum length goes from 3 to 4; existing binding files stay valid);
+- for writes, requires the configured Admin origin;
+- is scoped to the binding's suppliers.
+
+| Route | Behaviour |
+| --- | --- |
+| `GET mappings?status=&supplier=` | Sanitized list: ID, supplier code, external SKU, variant ID, variant SKU and title, status, cost and currency, drafted, approved and retired times, revision. Paged by 50. |
+| `POST mappings` | Create a draft from `{supplierId, externalSku, variantId, costAmount?, costCurrency?, idempotencyKey}`. Replaying the same key with the same body returns the original result; a changed body answers 409. |
+| `POST mappings/:id/approve` | `{revision}`. Requires cost and currency, a published variant in scope, and no other mapping for the variant or SKU that isn't retired. |
+| `POST mappings/:id/cost` | `{revision, costAmount, costCurrency}`. Allowed on draft and approved mappings, and recorded. |
+| `POST mappings/:id/retire` | `{revision, reason}`. Allowed on draft and approved mappings. |
+| `GET exceptions` | The queue below, oldest first. |
+
+Responses:
+- They use fixed error codes and `Cache-Control: private, no-store`.
+- They never carry CSV content, database errors, binding contents or another supplier's data.
+- Every write is audited, with actor, action, mapping, from and to revision, and time.
+
+**Import change, under the gate.** `POST /admin/supplier/imports` writes stock only for approved mappings. It reports every other row as `UNMAPPED` or `NOT_APPROVED` with its row number, and creates nothing. The existing limits, idempotency, freshness and reconciliation rules don't change.
+
+## Exception queue
+
+`exceptions.ts` is a pure function. It takes a snapshot of one mapping, its variant, its USD price, its latest import run and its latest observation, plus the current database time. It returns zero or more exceptions. The route reads the snapshots; the function decides.
+
+Each exception has:
+- a `kind`;
+- an `owner` (always `operator` in C5a);
+- an `ageFrom` timestamp;
+- the `reference` (supplier code, external SKU, variant SKU);
+- one `action` code.
+
+| Kind | Condition | `ageFrom` | Action |
+| --- | --- | --- | --- |
+| `DRAFT_WAITING` | Status draft | Drafted at | `review-draft` |
+| `COST_MISSING` | Draft without cost or currency | Drafted at | `add-cost` |
+| `VARIANT_UNAVAILABLE` | Approved, but the variant is unpublished, deleted or out of scope | Approved at | `retire-or-republish` |
+| `PRICE_MISSING_USD` | Approved, and the variant has no base USD price | Approved at | `ask-for-usd-price` |
+| `PRICE_AT_OR_BELOW_COST` | Same currency, and the USD price is at or below the cost | The later of approved at and the latest cost change | `review-price-or-cost` |
+| `COST_CURRENCY_DIFFERS` | Cost currency isn't USD | Approved at | `confirm-margin-manually` |
+| `STOCK_STALE`, `STOCK_UNKNOWN`, `STOCK_FUTURE`, `OUT_OF_STOCK`, `REFRESH_FAILED`, `REFRESH_PENDING`, `RECONCILIATION` | From the existing `decideFreshness` reasons for an approved mapping | Observation time, or else the import run's completion or start time | `import-fresh-stock`, `check-supplier-stock`, `resolve-import` |
+
+The exact mapping from each freshness reason to its action is part of the C5-Q tests.
+
+**Rules:**
+- An approved mapping with no exception is sellable as far as mapping and stock are concerned. Payment and dispatch remain C4 and C5b.
+- A retired mapping has no exceptions.
+- Exceptions are never stored, so they can't go stale; they're recomputed on each read.
+- A failed read is an error, never an empty queue.
+
+## Interface (native Admin, `/app/suppliers`)
+
+The existing Suppliers screen keeps its current sections. Under the gate it adds two:
+- **Mappings:** a draft form, review with approve, cost and retire, and status filters.
+- **Exceptions:** the queue, showing kind, reference, age and next action, with each action linking to the right mapping or import.
+
+Design rules:
+- Medusa Admin's native UI components and tokens, and no new colours.
+- Every state is real: loading, empty, a failed read with retry, conflict (stale revision, with a reload), and denied.
+- A queue that is clear says so; a failed read never looks clear.
+- Keyboard, visible focus, 200% text, and 1280 and 1440 px, as Admin is a desktop tool.
+- Merchant surfaces are unchanged.
+
+## Lanes and reservations
+
+Implementation starts from accepted main containing this contract, after a dated START that pins the full SHA. Each lane has one worktree and one writer, and no unrelated paths. Opus reviews every lane line by line and owns integration and acceptance. Each merge needs Xyrel's yes.
+
+| Lane | Writer | Worktree · branch | Exact paths |
+| --- | --- | --- | --- |
+| C5-Q, backend qualification (Xyrel, 24 Dec) | Sonnet | `~/merqloom-c5-q-sonnet` · `feat/c5-exceptions` | `apps/backend/src/modules/supplier/exceptions.ts`, `scripts/supplier-exceptions.test.mjs` |
+| C5-S, producer, after C5-Q is accepted | Sonnet | `~/merqloom-c5-s-sonnet` · `feat/c5-mapping-api` | `apps/backend/src/modules/supplier/models/supplier-mapping.ts`, one new migration under `apps/backend/src/modules/supplier/migrations/`, `apps/backend/src/modules/supplier/mapping-review.ts`, `apps/backend/src/modules/supplier/import-plan.ts`, `apps/backend/src/modules/supplier/import-execution.ts`, `apps/backend/src/workflows/import-supplier-csv.ts`, `apps/backend/src/workflows/create-supplier-mapping.ts`, `apps/backend/src/api/admin/supplier/access.ts`, `apps/backend/src/api/admin/supplier/mappings/**`, `apps/backend/src/api/admin/supplier/exceptions/route.ts`, `scripts/supplier-mapping-api.test.mjs`, `docs/verification/C5-MAPPING-API.md` |
+| C5-U, Admin interface | Sonnet | `~/merqloom-c5-u-sonnet` · `feat/c5-mapping-admin` | `apps/backend/src/admin/routes/suppliers/**`, `scripts/supplier-mapping-browser.js`, `docs/verification/C5-MAPPING-BROWSER.md` |
+| C5-I, integration and runner | Opus | `~/merqloom-c5-i-opus` · `feat/c5-integration` | `apps/backend/src/api/middlewares.ts`, `apps/backend/medusa-config.ts` (only if needed), `scripts/c5-runner.mjs` |
+
+**Order and qualification.**
+- C5-Q goes first. It's small and pure, with no database: Sonnet writes the tests first and records a red baseline.
+- Opus reviews it line by line. Opus either accepts it, which qualifies Sonnet for backend work, or returns it with findings.
+- C5-S and C5-U may run in parallel after that.
+- Lanes that import each other are merged as one carrying PR, as in C3, and the PR body says so.
+
+## Acceptance matrix
+
+The full run is `node scripts/c5-runner.mjs --combined`. It takes the common heavy lock and uses a fresh disposable stack: Postgres on tmpfs, Redis, no published ports, Node 22.23.4 and pnpm 10.11.1.
+
+- **Red baselines:** a red baseline for every new behaviour, recorded before its implementation.
+- **Gate off:** the MQ-202 demo import, the MQ-203a and MQ-203b routing and dispatch suites, and MQ-204 all pass unchanged. C5 routes return an empty 404 with the flag off, and with the flag on but no marker. The guarded migration refuses to run without the marker.
+- **Authority:**
+  - Unauthenticated, customer and applicant tokens are denied and write nothing.
+  - So are an Admin user not in the binding, a binding without `map` (for writes), and a wrong origin.
+  - Another supplier's mapping is invisible.
+- **Lifecycle:** draft, cost, approve, retire and redraft. Exact revisions are required: a stale revision answers 409 and writes nothing. A replayed idempotency key returns the original result.
+- **Uniqueness:** two concurrent drafts for the same variant, and two for the same SKU, each produce exactly one mapping.
+- **Import under the gate:** stock moves only for approved mappings. Unmapped and draft rows are reported and nothing is created. A retired mapping stops receiving stock.
+- **Exceptions:** every kind is produced from a real stack state, and clears when its cause is fixed. A failed read is an error, never an empty queue. Freshness boundaries: just under 15 minutes, exactly 15 minutes, and a future timestamp.
+- **Money:** costs are stored and returned in minor units with their currency, and no value is ever converted. A missing USD price shows `PRICE_MISSING_USD`.
+- **Interface:**
+  - Every state on the two sections: loading, empty, clear, failed read with retry, conflict, denied.
+  - Keyboard and visible focus, 200% text, light and dark, 1280 and 1440 px.
+  - Real screenshots kept as captures.
+- **Leak check:** no synthetic cost, SKU or binding marker appears in any log or error body.
+- **Cleanup:** verified. Hosted Foundation and Compose pass at every reviewed head.
+
+## Rollback
+
+Unset `MERQLOOM_C5_MAPPING_PROOF`, or remove the marker and restart. The import returns to MQ-202 behaviour and the routes go dark. The additive columns and audit stay, unused.
+
+Revert the lanes from the top down: integration, then interface, then producer, then C5-Q. A reverted producer leaves the migrated columns; removing them is a separate, reviewed migration.
