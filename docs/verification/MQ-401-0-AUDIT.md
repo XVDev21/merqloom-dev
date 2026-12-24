@@ -99,8 +99,122 @@ For every public row (A1-A8, C1, C19, C21), a run with a signed-in buyer, a merc
 
 ## W1. Code health and dependencies
 
-**In progress.** The advisory part is a recorded gap until Xyrel chooses the source (Dependabot alerts are disabled, HTTP 403; no registry is contacted and `pnpm audit` is not run). Duplication and unused-dependency candidates follow.
+**Label:** Audited (advisories: **gap recorded**). Nothing here edits a manifest or contacts a registry.
+
+### W1.1 Advisory review: gap
+
+- GitHub Dependabot alerts are **disabled** for the repository (`gh api .../dependabot/alerts` returns HTTP 403 "Dependabot alerts are disabled"); security updates are `disabled`; the dependency-graph SBOM endpoint returns 404. Secret scanning and push protection are `enabled`. There is no `dependabot.yml` under `.github/` (only `compose.yml` and `foundation.yml` exist).
+- No offline advisory database exists in the repository or the pinned image. `pnpm audit` would contact the npm registry and was **not run**.
+- **Decision for Xyrel (open):** enable Dependabot alerts in the repository settings, or approve one `pnpm audit` run from the lockfile (it sends public package names and versions only). Until then the advisory part of the MQ-401 "code health" criterion stays **open**; this audit does not claim it reviewed advisories.
+
+### W1.2 Unused-dependency candidates
+
+Method: for each `package.json` dependency, count references to the package name across source, scripts, configs, workflows and each package's own scripts (`~/mq401-scratch/deps.py`, a read-only grep, not part of the repo). A name with **zero references** is a *candidate*, not a finding: implicit users (Medusa build, Next, Tailwind plugins, type packages) do not appear as a string. Risk is rated for a removal attempt. Per the MQ-401 criterion, any removal needs its own approval and must be proved by a frozen install, the builds and affected regressions.
+
+**`apps/backend/package.json`**
+
+| Package | References | Why it may be unused | Removal risk |
+| --- | --- | --- | --- |
+| `jest`, `@swc/jest`, `@types/jest`, `@medusajs/test-utils`, `yalc`, `prop-types` | 0 | Medusa starter leftovers: the repository's tests are `node:test` files under `scripts/`, and `package.json` defines no `jest` script | Low; prove with `pnpm install --frozen-lockfile`, `medusa build` and the typecheck |
+| `@swc/core` | 0 | Probably used implicitly by `medusa build` | **Medium**: do not remove without a build |
+| `@medusajs/dashboard`, `@medusajs/admin-shared` | 0 | Needed implicitly by the Admin build (`src/admin/**`) | **High**: keep unless the Admin extension is dropped |
+| `@medusajs/caching`, `@medusajs/draft-order` | 0 | Not named in `medusa-config.ts` | Medium: may be loaded by the framework by name; test with a build and the C6 runner before deciding |
+| `react-i18next` | 0 | Admin extension peer, likely | Medium |
+| `@types/node`, `@types/react`, `@types/react-dom`, `react-dom`, `typescript` | 0 by name | `tsc` and the type environment use them implicitly | Not candidates |
+
+**`apps/storefront/package.json`** (a Medusa starter's commerce stack that this storefront does not import)
+
+| Package | References | Notes | Removal risk |
+| --- | --- | --- | --- |
+| `@adyen/adyen-web`, `@stripe/stripe-js`, `@stripe/react-stripe-js` | 0 | Payment providers not used; checkout uses native Medusa and the mq-sim simulation | Low (and removing real-provider SDKs reduces the surface before staging) |
+| `instantsearch.js`, `react-instantsearch`, `@medusajs/instantsearch-adapter`, `@types/react-instantsearch-dom` | 0 | Search UI not present | Low |
+| `@medusajs/js-sdk`, `@medusajs/icons`, `@medusajs/ui-preset` | 0 | The storefront talks to the API by `fetch`; `tailwind.config.js` does not use the preset | Low |
+| `@headlessui/react`, `@radix-ui/react-accordion`, `@radix-ui/react-slider`, `tailwindcss-radix`, `react-country-flag`, `clsx`, `lodash`, `@types/lodash`, `qs` | 0 | UI helpers not imported | Low |
+| `pg`, `@types/pg` | 0 | A database driver in a browser-facing app | Low; confirm no server code uses it through a script |
+| `@babel/core`, `babel-loader`, `ansi-colors`, `postcss`, `prettier` (`^2.8.8`) | 0 | Starter tooling; `postcss` is used through `postcss.config.js` by Next, so keep it | Low except `postcss` (keep) |
+| `react-dom` (`19.0.5`), `@types/react*` (`19.0.5`) | 0 by name | Implicit | Not candidates |
+
+**Root `package.json`:** `jiti` and `prettier` have 0 references by name. `jiti` is likely used by ESLint to load `eslint.config.ts` (keep); `prettier` has no script or config use (candidate, low).
+
+### W1.3 Duplication and version skew
+
+Read from `pnpm-lock.yaml`, no install:
+
+| Item | Evidence | Risk |
+| --- | --- | --- |
+| Two React runtimes | `react@19.0.5` and `react@19.3.1`, and the same for `react-dom` (`pnpm-lock.yaml:7319-7442`); the storefront pins `19.0.5` (`apps/storefront/package.json`) while the root and backend use `^19.3.1`. `@types/react` is forced to one version by the root `overrides` | Medium: the storefront's runtime and its types are different versions |
+| Two Prettier majors | `prettier@2.8.8` (storefront) and `prettier@3.9.6` (root) | Low |
+| Three `@types/node` | 18, 20 and 22 in the lockfile; backend `^20.12.11`, storefront `^22.20.5`, Node pinned `>=22.23.4` | Low |
+| Three `pg` | `8.20.0`, `8.23.0`, `8.23.1` | Low (transitive) |
+| Two ESLint peer variants | `eslint@9.39.5` with two `jiti` versions | Low |
+| Two `qs` | `6.15.3`, `6.17.1` | Low (transitive) |
+
+**Proposed disposition (for Xyrel and a later PR, one manifest change each):** (1) a storefront cleanup removing the zero-reference starter packages, proved by a frozen install, `next build`, the typecheck and the C6 browser groups; (2) a backend cleanup of the Jest leftovers only; (3) align the storefront's React to the repository's one version. None of these is done here.
 
 ## W6. Recovery and migrations
 
-**In progress.** Findings already gathered are in the handoff review `20261225-MQ401-0-SONNET-REVIEW.md`; the full table follows in this section.
+**Label:** Audited. Read-only; nothing was run in this audit. Evidence cited from runs is as the run documents record it, and I did not repeat them.
+
+### W6.1 Migration inventory
+
+Eleven migration files in eight modules (`apps/backend/src/modules/*/migrations`). Every one **only creates tables** (no `alter table` on an existing table). Reversal: `down()` drops the tables in four files and **throws `NOT_ALLOWED`** in seven (to preserve data).
+
+| Migration | Tables | `down()` | Loaded when (`medusa-config.ts`) |
+| --- | --- | --- | --- |
+| `supplier/Migration20261128044557` | `supplier`, `supplier_mapping` | drops | always (`:66`) |
+| `supplier/Migration20261128072942` | `supplier_import_run`, `supplier_observation` | drops | always |
+| `merchant-applicant/Migration20261210000100` | `merchant_applicant` | drops | always (`:67`) |
+| `merchant-applicant/Migration20261212000100` | `merchant_activation` | drops | always |
+| `buyer-ownership/Migration20261218000100` | `buyer_binding`, `buyer_binding_nonce` | **throws** | transfer proof (`:68`) |
+| `buyer-ownership/Migration20261218000200` | `guest_transfer_intent` | **throws** | transfer proof |
+| `merchant-presentation/Migration20261221000100` | `merchant_presentation_draft` | **throws** | presentation proof (`:69`) |
+| `merchant-publication/Migration20261222000100` | `merchant_publication_pointer`, `_snapshot` | **throws** | publication proof (`:70`) |
+| `merchant-quote/Migration20261224000100` | `merchant_quote_request` | **throws** | quote proof (`:71`) |
+| `supplier-review/Migration20261224100000` | `supplier_mapping_review`, `_request`, `_audit`, `supplier_import_skipped` | **throws** | only on database `mq_c5` (`:45-57,72`) |
+| `payment-proof/Migration20261224200000` | `payment_proof_event`, `payment_proof_refusal` | **throws**; its `up()` starts with a guard that refuses to run outside a database carrying the C4 marker (`payment-proof/gate.ts:36-47`) | only with the C4 proof flag on `mq_c4` or `mq_c5b` (`:49-51,73-76`) |
+
+- **C5b-0 and C6 add no migrations.** The five dispatch-side tables (`supplier_proof_operation`, `supplier_proof_dispatch`, `_dispatch_attempt`, `_dispatch_cursor`, `supplier_proof_merchant_retry`) are created by the fixture `apps/backend/src/scripts/mq203a-routing-fixture.ts:28-82`, never by a migration. `foundation.yml` asserts they do not exist on the main database.
+- **For a plain staged image** (no proof flags) the application migration set is `supplier` and `merchant-applicant` plus Medusa core. The proof modules are disposable-environment-only by design.
+- **Earlier image on a newer schema:** all additions are new tables an older image does not reference, so an older image should run unchanged. **Read from source only; not run.** There is no recorded run of an older image against a newer schema.
+- **Reversibility for rollback:** only the four dropping migrations can be reversed by `down()`, and they drop data. The seven throwing `down()`s mean a rollback of the proof modules is "keep the tables and ignore them", which matches their stated reason (preserve data). A staged rollback plan must say so.
+
+### W6.2 One migration runner
+
+- One command is used everywhere: `medusa db:migrate`. Compose dev: `scripts/container/backend-dev.sh:7` (called from `compose.yaml:53`). CI: `.github/workflows/foundation.yml:27`. Runners: `c1-transfer-matrix-runner.mjs:204`, `c2-integration-runner.mjs:566`, `c2-setup-runner.mjs:101`, `c3-runner.mjs:294,315,377`, `c4-runner.mjs:265,322`, `c5-runner.mjs:324,386`, `c5b-runner.mjs:231,312`, `c6-runner.mjs:401`, `merchant-google-runner.mjs:419,445,457`.
+- **Gap G-W6-1:** the production image runs **no** migrate step: `Dockerfile:25` only runs `medusa start`. How a staged image obtains its schema is undefined. Proposed: a documented one-shot migrate job or entrypoint step run by the same command, decided with the deployment plan (not in this slice).
+- Evidence the C4 guard holds: `c5b-runner.mjs:312-315` runs the migration against an unmarked database and expects the refusal.
+
+### W6.3 Recovery evidence against the C7 criteria
+
+C7 text (`TASKS.md:104`): staged image digests, single migration runner, recovery of interrupted payments and supplier operations, rollback compatibility, incident owner.
+
+| C7 item | Evidence in source or records | Status |
+| --- | --- | --- |
+| Interrupted payment: replay, late and failed events | C4-0 event ledger: a replay of an id updates `deliveries`; a different digest is a conflict (`C4-0-PAYMENT-API.md:31`); a late authorized or captured event after a cancellation is refused (`payment-proof/rules.ts:86-88`); a signed failed event reads as payment failed (C6 D1, `order-state/read.ts`) | Evidenced in disposable runs (C4-0, C6 runner records). Real provider recovery waits for a provider |
+| Payment verified before sending | C5b-0 D5: the send path rechecks payment after the lease read and before allocation (`C5B-0-DISPATCH-API.md:75`); triggers `order.placed` and `payment.captured` (`:74`) | Evidenced |
+| Interrupted supplier operation: lease and retry | 45 s lease with a token (`supplier/proof-dispatch.ts:108-115`), a request key, an attempt ceiling of 3, and a one-minute reconcile job (`jobs/reconcile-supplier-proof-dispatch.ts:11`, disabled unless the dispatch flag is on at `:6`) | Evidenced in disposable runs |
+| Kill and restart | C6 fault F-c: SIGKILL while acceptance is held converges to one of everything with the same request key (`scripts/c6-faults.test.mjs:184`); `C6-RUNNER.md:73` records `restart` 1 passed, 0 failed | Evidenced by the runner record; I did not repeat it |
+| **Native fulfilment-link recovery** | The read marks a request whose fulfilment link is broken as `reconcile` (`api/admin/supplier/requests.ts:65-68`) and the merchant is told to contact the operator (`admin/routes/suppliers/page.tsx`). There is **no automated relink** | **Open gap G-W6-2** (named in `MQ-301.md:76`) |
+| **Asynchronous-worker recovery** | Redis holds sessions, workflow and event state and is outside any database dump. The `order.placed` subscriber and the job run inside the Medusa process (`MEDUSA_WORKER_MODE` does not stop subscribers on 2.23.0 per `C5B-0-RUNNER.md:37`) | **Open gap G-W6-3**: lost events are recovered only by the reconcile job, which exists for the simulation profile only |
+| Image digests, incident owner | Outside this slice (no staging) | Waits for staging |
+| Rollback compatibility | See W6.1 | Audited, not run |
+
+### W6.4 What a restored copy must not do
+
+A restore into a new database must not, before the checks finish: run the one-minute reconcile job or the `order.placed` / `payment.captured` subscribers (they can submit a pending request and change `attempts`); send any supplier order or call any provider; start a backend with the dispatch flag on against a copy of live-like data without the dispatch-table checksum taken first. The contract's W5 procedure covers these by reading with a one-shot script; the audit adds the one risk above: a stock backend start runs the job.
+
+### W6.5 Defects and gaps register (this section)
+
+| ID | Gap | file:line | Proposed follow-up |
+| --- | --- | --- | --- |
+| G-W6-1 | No migrate step in the production image | `Dockerfile:25` | Add a one-shot migrate job or entrypoint step with the deployment plan |
+| G-W6-2 | No automated recovery for a broken native fulfilment link | `api/admin/supplier/requests.ts:65-68`; `MQ-301.md:76` | A reconcile path that re-links or marks, designed with the supplier pilot decision |
+| G-W6-3 | Event and worker recovery rely on Redis and a simulation-only job | `jobs/reconcile-supplier-proof-dispatch.ts:6,11` | Define the worker topology and recovery in the staging plan |
+| G-W6-4 | No recorded run of an older image on a newer schema | n/a | Run it once on a disposable pair of images at C7 |
+
+## Limits of this audit
+
+- **Not run:** no stack, runner, build or install. Every statement is read from source, the lockfile or the run records, with the file and line given.
+- **Not contacted:** no registry, no `pnpm audit`; the two `gh api` reads (alerts and settings) touched only GitHub's repository settings.
+- **Unused-dependency counts** are string matches. A zero is a candidate, not proof.
+- **Header and body-limit results** are predictions until the runner measures them.
