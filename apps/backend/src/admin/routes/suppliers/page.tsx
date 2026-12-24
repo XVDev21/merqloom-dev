@@ -15,6 +15,9 @@ import { asTime, Pagination, Panel } from './ui'
 import './suppliers.css'
 
 type RequestView = ReturnType<typeof merchantRequest>
+type OrderRow = {order_id:string; display_id:number; state:string; label:string; next:string; reason:string | null; expected_by:string | null; attempts:number}
+type Orders = {orders:OrderRow[]; count:number; offset:number; limit:number}
+const ordersPageSize = 20
 type Overview = {
   sources: { id:string; name:string; freshness:FreshnessDecision }[]
   imports: PublicImportRun[]
@@ -42,6 +45,29 @@ const importStatus: Record<PublicImportRun['status'], string> = {
 }
 
 const supplierRequestKey = (id:string) => ['supplier-request', id]
+
+// C6 D2.3: the channel's orders in the merchant's words, including orders still waiting for capture that have no supplier request yet.
+function OrdersPanel({offset, setOffset}: {offset:number; setOffset:(value:number)=>void}) {
+  const orders = useQuery({
+    queryKey:['supplier-orders', offset], queryFn:({signal}) => call<Orders>(`orders?offset=${offset}&limit=${ordersPageSize}`, {signal}),
+    placeholderData:previous => previous, gcTime:0, retry:false,
+  })
+  const data = orders.data
+  const next = data && data.offset + data.limit < data.count ? data.offset + data.limit : null
+  return <Panel title="Orders">
+    <Text size="small" className="text-ui-fg-subtle">Each order shows one state in your words, with the next step.</Text>
+    {orders.isError && <Text role="alert" size="small">Orders are temporarily unavailable.</Text>}
+    {data && !data.orders.length && <Text size="small">No orders yet.</Text>}
+    <ul className="mq-supplier-list" data-orders-list>
+      {data?.orders.map(order => <li key={order.order_id} className="mq-supplier-row" data-order-state={order.state}>
+        <div><Text weight="plus">Order #{order.display_id}</Text>
+          <Text size="small">{order.label}{order.next ? ` · ${order.next}` : ''}</Text>
+          {order.expected_by && <Text size="small" className="text-ui-fg-subtle">Expected by {order.expected_by.slice(0, 10)} (simulated)</Text>}</div>
+      </li>)}
+    </ul>
+    <Pagination offset={offset} next={next} working={orders.isFetching} change={setOffset} name="Orders" size={ordersPageSize} />
+  </Panel>
+}
 
 function ImportForm({source, refresh}: {source:Overview['sources'][number]; refresh:()=>void}) {
   const fileInput = useRef<HTMLInputElement>(null)
@@ -154,6 +180,7 @@ const SuppliersPage = () => {
   const queryClient = useQueryClient()
   const [importsOffset, setImportsOffset] = useState(0)
   const [requestsOffset, setRequestsOffset] = useState(0)
+  const [ordersOffset, setOrdersOffset] = useState(0)
   const [selected, setSelected] = useState<string>()
   const [mappingFilter, setMappingFilter] = useState<MappingFilter>('all')
   const [mappingOffset, setMappingOffset] = useState(0)
@@ -205,6 +232,7 @@ const SuppliersPage = () => {
           {data.canImport && <ImportForm source={source} refresh={refresh} />}
         </div>) : <Text size="small">No approved supplier is configured for this store.</Text>}
       </Panel>
+      <OrdersPanel offset={ordersOffset} setOffset={setOrdersOffset} />
       <div className="mq-supplier-activity">
         <Panel title="Supplier requests">
           {data.proofAvailable && <Text size="small" className="text-ui-fg-subtle">Requests use a mock supplier. Shipment status is managed on the order.</Text>}

@@ -100,11 +100,18 @@ function disposableAccountMode() {
   return process.env.MERQLOOM_CHECKOUT_MODE === 'account' && process.env.MERQLOOM_TEST_DISPOSABLE === 'yes'
 }
 
-// Direct commercial carts use native PH USD in the disposable simulation or account-mode proof. Supplier-proof
-// purchases, demo and other profiles stay PHP.
+// Direct commercial carts use native PH USD in the disposable simulation or account-mode proof. Supplier-proof purchases, demo and
+// other profiles stay PHP, except in the disposable C6 journey proof (MERQLOOM_C6_JOURNEY_PROOF on this app), whose single Philippine
+// region is USD: there the supplier path and the catalog follow it. The flag only chooses which existing region to select; the
+// backend still checks the cart currency against its own region.
+function c6JourneyProof() {
+  return process.env.MERQLOOM_C6_JOURNEY_PROOF === 'yes' && process.env.MERQLOOM_TEST_DISPOSABLE === 'yes'
+}
+
 export function checkoutCurrency(access?: BuyerAccess): StoreCurrency {
-  if (access || process.env.MERQLOOM_BOOTSTRAP_PROFILE !== 'commercial') return 'php'
-  return isSimulationCheckout() || disposableAccountMode() ? 'usd' : 'php'
+  if (process.env.MERQLOOM_BOOTSTRAP_PROFILE !== 'commercial') return 'php'
+  if (access) return c6JourneyProof() ? 'usd' : 'php'
+  return isSimulationCheckout() || disposableAccountMode() || c6JourneyProof() ? 'usd' : 'php'
 }
 
 export function selectPhilippineRegion(regions: StoreRegion[], currency: StoreCurrency) {

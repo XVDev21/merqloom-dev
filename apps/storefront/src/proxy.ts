@@ -6,7 +6,7 @@ import { restoreAppearance } from "./appearance"
 import { hasPublishedProduct } from "./app/store/catalog"
 import { productUnavailable } from "./app/store/product-unavailable"
 
-const storeRoutes = new Set(["account", "cart", "checkout", "confirmation"])
+const storeRoutes = new Set(["account", "cart", "checkout", "confirmation", "support"])
 const guidePaths = new Set(chapters.map(chapter => chapter.slug ? "/help/" + chapter.slug : "/help"))
 
 // On this pinned Next release a dynamic notFound() has status 404 but the
