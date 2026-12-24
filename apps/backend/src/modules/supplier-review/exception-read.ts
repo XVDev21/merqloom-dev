@@ -44,7 +44,7 @@ async function freshnessFor(db: Database, supplierId: string, mappingId: string,
   const configured = process.env.SUPPLIER_FRESHNESS_MS
   return {
     freshness:{mappingLinked, ...(decider && {latestRefresh:decider.status}),
-      ...(observation && {observation:{quantity:Number(observation.quantity), observedAt:new Date(observation.observed_at).toISOString()}}),
+      ...(observation && {observation:{quantity:Number(observation.quantity), observedAt:observation.observed_at}}),
       ...(configured !== undefined && {thresholdMs:Number(configured)})},
     run:decider ? {status:decider.status, createdAt:new Date(decider.created_at).toISOString(), completedAt:iso(decider.completed_at)} : null,
   }

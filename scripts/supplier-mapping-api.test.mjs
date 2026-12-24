@@ -35,6 +35,21 @@ if (stage === 'unit') {
     }
   })
 
+  // Opus review F1 and F2. These guard the source because the clock behaviour itself is only observable on the stack.
+  const source = async name => (await import('node:fs/promises')).readFile(new URL(`../apps/backend/src/modules/supplier-review/${name}`, import.meta.url), 'utf8')
+
+  test('F1: the observation time reaches the freshness decision as the stored string, never through a Date', async () => {
+    const text = await source('exception-read.ts')
+    assert.match(text, /observedAt:\s*observation\.observed_at\b/)
+    assert.doesNotMatch(text, /new Date\(observation\.observed_at\)/)
+  })
+
+  test('F2: review timestamps come from the database clock, not the application clock', async () => {
+    const text = await source('store.ts')
+    assert.doesNotMatch(text, /new Date\(\)/)
+    for (const column of ['cost_updated_at', 'approved_at', 'retired_at']) assert.match(text, new RegExp(`${column}:\\s*trx\\.fn\\.now\\(\\)`), column)
+  })
+
   test('a currency outside the closed USD and PHP list is its own error, and only when the rest is valid', () => {
     const { parseDraft, parseCost } = rules()
     for (const currency of ['EUR', 'JPY', 'XXX']) {

@@ -109,7 +109,7 @@ export async function listMappings(container: MedusaContainer, grant: SupplierGr
 const lockKey = (trx: Trx, owner: string, key: string) => trx.raw('select pg_advisory_xact_lock(hashtext(?))', [`c5:${owner}:${key}`])
 const audit = (trx: Trx, reviewId: string, actor: string, action: string, from: number | null, to: number) =>
   trx('supplier_mapping_audit').insert({id:generateEntityId(undefined, 'smaud'), review_id:reviewId, actor_id:actor, action, from_revision:from, to_revision:to})
-const costColumns = (cost: Cost | undefined) => cost ? {cost_amount:cost.amount, cost_currency:cost.currency, cost_updated_at:new Date()} : {}
+const costColumns = (trx: Trx, cost: Cost | undefined) => cost ? {cost_amount:cost.amount, cost_currency:cost.currency, cost_updated_at:trx.fn.now()} : {}
 
 // A replay of the same key and body returns the original result; the same key with another body is a conflict. This runs before
 // any state or collision check, so a lost reply can always be recovered.
@@ -154,7 +154,7 @@ export async function createDraft(container: MedusaContainer, grant: SupplierGra
     const id = generateEntityId(undefined, 'smrev')
     try {
       await trx('supplier_mapping_review').insert({id, supplier_id:body.supplierId, external_sku:body.externalSku, variant_id:body.variantId,
-        status:'draft', origin:'review', drafted_by:actor, revision:1, ...costColumns(body.cost)})
+        status:'draft', origin:'review', drafted_by:actor, revision:1, ...costColumns(trx, body.cost)})
     } catch (error) { collision(error) }
     await trx('supplier_mapping_request').insert({id:generateEntityId(undefined, 'smreq'), owner_id:actor, idempotency_key:idempotencyKey, action:'draft', digest, review_id:id})
     await audit(trx, id, actor, 'draft', null, 1)
@@ -220,7 +220,7 @@ export async function changeCost(container: MedusaContainer, grant: SupplierGran
     const { row, current } = await lockedReview(trx, grant, id, body.revision, 'cost')
     const stored = row.cost_amount === null || row.cost_currency === null ? null : {amount:Number(row.cost_amount), currency:row.cost_currency as Cost['currency']}
     if (sameCost(stored, body.cost)) return current()
-    await bump(trx, id, row.revision, costColumns(body.cost))
+    await bump(trx, id, row.revision, costColumns(trx, body.cost))
     await audit(trx, id, actor, 'cost', row.revision, row.revision + 1)
     return current()
   })
@@ -257,7 +257,7 @@ export async function approve(container: MedusaContainer, grant: SupplierGrant, 
     if (row.cost_amount === null) throw new ReviewError('COST_REQUIRED', await current())
     if (!await variantAvailable(trx, grant, row.variant_id)) throw new ReviewError('VARIANT_UNAVAILABLE', await current())
     const mappingId = await baseFor(container, trx, row)
-    await bump(trx, id, row.revision, {status:'approved', mapping_id:mappingId, approved_by:actor, approved_at:new Date()})
+    await bump(trx, id, row.revision, {status:'approved', mapping_id:mappingId, approved_by:actor, approved_at:trx.fn.now()})
     await audit(trx, id, actor, 'approve', row.revision, row.revision + 1)
     return current()
   })
@@ -275,7 +275,7 @@ export async function retire(container: MedusaContainer, grant: SupplierGrant, a
         [SUPPLIER_MODULE]:{supplier_mapping_id:row.mapping_id},
       })
     }
-    await bump(trx, id, row.revision, {status:'retired', retired_by:actor, retired_at:new Date(), retire_reason:body.reason})
+    await bump(trx, id, row.revision, {status:'retired', retired_by:actor, retired_at:trx.fn.now(), retire_reason:body.reason})
     await audit(trx, id, actor, 'retire', row.revision, row.revision + 1)
     return current()
   })

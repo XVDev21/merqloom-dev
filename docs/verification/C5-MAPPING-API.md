@@ -41,6 +41,13 @@ Errors are `{error:{code}}`, plus `mapping` on a 409 only when that mapping is i
 
 `POST /admin/supplier/imports` adds `skipped: [{row, code: 'UNMAPPED'|'NOT_APPROVED'}]` to its response (also on replay and on rejection). Only rows whose mapping is approved in review receive stock. Gate off, the response is byte-identical to before.
 
+## Behaviours to know
+
+- A replayed draft or adopt (same key and body) returns the mapping's current view, not the original response. C3 returned the original.
+- Retiring an adopted legacy draft dismisses the legacy native link; the base row stays so its SKU stays reserved.
+- Review timestamps (`cost_updated_at`, `approved_at`, `retired_at`) use the database clock, as do `asOf` and stock ages. The supplier observation time is passed to the freshness decision as the stored string, unchanged.
+- C5b limitation: a retire that lands between an import's classification and its apply step still lets that one import write stock.
+
 ## Verification status
 
 Run offline in the pinned image (`--network none`): the unit stage (12 tests), `pnpm --dir apps/backend typecheck`, and `pnpm --dir apps/backend lint` (0 errors; 5 warnings, none in these files). The stack stages (`closed`, `gate-off`, `migration`, `api`, `api-concurrency`) have NOT been run by the author; they need the guarded runner. Nothing in this document is evidence of those stages.
