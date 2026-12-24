@@ -368,6 +368,25 @@ const actions = {
       console.log('made one captured order')
     } finally { await h.close() }
   },
+  // An uncaptured order, and its capture alone: a held fence also blocks completion, so the fence goes between these two.
+  async open() {
+    const h = await harness()
+    try {
+      const order = await h.openOrder(await h.buyerHeaders())
+      keep({ orderId:order.orderId, session:order.session })
+      console.log('made one uncaptured order')
+    } finally { await h.close() }
+  },
+  async 'capture-unsent'() {
+    const h = await harness()
+    try {
+      const order = journey()
+      await h.send(order, 'captured')
+      await h.captured(order)
+      assert.deepEqual(await h.requests(order.orderId), [])
+      console.log('captured; nothing sent to the supplier')
+    } finally { await h.close() }
+  },
   async capture() {
     const h = await harness()
     try {

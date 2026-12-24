@@ -230,8 +230,8 @@ async function main() {
       // States the suites pass through but do not end on are made again here.
       if (group === 'late') {
         await act('order'); await act('wait-late'); await screenshotState('late')
-        await act('hold-dispatch')
-        try { await act('order'); await act('wait-late'); await screenshotState('supplier_problem') }
+        await act('open'); await act('hold-dispatch')
+        try { await act('capture-unsent'); await act('wait-late'); await screenshotState('supplier_problem') }
         finally { await act('release-dispatch') }
       }
       if (group === 'fail') { await act('order'); await screenshotState('retrying') }
