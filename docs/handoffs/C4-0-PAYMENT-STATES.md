@@ -1,6 +1,6 @@
 # C4-0 · Local payment state machine
 
-**Status:** draft for engineering review. It's based on main `417b8f1`.
+**Status:** accepted in isolation on 24 December 2026 through #127 (`1fdce53`) and #126 (`3bcf937`), with [Amendment 2](#amendment-2--observed-in-the-stack--24-december-2026). The draft was based on main `417b8f1`.
 
 **Approved by Xyrel on 24 December 2026:** "ok go with C4-0 after C5 is merged". C5 merged with #122.
 
@@ -298,3 +298,17 @@ C4-0-S seeds its own fixture for its own API test; some duplication is better th
 - **Ordering.** Any accepted `authorized` or `captured` event for the session wins over `payment.failed`, whatever arrived later. In A2, the provider answers from the strongest accepted event. In A5, `failed` requires that the session has **no** accepted `authorized` or `captured` event.
   - This matches "a late failed changes nothing".
   - It replaces "the latest accepted ledger event" in A5's `failed` row.
+
+## Amendment 2 · observed in the stack · 24 December 2026
+
+**Sources:** the merged [runner record](../verification/C4-0-RUNNER.md) and [API record](../verification/C4-0-PAYMENT-API.md), the #126 and #127 pull request records, and the runner logs and START log kept with the local handoffs. Observed with Medusa 2.23.0 in the disposable stack, unless a line says it comes from source. Where this amendment and the text above disagree, this amendment governs.
+
+- **Webhook path.** `POST /hooks/payment/mq-sim_mq-sim`: Medusa adds the `pp_` prefix, so it resolves to the provider `pp_mq-sim_mq-sim`. The suites use this form. The route also accepts the prefixed form (from source). This replaces the path in A1.
+- **A12 · flag set, no marker: registered but inert.** The provider is registered, because configuration sees only the environment and the database name. The webhook answers 200 (the native route's immediate answer, not a decision), `getWebhookActionAndData` returns `not_supported`, no ledger table exists, nothing is authorized, native payment rows don't change, and the owner routes are an empty private 404. The native "provider is not configured" 400 applies only with the flag off.
+- **Any Medusa CLI boot needs the flag.** A boot against `mq_c4` without `MERQLOOM_C4_PAYMENT_PROOF=yes` (`db:migrate`, `medusa user`, `exec`) disables the provider row until the next flagged boot. A flagged boot also needs `MERQLOOM_C4_SIM_KEY_FILE`.
+- **Non-JSON bodies.** Medusa's own body parser answers 400 before the provider runs, and nothing is stored.
+- **Refunds.** The native refund needs a payment collection linked to an order. The `api` stage completes no orders, so refunds are tested in the sequence suite. Its pending and failed refund cases set the synthetic refund row directly.
+- **No array bindings.** Medusa's module manager inlines parameters, so the provider path binds only scalar values (`in (?, ?, ...)`).
+- **A2, completion with no event.** `POST /store/carts/:id/complete` answers `type: order` and creates an order with no payment row. The state reads `pending`.
+- **A1 and A11, delivery.** `webhook_delay` in the gated module options is not seen by the webhook route: the delay is 5000 ms. No retry of a throwing subscriber was observed on the local event bus, so recovery is redelivery.
+- **A6, access.** The provider can read the ledger, sessions, collections, orders, payments and the database time.
