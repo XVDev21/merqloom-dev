@@ -685,9 +685,12 @@ if (stackStages.includes(stage)) {
         assert.equal((await act(ctx.n.id, 'retire', {revision:retiredNoUsd.revision, reason:'replaced'})).status, 200)
         const d3 = await draft({externalSku:'C5-EXT-R2', variantId:f.variants['C5-NO-USD'].id, cost:{amount:300, currency:'USD'}})
         assert.equal(d3.status, 200, d3.text)
-        await orphan('C5-EXT-R2', other)  // linked to a different variant: it cannot be this review's row
+        const strayR2 = await orphan('C5-EXT-R2', other)  // linked to a different variant: it cannot be this review's row
         expectError(await act(d3.json.mapping.id, 'approve', {revision:1}), 409, 'SUPPLIER_SKU_RESERVED')
         assert.equal((await get(d3.json.mapping.id)).json.mapping.status, 'draft', 'a refused approval changes nothing')
+        // Remove the R2 orphan so later stages find every variant free of unreviewed native links.
+        await sql('delete from product_product_variant_supplier_supplier_mapping where supplier_mapping_id=$1', [strayR2])
+        await sql('delete from supplier_mapping where id=$1', [strayR2])
         // A link that was dismissed after approval is reported, and a retry of the retirement completes it.
         const baseId = (await sql('select mapping_id from supplier_mapping_review where id=$1', [d2.json.mapping.id]))[0].mapping_id
         await sql('update product_product_variant_supplier_supplier_mapping set deleted_at=now() where supplier_mapping_id=$1', [baseId])
@@ -720,6 +723,11 @@ if (stackStages.includes(stage)) {
           for (const item of (await call(await T(), 'GET', `mappings?status=${status}`)).json.mappings) {
             assert.equal((await act(item.id, 'retire', {revision:item.revision, reason:'replaced'})).status, 200)
           }
+        }
+        // Precondition: no variant the race uses carries an active native link, so a leftover fails here and not inside a race.
+        for (const sku of ['C5-PRICED-A', 'C5-PRICED-B', 'C5-CHEAP', 'C5-NO-USD']) {
+          const linked = await sql('select count(*)::int as n from product_product_variant_supplier_supplier_mapping where product_variant_id=$1 and deleted_at is null', [f.variants[sku].id])
+          assert.equal(linked[0].n, 0, `${sku} must have no active native link before the race`)
         }
         // Two drafts for the same variant (different SKUs): exactly one row.
         const variant = f.variants['C5-PRICED-B'].id
