@@ -390,3 +390,51 @@ test('the storefront proxy lets /store/support through to its page (D3)', () => 
   assert.match(set, /"support"/)
   for (const route of ['account', 'cart', 'checkout', 'confirmation']) assert.match(set, new RegExp(`"${route}"`))
 })
+
+test('FU-3: a request read carries the order display number next to its whitelisted reason, never the raw code', () => {
+  const { merchantRequest } = require('./src/api/admin/supplier/requests.ts')
+  const row = {
+    order_id: 'order_01R2EP4E10', display_id: 3, status: 'pending', attempts: 3, error_code: 'TRANSIENT_TRANSPORT', linked: true, canceled: false,
+    lease_until: null, lease_active: null, queued: false, due: false, next_attempt_at: new Date('2026-12-25T00:00:00Z'),
+  }
+  const view = merchantRequest(row)
+  assert.equal(view.displayId, 3)
+  assert.equal(typeof view.reason, 'string')
+  assert.doesNotMatch(JSON.stringify(view), /TRANSIENT_TRANSPORT/)
+  assert.equal(merchantRequest({ ...row, display_id: '7' }).displayId, 7)
+  const source = backend('api/admin/supplier/requests.ts')
+  assert.match(source, /o\.display_id/)
+})
+
+test('FU-3: the Supplier requests panel shows the reason and the same Order # as the Orders panel', () => {
+  const page = readFileSync(new URL('../apps/backend/src/admin/routes/suppliers/page.tsx', import.meta.url), 'utf8')
+  const panel = page.slice(page.indexOf('<Panel title="Supplier requests">'), page.indexOf('<Panel title="Import history"'))
+  assert.match(panel, /Order #\{request\.displayId\}/)
+  assert.doesNotMatch(panel, /slice\(-8\)/)
+  assert.match(panel, /requestLine\(request\)/)
+  assert.doesNotMatch(panel, /requestStatus\[request\.status\]/)
+  assert.match(page, /request\.reason && \['failed', 'retryable', 'reconcile'\]\.includes\(request\.status\) \? `Problem: \$\{request\.reason\}`/)
+  assert.match(panel, /request for order #\$\{request\.displayId\}/)
+  // the detail view says the same thing
+  assert.match(page.slice(page.indexOf('function RequestDetail')), /requestLine\(request\)/)
+})
+
+test('FU-3: the MQ-302 demo finds the merchant row by the display number, as the panels now show it', () => {
+  const script = readFileSync(new URL('./mq302-demo-browser.js', import.meta.url), 'utf8')
+  assert.match(script, /const reference = 'Order #' \+ order\.display_id/)
+  assert.doesNotMatch(script, /order\.id\.slice\(-8\)/)
+})
+
+test('FU-3: the MQ-302 demo waits for the D1 buyer wording its profile derives, not the pre-C6 labels', () => {
+  const { deriveOrderState, orderWording } = rules()
+  // MQ-302 profile: system provider, a supplier line, a live payment, no fulfilment yet
+  const profile = { ...base, supplierLine: true, provider: 'system', authorized: true, captured: 0, amount: 330 }
+  const buyer = facts => orderWording(deriveOrderState(facts).key, 'buyer', {}).label
+  assert.equal(buyer(profile), 'Preparing with supplier') // right after checkout: paid_sending, no request row yet
+  assert.equal(buyer({ ...profile, request: accepted }), 'Preparing with supplier') // after the mock supplier accepts
+  assert.equal(buyer({ ...profile, request: accepted, fulfillmentStatus: 'shipped' }), 'On its way')
+  const script = readFileSync(new URL('./mq302-demo-browser.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(script, /Order received|Order shipped|Preparing your order/)
+  assert.match(script, /heading\(page, 'Preparing with supplier'\)\.waitFor\(\)/)
+  assert.match(script, /const expected = stage === 'shipped' \? 'On its way' : 'Preparing with supplier'/)
+})

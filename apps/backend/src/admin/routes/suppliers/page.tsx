@@ -33,6 +33,9 @@ const requestStatus: Record<RequestView['status'], string> = {
   retry_queued:'Retry queued', accepted:'Mock supplier accepted', failed:'Submission failed',
   reconcile:'Needs reconciliation', canceled:'Order canceled',
 }
+// A failed, retryable or reconcile request says why, in the merchant's words; any other status keeps its own label.
+const requestLine = (request: RequestView) =>
+  request.reason && ['failed', 'retryable', 'reconcile'].includes(request.status) ? `Problem: ${request.reason}` : requestStatus[request.status]
 const freshnessLabel: Record<FreshnessDecision['reason'], string> = {
   FRESH:'Stock observation is current', STALE:'Stock observation expired', UNKNOWN:'No verified stock observation',
   OUT_OF_STOCK:'No stock in the last observation', FUTURE:'Observation time needs review',
@@ -152,7 +155,7 @@ function RequestDetail({id, refresh}: {id:string; refresh:()=> void}) {
   const request = detail.data.request
   const currentRetryError = retry.isError && retry.variables?.attempt === request.attempts && request.status === 'retryable'
   return <div className="mq-supplier-detail">
-    <Text weight="plus" role={['retry_queued','accepted'].includes(request.status) ? 'status' : undefined}>{requestStatus[request.status]}</Text>
+    <Text weight="plus" role={['retry_queued','accepted'].includes(request.status) ? 'status' : undefined}>{requestLine(request)}</Text>
     {request.status === 'retryable' && <Text size="small" className="text-ui-fg-subtle">
       {request.canRetry ? 'This request can be queued again.' : request.nextAttemptAt ?
         <>Earliest retry {asTime(request.nextAttemptAt)}.</> : 'Retry is unavailable. Contact your operator if it persists.'}
@@ -240,10 +243,10 @@ const SuppliersPage = () => {
           <ul className="mq-supplier-list">
             {data.requests.map(request => <li key={request.orderId}>
               <div className="mq-supplier-row">
-                <div><Text weight="plus">Order {request.orderId.slice(-8).toUpperCase()}</Text>
-                  <Text size="small" className="text-ui-fg-subtle">{requestStatus[request.status]} · {request.attempts} {request.attempts === 1 ? 'attempt' : 'attempts'}</Text></div>
+                <div><Text weight="plus">Order #{request.displayId}</Text>
+                  <Text size="small" className="text-ui-fg-subtle">{requestLine(request)} · {request.attempts} {request.attempts === 1 ? 'attempt' : 'attempts'}</Text></div>
                 <Button size="small" variant="secondary" aria-expanded={selected === request.orderId}
-                  aria-label={`${selected === request.orderId ? 'Hide' : 'Inspect'} request for order ${request.orderId.slice(-8).toUpperCase()}`}
+                  aria-label={`${selected === request.orderId ? 'Hide' : 'Inspect'} request for order #${request.displayId}`}
                   onClick={() => setSelected(selected === request.orderId ? undefined : request.orderId)}>{selected === request.orderId ? 'Hide details' : 'Inspect request'}</Button>
               </div>
               {selected === request.orderId && <RequestDetail key={request.orderId} id={request.orderId} refresh={refresh} />}

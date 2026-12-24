@@ -9,7 +9,7 @@ import { proofDatabaseNames, supplierMerchantRetryEnabled } from '../../../modul
 import { merchantReason } from '../../../modules/order-state/rules'
 import type { SupplierGrant } from './access'
 
-type ScopedRequest = DispatchRequest & { linked: boolean; due: boolean; queued: boolean; canceled: boolean; lease_active: boolean | null }
+type ScopedRequest = DispatchRequest & { display_id: number | string; linked: boolean; due: boolean; queued: boolean; canceled: boolean; lease_active: boolean | null }
 
 export async function merchantProofAvailable(db: Database) {
   if (!supplierMerchantRetryEnabled()) return false
@@ -35,7 +35,7 @@ export function scopedRequests(db: Database, grant: SupplierGrant) {
       .whereRaw("f.id = r.fulfillment_id and f.location_id is distinct from r.payload->>'locationId'").select(db.raw('1')))
     .whereNotExists(db('order_fulfillment as ofl').where('ofl.fulfillment_id', db.ref('r.fulfillment_id'))
       .whereNot('ofl.order_id', db.ref('o.id')).whereNull('ofl.deleted_at').select(db.raw('1')))
-    .select('r.*', db.raw("o.status = 'canceled' as canceled"), db.raw('r.next_attempt_at <= clock_timestamp() as due'),
+    .select('r.*', 'o.display_id', db.raw("o.status = 'canceled' as canceled"), db.raw('r.next_attempt_at <= clock_timestamp() as due'),
       db.raw('r.lease_until > clock_timestamp() as lease_active'),
       db.raw("exists (select 1 from order_cart oc join cart c on c.id=oc.cart_id where oc.order_id=o.id and c.id=r.payload->>'cartId' and oc.deleted_at is null and c.deleted_at is null) and (select count(*) from order_fulfillment ofl where ofl.order_id=o.id and ofl.deleted_at is null) = 1 and exists (select 1 from order_fulfillment ofl join fulfillment f on f.id=ofl.fulfillment_id where ofl.order_id=o.id and f.id=r.fulfillment_id and ofl.deleted_at is null and f.deleted_at is null) as linked"),
       db.raw('exists (select 1 from ?? a where a.request_key=r.request_key and a.attempt=r.attempts) as queued', [merchantRetries]))
@@ -66,7 +66,7 @@ export function merchantRequest(request: ScopedRequest, canRetry = false) {
     : request.lease_until ? (request.lease_active ? 'processing' : 'reconcile') : request.queued ? 'retry_queued'
     : !request.attempts ? 'pending' : request.error_code === 'TRANSIENT_TRANSPORT' ? 'retryable' : 'reconcile'
   return {
-    orderId: request.order_id, status, attempts: request.attempts, canRetry,
+    orderId: request.order_id, displayId: Number(request.display_id), status, attempts: request.attempts, canRetry,
     reason: request.status === 'failed' || request.attempts >= maxDispatchAttempts || request.status === 'pending' && request.attempts
       ? merchantReason(request.error_code, { attemptsExhausted: request.status === 'pending' && request.attempts >= maxDispatchAttempts }) : null,
     ...(status === 'retryable' && !request.due && { nextAttemptAt: new Date(request.next_attempt_at).toISOString() }),

@@ -98,12 +98,12 @@ async page => {
     await button(page, 'Add Natural to cart').click()
     const display = await checkout(page, undefined, 330, 'Organizer pouch', 'supplier-receipt-390')
     await link(page, 'View order status').click()
-    await heading(page, 'Order received').waitFor()
+    await heading(page, 'Preparing with supplier').waitFor()
     check((await content(page)).includes(`Order #${display} · PHP 330.00`), 'Buyer status does not match receipt')
     return { directGuestWithoutJS: true, totalsPHP: [460, 330], sameCartRetries: 2, buyerStatus: 'received' }
   }
 
-  const expected = stage === 'shipped' ? 'Order shipped' : 'Preparing your order'
+  const expected = stage === 'shipped' ? 'On its way' : 'Preparing with supplier'
   await page.goto(store + '/store/account/orders/' + order.id)
   await heading(page, expected).waitFor()
   const text = await content(page)
@@ -112,7 +112,7 @@ async page => {
   check(!/\b(shipped|tracking)\b/i.test(text), 'Mock acknowledgment implied shipment')
   await capture(page, 'supplier-preparing-390', [page.getByText(/Order #\d+ · PHP/)])
   await merchant(async tab => {
-    const reference = 'Order ' + order.id.slice(-8).toUpperCase()
+    const reference = 'Order #' + order.display_id
     const row = tab.getByRole('listitem').filter({ hasText: reference })
     await row.getByText('Mock supplier accepted · 1 attempt', { exact: true }).waitFor()
     await row.getByRole('button', { name: /Inspect request/ }).click()
