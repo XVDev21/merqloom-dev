@@ -152,6 +152,7 @@ async function main() {
       await step('mark-c4')
       await step('migrate-c4', 'applied')
       await step('start-backend', 'on')
+      await step('loader-lines')
       await step('api', 'probe')
       await step('leak-check')
       results.push('A6 probe ran (iteration only)')
@@ -321,6 +322,21 @@ case "$1" in
     done
     [ "$found" = 0 ]
     echo "leak check: $(wc -l < /run/c4/markers.txt) markers, none in any log"
+    ;;
+  loader-lines) # counts only, plus loader errors; a line holding any env value or marker is withheld
+    node -e '
+      const { readFileSync } = require("node:fs")
+      const secrets = [...["POSTGRES_PASSWORD", "DATABASE_URL", "JWT_SECRET", "COOKIE_SECRET", "MERQLOOM_CHECKOUT_SECRET"].map(k => process.env[k]),
+        ...readFileSync("/run/c4/markers.txt", "utf8").split("\n")].filter(Boolean)
+      for (const name of ["backend", "migrate-c4"]) {
+        const lines = readFileSync("/tmp/" + name + ".log", "utf8").split("\n").filter(Boolean)
+        const count = pattern => lines.filter(line => pattern.test(line)).length
+        console.log(name + ".log: " + lines.length + " lines; mq-sim " + count(/mq-sim/) + ", pp_ " + count(/pp_/) + ", error " + count(/error/i) +
+          ", structured code-only " + count(/^\{"event":"medusa_internal","code":"[A-Z_]+"\}$/))
+        for (const line of lines.filter(line => /(loader|provider|module)/i.test(line) && /(error|fail|could not|cannot)/i.test(line)).slice(0, 20))
+          console.log(secrets.some(value => line.includes(value)) ? "(line withheld)" : "  " + line.slice(0, 300))
+      }
+    '
     ;;
   logs)
     for name in backend migrate-c4 fixture; do [ -f /tmp/$name.log ] && { echo "== $name (last 60 lines)"; tail -60 /tmp/$name.log; }; done
