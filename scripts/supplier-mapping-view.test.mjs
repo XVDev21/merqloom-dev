@@ -180,3 +180,24 @@ test('an unconfirmed write stops asking for a retry once a fresh read shows it s
   const refused = writeOutcome({status:409, code:'COST_REQUIRED'}, intent)
   assert.equal(settledOutcome(refused, intent, mapping({status:'approved', linked:true})).kind, 'rejected')
 })
+
+test('retiring asks first whenever it removes a stock link or reserves the supplier SKU', () => {
+  const { retireWarning } = view()
+  const approved = retireWarning(mapping({status:'approved', linked:true}))
+  assert.match(approved, /stops the mapping from supplying its variant/)
+  assert.match(approved, /SKU-A cannot be used again/)
+  // An adopted draft still has the link the import made, and retiring it dismisses that link.
+  const adopted = retireWarning(mapping({status:'draft', origin:'legacy-import'}))
+  assert.match(adopted, /variant stops receiving stock through the imported mapping/)
+  assert.match(adopted, /SKU-A cannot be used again/)
+  assert.equal(retireWarning(mapping()), null)
+})
+
+test('the cost stays editable except while a retirement is unfinished', () => {
+  const { costEditable } = view()
+  assert.equal(costEditable(mapping()), true)
+  assert.equal(costEditable(mapping({status:'approved', linked:true})), true)
+  assert.equal(costEditable(mapping({status:'approved', linked:false})), false)
+  assert.equal(costEditable(mapping({status:'legacy', revision:null})), false)
+  assert.equal(costEditable(mapping({status:'retired'})), false)
+})

@@ -123,6 +123,19 @@ const steps:Record<ExceptionAction, NextStep> = {
   'escalate-import':{label:'Escalate the import', target:'history'},
 }
 
+// Retiring asks first when it removes a stock link or reserves the SKU: an approved mapping, or an adopted draft, which
+// still has the link its import made. Null means there is nothing to lose.
+export function retireWarning({status, origin, externalSku}:Pick<MappingView, 'status' | 'origin' | 'externalSku'>):string | null {
+  const reserved = `The supplier SKU ${externalSku} cannot be used again for a new mapping.`
+  if (status === 'approved') return `This stops the mapping from supplying its variant. ${reserved}`
+  if (status === 'draft' && origin === 'legacy-import') return `The variant stops receiving stock through the imported mapping. ${reserved}`
+  return null
+}
+
+// While a retirement is unfinished the only next step is to finish it, though the server would still take a cost.
+export const costEditable = ({status, linked}:Pick<MappingView, 'status' | 'linked'>) =>
+  status === 'draft' || (status === 'approved' && linked !== false)
+
 export function nextStep({action}:SupplierException, linked?:boolean | null):NextStep {
   return action === 'check-variant-stock-setup' && linked === false
     ? {label:'Retirement not finished', target:'mapping'}

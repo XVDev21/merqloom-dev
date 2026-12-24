@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { call, failureOf, forbidden, mappingKey, mappingPath, mappingRoute, send } from '../../api'
 import { CostFields } from '../../draft-form'
 import type { Currency, MappingDetail, MappingView, Money, RetireReason } from '../../mapping-types'
-import { formatMoney, inputAmount, keyedAction, parseAmount, reasonLabel, type Keyed } from '../../mapping-view'
+import { costEditable, formatMoney, inputAmount, keyedAction, parseAmount, reasonLabel, retireWarning, type Keyed } from '../../mapping-view'
 import { asTime, StatusBadge } from '../../ui'
 import { useWrite, WriteStatus } from '../../writes'
 import '../../suppliers.css'
@@ -50,10 +50,9 @@ function RetireForm({mapping, write}: {mapping:MappingView; write:Write<{revisio
       return
     }
     const revision = mapping.revision
-    if (mapping.status === 'approved' && !await prompt({
-      title:`Retire ${mapping.externalSku}?`,
-      description:`This stops the mapping from supplying its variant. The supplier SKU ${mapping.externalSku} cannot be used again for a new mapping.`,
-      confirmText:'Retire mapping', cancelText:'Keep mapping',
+    const warning = retireWarning(mapping)
+    if (warning && !await prompt({
+      title:`Retire ${mapping.externalSku}?`, description:warning, confirmText:'Retire mapping', cancelText:'Keep mapping',
     })) return
     write.run({revision, reason})
   }
@@ -115,7 +114,7 @@ function Actions({mapping, canMap, reload}: {mapping:MappingView; canMap:boolean
       <WriteStatus write={adopt} current={mapping} pendingText="Adopting…" reload={reload} />
     </>)}
     {section(<>
-      {editable && <CostForm key={mapping.id} mapping={mapping} write={cost} />}
+      {canMap && costEditable(mapping) && <CostForm key={mapping.id} mapping={mapping} write={cost} />}
       <WriteStatus write={cost} current={mapping} pendingText="Saving the cost…" reload={reload} />
     </>)}
     {section(<>

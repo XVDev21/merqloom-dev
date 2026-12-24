@@ -291,6 +291,13 @@ async page => {
       await button('Adopt for review').click()
       await see('Adopted as a draft.')
       await page.waitForURL(url => !url.pathname.endsWith(legacyId))
+      // The adopted draft still has the imported stock link, so retiring it asks first.
+      await pick('Reason for retiring', 'Replaced')
+      await button('Retire mapping').click()
+      await see('The variant stops receiving stock through the imported mapping.')
+      await button('Keep mapping', page.locator('[role="alertdialog"]')).click()
+      await page.locator('[role="alertdialog"]').waitFor({ state: 'detached' })
+      expect((await api(`mappings/${currentId()}`)).mapping.status === 'draft', 'keeping the adopted draft still retired it')
       await saveCost('8.00')
       await see('Cost saved.')
       await button('Approve mapping').click()
@@ -429,6 +436,7 @@ async page => {
       await exceptions.getByRole('link', { name: 'Retirement not finished: C5-EXT-CHEAP' }).click()
       await see('Retire the mapping again to finish.')
       expect(await button('Retire mapping').count() === 1, 'no way to finish the retirement')
+      expect(await button('Save cost').count() === 0, 'a cost change is offered while the retirement is unfinished')
       await shot('unfinished-retirement')
       linked = true
       await openSuppliers()
