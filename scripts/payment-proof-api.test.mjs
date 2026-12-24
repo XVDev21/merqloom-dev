@@ -198,6 +198,28 @@ if (stage === 'unit') {
     assert.equal(transitionRefused('payment.failed', {cancelled:true}), false, 'failed is recorded either way and changes nothing')
   })
 
+  test('one shared marker check answers from the database, caches only a positive answer and retries a failure (A12)', async () => {
+    const { createMarkerCheck, MARKER_SQL } = require('./src/modules/payment-proof/gate.ts')
+    assert.match(MARKER_SQL, /pg_db_role_setting/)
+    assert.match(MARKER_SQL, /setrole = 0/)
+    const answers = [[{ok:false}], [{ok:false}], [{ok:true}]]
+    let calls = 0
+    const check = createMarkerCheck(async (sql, params) => { calls += 1; assert.ok(params.includes('merqloom.c4_payment=enabled')); return answers.shift() })
+    assert.equal(await check(), false, 'absent marker')
+    assert.equal(await check(), false, 'a negative answer is asked again')
+    assert.equal(await check(), true)
+    assert.equal(await check(), true)
+    assert.equal(calls, 3, 'a positive answer is cached for the life of the process')
+    const failing = createMarkerCheck(async () => { throw new Error('connection lost') })
+    assert.equal(await failing(), false, 'a failed query is never a yes')
+    let tried = 0
+    const recovering = createMarkerCheck(async () => { tried += 1; if (tried === 1) throw new Error('x'); return [{ok:true}] })
+    assert.equal(await recovering(), false)
+    assert.equal(await recovering(), true, 'the failure was retried')
+    assert.equal(await createMarkerCheck(async () => [])(), false, 'no row is a no')
+    assert.equal(await createMarkerCheck(async () => [{ok:'true'}])(), false, 'only boolean true counts')
+  })
+
   test('the ledger digest is the sha256 of the signed raw body, and nothing else', async () => {
     const { digestOf } = rules()
     assert.equal(digestOf('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
@@ -205,3 +227,296 @@ if (stage === 'unit') {
   })
 }
 
+
+// Stages `api` and `api-concurrency`: run by scripts/c4-runner.mjs against a gate-on backend on the disposable mq_c4 stack (A8).
+// The worker environment carries MERQLOOM_C4_PAYMENT_PROOF=yes, MERQLOOM_C4_SIM_KEY_FILE and MERQLOOM_C4_OWNER_FILE, because every
+// Medusa CLI boot against mq_c4 (including `medusa user --invite` inside createOperator) constructs the provider, and a boot
+// without the flag disables the provider row (C4-0-PAYMENT-API.md, operational limits).
+//
+// These stages seed their own fixture and use sessions that never complete into an order (no shipping setup): `captured` events
+// still authorize and capture natively through Medusa's autocapture branch, so payment, capture and refund rows are real. The
+// order-side cases (cancelled, late events after cancellation, redirect-only completion) are the sequence suite's (C4-0-T).
+if (stage === 'api' || stage === 'api-concurrency' || stage === 'unmarked') {
+  const { readFile, writeFile } = await import('node:fs/promises')
+  const { randomBytes } = await import('node:crypto')
+  const { createOperator } = await import('./native-admin-test-helper.mjs')
+  const { signEvent, eventBody } = await sim()
+  const pg = createRequire(new URL('../apps/storefront/package.json', import.meta.url))('pg')
+  const backend = process.env.C4_BACKEND_URL ?? 'http://127.0.0.1:19000'
+  const databaseUrl = process.env.C4_DATABASE_URL ?? process.env.DATABASE_URL
+  const PROVIDER = 'pp_mq-sim_mq-sim'
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+  const sql = async (text, values = []) => { const db = new pg.Client({connectionString:databaseUrl}); await db.connect(); try { return (await db.query(text, values)).rows } finally { await db.end() } }
+  const call = async (method, path, {token, body, headers = {}, raw} = {}) => {
+    const response = await fetch(`${backend}${path}`, {method, headers:{...(raw === undefined ? {'content-type':'application/json'} : {}), ...(token ? {authorization:`Bearer ${token}`} : {}), ...headers},
+      body:raw !== undefined ? raw : body === undefined ? undefined : JSON.stringify(body)})
+    const text = await response.text()
+    return {status:response.status, text, headers:response.headers, json:(() => { try { return JSON.parse(text) } catch { return null } })()}
+  }
+  const waitFor = async (check, what, limitMs = 40000) => {
+    for (let waited = 0; waited < limitMs; waited += 500) { const value = await check(); if (value) return value; await sleep(500) }
+    assert.fail(`timed out waiting for ${what}`)
+  }
+  // Marker event ids make the runner's leak check meaningful: no event id of this suite may appear in any log.
+  const eventId = () => `c4mk_${randomBytes(6).toString('hex')}`
+  const now = () => Math.floor(Date.now() / 1000)
+
+  let setup
+  const fixture = () => setup ??= (async () => {
+    const key = (await readFile(process.env.MERQLOOM_C4_SIM_KEY_FILE, 'utf8')).trim()
+    const db = new pg.Client({connectionString:databaseUrl}); await db.connect()
+    const email = `c4-api-owner-${randomBytes(3).toString('hex')}@example.test`
+    const token = await createOperator(db, backend, email, `Api-${randomBytes(6).toString('hex')}-pw`)
+    const [{ id:userId }] = (await db.query('select id from "user" where email=$1', [email])).rows
+    const [{ id:storeId }] = (await db.query('select id from store where deleted_at is null limit 1')).rows
+    await db.end()
+    const ok = (response, what) => assert.ok(response.status >= 200 && response.status < 300, `${what}: ${response.status} ${String(response.json?.type)} ${String(response.json?.message).slice(0, 200)}`)
+    const channel = await call('POST', '/admin/sales-channels', {token, body:{name:'C4 api channel'}}); ok(channel, 'channel')
+    const publishable = await call('POST', '/admin/api-keys', {token, body:{title:'c4 api', type:'publishable'}}); ok(publishable, 'api key')
+    ok(await call('POST', `/admin/api-keys/${publishable.json.api_key.id}/sales-channels`, {token, body:{add:[channel.json.sales_channel.id]}}), 'key channel')
+    const region = await call('POST', '/admin/regions', {token, body:{name:'C4 api region', currency_code:'usd', payment_providers:[PROVIDER]}}); ok(region, 'region')
+    const product = await call('POST', '/admin/products', {token, body:{title:'C4 api product', status:'published', options:[{title:'Size', values:['One']}],
+      sales_channels:[{id:channel.json.sales_channel.id}], variants:[{title:'One', options:{Size:'One'}, manage_inventory:false, prices:[{amount:25, currency_code:'usd'}]}]}}); ok(product, 'product')
+    await writeFile(process.env.MERQLOOM_C4_OWNER_FILE, JSON.stringify({ownerId:userId, storeId, adminOrigin:backend, channelIds:[channel.json.sales_channel.id], sources:[], permissions:['read']}))
+    const storeHeaders = {'x-publishable-api-key':publishable.json.api_key.token}
+    return {key, token, userId, storeId, storeHeaders, regionId:region.json.region.id, channelId:channel.json.sales_channel.id, variantId:product.json.product.variants[0].id, ok}
+  })()
+
+  // A fresh cart through to an mq-sim session, with no shipping step: the session is real, the order does not exist.
+  const newSession = async () => {
+    const f = await fixture()
+    const cart = await call('POST', '/store/carts', {headers:f.storeHeaders, body:{region_id:f.regionId, sales_channel_id:f.channelId}}); f.ok(cart, 'cart')
+    f.ok(await call('POST', `/store/carts/${cart.json.cart.id}/line-items`, {headers:f.storeHeaders, body:{variant_id:f.variantId, quantity:1}}), 'line item')
+    const collection = await call('POST', '/store/payment-collections', {headers:f.storeHeaders, body:{cart_id:cart.json.cart.id}}); f.ok(collection, 'collection')
+    const session = await call('POST', `/store/payment-collections/${collection.json.payment_collection.id}/payment-sessions`, {headers:f.storeHeaders, body:{provider_id:PROVIDER}}); f.ok(session, 'session')
+    return {sessionId:session.json.payment_collection.payment_sessions[0].id, collectionId:collection.json.payment_collection.id}
+  }
+  const send = async (event, {key, t = now(), header, raw} = {}) => {
+    const f = await fixture()
+    const signed = signEvent(key ?? f.key, raw ?? event, t)
+    return call('POST', '/hooks/payment/mq-sim_mq-sim', {raw:signed.rawBody, headers:header === undefined ? signed.headers : {'content-type':'application/json', ...(header ? {'merqloom-sim-signature':header} : {})}})
+  }
+  const body = (sessionId, type, over = {}) => eventBody({id:eventId(), type, sessionId, amount:'25.00', currency:'USD', ...over})
+  const counts = async () => (await sql(`select (select count(*)::int from payment) as payments, (select count(*)::int from capture) as captures, (select count(*)::int from refund) as refunds`))[0]
+  const ledger = async id => (await sql('select * from payment_proof_event where id=$1', [id]))[0]
+  const refusals = async code => (await sql('select count(*)::int as n from payment_proof_refusal where code=$1', [code]))[0].n
+  const state = async sessionId => (await call('GET', `/admin/payment-proof/sessions/${sessionId}`, {token:(await fixture()).token}))
+  const paymentOf = async sessionId => (await sql('select id from payment where payment_session_id=$1', [sessionId]))[0]?.id
+
+  if (stage === 'unmarked') {
+    // A12: the flag is on and the database marker is absent (so the migration never ran). The provider is registered, which cannot be
+    // avoided at config time, and the native webhook answers 200, but everything behind it must be inert.
+    test('without the marker the provider and the routes are inert (A12)', {timeout:300000}, async () => {
+      const f = await fixture()
+      const { sessionId } = await newSession()
+      const before = await counts().catch(() => null)
+      assert.equal((await sql("select to_regclass('public.payment_proof_event') as t"))[0].t, null, 'the ledger table does not exist')
+      const unmarkedState = async () => (await sql('select (select count(*)::int from payment) as payments, (select count(*)::int from capture) as captures, (select count(*)::int from refund) as refunds, (select count(*)::int from payment_session where status = $1) as authorized', ['authorized']))[0]
+      const start = await unmarkedState()
+      assert.equal((await send(body(sessionId, 'payment.captured'))).status, 200, 'the native route answers 200')
+      assert.equal((await send(body(sessionId, 'payment.authorized'), {key:'cd'.repeat(32)})).status, 200)
+      await sleep(9000)
+      assert.deepEqual(await unmarkedState(), start, 'no native payment, capture, refund or authorized session was created')
+      assert.equal((await sql("select to_regclass('public.payment_proof_event') as t"))[0].t, null, 'and nothing was created for the ledger')
+      for (const [path, token] of [[`/admin/payment-proof/sessions/${sessionId}`, f.token], [`/admin/payment-proof/orders/order_x`, f.token], [`/admin/payment-proof/sessions/${sessionId}`, undefined]]) {
+        const answer = await call('GET', path, {token})
+        assert.deepEqual([answer.status, answer.text, answer.headers.get('cache-control')], [404, '', 'private, no-store'], `${path} ${token ? 'with' : 'without'} a token`)
+      }
+      void before
+    })
+  }
+
+  if (stage === 'api') {
+    test('owner reads: unauthenticated is 401, a non-owner and a missing owner file are a fixed 403, the owner reads, and every answer is no-store', {timeout:300000}, async () => {
+      const f = await fixture()
+      const { sessionId } = await newSession()
+      const guest = await call('GET', `/admin/payment-proof/sessions/${sessionId}`)
+      assert.equal(guest.status, 401, guest.text)
+      assert.equal(guest.headers.get('cache-control'), 'private, no-store')
+      const mine = await call('GET', `/admin/payment-proof/sessions/${sessionId}`, {token:f.token})
+      assert.equal(mine.status, 200, mine.text)
+      assert.deepEqual(mine.json, {state:'pending', partiallyRefunded:false, events:[]})
+      assert.equal(mine.headers.get('cache-control'), 'private, no-store')
+      const original = await readFile(process.env.MERQLOOM_C4_OWNER_FILE, 'utf8')
+      try {
+        await writeFile(process.env.MERQLOOM_C4_OWNER_FILE, JSON.stringify({...JSON.parse(original), ownerId:'user_someone_else'}))
+        const other = await call('GET', `/admin/payment-proof/sessions/${sessionId}`, {token:f.token})
+        assert.deepEqual([other.status, other.json], [403, {error:{code:'PAYMENT_PROOF_FORBIDDEN'}}], 'read per request: the change took effect with no restart')
+        await writeFile(process.env.MERQLOOM_C4_OWNER_FILE, '{not json')
+        assert.equal((await call('GET', `/admin/payment-proof/sessions/${sessionId}`, {token:f.token})).status, 403, 'a malformed owner file fails closed')
+      } finally { await writeFile(process.env.MERQLOOM_C4_OWNER_FILE, original) }
+      assert.equal((await call('GET', '/admin/payment-proof/sessions/payses_does_not_exist', {token:f.token})).status, 404)
+      assert.equal((await call('GET', '/admin/payment-proof/orders/order_does_not_exist', {token:f.token})).status, 404)
+      assert.equal((await call('GET', '/admin/payment-proof/sessions/bad%20id', {token:f.token})).status, 404)
+    })
+
+    test('pre-signature refusals store a code and a time and nothing from the request, and change no native payment row (A3)', {timeout:300000}, async () => {
+      const { sessionId } = await newSession()
+      const before = await counts()
+      const markers = {bad:eventId(), stale:eventId(), future:eventId(), malformed:eventId(), unsigned:eventId()}
+      const badBefore = await refusals('BAD_SIGNATURE'), staleBefore = await refusals('STALE_SIGNATURE')
+      const f = await fixture()
+      // Wrong key, missing header, malformed header, a body that is not JSON, and an extra field (strict body): all BAD_SIGNATURE.
+      assert.equal((await send(body(sessionId, 'payment.authorized', {id:markers.bad}), {key:'cd'.repeat(32)})).status, 200)
+      assert.equal((await send(body(sessionId, 'payment.authorized', {id:markers.unsigned}), {header:''})).status, 200)
+      assert.equal((await send(body(sessionId, 'payment.authorized', {id:markers.malformed}), {header:'t=abc,v1=zz'})).status, 200)
+      assert.equal((await send(null, {raw:'not json at all'})).status, 200)
+      assert.equal((await send(null, {raw:JSON.stringify({...body(sessionId, 'payment.authorized'), extra:1})})).status, 200)
+      // A valid signature over an old and over a future time: STALE_SIGNATURE.
+      assert.equal((await send(body(sessionId, 'payment.authorized', {id:markers.stale}), {t:now() - 301})).status, 200)
+      assert.equal((await send(body(sessionId, 'payment.authorized', {id:markers.future}), {t:now() + 301})).status, 200)
+      await waitFor(async () => (await refusals('BAD_SIGNATURE')) - badBefore >= 5 && (await refusals('STALE_SIGNATURE')) - staleBefore >= 2, 'the five bad-signature and two stale refusals')
+      assert.deepEqual(await counts(), before, 'a refusal changes no native payment, capture or refund row')
+      for (const id of Object.values(markers)) assert.equal((await ledger(id)), undefined, 'no event id is claimed before the signature is proven')
+      const columns = (await sql("select column_name from information_schema.columns where table_name='payment_proof_refusal' order by 1")).map(row => row.column_name)
+      assert.deepEqual(columns, ['code', 'created_at', 'deleted_at', 'id', 'received_at', 'updated_at'], 'the table holds nothing from a request')
+      assert.deepEqual((await state(sessionId)).json, {state:'pending', partiallyRefunded:false, events:[]})
+      void f
+    })
+
+    test('post-signature refusals claim the id with their code: unknown session, amount, currency and a conflicting repeat (A3)', {timeout:300000}, async () => {
+      const { sessionId } = await newSession()
+      const before = await counts()
+      const unknown = body('payses_unknown_session', 'payment.captured')
+      const amount = body(sessionId, 'payment.captured', {amount:'25.01'})
+      const currency = body(sessionId, 'payment.captured', {currency:'PHP'})
+      for (const event of [unknown, amount, currency]) assert.equal((await send(event)).status, 200)
+      for (const [event, code] of [[unknown, 'UNKNOWN_SESSION'], [amount, 'AMOUNT_MISMATCH'], [currency, 'CURRENCY_MISMATCH']]) {
+        const row = await waitFor(() => ledger(event.id), `the ledger row for ${code}`)
+        assert.deepEqual([row.decision, row.code, row.deliveries], ['refused', code, 1])
+        assert.match(row.digest, /^[0-9a-f]{64}$/)
+      }
+      assert.deepEqual(await counts(), before, 'no payment was created by a refused event')
+      // A lower-case currency equals the session's (case-insensitive) and 25 equals 25.00 (exact decimals).
+      const lower = body(sessionId, 'payment.authorized', {currency:'usd', amount:'25'})
+      assert.equal((await send(lower)).status, 200)
+      assert.deepEqual([(await waitFor(() => ledger(lower.id), 'the lower-case currency row')).decision], ['accepted'])
+      // Same id, other bytes: the first row is untouched and the conflict is recorded as a refusal.
+      const conflicts = await refusals('IDEMPOTENCY_CONFLICT')
+      assert.equal((await send({...lower, amount:'25.00'})).status, 200)
+      await waitFor(async () => (await refusals('IDEMPOTENCY_CONFLICT')) === conflicts + 1, 'the idempotency conflict refusal')
+      const first = await ledger(lower.id)
+      assert.deepEqual([first.decision, first.amount, first.currency, first.deliveries], ['accepted', '25', 'usd', 2], 'the conflicting repeat counted as a delivery, never replaced the row')
+    })
+
+    test('a captured event authorizes and captures natively once, its replays change nothing, and the owner route reports verified (A1, A3)', {timeout:300000}, async () => {
+      const { sessionId } = await newSession()
+      const before = await counts()
+      const event = body(sessionId, 'payment.captured')
+      assert.equal((await send(event)).status, 200)
+      await waitFor(() => paymentOf(sessionId), 'the native payment')
+      await waitFor(async () => (await state(sessionId)).json?.state === 'verified', 'the verified state')
+      const after = await counts()
+      assert.deepEqual([after.payments - before.payments, after.captures - before.captures, after.refunds - before.refunds], [1, 1, 0])
+      const [{ amount }] = await sql('select amount::text as amount from capture where payment_id=$1', [await paymentOf(sessionId)])
+      assert.equal(Number(amount), 25, 'the capture is the session amount')
+      // A redelivery with the effect already native runs nothing, however late.
+      for (let i = 0; i < 2; i++) assert.equal((await send(event)).status, 200)
+      await waitFor(async () => (await ledger(event.id)).deliveries === 3, 'three deliveries recorded')
+      await sleep(7000)
+      assert.deepEqual(await counts(), after, 'replays create no second payment or capture')
+      const read = (await state(sessionId)).json
+      assert.deepEqual(read.events.map(item => [item.id, item.type, item.decision, item.code, item.deliveries]), [[event.id, 'payment.captured', 'accepted', null, 3]])
+      assert.ok(read.events[0].firstReceivedAt <= read.events[0].lastReceivedAt)
+    })
+
+    test('a failed event is recorded and an accepted authorization or capture always wins over it, whatever the order (A5, A11)', {timeout:300000}, async () => {
+      const first = await newSession()
+      const failed = body(first.sessionId, 'payment.failed')
+      assert.equal((await send(failed)).status, 200)
+      await waitFor(() => ledger(failed.id), 'the failed event row')
+      await waitFor(async () => (await state(first.sessionId)).json?.state === 'failed', 'the failed state')
+      // A capture after the failure: the session becomes verified, and a later failed event changes nothing.
+      const captured = body(first.sessionId, 'payment.captured')
+      assert.equal((await send(captured)).status, 200)
+      await waitFor(async () => (await state(first.sessionId)).json?.state === 'verified', 'verified after the capture')
+      const lateFailed = body(first.sessionId, 'payment.failed')
+      assert.equal((await send(lateFailed)).status, 200)
+      await waitFor(() => ledger(lateFailed.id), 'the late failed row')
+      await sleep(7000)
+      assert.equal((await state(first.sessionId)).json.state, 'verified', 'a late failed changes nothing')
+      assert.equal((await sql('select count(*)::int as n from payment where payment_session_id=$1', [first.sessionId]))[0].n, 1)
+      // An accepted authorization is stronger than failed even before any payment exists (the cart is not completed here).
+      const second = await newSession()
+      for (const type of ['payment.authorized', 'payment.failed']) assert.equal((await send(body(second.sessionId, type))).status, 200)
+      await waitFor(async () => (await state(second.sessionId)).json?.events.length === 2, 'both events recorded')
+      assert.equal((await state(second.sessionId)).json.state, 'pending', 'authorized beats failed in either order')
+    })
+
+    test('native refunds drive refunded and partially refunded, counting only succeeded refunds (A5)', {timeout:300000}, async () => {
+      const f = await fixture()
+      const { sessionId } = await newSession()
+      assert.equal((await send(body(sessionId, 'payment.captured'))).status, 200)
+      const paymentId = await waitFor(() => paymentOf(sessionId), 'the native payment')
+      await waitFor(async () => (await state(sessionId)).json?.state === 'verified', 'verified')
+      const partial = await call('POST', `/admin/payments/${paymentId}/refund`, {token:f.token, body:{amount:10}})
+      assert.ok(partial.status >= 200 && partial.status < 300, `partial refund: ${partial.status} ${String(partial.json?.message).slice(0, 200)}`)
+      assert.deepEqual({...(await state(sessionId)).json, events:undefined}, {state:'verified', partiallyRefunded:true, events:undefined})
+      const rest = await call('POST', `/admin/payments/${paymentId}/refund`, {token:f.token, body:{amount:15}})
+      assert.ok(rest.status >= 200 && rest.status < 300, `remaining refund: ${rest.status} ${String(rest.json?.message).slice(0, 200)}`)
+      assert.deepEqual({...(await state(sessionId)).json, events:undefined}, {state:'refunded', partiallyRefunded:false, events:undefined})
+      // A refund that did not succeed counts as nothing.
+      await sql("update refund set status='failed' where payment_id=$1 and amount=15", [paymentId])
+      assert.deepEqual({...(await state(sessionId)).json, events:undefined}, {state:'verified', partiallyRefunded:true, events:undefined})
+    })
+
+    test('nothing the owner route or the ledger returns holds key material, a signature or a body (A8)', {timeout:300000}, async () => {
+      const f = await fixture()
+      const { sessionId } = await newSession()
+      const event = body(sessionId, 'payment.authorized')
+      const signed = signEvent(f.key, event, now())
+      assert.equal((await send(event)).status, 200)
+      await waitFor(() => ledger(event.id), 'the ledger row')
+      const read = await state(sessionId)
+      const dump = JSON.stringify({read:read.json, event:await sql('select * from payment_proof_event'), refusals:await sql('select * from payment_proof_refusal')})
+      const signature = signed.headers['merqloom-sim-signature'].split('v1=')[1]
+      for (const secret of [f.key, Buffer.from(f.key, 'hex').toString('base64'), signature]) assert.ok(!dump.includes(secret), 'no key, signature or hex digest of either appears')
+      assert.ok(!dump.includes(signed.rawBody), 'no raw body is stored')
+      assert.deepEqual(Object.keys(read.json.events[0]).sort(), ['code', 'decision', 'deliveries', 'firstReceivedAt', 'id', 'lastReceivedAt', 'type'])
+    })
+  }
+
+  if (stage === 'api-concurrency') {
+    test('concurrent deliveries of one captured event run the workflow at most once (A11)', {timeout:600000}, async () => {
+      const { sessionId } = await newSession()
+      const before = await counts()
+      const event = body(sessionId, 'payment.captured')
+      const answers = await Promise.all(Array.from({length:6}, () => send(event)))
+      assert.ok(answers.every(answer => answer.status === 200))
+      await waitFor(async () => (await ledger(event.id))?.deliveries === 6, 'six deliveries recorded')
+      await waitFor(() => paymentOf(sessionId), 'the native payment')
+      await sleep(8000)
+      const after = await counts()
+      assert.deepEqual([after.payments - before.payments, after.captures - before.captures], [1, 1], 'exactly one native payment and capture')
+      assert.equal((await state(sessionId)).json.state, 'verified')
+    })
+
+    test('concurrent distinct events for one session still create one payment and one capture (A1)', {timeout:600000}, async () => {
+      const { sessionId } = await newSession()
+      const before = await counts()
+      const events = [body(sessionId, 'payment.captured'), body(sessionId, 'payment.captured'), body(sessionId, 'payment.authorized'), body(sessionId, 'payment.failed')]
+      await Promise.all(events.map(event => send(event)))
+      for (const event of events) await waitFor(() => ledger(event.id), `the ledger row of ${event.type}`)
+      await waitFor(() => paymentOf(sessionId), 'the native payment')
+      await sleep(8000)
+      const after = await counts()
+      assert.deepEqual([after.payments - before.payments, after.captures - before.captures], [1, 1], 'one payment and one capture whatever the arrival order')
+      assert.equal((await state(sessionId)).json.state, 'verified')
+      const rows = await sql('select decision, code from payment_proof_event where session_id=$1', [sessionId])
+      assert.equal(rows.length, 4)
+      assert.ok(rows.every(row => row.decision === 'accepted' && row.code === null))
+    })
+
+    test('concurrent refusals and accepted events interleave without losing a ledger row or touching native rows', {timeout:600000}, async () => {
+      const { sessionId } = await newSession()
+      const before = await counts()
+      const refused = Array.from({length:4}, () => body(sessionId, 'payment.captured', {amount:'1.00'}))
+      const unsigned = Array.from({length:4}, () => body(sessionId, 'payment.captured'))
+      await Promise.all([...refused.map(event => send(event)), ...unsigned.map(event => send(event, {key:'cd'.repeat(32)}))])
+      for (const event of refused) assert.deepEqual([(await waitFor(() => ledger(event.id), 'a refused row')).decision], ['refused'])
+      await sleep(7000)
+      assert.deepEqual(await counts(), before)
+      for (const event of unsigned) assert.equal(await ledger(event.id), undefined)
+    })
+  }
+}

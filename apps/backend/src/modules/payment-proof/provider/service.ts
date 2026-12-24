@@ -8,11 +8,12 @@ import type {
   UpdatePaymentOutput, WebhookActionResult,
 } from '@medusajs/framework/types'
 import {
-  claimEvent, databaseSeconds, effectShown, loadEvent, markerPresent, recordRefusal, sessionFacts, strongestForSession, touchEvent, type Query,
+  claimEvent, databaseSeconds, effectShown, loadEvent, recordRefusal, sessionFacts, strongestForSession, touchEvent, type Query,
 } from '../ledger'
 import {
   currencyEquals, decideReplay, decimalEquals, digestOf, parseEventBody, parseSignatureHeader, timestampFresh, transitionRefused, verifySignature, type SimEvent,
 } from '../rules'
+import { markerPresent } from '../gate'
 import { executorFrom } from './access'
 
 // C4-0 simulator provider (docs/handoffs/C4-0-PAYMENT-STATES.md, A1 to A11). The provider is the gate on completion: it answers

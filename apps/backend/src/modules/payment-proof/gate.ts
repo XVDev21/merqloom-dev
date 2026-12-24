@@ -1,3 +1,6 @@
+import type { MedusaContainer } from '@medusajs/framework'
+import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
+
 // C4-0 gate (docs/handoffs/C4-0-PAYMENT-STATES.md, E2). Config time can only see the environment and the database name; the
 // database marker is checked by the guarded migration and by the provider before it answers anything.
 export const PROOF_DATABASE = 'mq_c4'
@@ -12,22 +15,38 @@ export function c4ProofDatabase(env: NodeJS.ProcessEnv = process.env) {
   return !!target && ['postgres:', 'postgresql:'].includes(target.protocol) && target.pathname === `/${PROOF_DATABASE}`
 }
 
-// Runtime gate for the owner routes: the flag, the database name and the database-level marker (setrole 0). A positive answer is cached
-// for the life of the process; a failed query answers false and is retried.
-import type { MedusaContainer } from '@medusajs/framework'
-import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
+// One shared marker check for the provider and the owner routes (A12). The marker is a database-level setting (setrole 0) on the
+// connected proof database, never a session setting. A positive answer is cached for the life of the process; a negative answer or a
+// failed query answers false and is asked again, so adding the marker takes effect without a restart.
+type Rows = Record<string, unknown>[]
+export type MarkerQuery = (sql: string, params: unknown[]) => Promise<Rows>
+export const MARKER_SQL = `select current_database() = ? and exists (
+  select 1 from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase
+  where d.datname = current_database() and s.setrole = 0 and ? = any(s.setconfig)) as ok`
 
-type Raw = {raw: (sql: string, bindings: unknown[]) => Promise<{rows: {ok?: boolean}[]}>}
-let verified = false
+export function createMarkerCheck(query: MarkerQuery) {
+  let verified = false
+  return async () => {
+    if (verified) return true
+    try {
+      const rows = await query(MARKER_SQL, [PROOF_DATABASE, PROOF_MARKER])
+      verified = rows[0]?.ok === true
+    } catch { verified = false }
+    return verified
+  }
+}
 
+// The process-wide check, bound to whichever connection first asks. Both the provider (module manager) and the routes (application
+// connection) read the same database, so one cached positive answer serves both.
+let shared: (() => Promise<boolean>) | undefined
+export function markerPresent(query: MarkerQuery) {
+  shared ??= createMarkerCheck(query)
+  return shared()
+}
+
+type Raw = {raw: (sql: string, bindings: unknown[]) => Promise<{rows: Rows}>}
 export async function c4Enabled(container: MedusaContainer) {
   if (!c4ProofRequested() || !c4ProofDatabase()) return false
-  if (verified) return true
-  try {
-    const { rows } = await container.resolve<Raw>(ContainerRegistrationKeys.PG_CONNECTION).raw(`select current_database() = ? and exists (
-      select 1 from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase
-      where d.datname = current_database() and s.setrole = 0 and ? = any(s.setconfig)) as ok`, [PROOF_DATABASE, PROOF_MARKER])
-    verified = rows[0]?.ok === true
-  } catch { verified = false }
-  return verified
+  const pg = container.resolve<Raw>(ContainerRegistrationKeys.PG_CONNECTION)
+  return markerPresent(async (sql, params) => (await pg.raw(sql, params)).rows)
 }

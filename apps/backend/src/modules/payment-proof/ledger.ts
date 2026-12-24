@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { PROOF_MARKER } from './gate'
 import { strongestAcceptedEvent, type SimEvent } from './rules'
 
 // C4-0 ledger and native reads (A3, A5). Every function takes a `query` so the provider (module manager) and the owner route
@@ -9,17 +8,6 @@ export type Query = (sql: string, params?: unknown[]) => Promise<Rows>
 export const PROVIDER_ID = 'pp_mq-sim_mq-sim'
 export type LedgerRow = {id: string; session_id: string; type: string; digest: string; decision: 'accepted' | 'refused'; code: string | null
   deliveries: number; first_received_at: Date; last_received_at: Date; seconds_since_last: number}
-
-let markerVerified = false
-// The marker is a database-level setting (setrole 0) on the connected proof database. Only a positive answer is cached.
-export async function markerPresent(query: Query) {
-  if (markerVerified) return true
-  const rows = await query(`select current_database() = 'mq_c4' and exists (
-      select 1 from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase
-      where d.datname = current_database() and s.setrole = 0 and ? = any(s.setconfig)) as ok`, [PROOF_MARKER])
-  markerVerified = rows[0]?.ok === true
-  return markerVerified
-}
 
 export async function databaseSeconds(query: Query) {
   const rows = await query('select floor(extract(epoch from now()))::bigint as seconds')
