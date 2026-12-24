@@ -424,3 +424,17 @@ test('FU-3: the MQ-302 demo finds the merchant row by the display number, as the
   assert.match(script, /const reference = 'Order #' \+ order\.display_id/)
   assert.doesNotMatch(script, /order\.id\.slice\(-8\)/)
 })
+
+test('FU-3: the MQ-302 demo waits for the D1 buyer wording its profile derives, not the pre-C6 labels', () => {
+  const { deriveOrderState, orderWording } = rules()
+  // MQ-302 profile: system provider, a supplier line, a live payment, no fulfilment yet
+  const profile = { ...base, supplierLine: true, provider: 'system', authorized: true, captured: 0, amount: 330 }
+  const buyer = facts => orderWording(deriveOrderState(facts).key, 'buyer', {}).label
+  assert.equal(buyer(profile), 'Preparing with supplier') // right after checkout: paid_sending, no request row yet
+  assert.equal(buyer({ ...profile, request: accepted }), 'Preparing with supplier') // after the mock supplier accepts
+  assert.equal(buyer({ ...profile, request: accepted, fulfillmentStatus: 'shipped' }), 'On its way')
+  const script = readFileSync(new URL('./mq302-demo-browser.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(script, /Order received|Order shipped|Preparing your order/)
+  assert.match(script, /heading\(page, 'Preparing with supplier'\)\.waitFor\(\)/)
+  assert.match(script, /const expected = stage === 'shipped' \? 'On its way' : 'Preparing with supplier'/)
+})
