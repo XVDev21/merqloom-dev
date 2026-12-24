@@ -19,7 +19,7 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
     <main id="store-content" tabIndex={-1}>{children}</main>
     <footer className={styles.footer}>
       <span>Merqloom Store</span>
-      <Link href="/">About Merqloom</Link>
+      <span><Link href="/store/support">Support and returns</Link> · <Link href="/">About Merqloom</Link></span>
     </footer>
   </div>
 }

@@ -6,6 +6,10 @@ export const COMBINED_FLAG = 'MERQLOOM_C5B_PAYMENT_DISPATCH_PROOF'
 export const COMBINED_DATABASE = 'mq_c5b'
 export const C4_MARKER = 'merqloom.c4_payment=enabled'
 export const C5B_MARKER = 'merqloom.c5b_dispatch=enabled'
+// C6 journey proof (D4): late, sending and the submit fault knob exist only with this flag, this marker and the combined profile.
+// It is not part of missingFlags, so the C5b-0 combined rule is unchanged.
+export const C6_FLAG = 'MERQLOOM_C6_JOURNEY_PROOF'
+export const C6_MARKER = 'merqloom.c6_journeys=enabled'
 
 type Env = Record<string, string | undefined>
 export type Profile = 'default' | 'combined' | 'refused'
@@ -20,6 +24,10 @@ function databaseOf(value: string | undefined) {
   const target = URL.parse(value ?? '')
   return target && ['postgres:', 'postgresql:'].includes(target.protocol) ? target.pathname.slice(1) : undefined
 }
+
+export const c6Requested = (env: Env = process.env) => env[C6_FLAG] === 'yes'
+export const decideC6 = (input: {env: Env; profile: Profile; marker: boolean}) =>
+  c6Requested(input.env) && input.profile === 'combined' && input.marker
 
 // Every flag the combined profile needs besides the markers: both proofs' own flags, and the two database URLs agreeing.
 export function missingFlags(env: Env = process.env) {
@@ -77,4 +85,20 @@ let shared: (() => Promise<Profile>) | undefined
 export function proofProfile(container: Container): Promise<Profile> {
   shared ??= createProfileResolver(async (sql, params) => (await container.resolve<Raw>(ContainerRegistrationKeys.PG_CONNECTION).raw(sql, params)).rows)
   return shared()
+}
+
+let c6Cached = false
+// The C6 guard over the application connection. Only a yes is cached; a failed read is a no.
+export async function proofC6(container: Container, env: Env = process.env): Promise<boolean> {
+  if (c6Cached) return true
+  if (!c6Requested(env)) return false
+  try {
+    const profile = await proofProfile(container)
+    if (profile !== 'combined') return false
+    const rows = (await container.resolve<Raw>(ContainerRegistrationKeys.PG_CONNECTION).raw(MARKER_SQL, [C6_MARKER])).rows
+    c6Cached = decideC6({env, profile, marker: rows[0]?.ok === true})
+    return c6Cached
+  } catch {
+    return false
+  }
 }

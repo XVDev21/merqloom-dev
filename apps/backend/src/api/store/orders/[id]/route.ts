@@ -1,7 +1,7 @@
 import type { AuthenticatedMedusaRequest, MedusaResponse } from '@medusajs/framework/http'
 import { MedusaError } from '@medusajs/framework/utils'
 import { getOrderDetailWorkflow } from '@medusajs/medusa/core-flows'
-import { buyerOrderFields, buyerOrderScope, orderUnavailable, projectBuyerOrder } from '../access'
+import { buyerOrderFields, buyerOrderScope, orderUnavailable, projectBuyerOrders } from '../access'
 
 export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) {
   const { id } = req.params
@@ -20,7 +20,12 @@ export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) 
       return
     }
 
-    res.json({ order:projectBuyerOrder(order) })
+    const [projected] = await projectBuyerOrders(req.scope, [order])
+    if (!projected) {
+      orderUnavailable(res)
+      return
+    }
+    res.json({ order:projected })
   } catch (error) {
     if (!(error instanceof MedusaError) || error.type !== MedusaError.Types.NOT_FOUND) throw error
     orderUnavailable(res)

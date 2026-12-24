@@ -203,3 +203,5 @@
 @media(max-width:650px) { .materialStory { grid-template-columns:1fr; } }
 
 @media(min-width:1000px) { .grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+
+.simulationNotice { margin-block: .25rem .75rem; padding: .5rem .75rem; border: 1px solid var(--edge-line); font-size: .92rem; }

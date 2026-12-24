@@ -5,7 +5,8 @@ import { createOrderFulfillmentWorkflow } from '@medusajs/medusa/core-flows'
 import { mockSupplierAdapter } from './adapters/mock'
 import type { MockReceipt, SupplierAdapter } from './adapters/types'
 import { database, type Database } from './import-audit'
-import { proofProfile, type Profile } from '../proof-profile'
+import { proofC6, proofProfile, type Profile } from '../proof-profile'
+import { shouldFailSubmit } from '../order-state/thresholds'
 import { verifiedSupplierDispatchOrder } from './proof-checkout'
 import { dispatchRequests, payloadDigest, requestKey, verifyAllocation, type DispatchPayload, type DispatchRequest } from './proof-dispatch-allocation'
 import { operationConflict, withProofGate, withProofOwnership } from './proof-ownership'
@@ -145,10 +146,12 @@ async function send(container: MedusaContainer, request: DispatchRequest, token:
     const number = current.attempts + 1
     await gate(dispatchAttempts).insert({ request_key: current.request_key, number, digest: current.digest, outcome: 'started' })
     let result
+    // C6 D4: under the guard only, the submit fails while this request's own attempt count is below N (never a process counter).
+    const injected = shouldFailSubmit(await proofC6(container), process.env, current.attempts)
     try {
       // The offline adapter has no side effects. The committed receipt in the
       // attempt journal is the simulated supplier acknowledgement.
-      result = submit({ supplierCode: proofSupplierCode, requestKey: current.request_key,
+      result = injected ? undefined : submit({ supplierCode: proofSupplierCode, requestKey: current.request_key,
         lines: [{ externalSku: current.payload.externalSku, quantity: current.payload.quantity }] })
     } catch {
       result = undefined

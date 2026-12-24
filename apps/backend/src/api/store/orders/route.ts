@@ -1,6 +1,6 @@
 import type { AuthenticatedMedusaRequest, MedusaResponse } from '@medusajs/framework/http'
 import { getOrdersListWorkflow } from '@medusajs/medusa/core-flows'
-import { buyerOrderFields, buyerOrderScope, orderUnavailable, projectBuyerOrder } from './access'
+import { buyerOrderFields, buyerOrderScope, orderUnavailable, projectBuyerOrders } from './access'
 
 export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) {
   const scope = buyerOrderScope(req)
@@ -23,5 +23,5 @@ export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) 
     return
   }
   const { rows, metadata } = result
-  res.json({ orders:rows.map(projectBuyerOrder), count:metadata.count, offset:metadata.skip, limit:metadata.take })
+  res.json({ orders:await projectBuyerOrders(req.scope, rows), count:metadata.count, offset:metadata.skip, limit:metadata.take })
 }

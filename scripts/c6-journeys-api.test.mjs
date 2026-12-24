@@ -300,7 +300,7 @@ test('the status page shows the order currency and the derived state, and the PH
 
 test('checkoutCurrency follows the C6 storefront flag for the supplier-proof path and still defaults to PHP (D2.1)', () => {
   const source = storefront('cart-native.ts')
-  const body = source.slice(source.indexOf('export function checkoutCurrency'), source.indexOf('export function selectPhilippineRegion'))
+  const body = source.slice(source.indexOf('function c6JourneyProof'), source.indexOf('export function selectPhilippineRegion'))
   assert.match(body, /MERQLOOM_C6_JOURNEY_PROOF/)
   assert.match(body, /'php'/)
   assert.match(body, /access/)

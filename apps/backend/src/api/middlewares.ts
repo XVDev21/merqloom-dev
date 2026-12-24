@@ -187,6 +187,7 @@ export default defineMiddlewares({
     { matcher: '/admin/supplier/imports/:id', method:['GET'],
       middlewares:supplierAuthentication },
     { matcher: '/admin/supplier/overview', method:['GET'], middlewares:supplierAuthentication },
+    { matcher: '/admin/supplier/orders', method:['GET'], middlewares:supplierAuthentication },
     { matcher: '/admin/supplier/requests/:id', method:['GET'], middlewares:supplierAuthentication },
     { matcher: '/admin/supplier/requests/:id/retry', method:['POST'], bodyParser:{sizeLimit:'2kb'},
       middlewares:supplierAuthentication },

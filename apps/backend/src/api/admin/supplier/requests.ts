@@ -6,6 +6,7 @@ import {
   acknowledged, dispatchAttempts, isBlockedDispatch, maxDispatchAttempts, merchantRetries,
 } from '../../../modules/supplier/proof-dispatch'
 import { proofDatabaseNames, supplierMerchantRetryEnabled } from '../../../modules/supplier/routing-proof-target'
+import { merchantReason } from '../../../modules/order-state/rules'
 import type { SupplierGrant } from './access'
 
 type ScopedRequest = DispatchRequest & { linked: boolean; due: boolean; queued: boolean; canceled: boolean; lease_active: boolean | null }
@@ -66,6 +67,8 @@ export function merchantRequest(request: ScopedRequest, canRetry = false) {
     : !request.attempts ? 'pending' : request.error_code === 'TRANSIENT_TRANSPORT' ? 'retryable' : 'reconcile'
   return {
     orderId: request.order_id, status, attempts: request.attempts, canRetry,
+    reason: request.status === 'failed' || request.attempts >= maxDispatchAttempts || request.status === 'pending' && request.attempts
+      ? merchantReason(request.error_code, { attemptsExhausted: request.status === 'pending' && request.attempts >= maxDispatchAttempts }) : null,
     ...(status === 'retryable' && !request.due && { nextAttemptAt: new Date(request.next_attempt_at).toISOString() }),
   }
 }
