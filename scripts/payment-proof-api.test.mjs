@@ -401,19 +401,29 @@ if (stage === 'api' || stage === 'api-concurrency' || stage === 'unmarked') {
       const { sessionId } = await newSession()
       const before = await counts()
       const markers = {bad:eventId(), stale:eventId(), future:eventId(), malformed:eventId(), unsigned:eventId()}
-      const badBefore = await refusals('BAD_SIGNATURE'), staleBefore = await refusals('STALE_SIGNATURE')
-      const f = await fixture()
-      // Wrong key, missing header, malformed header and an extra field in a valid JSON body (strict body): all BAD_SIGNATURE.
-      assert.equal((await send(body(sessionId, 'payment.authorized', {id:markers.bad}), {key:'cd'.repeat(32)})).status, 200)
-      assert.equal((await send(body(sessionId, 'payment.authorized', {id:markers.unsigned}), {header:''})).status, 200)
-      assert.equal((await send(body(sessionId, 'payment.authorized', {id:markers.malformed}), {header:'t=abc,v1=zz'})).status, 200)
-      // A body that is not JSON never reaches the provider: Medusa's own body parser answers 400 first. Nothing is stored for it.
-      assert.equal((await send(null, {raw:'not json at all'})).status, 400)
-      assert.equal((await send(null, {raw:JSON.stringify({...body(sessionId, 'payment.authorized'), extra:1})})).status, 200)
+      // One case at a time, each waited for on its own, so a failure names the case that never recorded and the counts seen (numbers only).
+      // Wrong key, missing header, malformed header and an extra field in a valid JSON body (strict body): BAD_SIGNATURE.
       // A valid signature over an old and over a future time: STALE_SIGNATURE.
-      assert.equal((await send(body(sessionId, 'payment.authorized', {id:markers.stale}), {t:now() - 301})).status, 200)
-      assert.equal((await send(body(sessionId, 'payment.authorized', {id:markers.future}), {t:now() + 301})).status, 200)
-      await waitFor(async () => (await refusals('BAD_SIGNATURE')) - badBefore >= 4 && (await refusals('STALE_SIGNATURE')) - staleBefore >= 2, 'the four bad-signature and two stale refusals')
+      const cases = [
+        ['wrong key', 'BAD_SIGNATURE', () => send(body(sessionId, 'payment.authorized', {id:markers.bad}), {key:'cd'.repeat(32)})],
+        ['missing header', 'BAD_SIGNATURE', () => send(body(sessionId, 'payment.authorized', {id:markers.unsigned}), {header:''})],
+        ['malformed header', 'BAD_SIGNATURE', () => send(body(sessionId, 'payment.authorized', {id:markers.malformed}), {header:'t=abc,v1=zz'})],
+        ['extra field', 'BAD_SIGNATURE', () => send(null, {raw:JSON.stringify({...body(sessionId, 'payment.authorized'), extra:1})})],
+        ['old timestamp', 'STALE_SIGNATURE', () => send(body(sessionId, 'payment.authorized', {id:markers.stale}), {t:now() - 301})],
+        ['future timestamp', 'STALE_SIGNATURE', () => send(body(sessionId, 'payment.authorized', {id:markers.future}), {t:now() + 301})],
+      ]
+      for (const [name, code, run] of cases) {
+        const start = await refusals(code)
+        assert.equal((await run()).status, 200, `${name}: the native route answers 200`)
+        let seen = 0
+        for (let waited = 0; waited < 20000; waited += 500) { seen = (await refusals(code)) - start; if (seen >= 1) break; await sleep(500) }
+        assert.equal(seen, 1, `${name}: expected one new ${code} row, saw ${seen} (BAD_SIGNATURE total ${await refusals('BAD_SIGNATURE')}, STALE_SIGNATURE total ${await refusals('STALE_SIGNATURE')})`)
+      }
+      // A body that is not JSON never reaches the provider: Medusa's own body parser answers 400 first. Nothing is stored for it.
+      const before400 = [await refusals('BAD_SIGNATURE'), await refusals('STALE_SIGNATURE')]
+      assert.equal((await send(null, {raw:'not json at all'})).status, 400)
+      await sleep(7000)
+      assert.deepEqual([await refusals('BAD_SIGNATURE'), await refusals('STALE_SIGNATURE')], before400, 'the non-JSON body stored nothing')
       assert.deepEqual(await counts(), before, 'a refusal changes no native payment, capture or refund row')
       for (const id of Object.values(markers)) assert.equal((await ledger(id)), undefined, 'no event id is claimed before the signature is proven')
       const columns = (await sql("select column_name from information_schema.columns where table_name='payment_proof_refusal' order by 1")).map(row => row.column_name)
