@@ -302,7 +302,8 @@ case "$1" in
     env $flags C4_FIXTURE_ACTION="$2" pnpm --dir apps/backend exec medusa exec ./src/scripts/c4-fixture.ts >>/tmp/fixture.log 2>&1 || { tail -30 /tmp/fixture.log; exit 1; }
     [ -s /tmp/c4-fixture.json ] || { echo "the fixture wrote no summary"; exit 1; }
     ;;
-  operators) node /tmp/c4-operators.mjs ;;
+  # A CLI invite boots Medusa too: without the flag that boot disables the simulator's payment_provider row.
+  operators) MERQLOOM_C4_PAYMENT_PROOF=yes node /tmp/c4-operators.mjs ;;
   mark-c4) sql mq_c4 "alter database mq_c4 set merqloom.c4_payment = enabled" ;;
   migrate-c4) # expected: refused | applied
     if env MERQLOOM_C4_PAYMENT_PROOF=yes pnpm --dir apps/backend exec medusa db:migrate >>/tmp/migrate-c4.log 2>&1; then
@@ -315,7 +316,7 @@ case "$1" in
     expect=; if [ $# -ge 3 ]; then expect=$3; fi
     C4_STAGE=$2 C4_EXPECT=$expect node --test --test-concurrency=1 --test-reporter=spec scripts/payment-proof-sequences.test.mjs
     ;;
-  api) C4_STAGE=$2 node --test --test-concurrency=1 --test-reporter=spec scripts/payment-proof-api.test.mjs ;;
+  api) MERQLOOM_C4_PAYMENT_PROOF=yes C4_STAGE=$2 node --test --test-concurrency=1 --test-reporter=spec scripts/payment-proof-api.test.mjs ;;
   leak-check)
     [ -s /run/c4/markers.txt ] || { echo "no markers were recorded"; exit 1; }
     found=0
