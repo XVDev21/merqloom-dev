@@ -3,6 +3,7 @@
 // disposable internal network with no published ports, tmpfs PostgreSQL, Redis and key material, synthetic data only.
 //   node scripts/c6-runner.mjs --boot      iteration only: build, then boot profiles C, A and B once each and probe them
 //   node scripts/c6-runner.mjs --api       iteration only: the J2, denial and fault suites, one fresh profile B per group
+//   node scripts/c6-runner.mjs --api NAME  iteration only: one API group
 //   node scripts/c6-runner.mjs --red       red baseline: the same suites at a HEAD without C6-S must fail by named tests
 //   node scripts/c6-runner.mjs --browser   iteration only: the browser rehearsal on profiles C, A and B
 //   node scripts/c6-runner.mjs             acceptance: the C4-0 and C5b-0 regressions (with MQ-203), lint, typecheck, build,
@@ -104,7 +105,8 @@ function cleanup() {
 async function main() {
   const argv = process.argv.slice(2)
   const mode = argv.length === 0 ? 'full'
-    : argv.length === 1 && ['--boot', '--api', '--red', '--browser'].includes(argv[0]) ? argv[0].slice(2) : null
+    : argv.length === 1 && ['--boot', '--api', '--red', '--browser'].includes(argv[0]) ? argv[0].slice(2)
+    : argv.length === 2 && argv[0] === '--api' ? 'api' : null
   if (!mode) throw new Error('Usage: node scripts/c6-runner.mjs [--boot | --api | --red | --browser]')
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only HEAD.')
   const head = git('rev-parse', 'HEAD')
@@ -122,6 +124,8 @@ async function main() {
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
   const failed = []
+  const chosen = argv[1] ? groups.filter(([name]) => name === argv[1]) : groups
+  if (!chosen.length) throw new Error('No such group: ' + argv[1])
   // The spec is a single async function preceded by comments; the wrapper calls it.
   const spec = git('show', 'HEAD:' + specPath).split('\n').filter(line => !line.startsWith('//')).join('\n').trim()
   try {
@@ -227,7 +231,7 @@ async function main() {
       for (const [key, orderId] of reached()) await phase('state', { key, orderId })
     }
     const apiGroups = async () => {
-      for (const [group, file, ...settings] of groups) {
+      for (const [group, file, ...settings] of chosen) {
         // A failed group is recorded and the later ones still run; the exit code is still non-zero.
         await step('profile', 'b', ...settings)
         await step('suite', file, group).catch(error => {

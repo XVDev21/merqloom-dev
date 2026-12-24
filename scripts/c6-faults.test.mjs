@@ -41,18 +41,45 @@ describe('C6 faults', { concurrency:false }, () => {
       assert.deepEqual(await h.counts(order.orderId), one)
     })
 
-    test('shipping one of two units reads Partly on its way and Partly shipped', async () => {
+    // Dispatch makes one fulfilment for the whole supplier line, and Medusa ships a fulfilment whole: the quantities in a
+    // shipment request are not read. So a supplier order cannot be partly shipped, and both sides must say so.
+    test('a supplier line ships whole even when one unit of two is asked for', async () => {
       const order = await h.openOrder(await h.buyerHeaders(), 2)
       await h.send(order, 'captured')
       await h.captured(order)
       await h.settled(order.orderId, 'accepted')
       await h.ship(order, 1)
-      await h.bothSay(order, 'partly_shipped', ['Partly on its way', 'Partly shipped'])
-      const { order:detail } = await h.ok(`/admin/orders/${order.orderId}?fields=id,fulfillment_status`, undefined, h.admin)
-      assert.equal(detail.fulfillment_status, 'partially_shipped')
-      assert.deepEqual(await h.counts(order.orderId), one)
-      await h.ship(order, 1)
       await h.bothSay(order, 'shipped', ['On its way', 'Shipped'])
+      const [item] = await h.rows(`select shipped_quantity::int as shipped, quantity::int as quantity from order_item
+        where order_id = $1 and deleted_at is null order by version desc limit 1`, [order.orderId])
+      assert.deepEqual(item, { shipped:2, quantity:2 })
+    })
+
+    // Partial shipment needs two fulfilments, so it is checked on a paid direct order made from a draft. The order has
+    // no buyer account, so only the merchant view is read.
+    test('two one-unit fulfilments read Partly shipped, then Shipped', async () => {
+      const [{ id:variant }] = await h.rows(`select v.id from product_variant v join product p on p.id = v.product_id
+        where p.handle = 'desk-tray' and v.deleted_at is null limit 1`)
+      const [{ id:option }] = await h.rows('select id from shipping_option where deleted_at is null order by id limit 1')
+      const [{ id:location }] = await h.rows("select id from stock_location where name = 'Demo warehouse' and deleted_at is null")
+      const { draft_order:draft } = await h.ok('/admin/draft-orders', { region_id:h.facts.regionId, sales_channel_id:h.facts.channelId,
+        email:'c6-direct@example.test', items:[{ variant_id:variant, quantity:2, unit_price:5 }],
+        shipping_methods:[{ name:'Synthetic shipping', shipping_option_id:option, amount:0 }] }, h.admin)
+      const { order } = await h.ok(`/admin/draft-orders/${draft.id}/convert-to-order`, {}, h.admin)
+      const { order:detail } = await h.ok(`/admin/orders/${order.id}?fields=id,total,items.id`, undefined, h.admin)
+      const { payment_collection:collection } = await h.ok('/admin/payment-collections',
+        { order_id:order.id, amount:Number(detail.total) }, h.admin)
+      await h.ok(`/admin/payment-collections/${collection.id}/mark-as-paid`, { order_id:order.id }, h.admin)
+      const path = `/admin/orders/${order.id}`
+      const items = [{ id:detail.items[0].id, quantity:1 }]
+      for (const [state, label] of [['partly_shipped', 'Partly shipped'], ['shipped', 'Shipped']]) {
+        await h.ok(path + '/fulfillments', { items, location_id:location, no_notification:true }, h.admin)
+        const [{ id:fulfillment }] = await h.rows(`select f.id from order_fulfillment l join fulfillment f on f.id = l.fulfillment_id
+          where l.order_id = $1 and f.shipped_at is null and f.deleted_at is null`, [order.id])
+        await h.ok(`${path}/fulfillments/${fulfillment}/shipments`, { items, labels:[], no_notification:true }, h.admin)
+        const merchant = await h.merchantView({ orderId:order.id })
+        assert.deepEqual([merchant?.state, merchant?.label], [state, label])
+      }
     })
 
     // The synthetic ownership fence of the C5b-0 sequences holds dispatch, so a paid order has no request row.
@@ -72,11 +99,21 @@ describe('C6 faults', { concurrency:false }, () => {
       }
     })
 
-    // Native cancellation refunds a captured payment itself. Whatever it leaves, the two views must match the native amounts.
+    // Native cancellation refunds a captured payment itself, and is refused while a fulfilment exists, so dispatch is held.
+    // Whatever cancellation leaves, the two views must match the native amounts.
     test('a cancelled, captured order matches the captured and refunded amounts', async () => {
-      const order = await dispatched()
-      await h.settled(order.orderId, 'accepted')
-      await h.ok(`/admin/orders/${order.orderId}/cancel`, {}, h.admin)
+      const order = await h.openOrder(await h.buyerHeaders())
+      const fence = randomUUID()
+      await h.db.query("insert into supplier_proof_operation (id, supplier_id, kind, target) values ($1, $2, 'dispatch', $3)",
+        [fence, h.facts.supplierId, fence])
+      try {
+        await h.send(order, 'captured')
+        await h.captured(order)
+        await h.ok(`/admin/orders/${order.orderId}/cancel`, {}, h.admin)
+      } finally {
+        await delay(5000)
+        await h.db.query('delete from supplier_proof_operation where id = $1', [fence])
+      }
       const [money] = await h.rows(`select
         coalesce((select sum(c.amount) from capture c join payment p on p.id = c.payment_id
           where p.payment_session_id = $1 and c.deleted_at is null), 0)::float as captured,
