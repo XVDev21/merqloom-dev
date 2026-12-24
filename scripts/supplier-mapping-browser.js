@@ -491,14 +491,23 @@ async page => {
         }
         await page.setViewportSize({ width: 1280, height: 900 })
         await open(url, ready)
+        // Medusa buttons carry a shadow at rest, so a ring is a difference between the focused and resting looks.
+        await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important }' })
         const stops = []
         for (let i = 0; i < 90; i++) {
           await page.keyboard.press('Tab')
           const stop = await page.evaluate(() => {
             const element = document.activeElement
             if (!element?.closest('.mq-suppliers')) return null
-            const style = getComputedStyle(element)
-            return { name: (element.textContent || element.id || element.tagName).trim().slice(0, 30), ring: (style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 1) || style.boxShadow !== 'none' }
+            const look = () => [element, ...element.querySelectorAll('*')].map(node => {
+              const style = getComputedStyle(node)
+              return `${style.outlineStyle === 'none' ? 'none' : style.outlineStyle + style.outlineWidth + style.outlineColor} ${style.boxShadow}`
+            }).join()
+            const focused = look()
+            element.blur()
+            const resting = look()
+            element.focus()
+            return { name: (element.textContent || element.id || element.tagName).trim().slice(0, 30), ring: focused !== resting }
           })
           if (stop) stops.push(stop)
         }
