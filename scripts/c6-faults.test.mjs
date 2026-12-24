@@ -103,6 +103,13 @@ describe('C6 faults', { concurrency:false }, () => {
       assert.equal((await h.merchantView(order)).label, 'Partly refunded')
     })
 
+    test('the merchant list shows the newest order first', async () => {
+      const older = await h.openOrder(await h.buyerHeaders())
+      const newer = await h.openOrder(await h.buyerHeaders())
+      const { orders } = await h.ok('/admin/supplier/orders?limit=50', undefined, h.admin)
+      assert.deepEqual(orders.slice(0, 2).map(item => item.order_id), [newer.orderId, older.orderId])
+    })
+
     test('a cancelled, uncaptured order reads Cancelled and sends nothing', async () => {
       const order = await h.openOrder(await h.buyerHeaders())
       await h.ok(`/admin/orders/${order.orderId}/cancel`, {}, h.admin)
