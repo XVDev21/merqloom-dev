@@ -1,0 +1,163 @@
+// C6-T faults F-a (supplier stock) to F-e and the remaining D1 states (docs/handoffs/C6-JOURNEYS.md). Runs only inside the worker
+// that scripts/c6-runner.mjs starts, one C6_GROUP per freshly booted profile B. The late and fail groups boot with their D4 setting.
+// Holds are database triggers on this disposable database; recovery happens without any edit.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { after, before, describe, test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
+import { harness } from './c6-fixtures.mjs'
+
+const group = process.env.C6_GROUP
+const only = name => ({ skip:group === name ? false : `runs in the C6 runner's ${name} group`, concurrency:false })
+const one = { requests:1, fulfillments:1, receipts:1 }
+
+describe('C6 faults', { concurrency:false }, () => {
+  let h
+  before(async () => { if (group) h = await harness() })
+  after(async () => { await h?.close() })
+
+  const dispatched = async () => {
+    const order = await h.openOrder(await h.buyerHeaders())
+    await h.send(order, 'captured')
+    await h.captured(order)
+    return order
+  }
+
+  describe('duplicate and states', only('states'), () => {
+    test('F-b: a replay and concurrent delivery of one capture leave one of everything', async () => {
+      const order = await h.openOrder(await h.buyerHeaders())
+      const event = h.signed(order, 'captured')
+      await Promise.all([h.deliver(event), h.deliver(event)])
+      await h.captured(order)
+      await h.settled(order.orderId, 'accepted')
+      // The ledger lets a repeat act again only after its 30 s settle window; the webhook itself runs 5 s late.
+      await delay(31000)
+      await h.deliver(event)
+      await delay(8000)
+      await h.bothSay(order, 'preparing', ['Preparing with supplier', 'With supplier'])
+      assert.deepEqual(await h.native(order), { payments:1, captures:1 })
+      assert.deepEqual(await h.counts(order.orderId), one)
+    })
+
+    test('shipping one of two units reads Partly on its way and Partly shipped', async () => {
+      const order = await h.openOrder(await h.buyerHeaders(), 2)
+      await h.send(order, 'captured')
+      await h.captured(order)
+      await h.settled(order.orderId, 'accepted')
+      await h.ship(order, 1)
+      await h.bothSay(order, 'partly_shipped', ['Partly on its way', 'Partly shipped'])
+      const { order:detail } = await h.ok(`/admin/orders/${order.orderId}?fields=id,fulfillment_status`, undefined, h.admin)
+      assert.equal(detail.fulfillment_status, 'partially_shipped')
+      assert.deepEqual(await h.counts(order.orderId), one)
+    })
+
+    test('a partial refund reads Partly refunded and money before anything else', async () => {
+      const order = await dispatched()
+      await h.settled(order.orderId, 'accepted')
+      await h.refund(order, 0.5)
+      const view = await h.buyerView(order)
+      assert.equal(view.state.key, 'partly_refunded')
+      assert.match(view.state.label, /^Partly refunded: .+ of .+ returned$/)
+      assert.equal((await h.merchantView(order)).label, 'Partly refunded')
+    })
+
+    test('a cancelled, uncaptured order reads Cancelled and sends nothing', async () => {
+      const order = await h.openOrder(await h.buyerHeaders())
+      await h.ok(`/admin/orders/${order.orderId}/cancel`, {}, h.admin)
+      await h.bothSay(order, 'cancelled', ['Cancelled', 'Cancelled'])
+      assert.deepEqual(await h.counts(order.orderId), { requests:0, fulfillments:0, receipts:0 })
+    })
+
+    test('a failed payment event reads as a payment failure on both sides', async () => {
+      const order = await h.openOrder(await h.buyerHeaders())
+      await h.send(order, 'failed')
+      await h.bothSay(order, 'payment_failed', ['Payment didn\'t go through', 'Payment failed'])
+      assert.deepEqual(await h.counts(order.orderId), { requests:0, fulfillments:0, receipts:0 })
+    })
+  })
+
+  describe('lost supplier stock', only('stock'), () => {
+    test('F-a: zero supplier stock before completion leaves no order, payment, reservation or request', async () => {
+      const cart = await h.openCart(await h.buyerHeaders())
+      const imported = await h.call('/admin/supplier/imports', { supplierId:h.facts.supplierId,
+        idempotencyKey:'c6-zero-' + randomBytes(6).toString('hex'),
+        csv:`external_sku,variant_sku,quantity,observed_at\nPOUCH-NATURAL,MQ-SUPPLIER-POUCH,0,${new Date().toISOString()}\n` }, h.admin)
+      assert.ok([200, 201].includes(imported.status), `import answered ${imported.status} ${imported.text.slice(0, 200)}`)
+      assert.equal(imported.data.status, 'succeeded')
+
+      const answer = await h.tryComplete(cart)
+      assert.notEqual(answer.status, 200, 'completion was accepted with no stock')
+      const [counted] = await h.rows(`select
+        (select count(*)::int from order_cart where cart_id = $1 and deleted_at is null) as orders,
+        (select count(*)::int from payment where payment_session_id = $2 and deleted_at is null) as payments,
+        (select count(*)::int from reservation_item where deleted_at is null) as reservations,
+        (select count(*)::int from supplier_proof_dispatch) as requests`, [cart.cartId, cart.session.id])
+      assert.deepEqual(counted, { orders:0, payments:0, reservations:0, requests:0 })
+      const overview = await h.ok('/admin/supplier/overview', undefined, h.admin)
+      assert.equal(overview.sources[0].freshness.eligible, false)
+    })
+  })
+
+  describe('worker restart', only('restart'), () => {
+    test('F-c: SIGKILL while acceptance is held converges to one of everything with the same request key', async () => {
+      const marker = 6060000 + Math.floor(Math.random() * 100000)
+      await h.db.query(`create function c6_hold() returns trigger language plpgsql as $$
+        begin perform pg_advisory_xact_lock(${marker}); return new; end $$`)
+      await h.db.query(`create trigger c6_hold before update on supplier_proof_dispatch for each row
+        when (old.status = 'pending' and new.status = 'accepted') execute function c6_hold()`)
+      await h.db.query('select pg_advisory_lock($1)', [marker])
+      let order, key
+      try {
+        order = await dispatched()
+        await h.until('the worker at the held acceptance', async () => (await h.rows(
+          "select 1 from pg_locks where locktype = 'advisory' and objid = $1 and not granted", [marker])).length > 0)
+        const [held] = await h.requests(order.orderId)
+        key = held.request_key
+        await h.bothSay(order, 'retrying', ['Preparing with supplier', 'Retrying'])
+        process.kill(-Number(readFileSync('/tmp/backend.pid', 'utf8')), 'SIGKILL')
+      } finally {
+        await h.db.query('select pg_advisory_unlock($1)', [marker])
+        await h.db.query('drop trigger c6_hold on supplier_proof_dispatch')
+        await h.db.query('drop function c6_hold()')
+      }
+      execFileSync('bash', ['/tmp/c6.sh', 'restart'], { stdio:'inherit' })
+      // The 45 s lease has to lapse and the one-minute job has to run; nothing is edited.
+      const request = await h.settled(order.orderId, 'accepted', 240000)
+      assert.equal(request.request_key, key)
+      await h.bothSay(order, 'preparing', ['Preparing with supplier', 'With supplier'])
+      assert.equal((await h.requests(order.orderId)).length, 1)
+      assert.deepEqual(await h.counts(order.orderId), one)
+    })
+  })
+
+  describe('late tracking', only('late'), () => {
+    test('F-d: no shipment by the expected date reads late on both sides until it ships', async () => {
+      const order = await dispatched()
+      await h.settled(order.orderId, 'accepted')
+      const view = await h.until('the late state', () => h.buyerView(order), seen => seen.state?.key === 'late', 90000)
+      assert.equal(view.state.label, 'Taking longer than expected')
+      assert.ok(view.state.expected_by, 'a simulated expected-by date is shown')
+      const merchant = await h.merchantView(order)
+      assert.equal(merchant.state, 'late')
+      assert.match(merchant.label, /^Late: no shipment by /)
+      const counted = await h.counts(order.orderId)
+      await h.ship(order)
+      await h.bothSay(order, 'shipped', ['On its way', 'Shipped'])
+      assert.deepEqual(await h.counts(order.orderId), counted)
+    })
+  })
+
+  describe('supplier never answers', only('fail'), () => {
+    test('F-e: three failed submits read as a supplier problem with no receipt', async () => {
+      const order = await dispatched()
+      const request = await h.settled(order.orderId, 'failed', 300000)
+      const { merchant } = await h.bothSay(order, 'supplier_problem', ['We\'re checking your order', 'Problem: supplier not answering'])
+      assert.equal(merchant.reason, 'supplier not answering')
+      assert.equal((await h.attempts(request.request_key)).length, 3)
+      assert.deepEqual(await h.counts(order.orderId), { requests:1, fulfillments:1, receipts:0 })
+      assert.equal((await h.requests(order.orderId)).length, 1)
+    })
+  })
+})

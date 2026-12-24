@@ -2,6 +2,8 @@
 // C6 journeys (docs/handoffs/C6-JOURNEYS.md): the real Medusa backend, the production storefront and a real Chromium on one
 // disposable internal network with no published ports, tmpfs PostgreSQL, Redis and key material, synthetic data only.
 //   node scripts/c6-runner.mjs --boot      iteration only: build, then boot profiles C, A and B once each and probe them
+//   node scripts/c6-runner.mjs --api       iteration only: the J2, denial and fault suites, one fresh profile B per group
+//   node scripts/c6-runner.mjs --red       red baseline: the same suites at a HEAD without C6-S must fail by named tests
 // Every resource carries a unique label and is removed at the end, and the shared heavy lock is taken atomically and released.
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -27,6 +29,15 @@ const label = 'merqloom.c6=' + id
 const namespace = 'c6-coeng-' + id
 const network = namespace + '-net'
 const worker = namespace + '-worker'
+// Each API group gets a freshly booted profile B. The D4 settings are read by the backend at start.
+const groups = [
+  ['journeys', 'scripts/c6-journeys.test.mjs'],
+  ['states', 'scripts/c6-faults.test.mjs'],
+  ['stock', 'scripts/c6-faults.test.mjs'],
+  ['restart', 'scripts/c6-faults.test.mjs'],
+  ['late', 'scripts/c6-faults.test.mjs', 'MERQLOOM_C6_LATE_SECONDS=30'],
+  ['fail', 'scripts/c6-faults.test.mjs', 'MERQLOOM_C6_FAIL_SUBMITS=3'],
+]
 const handoffs = join(git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'merqloom-handoffs')
 const lock = join(handoffs, 'c5-heavy.lock') // shared by every heavy proof run
 
@@ -69,17 +80,18 @@ function cleanup() {
 
 async function main() {
   const argv = process.argv.slice(2)
-  const mode = argv.length === 1 && argv[0] === '--boot' ? 'boot' : null
-  if (!mode) throw new Error('Usage: node scripts/c6-runner.mjs --boot')
+  const mode = argv.length === 1 && ['--boot', '--api', '--red'].includes(argv[0]) ? argv[0].slice(2) : null
+  if (!mode) throw new Error('Usage: node scripts/c6-runner.mjs --boot | --api | --red')
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only HEAD.')
   const head = git('rev-parse', 'HEAD')
   git('merge-base', '--is-ancestor', base, head)
-  console.log(`Inputs: HEAD ${head}; base ${git('rev-parse', base)}; BOOT ONLY, not acceptance evidence`)
+  console.log(`Inputs: HEAD ${head}; base ${git('rev-parse', base)}; ${mode === 'red' ? 'RED BASELINE' : mode.toUpperCase() + ' ONLY, not acceptance evidence'}`)
   mkdirSync(lock)
   let scratch
   const stop = () => { interrupted = true; child?.kill('SIGTERM') }
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
+  const failed = []
   try {
     writeFileSync(join(lock, 'owner'), `${namespace} ${process.env.USER ?? 'user'} C6 runner from ${cwd} ${new Date().toISOString()}\n`)
     scratch = mkdtempSync(join(tmpdir(), 'merqloom-c6-'))
@@ -130,9 +142,16 @@ async function main() {
     await step('build')
     await step('issuer')
     await step('template')
-    for (const profile of ['c', 'a', 'b']) {
+    if (mode === 'boot') for (const profile of ['c', 'a', 'b']) {
       await step('profile', profile)
       await step('probe', profile)
+    } else for (const [group, file, ...settings] of groups) {
+      // A failed group is recorded and the later ones still run; the exit code is still non-zero.
+      await step('profile', 'b', ...settings)
+      await step('suite', file, group).catch(error => {
+        if (interrupted) throw error
+        failed.push(group)
+      })
     }
     await step('leak-check')
   } catch (error) {
@@ -144,7 +163,18 @@ async function main() {
     catch (error) { console.error(error.message); process.exitCode = 1 }
     if (scratch) rmSync(scratch, { recursive:true, force:true })
     rmSync(lock, { recursive:true, force:true })
-    if (!process.exitCode) console.log('PASS profiles C, A and B boot and answer (iteration only)')
+    if (mode === 'red') {
+      // Red counts only when the run was sound and every group that needs C6-S failed. Lost stock already refuses on main.
+      const expected = groups.map(([group]) => group).filter(group => group !== 'stock')
+      const valid = !process.exitCode && expected.every(group => failed.includes(group)) && failed.length === expected.length
+      console.log(valid ? `PASS RED BASELINE: ${expected.join(', ')} fail at this HEAD`
+        : `RED INVALID: failed groups were ${failed.join(', ') || 'none'}`)
+      if (!valid) process.exitCode = 1
+    } else {
+      if (failed.length) { console.error('FAILED groups: ' + failed.join(', ')); process.exitCode = 1 }
+      if (!process.exitCode) console.log(mode === 'boot' ? 'PASS profiles C, A and B boot and answer (iteration only)'
+        : 'PASS the C6 API groups (iteration only)')
+    }
   }
 }
 
@@ -294,6 +324,14 @@ case "$1" in
           MERQLOOM_C6_JOURNEY_PROOF=yes
         ;;
     esac
+    ;;
+  restart) # the backend alone, with the current profile's environment (F-c)
+    halt backend
+    serve_backend
+    ;;
+  suite) # file, group
+    . /tmp/c6-profile.sh
+    C6_GROUP=$3 node --test --test-concurrency=1 --test-reporter=spec "$2"
     ;;
   probe) # the catalog renders and the backend answers for this profile
     . /tmp/c6-profile.sh
