@@ -140,7 +140,7 @@ async function main() {
     docker(['run', ...common, '--name', worker, '--memory', '6g', '--tmpfs', '/run/c4:mode=0700', '--env-file', envFile,
       '--entrypoint', 'sleep', dependencies, 'infinity'])
     docker(['cp', '-', worker + ':/workspace'], { input:archive('HEAD'), timeout:120_000 })
-    for (const [name, content] of [['c4.sh', workerScript], ['c4-fixture.ts', fixtureScript], ['c4-operators.mjs', operatorScript]]) {
+    for (const [name, content] of [['c4.sh', workerScript], ['c4-fixture.ts', fixtureScript], ['c4-operators.mjs', operatorScript], ['c4-red.cjs', redScript]]) {
       writeFileSync(join(scratch, name), content)
       docker(['cp', join(scratch, name), worker + ':/tmp/' + name])
     }
@@ -154,6 +154,7 @@ async function main() {
       let red = false
       try { await step('api', 'api') } catch { red = true }
       if (!red || interrupted) throw new Error('The api stage unexpectedly passed at this HEAD')
+      await step('red-verdict') // a file that fails to load also exits non-zero, and proves nothing
       results.push('RED BASELINE: the C4-0 api stage fails at this HEAD')
     } else if (mode === 'sequences') {
       await gateOn()
@@ -328,7 +329,10 @@ case "$1" in
     expect=; if [ $# -ge 3 ]; then expect=$3; fi
     C4_STAGE=$2 C4_EXPECT=$expect node --test --test-concurrency=1 --test-reporter=spec scripts/payment-proof-sequences.test.mjs
     ;;
-  api) MERQLOOM_C4_PAYMENT_PROOF=yes C4_STAGE=$2 node --test --test-concurrency=1 --test-reporter=spec scripts/payment-proof-api.test.mjs ;;
+  api) rm -f /tmp/api.tap
+    MERQLOOM_C4_PAYMENT_PROOF=yes C4_STAGE=$2 node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout \
+      --test-reporter=tap --test-reporter-destination=/tmp/api.tap scripts/payment-proof-api.test.mjs ;;
+  red-verdict) node /tmp/c4-red.cjs /tmp/api.tap ;;
   leak-check)
     [ -s /run/c4/markers.txt ] || { echo "no markers were recorded"; exit 1; }
     found=0
@@ -433,6 +437,23 @@ try {
 writeFileSync('/run/c4/operators.json', JSON.stringify(operators), { mode:0o600 })
 writeFileSync('/run/c4/owner.json', JSON.stringify({ ownerId:operators.owner.id, storeId:fixture.storeId, adminOrigin:'http://127.0.0.1:19000',
   channelIds:[fixture.channelId], sources:[], permissions:['read'] }), { mode:0o600 })
+`
+
+// A red baseline counts only when the api stage ran its tests and they failed. A file that crashes at load is reported by
+// node as one test named after the file; a crash part way leaves fewer results than the stage declares.
+const redScript = String.raw`
+const { readFileSync } = require('node:fs')
+const minimum = 6 // tests the C4-0-S api stage declares
+const results = readFileSync(process.argv[2], 'utf8').split('\n')
+  .map(line => /^\s*(not )?ok \d+ - (.*)$/.exec(line)).filter(Boolean)
+  .map(match => ({ failed:Boolean(match[1]), name:match[2] }))
+  .filter(result => !/ # (SKIP|TODO)\b/.test(result.name))
+const failures = results.filter(result => result.failed)
+const problem = results.some(result => /\.mjs$/.test(result.name)) ? 'a test file failed to load or exited on its own'
+  : results.length < minimum ? 'only ' + results.length + ' of at least ' + minimum + ' tests ran'
+  : failures.length === 0 ? 'no named test failed' : ''
+if (problem) { console.log('RED INVALID: ' + problem); process.exit(1) }
+console.log('red verdict: ' + failures.length + ' of ' + results.length + ' named tests failed')
 `
 
 main().catch(error => { console.error(error.message); process.exitCode = 1 })

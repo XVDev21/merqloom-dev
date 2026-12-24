@@ -10,7 +10,7 @@ Run from a clean worktree; the runner uses only `HEAD` and requires it to descen
 | Command | What it runs | Evidence |
 |---|---|---|
 | `node scripts/c4-runner.mjs` | lint, typecheck, build, gate stages, C4-0-S `unmarked`, `api`, `api-concurrency`, then the sequence suite on a fresh database | acceptance |
-| `node scripts/c4-runner.mjs --red` | the C4-0-S `api` stage on a HEAD without the module; passes only if that stage fails. Read the log to confirm it failed for missing behaviour | red baseline |
+| `node scripts/c4-runner.mjs --red` | the C4-0-S `api` stage on a HEAD without the module; passes only if at least 6 tests ran, a named one failed and no file failed to load. Still read the log to confirm the failures are missing behaviour | red baseline |
 | `node scripts/c4-runner.mjs --gates` | gate stages; records failed checks, continues, exits non-zero | iteration only |
 | `node scripts/c4-runner.mjs --sequences` | the sequence suite alone, gate on | iteration only |
 | `node scripts/c4-runner.mjs --iterate` | gate-on boot and the `api` stage | iteration only |
