@@ -439,10 +439,12 @@ async page => {
       expect(await button('Save cost').count() === 0, 'a cost change is offered while the retirement is unfinished')
       await shot('unfinished-retirement')
       linked = true
+      // The row reads the same before its detail arrives, so wait for that read before judging the label.
+      const read = page.waitForResponse(response => response.url().endsWith(`/admin/supplier/mappings/${cheap.id}`))
       await openSuppliers()
+      await read
       await exceptions.getByRole('link', { name: 'Check variant stock setup: C5-EXT-CHEAP' }).waitFor()
-      await page.unroute('**/admin/supplier/exceptions', queue)
-      await page.unroute(`**/admin/supplier/mappings/${cheap.id}`, detail)
+      await page.unrouteAll({ behavior: 'wait' })
     },
 
     render: async () => {
