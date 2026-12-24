@@ -38,6 +38,8 @@ State, computed on every read (A5): `cancelled` (order, collection or payment ca
 
 ## Operational limits
 
+- **A natively cancelled payment makes the session count as cancelled.** Medusa cancels a payment itself when authorization fails after the payment row exists, so later authorized or captured events for that session are refused with `INVALID_TRANSITION`. This fails closed.
+- **A post-signature refusal claims the event id for good.** For example, `UNKNOWN_SESSION` sent before the session exists keeps that id refused on every redelivery. A sender must use a new event id once the session exists.
 - **Any Medusa boot against `mq_c4` without the flag disables the provider row** (`payment_provider.is_enabled = false`), as does any run that does not register it. `createOperator` (`medusa user --invite`) and any `medusa exec` must carry the flag and the key file.
 - After a gate-on run the `payment_provider` row for `mq-sim` stays in `mq_c4`, disabled once the provider is no longer registered.
 - `payment_proof_refusal` is an unauthenticated write path, acceptable for a disposable proof. C4 integration must bound it.
