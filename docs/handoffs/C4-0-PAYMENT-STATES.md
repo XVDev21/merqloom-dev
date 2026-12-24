@@ -137,3 +137,144 @@ The sequence suite asserts only through the owner route and native records.
 - Turn off the flag, or remove the marker. The provider then never loads, and the owner route is a 404.
 - The gated migration is additive and has no down migration. Its tables exist only in `/mq_c4`.
 - No existing order, payment or price is touched.
+
+## Amendment 1 · 24 December 2026
+
+**Sources:** the reviews by Sonnet (`20261224-C4-0-SONNET-REVIEW.md`: B1–B5, S1–S5, N1–N5) and the Co-Engineer (`20261224-C4-0-COENG-REVIEW.md`: B1–B7, S1–S7). Both reviews read the Medusa 2.23.0 source offline; neither ran a stack.
+
+**Precedence:** where this amendment and the sections above disagree, this amendment governs. Facts marked **prove** must be shown in the first runner iteration and recorded. If one proves false, the lane stops and Opus amends the contract. Nobody works around it.
+
+### A1 · How Medusa actually processes a webhook (replaces E1's assumptions)
+
+**Native flow** (both reviews):
+- `POST /hooks/payment/pp_mq-sim_mq-sim` keeps the raw body, emits an event-bus event after `webhook_delay`, and answers 200 at once.
+- A subscriber then calls `getWebhookActionAndData`. It runs `processPaymentWorkflow` only for `authorized` and `captured` with `data.session_id`, and drops everything else.
+- `authorized` on a cart without an order completes the cart into an order.
+
+**Consequences:**
+- **Accepted event types** are `payment.authorized`, `payment.captured` and `payment.failed`. `payment.canceled` is removed: Medusa would drop it.
+- **Refusals** return `{action:'not_supported'}` with no `data`, and the provider never throws for one. A ledger write failure does throw.
+- **Gate off:** the native answer is `400 Webhook Error: Payment provider pp_mq-sim_mq-sim is not configured`. The gate-off stage asserts exactly that, which replaces E2's "unknown-provider answer".
+- **Processing delay:** the gated payment-module options set `webhook_delay: 1` (0 falls back to 5000).
+- **Retries** (prove): the reviews disagree on whether the event bus used in this stack retries a throwing subscriber. The first iteration records the actual behaviour. Redelivery by the sender is the recovery the proof relies on either way.
+
+### A2 · The provider is the gate on completion (Sonnet B2; Co-Engineer B3)
+
+`authorizePayment` and `getPaymentStatus` answer from the ledger, never from the caller:
+
+| Ledger holds | Answer |
+| --- | --- |
+| No accepted `authorized` or `captured` event for the session | A non-authorized status, never `authorized` |
+| An accepted `authorized` event | `authorized` |
+| An accepted `captured` event | `captured` |
+
+**Prove** which non-authorized status Medusa 2.23 handles cleanly (`pending` or `requires_more`), and whether a buyer's `POST /store/carts/:id/complete` then creates an order without a payment. Record the result.
+
+**Acceptance:** a completion with no event leaves no native payment row and reports `pending`. Native session rows may change on that path; "refusals leave native rows untouched" applies to webhook refusals only.
+
+**Recording no-ops** (Sonnet S4, S5): `cancelPayment` is a recording no-op and not an event path, because Medusa calls it internally. `refundPayment` returns success, and the native refund row is the record.
+
+### A3 · Ledger, replays and the unauthenticated write path (Sonnet B3; Co-Engineer B4)
+
+**Two gated tables.**
+- `payment_proof_event` is keyed by event id. An event claims its id **only after the parse, signature and timestamp checks pass**.
+  - Columns: `id`, `session_id`, `type`, `digest` (sha256 of the signed raw body), `decision` (`accepted` | `refused`), `code`, `amount`, `currency`, `deliveries`, `first_received_at`, `last_received_at`.
+  - Later checks (unknown session, mismatched amount or currency, invalid transition) are recorded on that row as `refused` with their code. The sender signed them, so the id is legitimately claimed.
+- `payment_proof_refusal` records refusals that happen **before** the signature is proven: `BAD_SIGNATURE`, `STALE_SIGNATURE` and parse failures.
+  - Columns: its own generated id, `code` and `received_at`. Nothing from the request (no claimed id, session, body or header).
+  - This is an unauthenticated write. It's acceptable for a disposable proof and is recorded as a limit that C4 integration must bound.
+
+**Timestamps:** `|t − database now()| ≤ 300 s`, so future timestamps are refused too.
+
+**Replays** (same id): `deliveries` and `last_received_at` are updated, then:
+- **Different digest:** refused as `IDEMPOTENCY_CONFLICT` (recorded as a refusal), with no change.
+- **First decision `refused`:** `not_supported`.
+- **First decision `accepted`, and the native session already shows the effect** (authorized, or captured): `not_supported`. A redelivery re-runs nothing (Sonnet B3).
+- **First decision `accepted`, and the native session does not show the effect** (an earlier workflow failed): the same action again, so a redelivery recovers (Co-Engineer B4).
+
+### A4 · Units (Sonnet B4; Co-Engineer S1)
+
+- **Wire amounts** are decimal strings in major units, for example `"25.00"`. Amount and currency are compared with the session amount using Medusa's `MathBN` (exact, no floats), and currencies are compared case-insensitively.
+- **The amount handed to Medusa** in `data.amount` is the session's own amount, never the body's.
+- E3's "minor units" is withdrawn.
+
+### A5 · State derivation (replaces E4's table; Sonnet B1, S1; Co-Engineer B1, B2, S2, S3)
+
+The state is computed on every read from native records plus the ledger. No state is stored.
+
+| State | When |
+| --- | --- |
+| `cancelled` | The native order is cancelled, or the native payment or collection is cancelled, and nothing was captured. |
+| `refunded` | Succeeded, non-deleted refunds sum to the captured amount, and the captured amount is above 0. |
+| `verified` | The native payment is authorized or captured, including an operator capture after an event authorization. If succeeded refunds are above 0 but below the captured amount, the state stays `verified` with `partiallyRefunded:true`. |
+| `failed` | The latest accepted ledger event for the session is `payment.failed`, and nothing native is authorized or captured. |
+| `pending` | Otherwise, including a completion with no event. |
+
+**Other rules:**
+- **Precedence** is the table order.
+- **Refund counting:** pending and failed refunds count as nothing.
+- **Partial captures** are out of scope.
+- **Late `authorized` after a cancellation:** when the session's order or collection is cancelled, the provider refuses it as `INVALID_TRANSITION` (Co-Engineer B2). This needs the read in A6.
+
+### A6 · Module layout and database access (Sonnet B5; Co-Engineer S6)
+
+- **Module:** one gated proof-only module, `apps/backend/src/modules/payment-proof/**`. It owns the two ledger tables, their marker-guarded migration and the provider entry point. It's registered under the payment module's providers only when the E2 gate holds. This is the C5 pattern (a payment provider can't ship a migration itself).
+- **Prove first** (it's the first item of the first iteration): the provider can read the ledger, the session, its collection and the linked order, and the database time, from where Medusa builds it. If it can't, stop and report to Opus. Don't route around Medusa.
+
+### A7 · Owner reads and observability (Co-Engineer B5, B6, S7; Sonnet N3)
+
+**Routes:**
+- `GET /admin/payment-proof/orders/:id` answers `{state, partiallyRefunded, events:[{id, type, decision, code, deliveries, firstReceivedAt, lastReceivedAt}]}`.
+- `GET /admin/payment-proof/sessions/:id` is the same, keyed by payment session, for events that arrive before an order exists.
+- Both are private, no-store and gated (an empty 404 before authentication when the gate is off).
+
+**Owner:** the owner is the actor in `MERQLOOM_C4_OWNER_FILE`, which has the same shape and validation as the supplier owner binding. Anyone else gets a fixed 403.
+
+**Observability:**
+- **Refusals** are final once recorded. Pre-signature refusals have no session, and the runner reads `payment_proof_refusal` directly in `mq_c4` (synthetic database only).
+- **Applied events:** the runner polls the owner route until the expected state or `deliveries` appears, with a deadline longer than the delay plus any retries. It never asserts straight after a POST.
+
+### A8 · Simulator helper, key and lanes (Co-Engineer B7, Q4; Sonnet N1, N4)
+
+**Simulator helper:** `scripts/payment-proof-sim.mjs` is owned by C4-0-S and imported by both suites.
+- `signEvent(key, body, t)` returns `{rawBody, headers:{'merqloom-sim-signature':'t=<t>,v1=<hex>', 'content-type':'application/json'}}`.
+- `rawBody` is the exact signed string. The header is parsed case-insensitively.
+
+**Key:**
+- The runner writes 32 random bytes as hex to a `0600` file on tmpfs and passes only its path in `MERQLOOM_C4_SIM_KEY_FILE`.
+- With the gate on and the file missing, empty or shorter than 32 bytes, startup fails closed.
+- The leak check asserts, with a non-empty marker list, that none of these appear in any log, any owner-route response or a dump of the ledger tables:
+  - the key, in hex and base64;
+  - every `v1=` signature sent;
+  - a body marker;
+  - the marker event ids.
+
+**Lanes:** C4-0-S adds `scripts/payment-proof-sim.mjs`. C4-0-T is unchanged.
+
+**What C4-0-T seeds** (its fixture, through native workflows):
+- a USD region linked to `pp_mq-sim_mq-sim`, a channel, a publishable key, a stock location, a shipping option and one priced, stocked variant;
+- the owner and a non-owner;
+- for each case, a fresh cart through to an `mq-sim` session.
+
+C4-0-S seeds its own fixture for its own API test; some duplication is better than a shared writer.
+
+**The sequence suite:**
+- runs permutations both sequentially (settling between events) and concurrently;
+- counts native payment rows before and after every refusal;
+- uses native admin routes for capture, cancel and refund;
+- covers states `cancelled` only before capture (a native cancel refunds captured payments).
+
+### A9 · Known limits (Sonnet S3; Co-Engineer S5 and Q4)
+
+- After a gate-on run, the native `payment_provider` row for `mq-sim` stays in `mq_c4`, disabled once the provider is no longer registered. "Gate-off is byte-identical" holds for behaviour, not for that row, as with C5's tables.
+- The event bus holds the raw body and signature in memory until processing.
+- No real provider semantics are claimed (settlement, disputes, partial captures, provider retries). The P1–P7 answers decide those.
+
+### Superseded
+
+- E1's assumption that events act directly is superseded by A1.
+- E3's event types and minor units, by A1 and A4.
+- E3's ledger and replay rule, by A3.
+- E4, by A5.
+- E6's ledger columns and owner route, by A3 and A7.
+- The Interface's `signEvent` location, by A8.
