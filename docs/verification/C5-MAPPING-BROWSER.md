@@ -8,37 +8,34 @@ Lane C5-U of [C5-MAPPING](../handoffs/C5-MAPPING.md) (Amendment 1, A7 wire types
 
 - The Suppliers screen gains **Exceptions** and **Mappings** sections, and `/app/suppliers/mappings/:id`, shown only when `GET /admin/supplier/mappings` answers. With the proof off, the screen keeps its MQ-204 content.
 - Wire types are declared locally in `suppliers/mapping-types.ts`. Nothing outside `apps/backend/src/admin/routes/suppliers/**` imports server code for these sections.
+- Retiring asks for confirmation when it removes a stock link or reserves the supplier SKU: an approved mapping, or a draft adopted from a legacy import.
+- While a retirement is unfinished (`approved`, `linked: false`), the cost form is hidden so that finishing it is the only next step. The server would still accept a cost.
 - No dependency, colour or configuration changes.
 
-## Checks at source head `64bad2e`
-
-Application source and view tests are unchanged since this commit.
+## Checks at source head `7511766`
 
 Offline disposable container (`docker run --network none`), Node 22.23.4, locked dependencies.
 
 | Command | Outcome |
 |---|---|
-| `node --test scripts/supplier-mapping-view.test.mjs` | 16 pass, 0 fail |
+| `node --test scripts/supplier-mapping-view.test.mjs` | 18 pass, 0 fail |
 | `pnpm run lint` (apps/backend) | 0 errors, 5 warnings, all in files this lane did not change |
 | `pnpm run typecheck` (apps/backend) | exit 0 |
 | `pnpm run build` (apps/backend) | exit 0 |
 
-The view tests were written first: 15 of 15 failed with `Cannot find module './src/admin/routes/suppliers/mapping-view.ts'`. A sixteenth, for a write that a later read shows saved, failed before its change.
+The view tests were written first: 15 of 15 failed with `Cannot find module './src/admin/routes/suppliers/mapping-view.ts'`. A sixteenth, for a write that a later read shows saved, failed before its change. The two for the confirmation and the cost form, added after review, failed with `is not a function`.
 
 The test file is **not** in the root `pnpm test` list, so CI does not run it. Adding it means editing `package.json`, outside this lane's reserved paths.
 
 ## Browser run
 
-`node scripts/c5-runner.mjs --combined --browser-only`, Chromium, synthetic fixture, internal network with no outside access. Scratch merge `1f728ef` (never pushed) of:
+`node scripts/c5-runner.mjs --combined --browser-only`, Chromium, synthetic fixture, internal network with no outside access. **Iteration only.** Scratch merge `3457520` (never pushed) of:
 
 | Input | Commit |
 |---|---|
-| This lane | `c08c103` |
-| `main` (includes C5-Q) | `56a3c55` |
-| `feat/c5-mapping-api` (C5-S, PR #121) | `f42eb60` |
+| This lane | `7511766` |
+| `main` (includes C5-Q and C5-S) | `990510d` |
 | `feat/c5-integration` (runner) | `94e5272` |
-
-PR #121 then merged as `990510d`. The merge of this branch with that `main` has the same `apps/` tree and browser specification as the run.
 
 All six phases of `scripts/supplier-mapping-browser.js` passed: `gate-off`, `read-states`, `lifecycle`, `writes`, `exceptions`, `render`.
 
@@ -57,6 +54,9 @@ Found by the iterations and fixed here:
 | The cancelled first read used up the runner's one-shot fault on page-load reads | Those reads are faulted in the browser |
 | Retire dialog captured mid-fade | Specification waits before the capture |
 | Focus check accepted a button's resting shadow as a ring | Compares the focused and resting styles |
+| Review: retiring an adopted draft dismissed its imported link without asking | Confirmation, checked in `lifecycle` |
+| Review: an unfinished retirement still offered "Save cost" | Form hidden, checked in `exceptions` |
+| `exceptions` failed with `Route is already handled`: the queue row reads the same before the stubbed detail arrives, so routes were removed with that read in flight | Waits for the detail response, then removes the routes and waits for their handlers |
 
 ## Not checked
 
