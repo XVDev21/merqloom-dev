@@ -328,3 +328,100 @@ export async function sendPublication(seal:string,prior:string|undefined,form:Fo
   }
   return handle
 }
+
+// C3 quote request (docs/handoffs/C3-PLATFORM.md with Amendment 1). The view is read fresh on every page load.
+// Only an uncertain submission is kept in Redis: scoped to this session and to one random, non-authorizing handle,
+// and never longer than five minutes or the session itself.
+export function quoteEnabled() {
+  return process.env.MERQLOOM_BOOTSTRAP_PROFILE === 'commercial' && process.env.MERQLOOM_C3_QUOTE_PROOF === 'yes'
+}
+const quoteEndpoint = '/merchant/applicant/quote-request'
+const quoteSlot = (id:string,handle:string) => 'merqloom:applicant:quote:'+id+':'+handle
+
+async function readQuote(token:string) {
+  const response = await request(quoteEndpoint,'GET',token)
+  if (response.status === 401) return {status:'expired' as const}
+  if (response.status === 403) return {status:'unavailable' as const}
+  if (response.status !== 200) throw new Error('Quote requests unavailable')
+  const {decodeQuoteView} = await import('./onboarding/quote/read')
+  return {status:'ready' as const,view:decodeQuoteView(await response.json())}
+}
+
+export async function quotePage(handle?:string) {
+  if (!quoteEnabled()) return {status:'disabled' as const}
+  const session = await applicantSession()
+  if (session.status !== 'active') return session
+  const result = await readQuote(session.token)
+  if (result.status !== 'ready') return result
+  if (!valid(handle)) return {...result,retry:undefined}
+  const {readStoredInput} = await import('./onboarding/quote/read')
+  const slot = quoteSlot(session.id,handle)
+  const retry = readStoredInput(await sessionRedis().get(slot))
+  // The request landed: the status is the answer and the retry record has no further use.
+  if (result.view.state === 'open' || result.view.state === 'contacted') {
+    await sessionRedis().del(slot)
+    return {...result,retry:undefined}
+  }
+  return {...result,retry}
+}
+
+export async function quoteSummaryView() {
+  if (!quoteEnabled()) return null
+  const session = await applicantSession()
+  if (session.status !== 'active') return null
+  const result = await readQuote(session.token)
+  return result.status === 'ready' ? result.view : null
+}
+
+export async function sendQuote(prior:string|undefined,form:FormData) {
+  const {readQuoteForm,quoteBody,quoteBodyTooLarge,submitOutcome} = await import('./onboarding/quote/read')
+  if (!quoteEnabled()) return {kind:'service' as const}
+  const session = await applicantSession()
+  if (session.status === 'signed-out') return {kind:'signed-out' as const}
+  if (session.status !== 'active') return {kind:'expired' as const}
+  const {id,token} = session
+  const redis = sessionRedis()
+  const forget = async (...slots:(string|undefined)[]) => {
+    const keys = slots.filter(valid).map(handle=>quoteSlot(id,handle))
+    if (keys.length) await redis.del(...keys)
+  }
+  const {ok,input} = readQuoteForm(form)
+  if (!ok) return {kind:'feedback' as const,feedback:{error:'invalid' as const,fields:['form'],input}}
+  if (quoteBodyTooLarge(input)) return {kind:'feedback' as const,feedback:{error:'large' as const,input}}
+  // The record exists before the request is sent, so a lost reply can always be retried with the same key.
+  const handle = randomBytes(32).toString('hex')
+  if (!await redis.eval(reserve,2,key(id),quoteSlot(id,handle),JSON.stringify(input))) return {kind:'expired' as const}
+  let outcome
+  try {
+    const response = await request(quoteEndpoint,'POST',token,quoteBody(input))
+    let body:unknown
+    try { body = await response.json() } catch { body = undefined }
+    outcome = submitOutcome(response.status,body,input)
+  } catch {
+    outcome = {kind:'uncertain' as const}
+  }
+  if (outcome.kind === 'uncertain') {
+    await forget(prior).catch(()=>{})
+    return {kind:'uncertain' as const,handle}
+  }
+  await forget(prior,handle).catch(()=>{})
+  if (outcome.kind === 'feedback' && outcome.feedback.error === 'limit') {
+    const latest = await readQuote(token).catch(()=>null)
+    const view = latest?.status === 'ready' ? latest.view : null
+    const nextAt = view && 'nextAt' in view ? view.nextAt : null
+    return {kind:'feedback' as const,feedback:{...outcome.feedback,nextAt}}
+  }
+  return outcome
+}
+
+export async function sendQuoteWithdrawal(form:FormData) {
+  const {readWithdrawForm} = await import('./onboarding/quote/read')
+  if (!quoteEnabled()) return 'reload' as const
+  const session = await applicantSession()
+  if (session.status === 'signed-out') return 'signed-out' as const
+  if (session.status !== 'active') return 'reload' as const
+  const body = readWithdrawForm(form)
+  if (!body) return 'reload' as const
+  const response = await request(quoteEndpoint+'/withdraw','POST',session.token,body).catch(()=>null)
+  return response?.status === 409 ? 'conflict' as const : 'reload' as const
+}

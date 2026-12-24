@@ -1,10 +1,11 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { readActivation, setupProofEnabled, readPresentation, presentationEnabled, publicationStatus } from '../session'
+import { readActivation, setupProofEnabled, readPresentation, presentationEnabled, publicationStatus, quoteSummaryView } from '../session'
 import { signOutApplicant } from '../actions'
 import PendingButton from '../../store/pending-button'
 import SetupPanel from './setup-panel'
 import ShopNameForm from './name-form'
+import { QuoteCard } from './quote/quote-status'
 import styles from '../merchant.module.css'
 
 export const metadata = {title:'Merchant workspace | Merqloom',robots:{index:false,follow:false}}
@@ -40,6 +41,9 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
   const signedIn = activation && 'email' in activation
   const setupFailed = activation?.status === 'setup-failed'
   const showRail = activation?.status === 'access-lost' || signedIn || setupFailed || activation === undefined
+  // C3: every signed-in applicant, waiting or assigned, sees the quote card. A failed read leaves setup untouched.
+  const quote = !editing && (activation?.status === 'waiting' || shop) ? await quoteSummaryView().catch(()=>null) : null
+  const quoteCard = quote && <QuoteCard view={quote} />
 
   return <div className={styles.activation}>
     {showRail && <aside className={styles.rail} aria-label="Merchant workspace">
@@ -71,11 +75,13 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
           <span>Assigned store <strong>{shop.storeName}</strong></span>
           {shop.name && <Link href="/onboarding?edit=1" prefetch={false}>Edit shop name</Link>}
         </div>
+        {quoteCard}
       </> : <>
         <h1 id="activation-title">{shop.name ? 'Edit your shop name.' : 'Name your shop.'}</h1>
         <p>Choose the name you’ll see in your workspace. Save it to continue to product management.</p>
         <p className={styles.assigned}>Assigned store <strong>{shop.storeName}</strong></p>
         <ShopNameForm name={shop.name} revision={shop.revision} editing={editing && setupProofEnabled()} />
+        {quoteCard}
       </> : <>
         <h1 id="activation-title">{activation.status === 'waiting' ? 'Your account is ready.' : 'Shop access is unavailable.'}</h1>
         <p>{activation.status === 'waiting'
@@ -86,6 +92,7 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
           <span>Signed in as {activation.email}</span>
         </div>}
         <Refresh>Check assignment</Refresh>
+        {activation.status === 'waiting' && quoteCard}
       </>}
     </section>
   </div>
