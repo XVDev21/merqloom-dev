@@ -2,7 +2,17 @@
 
 Contract: `docs/handoffs/C5B-0-PAYMENT-DISPATCH.md` (revision 3, D1 to D7). Xyrel's decision on D2: **keep capture**. This file records what the code does, what the runner (C5b-0-T) must provide, what was checked offline and what was not run.
 
-Status at the time of writing: **offline checks only**. No stack stage has run. Nothing here claims a stack result.
+Status at the time of writing: I ran **offline checks only**. The stack results below were reported to me by Opus from the Co-Engineer's full-mode iteration run (C5b-0-T runner, branch head `44b65c0` merged with `7146fd6`); I did not observe them. They are **pending Opus's acceptance run** at the final head. Green CI or an iteration run alone is not acceptance.
+
+## Fixes from the first sequence run (all three confirmed by the iteration run)
+
+| Sequence | Observed shape | Fix |
+| --- | --- | --- |
+| 6, captured event before completion | The webhook-driven completion is refused by the hook. Medusa's compensation then **refunds the capture natively** (payment 1, capture 1, refund 1) and recreates the session. The later buyer completion passed the preflight, created an order, then failed `paymentConflict` and left a `checkout` fence that refused every later supplier checkout. | `preflightPaymentConflict` (combined only): the preflight refuses **before** `completeCartWorkflow` when the collection holds a payment other than the current session's, or a cancelled one. It throws inside the preflight's try block, which calls `settle()`. Result: a clean refusal, no order, no request, no lasting owner row. The native refund stays as Medusa leaves it. |
+| 11, admin refund | After the refund `order.total` reads 0 while `cart.total` is 12, so `verifiedOrderState` refused in `accept()` and the acknowledged request stayed pending. | `proofOrderTotal` (combined and mq-sim only): the total check, the payment-amount comparison and the dispatch payload total use the cart total, which a refund does not change. The request digest therefore stays the same. `default` keeps `order.total`. |
+| 10, retry after a refund | The unlocked precheck returned `waiting` before it saw the existing pending request, so the D5 recheck never ran. | `precheckOutcome(profile, gate, hasRequest)`: an existing request goes straight to claim and send. D5 then stores `failed` with `PAYMENT_NOT_VERIFIED` and inserts no attempt row. With no request, a failed gate is still `waiting`. |
+
+Each fix has a unit test that failed before the code.
 
 ## The profile (D1)
 
@@ -55,7 +65,7 @@ In `combined` only; `default` keeps the old predicates exactly (golden tables in
 - `paymentConflict`: a captured or refunded mq-sim payment is not a conflict, so an acknowledged request never turns into one.
 - An unpaid completion reaches `settle()`, so it leaves **no owner row and no fence**.
 
-Buyer completion only. The completion hook is unchanged and still requires checkout ownership. An event before completion gives no order and no request; a later buyer completion creates a paid order and dispatch proceeds. The recovery script fails closed for captured orders (documented limit).
+A completion is also refused (no order) when the collection already holds a payment other than the session's own, for example after a webhook-first capture was refunded natively. Buyer completion only. The completion hook is unchanged and still requires checkout ownership. An event before completion gives no order and no request; a later buyer completion creates a paid order and dispatch proceeds. The recovery script fails closed for captured orders (documented limit).
 
 ## Dispatch (D4, D5)
 
@@ -79,7 +89,7 @@ C5B_STAGE=api C5B_CASE=<case> C5B_FIXTURE=<json> MQ203A_PROOF_ORIGIN=<origin> \
   node --test --test-concurrency=1 scripts/c5b-dispatch-api.test.mjs                    # stack stage, by the runner
 ```
 
-Unit stage: 30 tests. Modules under test load per call inside each test, so a missing module fails by name. The `api` stage runs one `C5B_CASE` per boot: `combined`, `unmarked-c4`, `unmarked-c5b`, `no-c4-flag`, `no-routing-flag`, `no-dispatch-flag`, `no-disposable-flag`. The runner owns the boot, the reset and the seeding; the file only asserts. Fixture summary JSON: `{regionId, publishableKey, channelId, variantId, supplierId, shippingOptionName, providerId, otherProviderId, customerEmail, customerPassword}`.
+Unit stage: 32 tests (30 at the red commit, plus two for the sequence 6 and 11 fixes; the sequence 10 case extends an existing test). Modules under test load per call inside each test, so a missing module fails by name. The `api` stage runs one `C5B_CASE` per boot: `combined`, `unmarked-c4`, `unmarked-c5b`, `no-c4-flag`, `no-routing-flag`, `no-dispatch-flag`, `no-disposable-flag`. The runner owns the boot, the reset and the seeding; the file only asserts. Fixture summary JSON: `{regionId, publishableKey, channelId, variantId, supplierId, shippingOptionName, providerId, otherProviderId, customerEmail, customerPassword}`.
 
 `combined` cases: the profile action; an unpaid mq-sim order gets no request row and no owner row over three scan ticks; another provider's order gets no request row; a captured event after completion dispatches exactly once. Each refusal case: completion creates no order, no request, attempt or operation row appears, and the C4 owner route is inert or asks for authentication as appropriate.
 
@@ -90,19 +100,25 @@ Pinned image `merqloom-dev-workspace:local`, Node 22.23.4 and pnpm 10.11.1, `--n
 | Check | Result |
 | --- | --- |
 | C5b unit stage on main plus the test file (red) | 30 declared, 29 fail by name, 1 passes (the api load guard) |
-| C5b unit stage at the implementation head | 30/30 |
+| C5b unit stage at the final head | 32/32 |
 | C4-0 unit stage (`scripts/payment-proof-api.test.mjs`) | 18/18 |
 | `pnpm --dir apps/backend typecheck` | clean |
 | `pnpm --dir apps/backend lint` | 0 errors, 5 warnings, none in new code |
 | ESLint no-undef over `scripts/c5b-dispatch-api.test.mjs` | clean |
 
-## Not run
+## Stack evidence (reported, not observed by me)
 
-- Every stack stage (`api`, all seven `C5B_CASE` values), the strict-red run, the existing MQ-203 and C4-0 stack suites against the changed guards, and any migration run. Those belong to the runner.
+From the Co-Engineer's full-mode iteration run, relayed by Opus: lint, typecheck and build; unit 32/32; gate `combined` 5/5 and each of the six refusal cases 2/2; both boot refusals; sequences 17/17 (the three fixes above confirmed); MQ-203 7/7; leak check of 36 markers clean. **Pending Opus's acceptance run at the final head.**
+
+## Not run by me
+
+- Every stack stage, the strict-red run, the existing MQ-203 and C4-0 stack suites against the changed guards, and any migration run. Those belong to the runner.
 - The real status of an unpaid mq-sim session after `completeCartWorkflow` is read from Medusa 2.23.0 source only. Both `pending` and `pending_authorization` are accepted until a stack run shows which one occurs.
 
 ## Limits and rollback
 
 - A check at send time is not a lock. A refund after the check and before the receipt is not prevented.
+- After a D5 failure the request is `failed`, but its allocated fulfillment stays and remains fenced; nothing here cancels it.
+- A webhook-first capture is refunded natively by Medusa's compensation, and the buyer's completion is then refused. The refund is not undone and the order is not created.
 - The recovery script fails closed for captured orders.
 - Rollback: revert the PR. With the flag unset nothing in this change runs a new query, and the merged-file edit to the C4 migration guard produces the original SQL.
