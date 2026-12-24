@@ -9,7 +9,8 @@ import { createRequire } from 'node:module'
 import { describe, test, before, after } from 'node:test'
 
 const stage = process.env.C4_WORKER === 'yes' ? process.env.C4_STAGE : undefined
-const only = name => ({ skip:stage === name ? false : `runs in the C4 runner's ${name} stage` })
+const only = (name, expect) => ({ skip:stage === name && (!expect || process.env.C4_EXPECT === expect) ? false
+  : `runs in the C4 runner's ${name}${expect ? ' ' + expect : ''} stage` })
 const backend = 'http://127.0.0.1:19000'
 const fixture = () => JSON.parse(readFileSync('/tmp/c4-fixture.json', 'utf8'))
 
@@ -42,7 +43,7 @@ async function session(provider) {
   return { cartId:cart.id, collection:ready, session:ready.payment_sessions.find(item => item.provider_id === provider) }
 }
 
-test('gate off: the simulator webhook is the native unknown-provider answer', only('closed'), async () => {
+test('gate off: the simulator webhook is the native unknown-provider answer', only('closed', 'off'), async () => {
   const answer = await fetch(backend + '/hooks/payment/mq-sim_mq-sim', { method:'POST', headers:{ 'content-type':'application/json' }, body:'{}' })
   assert.equal(answer.status, 400)
   assert.equal(await answer.text(), 'Webhook Error: Payment provider pp_mq-sim_mq-sim is not configured')
@@ -56,6 +57,41 @@ test('gate off: the owner routes are an empty private 404 before authentication'
     assert.match(answer.headers.get('cache-control') ?? '', /private/, path)
     assert.match(answer.headers.get('cache-control') ?? '', /no-store/, path)
   }
+})
+
+// A12: config time cannot read the database marker, so with the flag and no marker the provider is registered but inert.
+test('flag without the marker: the webhook is answered and nothing is authorized', only('closed', 'unmarked'), async () => {
+  const { Client } = createRequire(new URL('../apps/storefront/package.json', import.meta.url))('pg')
+  const db = new Client({ connectionString:process.env.DATABASE_URL })
+  await db.connect()
+  try {
+    const noTables = async () => assert.deepEqual((await db.query(
+      "select table_name from information_schema.tables where table_name like 'payment\\_proof\\_%'")).rows, [])
+    const { cartId, session:chosen } = await session('pp_mq-sim_mq-sim')
+    const native = async () => (await db.query(`select (select count(*)::int from payment) as payments,
+      (select status from payment_session where id = $1) as status`, [chosen.id])).rows[0]
+    await noTables()
+    const before = await native()
+    assert.notEqual(before.status, 'authorized')
+    // A genuine captured event where the helper exists, so inertness is not just a parse failure.
+    let request = { headers:{ 'content-type':'application/json' }, rawBody:'{}' }
+    if (existsSync(new URL('./payment-proof-sim.mjs', import.meta.url))) {
+      const sim = await import('./payment-proof-sim.mjs')
+      const id = 'evt_c4_unmarked_' + randomBytes(6).toString('hex')
+      request = sim.signEvent(readFileSync(process.env.MERQLOOM_C4_SIM_KEY_FILE, 'utf8').trim(), sim.eventBody({ id, type:'payment.captured',
+        sessionId:chosen.id, amount:String(chosen.amount), currency:chosen.currency_code }), Math.floor(Date.now() / 1000))
+      appendFileSync('/run/c4/markers.txt', id + '\n' + request.headers[sim.SIGNATURE_HEADER].split('v1=')[1] + '\n')
+    }
+    const answer = await fetch(backend + '/hooks/payment/mq-sim_mq-sim', { method:'POST', headers:request.headers, body:request.rawBody })
+    assert.equal(answer.status, 200)
+    await new Promise(resolve => setTimeout(resolve, 8000)) // past the 5 s webhook delay
+    assert.deepEqual(await native(), before)
+    await complete(cartId) // asks the provider to authorize
+    const after = await native()
+    assert.equal(after.payments, before.payments)
+    assert.notEqual(after.status, 'authorized')
+    await noTables()
+  } finally { await db.end() }
 })
 
 // Compared before and after the migration, without ids or times.

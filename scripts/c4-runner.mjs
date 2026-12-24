@@ -174,8 +174,12 @@ async function main() {
     } else {
       await step('fixture', 'seed')
       for (const profile of ['off', 'on']) {
-        await step('start-backend', profile) // "on" is still unmarked here, so it must behave as off
-        if (has.module) await check('closed')
+        await step('start-backend', profile) // "on" is still unmarked here: registered but inert (A12)
+        if (!has.module) continue
+        if (profile === 'off') { await check('closed', 'off'); continue }
+        await step('fixture', 'link')
+        await check('closed', 'unmarked')
+        await step('fixture', 'unlink')
       }
       await step('start-backend', 'off')
       await check('gate-off')
@@ -190,7 +194,7 @@ async function main() {
         await step('migrate-c4', 'applied')
         await check('migration', 'present')
         await step('start-backend', 'off')
-        await check('closed')
+        await check('closed', 'off')
         await check('gate-off')
         await step('start-backend', 'on')
         await step('fixture', 'link')
@@ -304,8 +308,8 @@ case "$1" in
     rm -f /run/c4/owner.json /run/c4/operators.json /tmp/c4-fixture.json /tmp/c4-gate-off.json
     install
     ;;
-  fixture) # seed | link (link needs the gate on: it adds the simulator to the region)
-    flags=; [ "$2" = link ] && flags="MERQLOOM_C4_PAYMENT_PROOF=yes"
+  fixture) # seed | link | unlink (link adds the simulator to the region and needs the flag)
+    flags=; [ "$2" = seed ] || flags="MERQLOOM_C4_PAYMENT_PROOF=yes"
     env $flags C4_FIXTURE_ACTION="$2" pnpm --dir apps/backend exec medusa exec ./src/scripts/c4-fixture.ts >>/tmp/fixture.log 2>&1 || { tail -30 /tmp/fixture.log; exit 1; }
     [ -s /tmp/c4-fixture.json ] || { echo "the fixture wrote no summary"; exit 1; }
     ;;
@@ -374,10 +378,11 @@ const summary = '/tmp/c4-fixture.json'
 
 export default async function c4Fixture({ container }: { container:MedusaContainer }) {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
-  if (process.env.C4_FIXTURE_ACTION === 'link') {
+  const action = process.env.C4_FIXTURE_ACTION
+  if (action === 'link' || action === 'unlink') {
     const { regionId } = JSON.parse(readFileSync(summary, 'utf8'))
     await updateRegionsWorkflow(container).run({ input:{ selector:{ id:regionId },
-      update:{ payment_providers:['pp_system_default', 'pp_mq-sim_mq-sim'] } } })
+      update:{ payment_providers:action === 'link' ? ['pp_system_default', 'pp_mq-sim_mq-sim'] : ['pp_system_default'] } } })
     return
   }
   const link = container.resolve(ContainerRegistrationKeys.LINK)
