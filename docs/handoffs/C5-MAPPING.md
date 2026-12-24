@@ -20,6 +20,177 @@ The following remain in force:
 
 The [MQ-204](../verification/MQ-204.md) owner binding is the only operator authority.
 
+## Amendment 1 · contract review · 24 December 2026
+
+This amendment resolves Sonnet's review (`20261224-C5-SONNET-REVIEW.md`, 5 blocking and 9 non-blocking findings). Where it conflicts with the rest of this contract, it governs. It keeps Xyrel's approved scope and decisions E1 to E5. It is an engineering correction, not a scope change.
+
+### A1 · A proof-only module; the base supplier tables are untouched (B1)
+
+- **Where review data lives.** A new module, `supplier-review`, holds all review data. `medusa-config.ts` loads it only when `MERQLOOM_C5_MAPPING_PROOF=yes`, like `merchant-quote`. Its guarded migration refuses to run without the marker, and it never runs on an ordinary installation.
+- **Nothing in `supplier` changes:** no migration, model, index or service. MQ-201's soft-delete reservation of `(supplier_id, external_sku)` and its test stay as they are. No unconditional migration exists.
+- **When base rows are created.** A draft creates no base `supplier_mapping` row and no native link. Approval creates both through the existing `createSupplierMappingWorkflow`, so MQ-201's compensation applies.
+- **A retired SKU stays reserved.** A `(supplier, external SKU)` pair that already has a base row can't be drafted again; it answers `409 sku_reserved`. That covers retired, approved and legacy rows.
+  - Known limit: an approved mapping to the wrong variant can be retired, but its SKU can't be reused in C5a. That recovery is a later, separately reviewed procedure.
+  - A wrong draft never reached the base table, so retiring it frees the SKU.
+- **Gate off:** nothing reads the new module, and every supplier path is byte-for-byte today's.
+
+### A2 · Retire dismisses the native link; who reads what (B2)
+
+- **On an approved mapping, retire:**
+  1. dismisses the variant ↔ mapping link through the native link service;
+  2. records the retirement, in one guarded sequence.
+
+  The base row stays, without a link, so it keeps its SKU reserved.
+- **Eligibility needs no change.** `eligibility.ts` counts only undeleted links, so a replacement for the same variant becomes eligible once it's approved. A retired base row resolves to `MAPPING_UNAVAILABLE`, which is correct.
+- **No edits to these readers:** `eligibility.ts`, `routing-proof.ts`, `proof-checkout.ts` and `api/admin/supplier/overview/route.ts`. The new mapping and exception routes supply everything C5-U needs.
+- **Import under the gate:** `import-plan.ts`, `import-execution.ts` and the import workflow check review status. A row writes stock only when its base mapping has an `approved` review row. Otherwise the row is reported as `UNMAPPED` or `NOT_APPROVED` and skipped.
+- **Proof catalog metadata.** Supplied variants in the proof keep the existing product metadata, `source: supplier` and `synthetic: true`, that eligibility requires. Changing that rule for a real catalog belongs to C5b.
+
+### A3 · Model (B5, N2, N3)
+
+**`supplier_mapping_review`** (module `supplier-review`):
+
+| Field | Rule |
+| --- | --- |
+| `id` | Prefix `smrev` |
+| `supplier_id`, `external_sku`, `variant_id` | Set at draft time and never changed |
+| `mapping_id` | Null until approval; for legacy adoption, set from the start |
+| `status` | `draft`, `approved` or `retired` |
+| `origin` | `review` or `legacy-import` |
+| `cost_amount`, `cost_currency` | Nullable. An integer number of minor units ≥ 0, and three uppercase letters. |
+| `cost_updated_at` | Set on every effective cost change |
+| `drafted_by`, `approved_by`, `retired_by` | Native Admin user IDs taken from the request actor |
+| `created_at` | The draft time |
+| `approved_at`, `retired_at`, `retire_reason` | |
+| `revision` | Starts at 1 |
+
+Partial unique indexes, where `status` is `draft` or `approved`:
+- one row per variant;
+- one row per `(supplier_id, external_sku)`.
+
+**`supplier_mapping_request`:**
+- Fields: `owner_id`, `idempotency_key`, `digest` (SHA-256 of the canonical body), `review_id`, `created_at`.
+- Unique on `(owner_id, idempotency_key)`. It's kept for the life of the proof database; there is no expiry in C5a.
+
+**`supplier_mapping_audit`:**
+- Fields: `id`, `review_id`, `actor_id`, `action`, `from_revision`, `to_revision`, `created_at`.
+- It holds no cost values or request bodies.
+
+**State machine.** Anything not listed answers `409 invalid_state` and writes nothing.
+
+| From | Action | To | Notes |
+| --- | --- | --- | --- |
+| (none) | draft | `draft` | Idempotency key required |
+| legacy base row without a review row | adopt | `draft` | `origin: legacy-import`, `mapping_id` set. Idempotency key required. |
+| `draft` | approve | `approved` | Needs cost, a published variant in scope, and no base row for the SKU (unless legacy). Creates the base row and link, or for legacy keeps the existing ones. |
+| `draft`, `approved` | cost | same | Identical values are a no-op that returns the current state, with no revision change |
+| `draft`, `approved` | retire | `retired` | Approved: dismiss the link first |
+
+**Writes.** Every write:
+- locks its review row (`SELECT … FOR UPDATE`) inside one transaction;
+- checks the exact revision;
+- relies on the partial unique indexes for concurrent drafts.
+
+**409 body (N1).** Every 409, whether for a stale revision, an invalid state or a reserved SKU, includes the current sanitized mapping and its revision. A client that lost the response can then see that its own write landed.
+
+**Legacy rows (B5).** Under the gate, a base mapping with no review row:
+- is listed with the computed status `legacy`;
+- has the blocking kind `LEGACY_UNREVIEWED`, with `ageFrom` set to the base row's `created_at` and action `adopt-legacy`;
+- is not written to by the import until it's adopted and approved.
+
+### A4 · Exceptions (B3, B4, N4 to N6, N8)
+
+- **`exceptions.ts`** is a pure function with this signature:
+
+  ```
+  exceptionsFor(snapshot, now) → Exception[]
+  ```
+
+  - It never mutates its input.
+  - Timestamps stay UTC strings and are compared with `compareUtc` and `isUtcTimestamp` from `time.ts`.
+  - It calls `decideFreshness` itself, using the snapshot's freshness inputs.
+  - Invalid input, or `INVALID_CONFIGURATION`, throws `ExceptionInputError`. It never returns an empty list. The route answers that with `500 exceptions_unavailable` and never shows an empty queue.
+
+- **The snapshot.** C5-S builds it.
+
+  | Part | Fields |
+  | --- | --- |
+  | `review` | `id`, `status` (`draft`, `approved`, `retired` or `legacy`), `origin`, `createdAt`, `approvedAt`, `retiredAt`, `costUpdatedAt`, `costAmount`, `costCurrency` |
+  | `variant` | `available` (not deleted, product published, in the store's sales channel) and `usdPrice` |
+  | `freshness` | The `decideFreshness` inputs, except `now`: `mappingLinked`, `latestRefresh`, `observation`. `latestRefresh` is derived as `eligibility.ts` derives it. |
+  | `run` | `status`, `createdAt`, `completedAt`, or null |
+
+  `variant.usdPrice` is one of:
+  - `null`, for no base USD price;
+  - `'invalid'`;
+  - a safe integer of minor units, converted by the route from Medusa's decimal major-unit amount. The conversion takes exactly two or fewer decimal places, never uses floating point, and never rounds. Anything else is `'invalid'`.
+
+- **Kinds.**
+  - `blocking: true` means the variant can't be sold through this mapping. C5b reads this flag.
+  - The `ageFrom` for an approved legacy row uses its `created_at` wherever this table says "approved at".
+
+  | Kind | Applies to | Condition | `ageFrom` | Action | Blocking |
+  | --- | --- | --- | --- | --- | --- |
+  | `LEGACY_UNREVIEWED` | legacy | No review row | Base `created_at` | `adopt-legacy` | yes |
+  | `DRAFT_WAITING` | draft | Always | `createdAt` | `review-draft` | yes |
+  | `COST_MISSING` | draft, approved | No cost or currency | `createdAt` | `add-cost` | yes |
+  | `VARIANT_UNAVAILABLE` | approved | `variant.available` is false | `approvedAt` | `retire-or-republish` | yes |
+  | `PRICE_MISSING_USD` | approved | `usdPrice` is null | `approvedAt` | `ask-for-usd-price` | yes |
+  | `PRICE_INVALID_USD` | approved | `usdPrice` is `'invalid'` | `approvedAt` | `ask-for-usd-price` | yes |
+  | `PRICE_AT_OR_BELOW_COST` | approved | Cost currency is USD and price ≤ cost | Later of `approvedAt` and `costUpdatedAt` | `review-price-or-cost` | no (E3) |
+  | `COST_CURRENCY_DIFFERS` | approved | Cost currency isn't USD | Later of `approvedAt` and `costUpdatedAt` | `confirm-margin-manually` | no (E3) |
+  | `MAPPING_UNAVAILABLE` | approved | Freshness reason | `approvedAt` | `check-variant-stock-setup` | yes |
+  | `STOCK_STALE` | approved | `STALE` | `observedAt` | `import-fresh-stock` | yes |
+  | `OUT_OF_STOCK` | approved | `OUT_OF_STOCK` | `observedAt` | `check-supplier-stock` | yes |
+  | `STOCK_UNKNOWN` | approved | `UNKNOWN` | The run's completion time, else its creation time, else `approvedAt` | `import-fresh-stock` | yes |
+  | `STOCK_FUTURE` | approved | `FUTURE` | The run's completion time, else its creation time, else `approvedAt`; never the future value | `check-supplier-stock` | yes |
+  | `REFRESH_FAILED` | approved | `REFRESH_FAILED` | The run's completion time, else its creation time | `import-fresh-stock` | yes |
+  | `REFRESH_PENDING` | approved | `REFRESH_PENDING` | The run's creation time | `wait-for-import` | yes |
+  | `RECONCILIATION` | approved | `RECONCILIATION` | The run's creation time | `escalate-import` | yes |
+
+- **Rules for combining kinds.**
+  - A retired review row has no exceptions.
+  - `VARIANT_UNAVAILABLE` suppresses every price, cost-margin, mapping and stock kind for the same mapping.
+  - Otherwise every applicable kind is returned. At most one freshness kind applies.
+  - `escalate-import` never offers a button that clears anything. MQ-202's rule still holds: escalate, don't clear.
+  - An approved mapping with no blocking exception passes C5a's checks. Payment and dispatch remain C4 and C5b.
+
+- **Order.**
+  1. `ageFrom` ascending, compared as UTC strings;
+  2. then table order of kind;
+  3. then the review ID, or the base mapping ID for legacy rows.
+
+- **Route.**
+  - `GET exceptions` returns `asOf`, which is the database `now()` that it passes to the function.
+  - Each item carries `ageFrom` and `ageSeconds`, computed against `asOf` and never below 0.
+
+### A5 · Access, interface, reservations and order (B2, N7, N9)
+
+**Access (`access.ts`).**
+- The capability list gains `map`, and its maximum length goes from 3 to 4.
+- A `map` write still needs `read`, as `supplierGrant` already requires.
+- My search found no existing test that pins the length. If one does, C5-S names it to Opus before editing it.
+
+**Interface (C5-U).**
+- It keeps the existing pattern: `fetch` with same-origin credentials, `@tanstack/react-query` and `@medusajs/ui`. There's no `js-sdk`, and no dependency edit.
+- New sections go in their own files under `apps/backend/src/admin/routes/suppliers/**`. Detail routes may sit there too.
+- Each write uses `useMutation`, with its own pending, conflict and retry states. The idempotency key stays stable for each observed revision.
+- Colours come only from `@medusajs/ui` tokens and `Badge` colours, and the CSS sets no colours.
+- The browser spec follows the phase format of `scripts/platform-browser.js`. Opus's runner serves the built Admin and signs in a synthetic bound operator.
+
+**Reservations.** These replace the C5-S and C5-I rows in the table below. C5-Q and C5-U are unchanged.
+
+| Lane | Exact paths |
+| --- | --- |
+| C5-S (Sonnet) | `apps/backend/src/modules/supplier-review/**` (index, service, models, guarded migration, `mapping-review.ts`), `apps/backend/src/modules/supplier/import-plan.ts`, `apps/backend/src/modules/supplier/import-execution.ts`, `apps/backend/src/workflows/import-supplier-csv.ts`, `apps/backend/src/api/admin/supplier/access.ts`, `apps/backend/src/api/admin/supplier/mappings/**`, `apps/backend/src/api/admin/supplier/exceptions/route.ts`, `apps/backend/src/api/middlewares.ts`, `apps/backend/medusa-config.ts`, `scripts/supplier-mapping-api.test.mjs`, `docs/verification/C5-MAPPING-API.md` |
+| C5-I (Opus) | `scripts/c5-runner.mjs` |
+
+`create-supplier-mapping.ts` is called, not edited. These files are not reserved and must not change:
+- `apps/backend/src/modules/supplier/{models,migrations,index.ts,service.ts,eligibility.ts,routing-proof.ts,proof-checkout.ts}`;
+- `api/admin/supplier/overview/route.ts`.
+
+**Order.** Unchanged. C5-Q starts at the START. Its test list follows the review's "For C5-Q" section, with this amendment's kinds, `ageFrom` rules, order, suppression and throws.
+
 ## Release boundary
 
 **Not authorized:**
