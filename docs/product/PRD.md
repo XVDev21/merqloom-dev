@@ -4,6 +4,8 @@ Astra recorded the original requirements decision on November 22, 2026. Astra ow
 
 ## Commercial pilot requirements · 17 December 2026
 
+**Product theme, Xyrel, 24 December 2026:** Merqloom keeps the promise a store makes to its buyer. Every buyer and merchant screen gives the same facts in its own words, with a date, an amount or a next step. Merqloom stays one merchant's own storefront on Medusa with a signed-in cart: no Shopify plug-in, no default guest checkout and no multi-store service. The supporting re-audit is recorded with the handoffs.
+
 The [commercial plan](../roadmap/COMMERCIAL_PILOT.md) governs the next release. Start with one Philippine merchant and USD as the default currency. International market configuration follows the [market and money contract](../decisions/ADR-008-commercial-pilot.md). Preserve the public cart-summary endpoint until the approved checkout stages pass.
 
 - Merchant success means resuming assisted setup, publishing one approved product, receiving a verified order and resolving an exception without a database repair.
