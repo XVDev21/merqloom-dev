@@ -120,7 +120,8 @@ function Actions({mapping, canMap, reload}: {mapping:MappingView; canMap:boolean
     </>)}
     {section(<>
       {canMap && mapping.status === 'draft' && <>
-        {!mapping.cost && <Text size="small" className="text-ui-fg-subtle">Add the supplier cost before approving.</Text>}
+        <Text size="small" className="text-ui-fg-subtle">{mapping.cost ?
+          `Approval uses the saved supplier cost, ${formatMoney(mapping.cost)}.` : 'Add the supplier cost before approving.'}</Text>
         <Button size="small" disabled={!mapping.cost} aria-disabled={approve.pending}
           onClick={() => { if (mapping.revision !== null) approve.run({revision:mapping.revision}) }}>Approve mapping</Button>
       </>}

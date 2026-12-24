@@ -228,6 +228,7 @@ async page => {
       expect(await row(exceptions, 'C5-EXT-A', 'Draft waiting for review').count() === 1, 'the draft is not queued')
       await exceptions.getByRole('link', { name: 'Review draft: C5-EXT-A' }).click()
       await heading('Mapping C5-EXT-A')
+      await see('Approval uses the saved supplier cost, USD 12.50.')
       await button('Approve mapping').click()
       await see('Mapping approved.')
       await see('Approved')
@@ -254,6 +255,7 @@ async page => {
       expect((await api(`mappings/${a}`)).mapping.status === 'approved', 'keeping the mapping still retired it')
       await button('Retire mapping').click()
       await see('cannot be used again')
+      await page.waitForTimeout(400) // the dialog fades in
       await shot('retire-confirm')
       await button('Retire mapping', page.locator('[role="alertdialog"]')).click()
       await see('Mapping retired.')

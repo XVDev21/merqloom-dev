@@ -146,6 +146,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Medusa's placeholder token falls below 4.5:1 in the dark theme. */
+.mq-suppliers button[data-placeholder] {
+  color: var(--fg-subtle);
+}
+
 .mq-supplier-facts {
   display: grid;
   gap: .5rem;
