@@ -8,6 +8,8 @@ import { applyImport, compensateImport, ImportLockLost } from '../modules/suppli
 import { existingTargets, ImportRejected, preflightImport, supplierLocation } from '../modules/supplier/import-plan'
 import { supplierRoutingProofEnabled } from '../modules/supplier/routing-proof-target'
 import { withProofOwnership } from '../modules/supplier/proof-ownership'
+import { c5Enabled } from '../modules/supplier-review/gate'
+import { classifyImportRows, loadSkipped, storeSkipped, type SkippedRow } from '../modules/supplier-review/import-gate'
 import { MedusaError } from '@medusajs/framework/utils'
 
 const supplierImportInput = z.object({
@@ -16,7 +18,8 @@ const supplierImportInput = z.object({
   csv:z.string().max(512 * 1024),
 }).strict()
 
-type ImportResponse = {httpStatus:number; run?:PublicImportRun; error?:{code:string}}
+// `skipped` appears only under the C5 gate, so the gate-off response is exactly the MQ-202 one.
+type ImportResponse = {httpStatus:number; run?:PublicImportRun; error?:{code:string}; skipped?:SkippedRow[]}
 const responseFor = async (container:MedusaContainer, runId:string, httpStatus:number):Promise<ImportResponse> => {
   const run = await getImportRun(database(container), runId)
   return run ? {httpStatus, run:publicImportRun(run)} : {httpStatus:500, error:{code:'IMPORT_UNAVAILABLE'}}
@@ -73,28 +76,37 @@ async function executeImport(container:MedusaContainer, {supplierId, idempotency
     return {httpStatus:404, error:{code:'SUPPLIER_NOT_FOUND'}}
   }
   const digest = createHash('sha256').update(csv, 'utf8').digest('hex')
+  const gated = await c5Enabled(container)
   const claim = await claimImport(db, supplierId, idempotencyKey, digest)
   if (claim.kind === 'busy') return {httpStatus:409, error:{code:'IMPORT_IN_PROGRESS'}}
   if (claim.kind === 'conflict') return {httpStatus:409, error:{code:'IDEMPOTENCY_CONFLICT'}}
-  if (claim.kind === 'replay') return {httpStatus:200, run:publicImportRun(claim.run)}
+  if (claim.kind === 'replay') return {httpStatus:200, run:publicImportRun(claim.run), ...(gated && {skipped:await loadSkipped(db, claim.run.id)})}
   const runId = claim.run.id
+  const respond = async (httpStatus:number):Promise<ImportResponse> => {
+    const response = await responseFor(container, runId, httpStatus)
+    return gated ? {...response, skipped:await loadSkipped(db, runId)} : response
+  }
   const file = parseSupplierCsv(csv, new Date())
   if (!file.ok) {
     await updateImport(db, runId, {status:'rejected', error_code:file.code, error_row:file.row ?? null, completed_at:db.fn.now()})
-    return responseFor(container, runId, 422)
+    return respond(422)
   }
   try {
-    const targets = await existingTargets(db, supplierId, file.rows)
+    // Under the gate only rows approved in review are imported; the rest are stored with the run and reported.
+    const classified = gated ? await classifyImportRows(db, supplierId, file.rows) : undefined
+    if (classified) await storeSkipped(db, runId, classified.skipped)
+    const rows = classified ? classified.runnable : file.rows
+    const targets = await existingTargets(db, supplierId, rows)
     await updateImport(db, runId, {targets, row_count:file.rows.length})
     const locationId = await supplierLocation(container, supplierId)
     if (authorizedLocation && locationId !== authorizedLocation) throw new ImportRejected('LOCATION_UNAVAILABLE')
-    const plan = await preflightImport(container, supplierId, locationId, file.rows)
+    const plan = await preflightImport(container, supplierId, locationId, rows, classified?.approved)
     await updateImport(db, runId, {plan})
   } catch (error) {
     const expected = error instanceof ImportRejected
     await updateImport(db, runId, {status:expected ? 'rejected' : 'failed',
       error_code:expected ? error.importCode : 'IMPORT_FAILED', error_row:expected ? error.row ?? null : null, completed_at:db.fn.now()})
-    return responseFor(container, runId, expected ? 422 : 500)
+    return respond(expected ? 422 : 500)
   }
   try {
     await applySupplierImportWorkflow(container).run({input:{runId}})
@@ -104,5 +116,5 @@ async function executeImport(container:MedusaContainer, {supplierId, idempotency
     if (run?.status === 'running') await updateImport(db, runId, {status:'reconciliation', error_code:'RECONCILIATION_REQUIRED'})
   }
   const run = await getImportRun(db, runId)
-  return responseFor(container, runId, run?.status === 'succeeded' ? 200 : run?.status === 'rejected' ? 422 : 500)
+  return respond(run?.status === 'succeeded' ? 200 : run?.status === 'rejected' ? 422 : 500)
 }
