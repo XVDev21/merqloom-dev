@@ -77,15 +77,20 @@ const step = (name, ...args) => {
   return stream(['exec', worker, 'bash', '/tmp/c5.sh', name, ...args])
 }
 
+// Only containers take -a; "docker network ls -a" is an error, and an unchecked error would read as "nothing left".
+function listed(kind) {
+  const result = spawnSync('docker', [kind, 'ls', ...(kind === 'container' ? ['-a'] : []), '-q', '--filter', 'label=' + label], { encoding:'utf8' })
+  if (result.status !== 0) throw new Error(`docker ${kind} ls failed during cleanup`)
+  return result.stdout.trim()
+}
 function cleanup() {
   for (const kind of ['container', 'network', 'image']) {
-    const list = spawnSync('docker', [kind, 'ls', ...(kind === 'image' ? [] : ['-a']), '-q', '--filter', 'label=' + label], { encoding:'utf8' }).stdout.trim()
+    const list = listed(kind)
     if (!list) continue
     const remove = kind === 'container' ? ['rm', '-f'] : kind === 'network' ? ['network', 'rm'] : ['image', 'rm', '-f']
     spawnSync('docker', [...remove, ...list.split('\n')], { stdio:'ignore' })
   }
-  const left = ['container', 'network', 'image'].map(kind =>
-    spawnSync('docker', [kind, 'ls', ...(kind === 'image' ? [] : ['-a']), '-q', '--filter', 'label=' + label], { encoding:'utf8' }).stdout.trim())
+  const left = ['container', 'network', 'image'].map(listed)
   if (left.some(Boolean)) throw new Error('Disposable resources remain for ' + label)
 }
 
@@ -120,7 +125,7 @@ async function main() {
   process.once('SIGTERM', stop)
   const results = []
   try {
-    writeFileSync(join(lock, 'owner'), `${namespace} opus C5-I ${new Date().toISOString()}\n`)
+    writeFileSync(join(lock, 'owner'), `${namespace} ${process.env.USER ?? 'user'} C5 runner from ${cwd} ${new Date().toISOString()}\n`)
     scratch = mkdtempSync(join(tmpdir(), 'merqloom-c5-'))
     const archive = (ref, paths = []) => run('git', ['archive', ref, '--', ...paths], { encoding:'buffer', timeout:120_000 })
     const manifests = ['Dockerfile', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'apps/backend/package.json', 'apps/storefront/package.json']
