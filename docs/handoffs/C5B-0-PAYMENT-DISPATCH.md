@@ -1,6 +1,6 @@
 # C5b-0 · Dispatch waits for a verified C4 payment
 
-**Status:** DRAFT. Opus is acting lead for Astra, 24 December 2026. Read-only reviews come first (Sonnet and Co-Engineer). Code starts after the review findings are folded into this contract and it is merged.
+**Status:** revision 2 for confirmation. Opus is acting lead for Astra, 24 December 2026. It folds in the read-only reviews by the Co-Engineer (`20261224-C5B-0-COENG-REVIEW.md`, B1–B7 and addendum) and Sonnet (`20261224-C5B-0-SONNET-REVIEW.md`). Code starts after this contract is merged.
 
 **Base:** main `3bcf937` (C4-0 #127 and #126; C5 #120–#122; MQ-203b dispatch proof).
 
@@ -8,87 +8,119 @@
 
 ## What this stage proves
 
-The simulated supplier dispatch from MQ-203b sends a request for an order **only** when C4-0 derives `verified` for that order's payment. Pending, failed, cancelled and refunded orders never produce a supplier request. Everything is synthetic and disposable. No provider, money, email or deployment is involved.
+In a combined disposable profile, MQ-203b's simulated supplier dispatch sends a request for a proof-channel order **only** when its C4-0 simulator payment is fully captured and not refunded. Pending, authorized-only, failed, cancelled and refunded orders never produce a supplier send. With the combined flag off, every existing proof behaves exactly as on main. Everything is synthetic and disposable. No provider, money, email or deployment is involved.
 
 ## Not in scope
 
 - A real supplier, a real payment provider, notifications, and the public storefront.
-- Reversing a dispatch that is already accepted after a later refund or cancellation. Stopping a send that has not gone out yet **is** in scope, see D4. Reversal is a later C5b stage that needs an owner decision on supplier cancellation.
-- Changes to the default, flag-off behaviour of either proof.
+- Reversing an accepted dispatch after a later refund or cancellation. That needs an owner decision on supplier cancellation.
+- The C5a exception and review checks in dispatch. They are not in the dispatch path today; dispatch keeps "the MQ-203 eligibility checks" (mapping link, freshness).
+- Changes to flag-off behaviour.
 
 ## Decisions
 
-**D1 · Combined profile.**
-- Today MQ-203 requires the database `/mq203a_proof` and C4-0 requires `/mq_c4`, so the two proofs cannot run together.
-- Add one combined profile: database `/mq_c5b`, with the flag `MERQLOOM_C5B_PAYMENT_DISPATCH_PROOF=yes` **plus** every existing flag of both proofs.
-- Each gate accepts `/mq_c5b` only when the combined flag is set. Otherwise it is unchanged.
-- The C4 marker check reads the current database name instead of the fixed `mq_c4`, and the marker itself stays `merqloom.c4_payment=enabled`.
-- A new marker `merqloom.c5b_dispatch=enabled` is required on `/mq_c5b` before dispatch reads payment state.
-- Without the combined flag, both gates behave exactly as on main. That is proven by unchanged gate tests.
+**D1 · One profile resolver, and every database guard.**
+- New dependency-free helper `apps/backend/src/modules/proof-profile.ts`:
+  - `allowedDatabases(base, env)` returns `[base]`, plus `mq_c5b` only when `MERQLOOM_C5B_PAYMENT_DISPATCH_PROOF=yes`.
+  - An async `proofProfile(container)` returns `combined` only when **all** of these hold: the flag; the connected database is `mq_c5b`; the C4 marker `merqloom.c4_payment=enabled`; and the new marker `merqloom.c5b_dispatch=enabled`, both database-level (setrole 0). Otherwise it returns `default`.
+- Every site that pins a database name uses `allowedDatabases`:
+  - `medusa-config.ts` (C4 flag);
+  - the C4 migration guard (a merged-file edit; the PR must say so);
+  - `payment-proof/gate.ts` (`c4ProofDatabase` and the `MARKER_SQL` parameters, which compare against the allowlist, never a bare `current_database()`);
+  - `supplier/routing-proof-target.ts` (`requireProofDatabase`);
+  - `supplier/proof-ownership.ts`;
+  - `api/admin/supplier/requests.ts`;
+  - `scripts/mq203a-routing-fixture.ts` (only if the combined fixture uses it).
+- Each site gets a literal flag-off unit test showing that `mq_c5b` is refused without the flag. The flag also needs every existing MQ-203 and C4 flag. Neither database name alone, nor any single flag or marker, enables `combined`.
 
-**D2 · Gate for a payment.**
-- Dispatch for an order proceeds only when the C4-0 derived state is `verified`, `partiallyRefunded` is false, and the payment session is the C4-0 simulator's.
-- The state is read through the existing C4-0 ledger read functions, not a copy.
-- An order paid through any other provider in the combined profile is blocked with `PAYMENT_NOT_VERIFIED`.
+**D2 · Gate for a payment** (combined profile only). Dispatch for an order proceeds only when **all** of these hold:
+- the payment session is `pp_mq-sim_mq-sim`;
+- the C4-0 derived state is `verified`;
+- `partiallyRefunded` is false and the state is not `refunded` or `cancelled`;
+- **the captured total is at least the session amount.**
 
-**D3 · No request before verification.**
-- `allocate` must not create a dispatch request row for an order that isn't verified. The worker returns `waiting`, a new outcome that is neither `blocked` nor `failed`.
-- `order.placed` usually fires before the payment is captured. Reconciliation already scans orders with no request, so it picks the order up once verified, within one tick.
-- Optional: also trigger on the C4 capture through a subscriber on Medusa's native payment-captured event. The reviewers should confirm which event and its payload.
+Pending and failed refunds don't count (C4-0 A5), so they still dispatch, which is intended. The state is read through the C4-0 read functions (`payment-proof/read.ts`), not a copy. In the combined profile, an order paid through any other provider is `PAYMENT_NOT_VERIFIED`. This is an acting-lead choice that Xyrel may override: dispatch requires capture, not only authorization.
 
-**D4 · Recheck under the lease.**
-- The send transaction re-derives the payment state under the request lease, immediately before the simulated send.
-- If the order became cancelled or refunded after allocation, the request becomes `blocked` with `PAYMENT_NOT_VERIFIED`, nothing is sent, and the native fulfillment from allocation is left fenced for inspection (as in MQ-203b).
-- Reviewers: confirm whether the allocation's native fulfillment can be cancelled natively here, or must stay fenced.
+**D3 · Checkout and completion** (`proof-checkout.ts`, combined profile only).
+- The shape predicates take the profile as an argument. `default` runs today's code and rejections unchanged, proven by a golden table test per predicate and the unchanged MQ-203 suite.
+- In `combined`:
+  - `matchesCartPayment` accepts the mq-sim session.
+  - `readyOrder` and `requireAuthorizedOrder` accept an order with no payment row and a session in `pending_authorization`, on first completion and on replay.
+  - `verifiedOrderState` accepts captured and refunded captured payments, so an acknowledged request never conflicts.
+  - An unpaid completion must not leave a checkout owner row or operation fence that blocks later dispatch for the supplier.
+- **Buyer completion only.** A proof-channel order is created only by `completeSupplierProofCart`. The ownership hook is unchanged, so a webhook-driven completion stays refused.
+  - An event before completion gives no order and no request.
+  - If the buyer then completes against the already captured session, the order is created paid and dispatch proceeds. That is intended: the buyer owns the checkout and the payment is verified.
+  - The recovery script fails closed for captured orders. That is documented as a limit.
 
-**D5 · Everything else is unchanged.**
-- One request per allocation, the 45 s lease, 3 attempts, backoff, the acknowledgement journal, and reconciliation pagination are all unchanged.
-- The C5 mapping, stock freshness and exception checks still apply, before the payment check.
+**D4 · No request before the payment gate.**
+- A precheck sits outside `withProofOwnership` (so it doesn't take the supplier-wide lock for waiting orders). The worker returns `waiting`, a new outcome, and creates no request row. The check runs again inside `allocate`.
+- Triggers:
+  - `order.placed` (existing);
+  - a new subscriber `subscribers/supplier-proof-payment-dispatch.ts` on `payment.captured` (`{id: payment id}`, from source; P-a confirms it), which resolves payment, collection and order;
+  - reconciliation as the backstop.
+- Reconciliation gets an SQL prefilter (a native capture exists for the order's session), so waiting orders don't consume the 24-row pages. "Within one tick" is dropped: it holds only for small sets.
 
-**D6 · Owner view.**
-- The C4-0 owner route already shows payment state, and nothing new is exposed.
-- An optional read-only field on the existing supplier request admin view shows a blocked reason of `PAYMENT_NOT_VERIFIED`. Only if the reviewers agree that it's needed.
+**D5 · Recheck before the send.**
+- The send path re-derives the D2 gate after the lease read and **before** `verifyAllocation`.
+- If it fails, the request is stored as `failed` with `error_code = PAYMENT_NOT_VERIFIED`. No new status, no throw inside `send` (a throw would roll back and loop), and nothing is sent.
+- The recheck is skipped once an acknowledgement is committed. `accept()` and the admin retry path never apply the payment gate: the request was sent.
+- **Limit:** this is a check, not a lock. Refunds and cancellations don't take the supplier gate, so one can land between the recheck and the simulated send.
+
+**D6 · Unchanged.** One request per allocation, the 45 s lease, 3 attempts, backoff, the acknowledgement journal, and reconciliation pagination. No new owner view; the C4-0 owner route already shows payment state.
+
+**D7 · Combined fixture (runner only).**
+- The demo bootstrap supplies the supplier topology: North supplier and location, `MQ-SUPPLIER-POUCH`.
+- A runner-only fixture adds a USD price to the supplier variant and the shipping option, a region for `ph` priced in USD, and links `pp_mq-sim_mq-sim` to it. That is PH first, USD default.
+- No bootstrap or production seed changes.
+- Freshness and stock are set for the run (a large import quantity, `SUPPLIER_FRESHNESS_MS`), and the database is reset between sequence groups, so a leftover operation fence can't leak.
 
 ## Lanes and reserved paths (one writer each)
 
-**C5b-0-S, Sonnet.**
-- Paths: `apps/backend/src/modules/supplier/{proof-dispatch,routing-proof-target}.ts` and a new `proof-payment-gate.ts`; the `payment-proof/gate.ts` change for D1; a guarded migration only if the new marker needs one (it should not); a stack test `scripts/c5b-dispatch-api.test.mjs`; a doc `docs/verification/C5B-0-DISPATCH-API.md`.
-- Test first. Offline unit tests for the gate matrix and the derive-to-dispatch rules come before any code.
+**C5b-0-S, Sonnet.** Test first: offline unit tests for the profile resolver, each guard flag-off, each predicate as a golden table, and the gate matrix come before code.
+- New: `apps/backend/src/modules/proof-profile.ts`, `apps/backend/src/modules/supplier/proof-payment-gate.ts`, `apps/backend/src/subscribers/supplier-proof-payment-dispatch.ts`, `scripts/c5b-dispatch-api.test.mjs`, `docs/verification/C5B-0-DISPATCH-API.md`.
+- Changed: `apps/backend/medusa-config.ts`; `apps/backend/src/modules/payment-proof/{gate,read}.ts`; the C4 migration guard line in `payment-proof/migrations/Migration20261224200000.ts`; `apps/backend/src/modules/supplier/{proof-checkout,proof-dispatch,proof-ownership,routing-proof-target}.ts`; `apps/backend/src/api/admin/supplier/requests.ts`; `scripts/mq203a-routing-fixture.ts` (only if needed).
 
 **C5b-0-T, Co-Engineer.**
 - Paths: `scripts/c5b-runner.mjs`, `scripts/c5b-dispatch-sequences.test.mjs`, `docs/verification/C5B-0-RUNNER.md`.
-- The runner follows c4-runner: an internal network, tmpfs, labels, the shared heavy lock, strict red, and a leak check.
+- Follows c4-runner: an internal network, tmpfs, labels, the shared heavy lock, strict red, and a leak check.
+- It runs `c4-runner.mjs` as a separate command for the C4-0 regression, and the MQ-203 suite unchanged on `mq203a_proof` with the combined flag unset.
+- It may hold dispatch with a disposable-database trigger and advisory lock at `claim` (as `interruptDispatch` does). Test only.
 
 **Opus:** contract, review, runs, merge.
 
-## Sequences to prove (C5b-0-T)
+## Sequences (C5b-0-T)
 
-1. **Captured then completed:** one request, acknowledged once.
-2. **Completed then captured:** no request until verified, then exactly one.
-3. **Pending forever:** an order with no payment event has no request after 3 reconciliation ticks.
-4. **Failed:** no request.
-5. **Failed then captured:** one request.
-6. **Cancelled before capture:** no request, and later events are refused as in C4-0.
-7. **Authorized only:** no request until the operator captures, then one.
-8. **Refunded before dispatch** (full and partial): no request.
-9. **Verified, allocated, then cancelled before the send:** the request is `blocked` with `PAYMENT_NOT_VERIFIED`, and the mock supplier has nothing.
-10. **Duplicate and concurrent capture deliveries:** still one request.
-11. **Redelivery and reconciliation together:** one request.
-12. **Gate matrix:**
-    - Without the combined flag, both proofs behave as on main. Run the existing MQ-203a/b and C4-0 gate stages.
-    - With the flag but no `c5b` marker, dispatch blocks every order and touches no payment ledger.
+1. **Completed, then captured:** no request until captured, then exactly one, acknowledged once.
+2. **Completed with no event:** no request after three direct reconcile calls.
+3. **Authorized only:** no request; after an operator capture, one.
+4. **Partial capture below the session amount:** no request.
+5. **Failed, then captured:** one request.
+6. **Event before completion:** no order and no request. A later buyer completion creates the order and one request.
+7. **Cancelled before capture:** no request, and later events are refused as in C4-0.
+8. **Full refund, and partial refund, before allocation:** no request.
+9. **Refund after allocation, before the send** (held at `claim`): `failed` with `PAYMENT_NOT_VERIFIED`, and zero rows in `supplier_proof_dispatch_attempt` for the request key.
+10. **Refund between a transient failure and the retry:** `failed` with `PAYMENT_NOT_VERIFIED`.
+11. **Refund after the acknowledgement, before `accept()`:** still accepted.
+12. **Pending or failed refund rows:** dispatches, as intended.
+13. **Another provider's order in the combined profile:** `PAYMENT_NOT_VERIFIED`.
+14. **Duplicate and concurrent capture deliveries,** and the subscriber, `order.placed` and reconciliation together: one request.
+15. **Fulfillment cancelled, then order cancelled (P-c):** observed and recorded, with no expectation claimed.
+16. **Gate matrix:**
+    - Combined flag off: MQ-203a/b and C4-0 unchanged.
+    - Each flag or marker missing, one at a time: `default`, with no payment ledger read for dispatch.
     - A wrong database name fails closed.
-13. **Leak check:** no key, signature or marker in any log.
+17. **Leak check:** no key, signature or marker in any log.
 
-## Prove items (to be observed in the stack, not assumed)
+## Prove items (observed, not assumed)
 
-- P-a: the native payment-captured event name, its payload, and whether it fires for the simulator's autocapture branch.
-- P-b: whether an order from a completion with no event is `pending` with a completed cart. That is the C4-0 prove item, and reconciliation depends on it.
-- P-c: whether the allocation's native fulfillment can be cancelled cleanly after a late cancellation (D4).
+- **P-a:** `payment.captured` fires with `{id}` for the autocapture branch, captured-first, and an operator capture. Observe with an iteration-only probe.
+- **P-b:** in the combined profile, a completion with no event gives the order, the `order_cart` row, `pending_authorization`, and the owner route reading `pending`.
+- **P-c:** fulfillment cancel, then order cancel: `canceled_at`, fulfilled quantity, inventory and reservations.
 
 ## Acceptance
 
 - Strict red baseline on main plus the new tests.
-- The full runner run at the exact heads: gate matrix, api stage and sequences.
+- The full runner run at the exact heads: gate matrix, api stage, sequences and leak check.
 - All four CI checks on each PR.
 - Merged with Xyrel's approval, as with C4-0.
