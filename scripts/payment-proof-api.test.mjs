@@ -14,9 +14,10 @@ const require = createRequire(new URL('../apps/backend/package.json', import.met
 require('ts-node/register/transpile-only')
 // Loaded per call so a missing module fails each case on its own.
 const rules = () => require('./src/modules/payment-proof/rules.ts')
+// Module scope, because the unit and the stack stages both use them.
+const sim = () => import('./payment-proof-sim.mjs')
 
 if (stage === 'unit') {
-  const sim = () => import('./payment-proof-sim.mjs')
   const key = 'ab'.repeat(32)
   const body = {id:'evt_unit_1', type:'payment.authorized', sessionId:'payses_unit', amount:'25.00', currency:'USD', occurredAt:'2026-12-24T00:00:00.000Z'}
 
@@ -246,6 +247,23 @@ if (stage === 'unit') {
       assert.ok(!params.some(Array.isArray), `an array binding in: ${sql.replace(/\s+/g, ' ').slice(0, 120)}`)
       assert.ok(!/any\s*\(\s*\?/i.test(sql), `any(?) in: ${sql.replace(/\s+/g, ' ').slice(0, 120)}`)
       assert.equal((sql.match(/(?<!\\)\?/g) ?? []).length, params.length, `one value per placeholder in: ${sql.replace(/\s+/g, ' ').slice(0, 120)}`)
+    }
+  })
+
+  // Each stack stage must load and fail only inside a named test, never at file load. A helper defined inside the unit block once left
+  // `sim` undefined in the other stages (found by the runner's red run). With no stack and no key file the stages fail at the fixture
+  // with a TypeError, which is fine here; a ReferenceError or a failure outside any test is the defect this guards.
+  test('every stack stage loads: no undefined helper at file load', async () => {
+    const { spawnSync } = await import('node:child_process')
+    for (const stack of ['api', 'api-concurrency', 'unmarked']) {
+      const run = spawnSync(process.execPath, ['--test', new URL(import.meta.url).pathname], {
+        env:{PATH:process.env.PATH, C4_STAGE:stack, C4_BACKEND_URL:'http://127.0.0.1:1', MERQLOOM_C4_SIM_KEY_FILE:'/nonexistent/key', MERQLOOM_C4_OWNER_FILE:'/nonexistent/owner'},
+        encoding:'utf8', timeout:60000,
+      })
+      const output = `${run.stdout}\n${run.stderr}`
+      assert.ok(!/ReferenceError/.test(output), `${stack}: ${(/ReferenceError[^\n]*/.exec(output) ?? [''])[0]}`)
+      assert.match(output, /# Subtest: /, `${stack}: at least one named test ran`)
+      assert.ok(!/Error: .*\n.*at file:\/\/.*payment-proof-api\.test\.mjs:\d+:\d+\)?\s*\n.*ModuleEvaluation/.test(output), `${stack}: a failure at file load`)
     }
   })
 
