@@ -278,3 +278,12 @@ C4-0-S seeds its own fixture for its own API test; some duplication is better th
 - E4, by A5.
 - E6's ledger columns and owner route, by A3 and A7.
 - The Interface's `signEvent` location, by A8.
+
+### A10 · Follow-ups to Amendment 1 (Co-Engineer, at `bef9295`)
+
+- **Late events after a cancellation (blocking, adopted).** When the session's order or collection is cancelled, a late `payment.authorized` **and** a late `payment.captured` are both refused as `INVALID_TRANSITION`. The reason: Medusa's autocapture branch would authorize and capture a session that has no payment.
+  - The refusal is recorded on the event row; the state stays `cancelled`.
+  - The sequence suite asserts that no native payment row is created.
+  - This replaces the late-`authorized` rule in A5.
+- **Strict bodies.** Bodies have exactly the six fields of E3, and any other field is a parse failure. The leak markers are therefore the event ids, the key and the signatures, not a body field. "A body marker" in A8 means a marker event id.
+- **Owner binding.** `MERQLOOM_C4_OWNER_FILE` is read on each request, as the supplier owner binding is, so the fixture may create or change the owner after the backend starts.
