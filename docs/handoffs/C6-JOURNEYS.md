@@ -56,9 +56,9 @@ Everything stays simulated and labelled. There is no real provider, supplier, em
 | F-b duplicate event | J2 | replay plus concurrent delivery of the signed capture (C4-0 method; 30 s settle, 5 s delay) | Preparing with supplier | With supplier | 1 capture, 1 request, 1 receipt, 1 fulfilment |
 | F-c worker restart | J2 | trigger-held lock then `SIGKILL` and restart (`supplier-routing.test.mjs:197,225-239` method); no new checkpoints | Preparing with supplier, during and after | Retrying, then With supplier | 1 request, 1 fulfilment, 1 receipt, same request key |
 | F-d late | J2 | short C6 threshold, no shipment, then a native shipment | Taking longer than expected (with a simulated expected-by date), then On its way | Late: no shipment by the expected date, then Shipped | dispatch counts unchanged; late clears on shipment |
-| F-e no answer | J2 | the C6 fault knob (D4), "fail the next N submits" | We're checking your order | Problem: supplier not answering | 3 attempts, 0 receipts, 1 request, 1 fulfilment |
+| F-e no answer | J2 | the C6 fault knob (D4), "fail while the request's `attempts` < N" | We're checking your order | Problem: supplier not answering | 3 attempts, 0 receipts, 1 request, 1 fulfilment |
 
-F-a direct stock also asserts the transfer intent's final state; unresolved is terminal (`buyer-ownership/service.ts:193`).
+F-a direct stock also asserts that no `guest_transfer_intent` row exists for that cart: `checkStock` throws inside the claim transaction (`buyer-ownership/service.ts:242,303`), so no intent is written. The `buyer_binding_nonce` row, written before the transaction, remains.
 
 F-d observes "no shipment recorded by the expected date", not carrier tracking, and is worded that way.
 
