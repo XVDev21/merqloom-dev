@@ -95,6 +95,12 @@ async function main() {
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
   const results = []
+  const failed = []
+  // In --gates a failed check is recorded and the later stages still run; the exit code is still non-zero.
+  const check = (...args) => step('suite', ...args).catch(error => {
+    if (mode !== 'gates' || interrupted) throw error
+    failed.push(args.join(' '))
+  })
   try {
     writeFileSync(join(lock, 'owner'), `${namespace} ${process.env.USER ?? 'user'} C4 runner from ${cwd} ${new Date().toISOString()}\n`)
     scratch = mkdtempSync(join(tmpdir(), 'merqloom-c4-'))
@@ -169,23 +175,23 @@ async function main() {
       await step('fixture', 'seed')
       for (const profile of ['off', 'on']) {
         await step('start-backend', profile) // "on" is still unmarked here, so it must behave as off
-        if (has.module) await step('suite', 'closed')
+        if (has.module) await check('closed')
       }
       await step('start-backend', 'off')
-      await step('suite', 'gate-off')
+      await check('gate-off')
       if (!has.module) {
         console.log(`\n${moduleDirectory} is absent: gate-on stages skipped (iteration only)`)
         results.push('gate-off checkout on a fresh install')
       } else {
         await step('halt-backend')
         await step('migrate-c4', 'refused')
-        await step('suite', 'migration', 'absent')
+        await check('migration', 'absent')
         await step('mark-c4')
         await step('migrate-c4', 'applied')
-        await step('suite', 'migration', 'present')
+        await check('migration', 'present')
         await step('start-backend', 'off')
-        await step('suite', 'closed')
-        await step('suite', 'gate-off')
+        await check('closed')
+        await check('gate-off')
         await step('start-backend', 'on')
         await step('fixture', 'link')
         await step('operators')
@@ -221,6 +227,7 @@ async function main() {
     if (scratch) rmSync(scratch, { recursive:true, force:true })
     rmSync(lock, { recursive:true, force:true })
   }
+  if (failed.length) { console.error('FAILED stages: ' + failed.join('; ')); process.exitCode = 1 }
   if (!process.exitCode) for (const line of results) console.log('PASS ' + line)
 }
 
