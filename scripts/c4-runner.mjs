@@ -134,7 +134,7 @@ async function main() {
     docker(['run', ...common, '--name', worker, '--memory', '6g', '--tmpfs', '/run/c4:mode=0700', '--env-file', envFile,
       '--entrypoint', 'sleep', dependencies, 'infinity'])
     docker(['cp', '-', worker + ':/workspace'], { input:archive('HEAD'), timeout:120_000 })
-    for (const [name, content] of [['c4.sh', workerScript], ['c4-fixture.ts', fixtureScript], ['c4-operators.mjs', operatorScript]]) {
+    for (const [name, content] of [['c4.sh', workerScript], ['c4-fixture.ts', fixtureScript], ['c4-operators.mjs', operatorScript], ['c4-checkpoint.cjs', checkpointScript]]) {
       writeFileSync(join(scratch, name), content)
       docker(['cp', join(scratch, name), worker + ':/tmp/' + name])
     }
@@ -151,9 +151,11 @@ async function main() {
       // The probe seeds what it needs itself: no fixture, operators or owner file.
       await step('mark-c4')
       await step('migrate-c4', 'applied')
+      await step('checkpoint', 'after-migrate')
       await step('start-backend', 'on')
+      await step('checkpoint', 'after-start')
       await step('loader-lines')
-      await step('api', 'probe')
+      try { await step('api', 'probe') } finally { await step('checkpoint', 'after-probe') }
       await step('leak-check')
       results.push('A6 probe ran (iteration only)')
     } else if (mode === 'iterate') {
@@ -323,6 +325,7 @@ case "$1" in
     [ "$found" = 0 ]
     echo "leak check: $(wc -l < /run/c4/markers.txt) markers, none in any log"
     ;;
+  checkpoint) node /tmp/c4-checkpoint.cjs "$2" ;;
   loader-lines) # counts only, plus loader errors; a line holding any env value or marker is withheld
     node -e '
       const { readFileSync } = require("node:fs")
@@ -429,6 +432,39 @@ try {
 writeFileSync('/run/c4/operators.json', JSON.stringify(operators), { mode:0o600 })
 writeFileSync('/run/c4/owner.json', JSON.stringify({ ownerId:operators.owner.id, storeId:fixture.storeId, adminOrigin:'http://127.0.0.1:19000',
   channelIds:[fixture.channelId], sources:[], permissions:['read'] }), { mode:0o600 })
+`
+
+// Diagnostics only: provider rows, and which processes serve the backend. Prints ids, booleans and counts, never a value.
+const checkpointScript = String.raw`
+const { readdirSync, readFileSync, readlinkSync } = require('node:fs')
+const { Client } = require('/workspace/apps/storefront/node_modules/pg')
+const read = path => { try { return readFileSync(path, 'utf8') } catch { return '' } }
+function processes() {
+  const listening = new Set()
+  for (const table of ['/proc/net/tcp', '/proc/net/tcp6']) for (const line of read(table).split('\n').slice(1)) {
+    const field = line.trim().split(/\s+/)
+    if (field[3] === '0A' && parseInt(field[1].split(':')[1], 16) === 19000) listening.add('socket:[' + field[9] + ']')
+  }
+  return readdirSync('/proc').filter(name => /^\d+$/.test(name) && Number(name) !== process.pid).map(pid => {
+    const argv = read('/proc/' + pid + '/cmdline').split('\0')
+    let listens = false
+    try { listens = readdirSync('/proc/' + pid + '/fd').some(fd => { try { return listening.has(readlinkSync('/proc/' + pid + '/fd/' + fd)) } catch { return false } }) } catch {}
+    const starts = argv.some(item => /medusa|cli\.js$/.test(item)) && argv.includes('start')
+    if (!starts && !listens) return null
+    return { pid:Number(pid), starts, listens19000:listens,
+      flag:read('/proc/' + pid + '/environ').split('\0').some(item => item.startsWith('MERQLOOM_C4_PAYMENT_PROOF=')) ? 'yes' : 'no' }
+  }).filter(Boolean)
+}
+;(async () => {
+  const db = new Client({ connectionString:process.env.DATABASE_URL })
+  await db.connect()
+  let rows
+  try { rows = (await db.query('select id, is_enabled from payment_provider order by id')).rows } finally { await db.end() }
+  const found = processes()
+  console.log('CHECKPOINT ' + process.argv[2] + ' ' + JSON.stringify({ providers:rows.map(row => [row.id, row.is_enabled]),
+    backendPidFile:read('/tmp/backend.pid').trim() || null, listeners:found.filter(item => item.listens19000).length,
+    starters:found.filter(item => item.starts).length, processes:found }))
+})().catch(error => { console.error('checkpoint failed: ' + error.code); process.exit(1) })
 `
 
 main().catch(error => { console.error(error.message); process.exitCode = 1 })
