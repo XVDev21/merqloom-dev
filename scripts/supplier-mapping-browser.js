@@ -31,8 +31,8 @@ async page => {
   }
   const fault = (mode, route) => ctl('/fault', { mode, route })
   const all = ['read', 'import', 'retry', 'map']
-  const signIn = async () => {
-    const operator = await ctl('/operator', { permissions: all })
+  const signIn = async (permissions = all) => {
+    const operator = await ctl('/operator', { permissions })
     await page.goto(base + '/app/login')
     await page.locator('input[name="email"]').fill(operator.email)
     await page.locator('input[name="password"]').fill(operator.password)
@@ -105,7 +105,8 @@ async page => {
 
   const phases = {
     'gate-off': async () => {
-      await signIn()
+      // An owner binding as MQ-204 wrote it: with the proof off, it must keep working unchanged.
+      await signIn(['read', 'import', 'retry'])
       requests.length = 0
       await openSuppliers()
       await page.getByRole('heading', { name: 'Import history' }).waitFor()
