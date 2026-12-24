@@ -49,10 +49,13 @@ for (const [name, gap] of Object.entries(gaps)) rows[name].gap = gap
 
 // Declare a body length and send no body. A parser that applies a limit refuses a longer declaration at once and waits for a
 // shorter one; a route that reads no body answers both at once. This holds even where an error handler rewrites the status.
+// "waits" means no response within STALL_MS; the socket is destroyed either way. The elapsed time is recorded beside it.
+const STALL_MS = 3000
 const declaredOnly = (url, headers, length) => new Promise(resolve => {
+  const started = Date.now()
   const probe = request(url, { method:'POST', headers:{ ...headers, 'content-length':length } })
-  const done = value => { clearTimeout(timer); resolve(value); probe.destroy() }
-  const timer = setTimeout(() => done('waits'), 3000)
+  const done = answer => { clearTimeout(timer); resolve({ answer, ms:Date.now() - started }); probe.destroy() }
+  const timer = setTimeout(() => done('waits'), STALL_MS)
   probe.on('response', response => done(response.statusCode))
   probe.on('error', () => done('connection closed'))
   probe.flushHeaders()
@@ -95,11 +98,11 @@ test('oversized bodies and request rate match the table', async () => {
     for (const [path, limit] of declared) {
       const headers = { 'content-type':'application/json', ...(path.startsWith('/admin') ? h.admin : {}) }
       const answer = await fetch(api + path, { method:'POST', headers, body:json(limit + KB), signal:AbortSignal.timeout(60000) })
+      const over = await declaredOnly(api + path, headers, limit + KB), under = await declaredOnly(api + path, headers, Math.floor(limit / 2))
       observed[path] = { over:answer.status, answered:(await answer.text()).slice(0, 80),
         underRefused:await status(api + path, headers, json(Math.floor(limit / 2))) === 413,
         at1536kb:await status(api + path, headers, json(1536 * KB)),
-        declaredOver:await declaredOnly(api + path, headers, limit + KB),
-        declaredUnder:await declaredOnly(api + path, headers, Math.floor(limit / 2)) }
+        declaredOver:over.answer, declaredOverMs:over.ms, declaredUnder:under.answer, declaredUnderMs:under.ms }
     }
     for (const [path, who] of framework) {
       const headers = { 'content-type':'application/json', ...headersFor[who] }
