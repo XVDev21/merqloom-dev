@@ -231,6 +231,108 @@ The retire mirror needs no claim. A failed retire leaves the review row approved
 
 **S3. Error codes.** Error codes use the existing upper-case style: `SUPPLIER_SKU_RESERVED`, `INVALID_STATE`, `REVISION_CONFLICT`, `IDEMPOTENCY_CONFLICT`, `EXCEPTIONS_UNAVAILABLE`.
 
+### A7 · Wire contract and interface lane (Co-Engineer's review, 24 December 2026)
+
+This section resolves the Co-Engineer's interface review (`20261224-C5-COENG-REVIEW.md`, 7 blocking and 11 non-blocking findings). Xyrel added the Co-Engineer on 24 December and asked Opus to split the work, so **C5-U moves to the Co-Engineer**. A7 is binding on C5-S and C5-U alike.
+
+**Wire shapes (B1, B3, N1, N4, N8).** All routes sit under `/admin/supplier/`.
+
+```ts
+type MappingView = {
+  id: string                          // review ID; base mapping ID for a legacy row
+  status: 'legacy' | 'draft' | 'approved' | 'retired'
+  origin: 'review' | 'legacy-import'
+  revision: number | null             // null for a legacy row
+  supplierId: string; supplierCode: string; externalSku: string
+  variant: {id: string; productId: string | null; sku: string | null; title: string | null} | null
+  linked: boolean | null              // approved: whether the native link exists; otherwise null
+  cost: {amount: number; currency: 'USD' | 'PHP'} | null   // amount in minor units
+  createdAt: string; approvedAt: string | null; retiredAt: string | null; retireReason: string | null
+}
+// GET  mappings?status=&supplier=<supplierId>&offset=  -> {mappings: MappingView[]; nextOffset: number | null; canMap: boolean}
+//      pages of 50, newest createdAt first, then id
+// GET  mappings/:id                                    -> {mapping: MappingView; canMap: boolean}
+// POST mappings                {supplierId, externalSku, variantId, cost?: {amount, currency}, idempotencyKey}
+// POST mappings/:id/adopt      {idempotencyKey}        (:id is the base mapping ID of a legacy row)
+// POST mappings/:id/approve    {revision}
+// POST mappings/:id/cost       {revision, cost: {amount, currency}}
+// POST mappings/:id/retire     {revision, reason}
+//      every POST success      -> {mapping: MappingView}
+// errors                       -> {error: {code: string}; mapping?: MappingView}
+// GET  exceptions -> {asOf: string; exceptions: {kind, owner, blocking, action, ageFrom, ageSeconds, mappingRef,
+//                     reference: {supplierCode, externalSku, variantSku: string | null}}[]}
+```
+
+- **`canMap`** is true when the binding grants `map`. The interface hides write controls when it is false.
+- **Gate detection.** The interface detects the gate by `GET mappings`. A 404 hides both sections, with no loading flash. This extra 404 on the gate-off Suppliers screen is accepted.
+- **Null SKUs.** `reference.variantSku` and `variant.sku` may be null. C5-Q must not throw on a null variant SKU. A6's snapshot field `variant.sku` is `string | null`.
+- **`linked: false`** on an approved row means a retirement wasn't finished. The interface shows "Retirement not finished" with a retry, instead of the stock-setup action.
+
+**Adopt (B2).**
+- The variant comes from the legacy row's single undeleted native link.
+- A legacy row with no link, or with more than one, answers `409 INVALID_STATE`.
+
+**Write outcomes (B4).** Checks run in this order: request shape, scope, revision, state, then the rest. A lost write retried with its old revision therefore always answers `REVISION_CONFLICT`.
+
+| Case | Answer |
+| --- | --- |
+| Malformed body | `400 INVALID_REQUEST` |
+| Unsupported currency | `400 UNSUPPORTED_CURRENCY` |
+| Unknown or out-of-scope mapping or supplier | `404 SUPPLIER_MAPPING_NOT_FOUND`. Both cases are identical. |
+| Stale revision | `409 REVISION_CONFLICT` |
+| Transition not allowed | `409 INVALID_STATE` |
+| Variant already has a draft or approved row | `409 VARIANT_ALREADY_MAPPED` |
+| SKU held by a draft or approved row, or by a base row (A1, A6) | `409 SUPPLIER_SKU_RESERVED` |
+| Approve without cost | `409 COST_REQUIRED` |
+| Variant not available at draft or approve | `409 VARIANT_UNAVAILABLE` |
+| Same key, different body | `409 IDEMPOTENCY_CONFLICT` |
+
+A 409 carries `mapping` only when that mapping is inside the caller's grant. Otherwise it is omitted. That covers collisions with another supplier's rows, and an out-of-scope stored idempotency row.
+
+**Cost units (B5).**
+- Supported currencies form a closed list for the proof: `USD` and `PHP`, both with two decimal places. Anything else answers `400 UNSUPPORTED_CURRENCY`.
+- The wire carries an integer number of minor units, which is a safe integer ≥ 0, and the server validates it.
+- The form accepts a major-unit decimal string and converts it with string arithmetic only: at most two decimal places, no floating point, no rounding.
+- Saved costs are always shown with their currency code.
+
+**Skipped import rows (B6, N6).**
+- **Gate on:**
+  - The `POST imports` response adds `skipped: {row: number; code: 'UNMAPPED' | 'NOT_APPROVED'}[]`.
+  - It is stored in a `supplier-review` table keyed by run ID, so an idempotent replay returns the same list.
+  - The single-pair import pin in `import-plan.ts` is lifted for mappings approved in `supplier-review`, so the acceptance matrix can produce stock kinds from real state for any approved mapping.
+- **Gate off:** the response and the pin are unchanged.
+- **Reservations.** C5-S's reservation adds `apps/backend/src/modules/supplier/import-audit.ts` and `apps/backend/src/api/admin/supplier/imports/route.ts`. Gate-off output from both must stay byte-for-byte identical, and C5-S tests that.
+
+**Variant picker (N2).** The draft form searches with native `GET /admin/product-variants?q=`. The server alone enforces availability and channel scope, and the interface shows its refusal. Supplier choices come from the overview `sources`.
+
+**Other interface rules (N3, N5, N7, N9, N10).**
+- **Idempotency keys.** One key per distinct draft or adopt body, reused on retry and replaced when any field changes. Approve, cost and retire retry with the same revision. A 409 whose `mapping` already shows the intended result counts as landed.
+- **Demo badge.** Under the gate, the existing stock panel's badge is labelled as the demo import SKU's stock.
+- **Retire.**
+  - Reasons are `supplier-discontinued`, `wrong-sku`, `replaced` and `merchant-request`.
+  - Retiring an approved mapping first asks for confirmation through a `@medusajs/ui` prompt, never a browser dialog, and says that the SKU can't be reused.
+- **Browser checks** cover 320, 390, 768, 1280 and 1440 px, in light, dark and system themes, plus 200% text.
+- **Types.** C5-U declares its own wire types under `suppliers/**`. C5-I checks them against C5-S at integration.
+
+**C5-U reservation and red baseline (B7, N11).**
+
+| Lane | Writer | Worktree and branch | Exact paths |
+| --- | --- | --- | --- |
+| C5-U | Co-Engineer | `~/merqloom-c5-u-coeng`, `feat/c5-mapping-admin` | `apps/backend/src/admin/routes/suppliers/**`, `scripts/supplier-mapping-view.test.mjs`, `scripts/supplier-mapping-browser.js`, `docs/verification/C5-MAPPING-BROWSER.md` |
+
+- `supplier-mapping-view.test.mjs` tests pure view logic offline, and gives C5-U its red baseline:
+  - amount conversion;
+  - outcome-to-message mapping;
+  - idempotency key stability;
+  - action links.
+- C5-I delivers an Admin browser stage early. Its control contract is:
+  - `globalThis.C5 = {phase, base, control}`;
+  - control endpoints for bound, unbound and read-only operators;
+  - seeding: supplier, variants, a legacy row, and stock at a chosen age;
+  - one-shot faults (`down`, `lose`, `hold`) per route;
+  - a state endpoint.
+- The browser spec runs only through C5-I. Until that stage exists, browser phases are iteration, never acceptance.
+
 ## Release boundary
 
 **Not authorized:**
