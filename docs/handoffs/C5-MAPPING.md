@@ -29,7 +29,7 @@ This amendment resolves Sonnet's review (`20261224-C5-SONNET-REVIEW.md`, 5 block
 - **Where review data lives.** A new module, `supplier-review`, holds all review data. `medusa-config.ts` loads it only when `MERQLOOM_C5_MAPPING_PROOF=yes`, like `merchant-quote`. Its guarded migration refuses to run without the marker, and it never runs on an ordinary installation.
 - **Nothing in `supplier` changes:** no migration, model, index or service. MQ-201's soft-delete reservation of `(supplier_id, external_sku)` and its test stay as they are. No unconditional migration exists.
 - **When base rows are created.** A draft creates no base `supplier_mapping` row and no native link. Approval creates both through the existing `createSupplierMappingWorkflow`, so MQ-201's compensation applies.
-- **A retired SKU stays reserved.** A `(supplier, external SKU)` pair that already has a base row can't be drafted again; it answers `409 sku_reserved`. That covers retired, approved and legacy rows.
+- **A retired SKU stays reserved.** A `(supplier, external SKU)` pair that already has a base row can't be drafted again; it answers `409 SUPPLIER_SKU_RESERVED`. That covers retired, approved and legacy rows.
   - Known limit: an approved mapping to the wrong variant can be retired, but its SKU can't be reused in C5a. That recovery is a later, separately reviewed procedure.
   - A wrong draft never reached the base table, so retiring it frees the SKU.
 - **Gate off:** nothing reads the new module, and every supplier path is byte-for-byte today's.
@@ -76,7 +76,7 @@ Partial unique indexes, where `status` is `draft` or `approved`:
 - Fields: `id`, `review_id`, `actor_id`, `action`, `from_revision`, `to_revision`, `created_at`.
 - It holds no cost values or request bodies.
 
-**State machine.** Anything not listed answers `409 invalid_state` and writes nothing.
+**State machine.** Anything not listed answers `409 INVALID_STATE` and writes nothing.
 
 | From | Action | To | Notes |
 | --- | --- | --- | --- |
@@ -109,7 +109,7 @@ Partial unique indexes, where `status` is `draft` or `approved`:
   - It never mutates its input.
   - Timestamps stay UTC strings and are compared with `compareUtc` and `isUtcTimestamp` from `time.ts`.
   - It calls `decideFreshness` itself, using the snapshot's freshness inputs.
-  - Invalid input, or `INVALID_CONFIGURATION`, throws `ExceptionInputError`. It never returns an empty list. The route answers that with `500 exceptions_unavailable` and never shows an empty queue.
+  - Invalid input, or `INVALID_CONFIGURATION`, throws `ExceptionInputError`. It never returns an empty list. The route answers that with `500 EXCEPTIONS_UNAVAILABLE` and never shows an empty queue.
 
 - **The snapshot.** C5-S builds it.
 
@@ -191,6 +191,46 @@ Partial unique indexes, where `status` is `draft` or `approved`:
 
 **Order.** Unchanged. C5-Q starts at the START. Its test list follows the review's "For C5-Q" section, with this amendment's kinds, `ageFrom` rules, order, suppression and throws.
 
+### A6 · Addendum after Sonnet's confirmation (24 December 2026)
+
+Sonnet confirmed that A1 to A5 resolve B1 to B5. These answers settle the follow-up questions.
+
+**Q1. References in the snapshot.**
+- The snapshot adds `review.supplierCode`, `review.externalSku` and `variant.sku`.
+- For a legacy row, `review.id` is the base mapping ID.
+- Each exception's `reference` is `{supplierCode, externalSku, variantSku}`.
+
+**Q2. Ordering.** `exceptions.ts` also exports `orderExceptions(list)`. This is the only cross-mapping ordering. The route calls `exceptionsFor` once per snapshot, then `orderExceptions` on the combined list. Each exception carries its `mappingRef` (the review ID, or the base mapping ID for a legacy row) for the tie-break.
+
+**C5-Q defaults, accepted.**
+- `now` is a `Date`; every other timestamp is a UTC string.
+- `ExceptionInputError` is exported from `exceptions.ts`.
+- The function throws on:
+  - a bad timestamp or status;
+  - a cost or price that isn't a safe integer, or is negative;
+  - a cost without a currency, or a currency without a cost;
+  - `latestRefresh` set while `run` is null;
+  - a `run.status` that contradicts `latestRefresh`.
+- `run` is the run that decided `latestRefresh`.
+
+**S1. Approval spans two systems.** Approval runs in this order:
+1. Lock the review row.
+2. Run `createSupplierMappingWorkflow`.
+3. Set `mapping_id` and `approved`, and audit, in one transaction.
+
+If step 3 fails, a retry with the same revision **claims** the existing base row instead of answering `SUPPLIER_SKU_RESERVED`. It claims the row only if all of these hold:
+- the row has the same supplier and SKU;
+- its only undeleted link points to the review row's variant;
+- no review row references it.
+
+Anything else is `SUPPLIER_SKU_RESERVED`. The C5-S tests force a failure after the workflow and before step 3, then prove that the retry claims the row once.
+
+The retire mirror needs no claim. A failed retire leaves the review row approved with its link dismissed: it fails closed, and a retry completes it.
+
+**S2. Superseded sections.** The sections below (Model, Operator API, Exception queue, Lanes and reservations, Rollback) are kept as the approved record. Each one is marked where Amendment 1 replaces it, and **only A5's reservation table is used for the START.**
+
+**S3. Error codes.** Error codes use the existing upper-case style: `SUPPLIER_SKU_RESERVED`, `INVALID_STATE`, `REVISION_CONFLICT`, `IDEMPOTENCY_CONFLICT`, `EXCEPTIONS_UNAVAILABLE`.
+
 ## Release boundary
 
 **Not authorized:**
@@ -234,6 +274,9 @@ The marker check follows C3's caching rule: the answer is cached for the life of
 
 ## Model
 
+> **Superseded by Amendment 1 (A1, A3)** wherever the two differ.
+
+
 A guarded, additive migration extends `supplier_mapping`. It runs only when the marker is present, and it refuses to run without it.
 
 | Field | Rule |
@@ -255,6 +298,9 @@ A guarded, additive migration extends `supplier_mapping`. It runs only when the 
 **Variant scope.** The variant must belong to the deployment's store and must be published. Price checks use the variant's base USD price. A missing USD price is itself an exception. No other currency is ever relabelled.
 
 ## Operator API
+
+> **Superseded by Amendment 1 (A2, A3, A6 for the import, state machine and error codes)** wherever the two differ.
+
 
 These are native Admin routes under `/admin/supplier/`. Each request:
 - is authenticated as a native Admin user;
@@ -280,6 +326,9 @@ Responses:
 **Import change, under the gate.** `POST /admin/supplier/imports` writes stock only for approved mappings. It reports every other row as `UNMAPPED` or `NOT_APPROVED` with its row number, and creates nothing. The existing limits, idempotency, freshness and reconciliation rules don't change.
 
 ## Exception queue
+
+> **Superseded by Amendment 1 (A4, A6)** wherever the two differ.
+
 
 `exceptions.ts` is a pure function. It takes a snapshot of one mapping, its variant, its USD price, its latest import run and its latest observation, plus the current database time. It returns zero or more exceptions. The route reads the snapshots; the function decides.
 
@@ -323,6 +372,9 @@ Design rules:
 
 ## Lanes and reservations
 
+> **Superseded by Amendment 1 (A5: its reservation table is the one used for the START)** wherever the two differ.
+
+
 Implementation starts from accepted main containing this contract, after a dated START that pins the full SHA. Each lane has one worktree and one writer, and no unrelated paths. Opus reviews every lane line by line and owns integration and acceptance. Each merge needs Xyrel's yes.
 
 | Lane | Writer | Worktree · branch | Exact paths |
@@ -362,6 +414,6 @@ The full run is `node scripts/c5-runner.mjs --combined`. It takes the common hea
 
 ## Rollback
 
-Unset `MERQLOOM_C5_MAPPING_PROOF`, or remove the marker and restart. The import returns to MQ-202 behaviour and the routes go dark. The additive columns and audit stay, unused.
+Unset `MERQLOOM_C5_MAPPING_PROOF`, or remove the marker and restart. The `supplier-review` module unloads, the import returns to MQ-202 behaviour, and the routes go dark. The module's tables stay unused. Base mappings and links created by approval remain, as ordinary MQ-201 mappings.
 
-Revert the lanes from the top down: integration, then interface, then producer, then C5-Q. A reverted producer leaves the migrated columns; removing them is a separate, reviewed migration.
+Revert the lanes from the top down: integration, then interface, then producer, then C5-Q. A reverted producer leaves the `supplier-review` tables; dropping them is a separate, reviewed migration.
