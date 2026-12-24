@@ -305,6 +305,8 @@ async function deleteKeys(pattern) {
   } finally { redis.disconnect() }
 }
 
+const screenFence = 'c6000000-0000-4000-8000-000000000001'
+
 const actions = {
   admin:adminOnly,
   // J1a step 4: the operator fulfils the newest guest order in native Admin.
@@ -391,6 +393,19 @@ const actions = {
   },
   // Past the 30 s threshold the late group boots with.
   'wait-late':async () => { await new Promise(resolve => setTimeout(resolve, 35000)); console.log('waited past the late threshold') },
+  // The late-sending state ends when its fence is released, so the screenshot step holds one of its own around it.
+  async 'hold-dispatch'() {
+    const h = await harness()
+    try {
+      await h.db.query("insert into supplier_proof_operation (id, supplier_id, kind, target) values ($1, $2, 'dispatch', $3)",
+        [screenFence, h.facts.supplierId, screenFence])
+      console.log('dispatch held')
+    } finally { await h.close() }
+  },
+  async 'release-dispatch'() {
+    await withDb(rows => rows('delete from supplier_proof_operation where id = $1', [screenFence]))
+    console.log('dispatch released')
+  },
   'expire-buyer':async () => { await deleteKeys('merqloom:buyer:session:*'); console.log('buyer sessions deleted (simulated expiry)') },
   'expire-guest':async () => { await deleteKeys('merqloom:checkout:session:*'); console.log('guest sessions deleted (simulated expiry)') },
 }

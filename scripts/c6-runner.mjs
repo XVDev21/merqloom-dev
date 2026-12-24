@@ -227,10 +227,18 @@ async function main() {
     }
     // Screenshots of the faults' states while their profile is still booted.
     const faultScreens = async group => {
-      // Two states the suites pass through but do not end on.
-      if (group === 'late') { await act('order'); await act('wait-late'); await screenshotState('late') }
+      // States the suites pass through but do not end on are made again here.
+      if (group === 'late') {
+        await act('order'); await act('wait-late'); await screenshotState('late')
+        await act('hold-dispatch')
+        try { await act('order'); await act('wait-late'); await screenshotState('supplier_problem') }
+        finally { await act('release-dispatch') }
+      }
       if (group === 'fail') { await act('order'); await screenshotState('retrying') }
-      for (const [key, orderId] of reached()) await phase('state', { key, orderId })
+      for (const [key, orderId] of reached()) {
+        if (group === 'late' && key === 'supplier_problem') continue
+        await phase('state', { key, orderId })
+      }
     }
     const apiGroups = async () => {
       for (const [group, file, ...settings] of chosen) {
