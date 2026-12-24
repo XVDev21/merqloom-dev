@@ -162,7 +162,8 @@ describe('C6 faults', { concurrency:false }, () => {
     test('a signed failed event reads as a payment failure on both sides and sends nothing', async () => {
       const order = await h.openOrder(await h.buyerHeaders())
       await h.send(order, 'failed')
-      await h.bothSay(order, 'payment_failed', ['Payment didn\'t go through', 'Payment failed'])
+      const { buyer, merchant } = await h.bothSay(order, 'payment_failed', ['Payment didn\'t go through', 'Payment failed'])
+      assert.deepEqual([buyer.state.next, merchant.next], ['Contact the store', 'Contact the buyer'])
       // Evidence: the session, and whether a native payment exists and was canceled.
       console.log(`mq-sim failed, native rows: ${JSON.stringify(await h.rows(`select s.status as session, p.id is not null as payment,
         p.canceled_at from payment_session s left join payment p on p.payment_session_id = s.id and p.deleted_at is null
