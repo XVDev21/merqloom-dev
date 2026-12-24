@@ -11,6 +11,7 @@ import { presentationEnabled, presentationProofEnabled } from '../modules/mercha
 import { publicationEnabled, publicationProofEnabled } from '../modules/merchant-publication/publication'
 import { quoteEnabled, quoteProofEnabled } from '../modules/merchant-quote/quote'
 import { c5Enabled, c5ProofEnabled } from '../modules/supplier-review/gate'
+import { paymentProofAuthentication } from './admin/payment-proof/owner'
 
 const buyerOrderListPath = /^\/store\/orders\/?$/i
 const buyerOrderPath = /^\/store\/orders(?:\/[^/]+(?:\/transfer\/[^/]+)?)?\/?$/i
@@ -196,6 +197,9 @@ export default defineMiddlewares({
     { matcher: '/admin/supplier/mappings/:id/cost', method:['POST'], bodyParser:{sizeLimit:'2kb'}, middlewares:[c5Gate, ...supplierAuthentication] },
     { matcher: '/admin/supplier/mappings/:id/retire', method:['POST'], bodyParser:{sizeLimit:'2kb'}, middlewares:[c5Gate, ...supplierAuthentication] },
     { matcher: '/admin/supplier/exceptions', method:['GET'], middlewares:[c5Gate, ...supplierAuthentication] },
+    // C4-0 payment proof reads: an empty private 404 before authentication outside the verified proof.
+    { matcher: '/admin/payment-proof/orders/:id', method:['GET'], middlewares:paymentProofAuthentication },
+    { matcher: '/admin/payment-proof/sessions/:id', method:['GET'], middlewares:paymentProofAuthentication },
   ],
   errorHandler: async (error: unknown, req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
     if (presentationPath.test(req.path)) {
