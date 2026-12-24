@@ -344,3 +344,23 @@ Xyrel approved Google for merchant entry and made Opus acting lead while Codex w
 
 The final combined run passed 32 screenshots, 12 browser phases including the in-place switch (no document or server request, no layout movement, motion limited to the changed parts) and a clean log leak check. On the local preview at `ae4bf89`, a Playwright smoke passed 21 checks. Xyrel then completed a live Google registration there and reached onboarding. A form submitted after Google is switched off, and any deployed tenant, remain untested.
 
+## 24 December · Platform page and quote requests merged
+
+Codex Astra was at its usage limit, so Opus led C3 as acting lead. Sonnet built the Platform page and the quote screens, and Opus built the quote API and the storefront integration. Each reviewed the other's lane. Review fixes included closing a request as "no response" only after the merchant was contacted, and computing the daily allowance on the database clock.
+
+The three lanes import each other, so only their union compiles. #116 therefore carried all three, and #115 and #117 closed as merged by reachability.
+
+The final combined disposable run on `cbb0be6` exited 0. It covered:
+- every producer stage;
+- the public copy;
+- ten browser phases, including a quote journey with JavaScript off, now required rather than skippable;
+- a log leak check over 86 synthetic markers.
+
+Xyrel approved the merges.
+
+| PR | Reviewed head | Merge | Scope |
+| --- | --- | --- | --- |
+| #114 | c6669b7 | 498a2fc | [Amendment 1](../handoffs/C3-PLATFORM.md) |
+| #116 | fac232b | 07e5f3d | Integration (Opus), carrying #115 producer `7259a7c` (Opus) and #117 interface `ce5dca4` (Sonnet) |
+
+Quote requests stay off by default. Publishing them needs Xyrel's decisions on offer content (D2), who replies (D3), retention (D4) and unverified password emails (D7). From 24 December, until Astra returns, Xyrel has Opus plan, review, fix and merge, and Sonnet take the coding tasks.
