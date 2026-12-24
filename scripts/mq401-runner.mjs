@@ -145,6 +145,7 @@ async function main() {
       MERQLOOM_LOOPBACK_HTTP:'true',
       MERQLOOM_CHECKOUT_SECRET:secret(),
       JWT_SECRET:secret(),
+      MQ401_BINDING_SECRET:secret(),
       COOKIE_SECRET:secret(),
       STORE_CORS:'http://127.0.0.1:8000',
       ADMIN_CORS:'http://127.0.0.1:19001',
@@ -174,9 +175,16 @@ async function main() {
         failed.push(name)
       }
     }
-    for (const name of ['limits', 'headers']) await group(name, async () => {
+    await group('limits', async () => {
       await step('profile', 'main')
-      await step('suite', `scripts/mq401-${name}.test.mjs`, mode === 'red' ? 'yes' : 'no')
+      await step('suite', 'scripts/mq401-limits.test.mjs', mode === 'red' ? 'yes' : 'no')
+      if (mode === 'red') return
+      await step('profile', 'binding')
+      await step('suite', 'scripts/mq401-limits.test.mjs', 'no')
+    })
+    await group('headers', async () => {
+      await step('profile', 'main')
+      await step('suite', 'scripts/mq401-headers.test.mjs', mode === 'red' ? 'yes' : 'no')
     })
 
     await group('restore', async () => {
@@ -355,7 +363,7 @@ d1() { # database url, out file: the order states, late off, with no server, job
 
 case "$1" in
   build)
-    printf '%s\n' "$MERQLOOM_CHECKOUT_SECRET" "$JWT_SECRET" "$COOKIE_SECRET" >/run/c6/markers.txt
+    printf '%s\n' "$MERQLOOM_CHECKOUT_SECRET" "$JWT_SECRET" "$COOKIE_SECRET" "$MQ401_BINDING_SECRET" >/run/c6/markers.txt
     DATABASE_URL="$DATABASE_SERVER/build_only?sslmode=disable" NODE_OPTIONS=--max-old-space-size=3072 pnpm --dir apps/backend build
     NODE_OPTIONS=--max-old-space-size=2048 pnpm --dir apps/storefront build
     DATABASE_URL="$DATABASE_SERVER/postgres?sslmode=disable" node scripts/container/wait-dependencies.cjs
@@ -372,7 +380,7 @@ case "$1" in
     fresh c6_template
     migrate c6_template
     ;;
-  profile) # main | plain small|large: a fresh database, redis and processes
+  profile) # main | binding | plain small|large: a fresh database, redis and processes
     halt storefront; halt backend; flush
     rm -f /run/c6/owner.json /run/c6/supplier-owner.json /run/c6/operators.json /tmp/c6-fixture.json /tmp/c5b-fixture.json /tmp/c6-journey.json /tmp/c6-states.jsonl
     case "$2" in
@@ -391,6 +399,20 @@ case "$1" in
         serve_storefront 8000 MEDUSA_PUBLISHABLE_KEY="$(fact defaultKey)" MERQLOOM_MQ203A_DISPOSABLE=yes \
           MERQLOOM_SUPPLIER_BUYER_PROOF=true MERQLOOM_SUPPLIER_BUYER_KEY="$(fact publishableKey)" MERQLOOM_BOOTSTRAP_PROFILE=commercial \
           MERQLOOM_C6_JOURNEY_PROOF=yes
+        ;;
+      binding) # the C1 buyer binding proof, backend only
+        printf 'export C6_PROFILE=a MQ401_PART=binding DATABASE_URL="$DATABASE_SERVER/c1_buyer_binding_fresh?sslmode=disable"\n' >/tmp/c6-profile.sh
+        . /tmp/c6-profile.sh
+        fresh c1_buyer_binding_fresh
+        sql c1_buyer_binding_fresh "alter database c1_buyer_binding_fresh set merqloom.c1_buyer_binding = 'enabled'"
+        MERQLOOM_C1_BINDING_PROOF=yes MERQLOOM_C1_BINDING_DATABASE_URL="$DATABASE_URL" migrate c1_buyer_binding_fresh
+        {
+          echo 'export MERQLOOM_C1_BINDING_DATABASE_URL="$DATABASE_URL" MERQLOOM_C1_BINDING_PROOF=yes MERQLOOM_C1_CART_TRANSFER_PROOF=yes'
+          echo 'export MERQLOOM_C1_BINDING_ISSUER=https://buyer.example.test/ MERQLOOM_C1_BINDING_SECRET="$MQ401_BINDING_SECRET"'
+          printf 'export MERQLOOM_C1_BINDING_STORE=%q MERQLOOM_C1_BINDING_CHANNEL=%q\n' \
+            "$(sql c1_buyer_binding_fresh "select id from store")" "$(sql c1_buyer_binding_fresh "select default_sales_channel_id from store")"
+        } >>/tmp/c6-profile.sh
+        serve_backend /tmp/backend.log
         ;;
       plain) # MQ-301's fixture: the demo seed plus the four workspace products; large adds 494 generated products
         printf 'export C6_PROFILE=c DATABASE_URL="$DATABASE_SERVER/merqloom_mq301?sslmode=disable"\n' >/tmp/c6-profile.sh

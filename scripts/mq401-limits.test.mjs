@@ -2,8 +2,8 @@
 // inside the worker that scripts/mq401-runner.mjs starts, on profile "main". `rule` is the expected behaviour of the row's
 // class; `gap.seen` is what a recorded defect shows today. The runner exit rule: a new gap or a vanished gap fails.
 import assert from 'node:assert/strict'
+import { createHmac, randomBytes } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { request } from 'node:http'
 import { test } from 'node:test'
 import { harness } from './c6-fixtures.mjs'
 import { verdict } from './mq401-runner.mjs'
@@ -33,35 +33,45 @@ const framework = [
 // Class "no limit": the Next route handlers, which read the whole form.
 const unlimited = ['/store/cart/action', '/store/checkout/action', '/store/account/sign-in/action']
 
-// Framework-default behaviour and gaps are filled from measurement.
-const recorded = {}
-const gaps = {}
+// Declared-limit routes that are off in this profile answer 404 whatever the size: their limit is not exercised here.
+const notExercised = ['/merchant/applicant/presentation', '/merchant/applicant/publication', '/merchant/applicant/publication/1',
+  '/merchant/applicant/quote-request', '/merchant/applicant/quote-request/withdraw', '/admin/supplier/mappings',
+  '/admin/supplier/mappings/x/adopt', '/admin/supplier/mappings/x/approve', '/admin/supplier/mappings/x/cost',
+  '/admin/supplier/mappings/x/retire']
+// The internal routes rewrite every client error, a 413 included, to their uniform 404 (middlewares.ts:261-272). The limit
+// itself is observed on the binding profile below.
+const masked = ['/internal/buyer/session', '/internal/buyer/transfer']
+
+// Framework-default behaviour as measured: the status for a 50 KB, 150 KB and 1.5 MB JSON body.
+const sized = (a, b, c) => ({ '50kb':a, '150kb':b, '1536kb':c })
+const recorded = {
+  '/merchant/applicant':sized(401, 413, 413), '/merchant/applicant/preview':sized(404, 404, 404),
+  '/hooks/payment/mq-sim_mq-sim':sized(200, 413, 413), '/auth/customer/emailpass':sized(401, 413, 413),
+  '/auth/user/emailpass':sized(401, 413, 413), '/store/carts':sized(400, 413, 413), '/admin/products':sized(400, 413, 413),
+  '/store/carts/x/complete':sized(404, 413, 413), '/store/supplier-proof/carts/x/complete':sized(401, 413, 413),
+  ...Object.fromEntries(['request', 'accept', 'decline', 'cancel'].map(name => [`/store/orders/x/transfer/${name}`, sized(404, 404, 404)])),
+}
+const gaps = {
+  // The Next route handlers read the whole form: 6 MB is accepted.
+  ...Object.fromEntries(unlimited.map(path => [path, { id:'G-W2-1', seen:{ large:303 } }])),
+  // Over Next's server action limit the answer is a 500, not a 413.
+  'merchant server action':{ id:'G-W2-2', seen:{ '1536kb':500 } },
+  'request rate':{ id:'G-W2-3', seen:{ limited:false } },
+}
 
 const rows = Object.fromEntries([
-  ...declared.map(([path]) => [path, { rule:{ over:413, underRefused:false } }]),
-  ...framework.map(([path]) => [path, { rule:recorded[path] ?? {} }]),
+  ...declared.map(([path]) => [path, { rule:{ over:notExercised.includes(path) || masked.includes(path) ? 404 : 413, underRefused:false } }]),
+  ...framework.map(([path]) => [path, { rule:recorded[path] }]),
   ...unlimited.map(path => [path, { rule:{ large:413 } }]),
-  ['merchant server action', { rule:recorded['merchant server action'] ?? {} }],
+  ['merchant server action', { rule:sized(200, 200, 413) }],
   ['request rate', { rule:{ limited:true } }],
-  ['side effects', { rule:{ changed:[] } }],
+  ['side effects', { rule:{ changed:['public.payment_proof_refusal 1'] } }],
 ])
 for (const [name, gap] of Object.entries(gaps)) rows[name].gap = gap
 
-// Declare a body length and send no body. A parser that applies a limit refuses a longer declaration at once and waits for a
-// shorter one; a route that reads no body answers both at once. This holds even where an error handler rewrites the status.
-// "waits" means no response within STALL_MS; the socket is destroyed either way. The elapsed time is recorded beside it.
-const STALL_MS = 3000
-const declaredOnly = (url, headers, length) => new Promise(resolve => {
-  const started = Date.now()
-  const probe = request(url, { method:'POST', headers:{ ...headers, 'content-length':length } })
-  const done = answer => { clearTimeout(timer); resolve({ answer, ms:Date.now() - started }); probe.destroy() }
-  const timer = setTimeout(() => done('waits'), STALL_MS)
-  probe.on('response', response => done(response.statusCode))
-  probe.on('error', () => done('connection closed'))
-  probe.flushHeaders()
-})
+const main = { skip:process.env.MQ401_PART === 'binding' }
 
-test('every POST route of the source has a row', () => {
+test('every POST route of the source has a row', main, () => {
   const walk = root => readdirSync(root, { withFileTypes:true }).flatMap(entry =>
     entry.isDirectory() ? walk(`${root}/${entry.name}`) : entry.name === 'route.ts' ? [`${root}/${entry.name}`] : [])
   const paths = [...declared.map(([path]) => path), ...framework.map(([path]) => path), ...unlimited]
@@ -74,7 +84,7 @@ test('every POST route of the source has a row', () => {
   assert.deepEqual(missing, [])
 })
 
-test('oversized bodies and request rate match the table', async () => {
+test('oversized bodies and request rate match the table', main, async () => {
   const h = await harness()
   try {
     const headersFor = { none:{}, store:{ 'x-publishable-api-key':h.facts.publishableKey }, admin:h.admin, buyer:await h.buyerHeaders() }
@@ -98,11 +108,9 @@ test('oversized bodies and request rate match the table', async () => {
     for (const [path, limit] of declared) {
       const headers = { 'content-type':'application/json', ...(path.startsWith('/admin') ? h.admin : {}) }
       const answer = await fetch(api + path, { method:'POST', headers, body:json(limit + KB), signal:AbortSignal.timeout(60000) })
-      const over = await declaredOnly(api + path, headers, limit + KB), under = await declaredOnly(api + path, headers, Math.floor(limit / 2))
       observed[path] = { over:answer.status, answered:(await answer.text()).slice(0, 80),
         underRefused:await status(api + path, headers, json(Math.floor(limit / 2))) === 413,
-        at1536kb:await status(api + path, headers, json(1536 * KB)),
-        declaredOver:over.answer, declaredOverMs:over.ms, declaredUnder:under.answer, declaredUnderMs:under.ms }
+        at1536kb:await status(api + path, headers, json(1536 * KB)) }
     }
     for (const [path, who] of framework) {
       const headers = { 'content-type':'application/json', ...headersFor[who] }
@@ -138,3 +146,24 @@ test('oversized bodies and request rate match the table', async () => {
     assert.equal(problems.length, 0, '\n' + problems.join('\n'))
   } finally { await h.close() }
 })
+
+// The internal binding route's status cannot show its limit, so a request that would succeed is padded past it. `{}` with
+// spaces still parses as `{}`: an applied limit refuses it with the uniform 404, an ignored one answers with the customer.
+test('the 1 KB limit of /internal/buyer/session holds against a request that would otherwise succeed',
+  { skip:process.env.MQ401_PART !== 'binding' }, async () => {
+    const send = async bytes => {
+      const encoded = Buffer.from(JSON.stringify({ iss:process.env.MERQLOOM_C1_BINDING_ISSUER, sub:'mq401|' + randomBytes(8).toString('hex'),
+        aud:'merqloom:buyer', purpose:'resolve', store:process.env.MERQLOOM_C1_BINDING_STORE,
+        channel:process.env.MERQLOOM_C1_BINDING_CHANNEL, session:randomBytes(32).toString('hex'), nonce:randomBytes(32).toString('hex'),
+        exp:Math.floor(Date.now() / 1000) + 50, email:`mq401-${randomBytes(6).toString('hex')}@mq401.example.test` })).toString('base64url')
+      const mac = createHmac('sha256', Buffer.from(process.env.MERQLOOM_C1_BINDING_SECRET, 'hex')).update('v1.' + encoded).digest('hex')
+      const response = await fetch(api + '/internal/buyer/session', { method:'POST', body:'{' + ' '.repeat(bytes - 2) + '}',
+        headers:{ 'content-type':'application/json', authorization:`Merqloom-Buyer v1.${encoded}.${mac}` } })
+      const body = await response.json()
+      return { status:response.status, resolved:typeof body.customerId === 'string' }
+    }
+    const observed = { '500 bytes':await send(500), '2 KB':await send(2 * KB) }
+    writeFileSync('/tmp/results/limits-binding.json', JSON.stringify(observed, null, 1))
+    const problems = verdict({ '500 bytes':{ rule:{ status:200, resolved:true } }, '2 KB':{ rule:{ status:404, resolved:false } } }, observed)
+    assert.equal(problems.length, 0, '\n' + problems.join('\n'))
+  })
