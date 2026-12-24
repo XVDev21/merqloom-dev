@@ -52,12 +52,13 @@ let interrupted = false
 function stream(args, { timeout = 1_800_000 } = {}) {
   return new Promise((resolve, reject) => {
     child = spawn('docker', args, { cwd, stdio:['ignore', 'inherit', 'inherit'] })
-    const timer = setTimeout(() => child.kill('SIGTERM'), timeout)
+    let expired = false // docker exec has exited 0 after this signal, so the code alone does not say the step finished
+    const timer = setTimeout(() => { expired = true; child.kill('SIGTERM') }, timeout)
     child.once('error', reject)
     child.once('close', code => {
       clearTimeout(timer)
       child = undefined
-      if (code === 0 && !interrupted) resolve()
+      if (code === 0 && !expired && !interrupted) resolve()
       else reject(new Error(`${args.slice(3).join(' ')} failed`))
     })
   })
@@ -502,7 +503,7 @@ case "$1" in
   suite) # file, group
     . /tmp/c6-profile.sh
     rm -f /tmp/suite.tap
-    C6_GROUP=$3 node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout \
+    C6_GROUP=$3 timeout 1500 node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout \
       --test-reporter=tap --test-reporter-destination=/tmp/suite.tap "$2"
     ;;
   probe) # the catalog renders and the backend answers for this profile

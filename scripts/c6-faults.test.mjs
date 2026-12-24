@@ -18,6 +18,9 @@ describe('C6 faults', { concurrency:false }, () => {
   before(async () => { if (group) h = await harness() })
   after(async () => { await h?.close() })
 
+  // The restarted backend must share no pipe with this process, or the test run never ends and writes no summary.
+  const restartBackend = () => execFileSync('bash', ['/tmp/c6.sh', 'restart'], { stdio:'ignore', timeout:300_000 })
+
   const dispatched = async () => {
     const order = await h.openOrder(await h.buyerHeaders())
     await h.send(order, 'captured')
@@ -216,7 +219,7 @@ describe('C6 faults', { concurrency:false }, () => {
         await h.db.query('drop trigger c6_hold on supplier_proof_dispatch')
         await h.db.query('drop function c6_hold()')
       }
-      execFileSync('bash', ['/tmp/c6.sh', 'restart'], { stdio:'inherit' })
+      restartBackend()
       // The 45 s lease has to lapse and the one-minute job has to run; nothing is edited.
       const request = await h.settled(order.orderId, 'accepted', 240000)
       assert.equal(request.request_key, key)
@@ -281,7 +284,7 @@ describe('C6 faults', { concurrency:false }, () => {
         seen => seen?.attempts >= 1)
       assert.ok(started.attempts < 3, 'restarted before the attempts ran out')
       process.kill(-Number(readFileSync('/tmp/backend.pid', 'utf8')), 'SIGKILL')
-      execFileSync('bash', ['/tmp/c6.sh', 'restart'], { stdio:'inherit' })
+      restartBackend()
       const request = await h.settled(order.orderId, 'failed', 300000)
       assert.equal((await h.attempts(request.request_key)).length, 3)
       assert.deepEqual(await h.counts(order.orderId), { requests:1, fulfillments:1, receipts:0 })
