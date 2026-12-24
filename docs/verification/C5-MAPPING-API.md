@@ -50,4 +50,4 @@ Errors are `{error:{code}}`, plus `mapping` on a 409 only when that mapping is i
 
 ## Verification status
 
-Run offline in the pinned image (`--network none`): the unit stage (12 tests), `pnpm --dir apps/backend typecheck`, and `pnpm --dir apps/backend lint` (0 errors; 5 warnings, none in these files). The stack stages (`closed`, `gate-off`, `migration`, `api`, `api-concurrency`) have NOT been run by the author; they need the guarded runner. Nothing in this document is evidence of those stages.
+Run offline in the pinned image (`--network none`): the unit stage (14 tests), `pnpm --dir apps/backend typecheck`, and `pnpm --dir apps/backend lint` (0 errors; 5 warnings, none in these files). The stack stages (`closed`, `gate-off`, `migration`, `api`, `api-concurrency`) have NOT been run by the author; they need the guarded runner. Nothing in this document is evidence of those stages.

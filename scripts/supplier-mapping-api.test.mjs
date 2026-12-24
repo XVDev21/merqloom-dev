@@ -565,6 +565,32 @@ if (stackStages.includes(stage)) {
         ctx.c = cheap.json.mapping
       })
 
+      test('the queue and the selling decision agree on the fifteen-minute boundary with sub-millisecond observations (F1)', {timeout:600000}, async () => {
+        // The stored observation is a text column holding the exact UTC string; both sides must read it unchanged. The sweep puts
+        // observations from the boundary outward by sub-millisecond steps, so some land within a millisecond of it whatever the latency.
+        const { decideFreshness } = require('./src/modules/supplier/freshness.ts')
+        const token = await T()
+        const seen = new Set()
+        const [{ mapping_id:baseId }] = await sql('select mapping_id from supplier_mapping_review where id=$1', [ctx.c.id])
+        for (let micros = 0; micros <= 150000; micros += 1700 + (micros % 7)) {
+          await sql(`update supplier_observation set observed_at = to_char((now() - interval '15 minutes' + $1 * interval '1 microsecond') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+            where mapping_id = $2`, [micros, baseId])
+          const read = await call(token, 'GET', 'exceptions')
+          assert.equal(read.status, 200, read.text)
+          const [row] = await sql('select o.observed_at, o.quantity from supplier_observation o where o.mapping_id=$1 limit 1', [baseId])
+          assert.match(row.observed_at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/, 'microsecond fraction kept in storage')
+          const decision = decideFreshness({mappingLinked:true, latestRefresh:'succeeded', now:new Date(read.json.asOf),
+            observation:{quantity:Number(row.quantity), observedAt:row.observed_at}})
+          const queued = read.json.exceptions.filter(item => item.mappingRef === ctx.c.id).map(item => item.kind)
+          const queueStale = queued.includes('STOCK_STALE')
+          assert.equal(queueStale, decision.reason === 'STALE', `micros=${micros} asOf=${read.json.asOf} observed=${row.observed_at} queue=${queued} decision=${decision.reason}`)
+          seen.add(queueStale)
+        }
+        assert.deepEqual([...seen].sort(), [false, true], 'the sweep crossed the boundary, so both sides were exercised')
+        // Leave a fresh observation for later cases.
+        await sql(`update supplier_observation set observed_at = to_char((now() - interval '1 minute') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') where mapping_id = $1`, [baseId])
+      })
+
       test('under the gate the import writes stock only for approved mappings and reports the rest', {timeout:300000}, async () => {
         const before = {mappings:(await sql('select count(*)::int as n from supplier_mapping'))[0].n, level:await level('C5-PRICED-B')}
         const mixed = await call(await T(), 'POST', 'imports', {supplierId:north, idempotencyKey:key(), csv:CSV +
