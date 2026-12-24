@@ -10,6 +10,7 @@ import { setupDatabaseVerified, setupProofEnabled } from '../modules/merchant-ap
 import { presentationEnabled, presentationProofEnabled } from '../modules/merchant-presentation/presentation'
 import { publicationEnabled, publicationProofEnabled } from '../modules/merchant-publication/publication'
 import { quoteEnabled, quoteProofEnabled } from '../modules/merchant-quote/quote'
+import { c5Enabled, c5ProofEnabled } from '../modules/supplier-review/gate'
 
 const buyerOrderListPath = /^\/store\/orders\/?$/i
 const buyerOrderPath = /^\/store\/orders(?:\/[^/]+(?:\/transfer\/[^/]+)?)?\/?$/i
@@ -65,6 +66,15 @@ async function quoteGate(req:MedusaRequest, res:MedusaResponse, next:MedusaNextF
   quoteHeaders(res)
   const withdraw = /\/withdraw\/?$/i.test(req.path)
   if (!(withdraw && req.method !== 'POST') && await quoteEnabled(req.scope)) { next(); return }
+  res.status(404).end()
+}
+
+// C5a supplier mapping review routes. Outside the verified proof (flag and database marker) they are an empty private 404 before
+// authentication or any read; gate-off supplier routes are untouched.
+const c5Path = /^\/admin\/supplier\/(?:mappings(?:\/[^/]+(?:\/(?:adopt|approve|cost|retire))?)?|exceptions)\/?$/i
+async function c5Gate(req:MedusaRequest, res:MedusaResponse, next:MedusaNextFunction) {
+  res.setHeader('Cache-Control', 'private, no-store')
+  if (await c5Enabled(req.scope).catch(() => false)) { next(); return }
   res.status(404).end()
 }
 
@@ -179,6 +189,13 @@ export default defineMiddlewares({
     { matcher: '/admin/supplier/requests/:id', method:['GET'], middlewares:supplierAuthentication },
     { matcher: '/admin/supplier/requests/:id/retry', method:['POST'], bodyParser:{sizeLimit:'2kb'},
       middlewares:supplierAuthentication },
+    { matcher: '/admin/supplier/mappings', method:['GET', 'POST'], bodyParser:{sizeLimit:'4kb'}, middlewares:[c5Gate, ...supplierAuthentication] },
+    { matcher: '/admin/supplier/mappings/:id', method:['GET'], middlewares:[c5Gate, ...supplierAuthentication] },
+    { matcher: '/admin/supplier/mappings/:id/adopt', method:['POST'], bodyParser:{sizeLimit:'2kb'}, middlewares:[c5Gate, ...supplierAuthentication] },
+    { matcher: '/admin/supplier/mappings/:id/approve', method:['POST'], bodyParser:{sizeLimit:'2kb'}, middlewares:[c5Gate, ...supplierAuthentication] },
+    { matcher: '/admin/supplier/mappings/:id/cost', method:['POST'], bodyParser:{sizeLimit:'2kb'}, middlewares:[c5Gate, ...supplierAuthentication] },
+    { matcher: '/admin/supplier/mappings/:id/retire', method:['POST'], bodyParser:{sizeLimit:'2kb'}, middlewares:[c5Gate, ...supplierAuthentication] },
+    { matcher: '/admin/supplier/exceptions', method:['GET'], middlewares:[c5Gate, ...supplierAuthentication] },
   ],
   errorHandler: async (error: unknown, req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
     if (presentationPath.test(req.path)) {
@@ -270,6 +287,21 @@ export default defineMiddlewares({
       const { statusCode } = getHttpResponseFromError(error)
       const invalidListQuery = statusCode === 400 && buyerOrderListPath.test(req.path)
       orderUnavailable(res, statusCode >= 500 ? 503 : invalidListQuery ? 400 : 404)
+      return
+    }
+    if (c5Path.test(req.path)) {
+      // Body-parser failures can precede the gate, so the gate is rechecked here. Only fixed codes leave.
+      res.setHeader('Cache-Control', 'private, no-store')
+      const enabled = req.scope ? await c5Enabled(req.scope).catch(() => false) : c5ProofEnabled()
+      if (!enabled) { res.status(404).end(); return }
+      const { statusCode } = getHttpResponseFromError(error)
+      const type = (error as { type?:unknown } | null)?.type
+      if (statusCode === 401 || statusCode === 403) { res.status(statusCode).json({error:{code:statusCode === 401 ? 'SUPPLIER_UNAUTHORIZED' : 'SUPPLIER_FORBIDDEN'}}); return }
+      if (statusCode === 413 || type === 'entity.too.large' || type === 'entity.parse.failed' || (statusCode === 400 && type !== undefined)) {
+        res.status(400).json({error:{code:'INVALID_REQUEST'}})
+        return
+      }
+      res.status(statusCode >= 500 ? 503 : statusCode).json({error:{code:statusCode >= 500 ? 'SUPPLIER_UNAVAILABLE' : 'SUPPLIER_REQUEST_REJECTED'}})
       return
     }
     if (req.originalUrl.startsWith('/admin/supplier/')) {
