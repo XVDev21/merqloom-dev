@@ -140,7 +140,7 @@ async function main() {
       // Network is used only while building this image; at run time the browser shares the worker's internal namespace.
       const recipe = [
         'FROM node:22.23.4-bookworm-slim',
-        'RUN apt-get update && apt-get install -y --no-install-recommends chromium fonts-dejavu-core && rm -rf /var/lib/apt/lists/*',
+        'RUN apt-get -o Acquire::Retries=8 update && apt-get -o Acquire::Retries=8 install -y --no-install-recommends chromium fonts-dejavu-core && rm -rf /var/lib/apt/lists/*',
         'RUN npm install --global @playwright/cli@0.1.24',
         'WORKDIR /work',
         `RUN mkdir -p .playwright scripts out && printf '%s' '{"browser":{"browserName":"chromium","launchOptions":{"executablePath":"/usr/bin/chromium"}}}' > .playwright/cli.config.json`,
