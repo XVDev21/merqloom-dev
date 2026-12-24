@@ -88,6 +88,12 @@ async function main() {
   const stop = () => { interrupted = true; child?.kill('SIGTERM') }
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
+  const failed = []
+  // A failed gate case is recorded and the later ones still run; the exit code is still non-zero.
+  const check = (...args) => step(...args).catch(error => {
+    if (interrupted) throw error
+    failed.push(args.join(' '))
+  })
   try {
     writeFileSync(join(lock, 'owner'), `${namespace} ${process.env.USER ?? 'user'} C5b runner from ${cwd} ${new Date().toISOString()}\n`)
     scratch = mkdtempSync(join(tmpdir(), 'merqloom-c5b-'))
@@ -154,10 +160,10 @@ async function main() {
         await step('reset', gateCase)
         await step('seed')
         await step('start', gateCase)
-        await step('api', gateCase)
+        await check('api', gateCase)
       }
-      await step('refused', 'no-combined-flag')
-      await step('refused', 'wrong-database')
+      await check('refused', 'no-combined-flag')
+      await check('refused', 'wrong-database')
     }
     await step('leak-check')
   } catch (error) {
@@ -169,6 +175,7 @@ async function main() {
     catch (error) { console.error(error.message); process.exitCode = 1 }
     if (scratch) rmSync(scratch, { recursive:true, force:true })
     rmSync(lock, { recursive:true, force:true })
+    if (failed.length) { console.error('FAILED steps: ' + failed.join('; ')); process.exitCode = 1 }
     if (!process.exitCode) console.log(mode === 'red' ? 'PASS RED BASELINE: the C5b-0 unit stage fails at this HEAD'
       : mode === 'cases' ? 'PASS gate cases and boot refusals (iteration only)'
       : 'PASS MQ-203 routing and dispatch suite with the combined flag unset; checkout secret in no log')
@@ -342,6 +349,10 @@ case "$1" in
     [ -s /run/c5b/markers.txt ] || { echo "no markers were recorded"; exit 1; }
     for log in /tmp/backend.log /tmp/migrate.log /tmp/fixture.log; do
       [ -f "$log" ] && grep -qF -f /run/c5b/markers.txt -- "$log" && { echo "a synthetic marker reached $log"; exit 1; }
+    done
+    # Event ids the suites send (c5bmk_ prefix).
+    for log in /tmp/backend.log /tmp/migrate.log /tmp/fixture.log; do
+      [ -f "$log" ] && grep -qE 'c5bmk_[0-9a-z]+' -- "$log" && { echo "a marker event id reached $log"; exit 1; }
     done
     echo "leak check: $(wc -l < /run/c5b/markers.txt) markers, none in any log"
     ;;
