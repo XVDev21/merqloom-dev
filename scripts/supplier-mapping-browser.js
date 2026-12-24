@@ -107,14 +107,19 @@ async page => {
     'gate-off': async () => {
       // An owner binding as MQ-204 wrote it: with the proof off, it must keep working unchanged.
       await signIn(['read', 'import', 'retry'])
+      // Admin mounts an extension route twice, cancelling the first read, so count answers and compare with the screen's own read.
+      const answered = []
+      page.on('response', response => answered.push(response.url()))
       requests.length = 0
       await openSuppliers()
       await page.getByRole('heading', { name: 'Import history' }).waitFor()
       await page.waitForTimeout(1500)
-      const probes = () => requests.filter(item => item.url.includes('/admin/supplier/mappings')).length
+      const probes = () => answered.filter(url => url.includes('/admin/supplier/mappings')).length
+      const sent = path => requests.filter(item => item.url.includes('/admin/supplier/' + path)).length
       expect(await exceptions.count() === 0 && await mappings.count() === 0, 'a mapping section rendered with the proof off')
       expect(await page.getByText('Demo import SKU').count() === 0, 'the stock panel is labelled with the proof off')
-      expect(probes() === 1, `expected one mappings probe, saw ${probes()}`)
+      expect(probes() === 1, `expected one answered mappings probe, saw ${probes()}`)
+      expect(sent('mappings') <= sent('overview'), `the probe was sent ${sent('mappings')} times, the screen's own read ${sent('overview')}`)
       expect(!requests.some(item => item.url.includes('/admin/supplier/exceptions')), 'the queue was requested with the proof off')
       await button('Refresh').click()
       await page.waitForTimeout(1500)
