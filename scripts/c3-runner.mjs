@@ -66,15 +66,20 @@ const step = (name, ...args) => {
   return stream(['exec', worker, 'bash', '/tmp/c3.sh', name, ...args])
 }
 
+// Only containers take -a; "docker network ls -a" is an error, and an unchecked error would read as "nothing left".
+function listed(kind) {
+  const result = spawnSync('docker', [kind, 'ls', ...(kind === 'container' ? ['-a'] : []), '-q', '--filter', 'label=' + label], { encoding:'utf8' })
+  if (result.status !== 0) throw new Error(`docker ${kind} ls failed during cleanup`)
+  return result.stdout.trim()
+}
 function cleanup() {
   for (const kind of ['container', 'network', 'image']) {
-    const list = spawnSync('docker', [kind, 'ls', ...(kind === 'image' ? [] : ['-a']), '-q', '--filter', 'label=' + label], { encoding:'utf8' }).stdout.trim()
+    const list = listed(kind)
     if (!list) continue
     const remove = kind === 'container' ? ['rm', '-f'] : kind === 'network' ? ['network', 'rm'] : ['image', 'rm', '-f']
     spawnSync('docker', [...remove, ...list.split('\n')], { stdio:'ignore' })
   }
-  const left = ['container', 'network', 'image'].map(kind =>
-    spawnSync('docker', [kind, 'ls', ...(kind === 'image' ? [] : ['-a']), '-q', '--filter', 'label=' + label], { encoding:'utf8' }).stdout.trim())
+  const left = ['container', 'network', 'image'].map(listed)
   if (left.some(Boolean)) throw new Error('Disposable resources remain for ' + label)
 }
 
