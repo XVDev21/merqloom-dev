@@ -33,7 +33,7 @@ async function session(provider) {
 }
 
 test('gate off: the simulator webhook is the native unknown-provider answer', only('closed'), async () => {
-  const answer = await fetch(backend + '/hooks/payment/pp_mq-sim_mq-sim', { method:'POST', headers:{ 'content-type':'application/json' }, body:'{}' })
+  const answer = await fetch(backend + '/hooks/payment/mq-sim_mq-sim', { method:'POST', headers:{ 'content-type':'application/json' }, body:'{}' })
   assert.equal(answer.status, 400)
   assert.equal(await answer.text(), 'Webhook Error: Payment provider pp_mq-sim_mq-sim is not configured')
 })
