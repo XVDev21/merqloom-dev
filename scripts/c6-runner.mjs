@@ -213,7 +213,13 @@ async function main() {
       if (!output.includes('### Result') || output.includes('### Error')) throw new Error(`browser phase ${name} failed`)
     }
     const act = name => step('act', name)
-    const screenshotState = key => phase('state', { key })
+    // Every D1 state must be photographed in the full mode.
+    const unphotographed = new Set(['refunded', 'partly_refunded', 'cancelled', 'payment_failed', 'awaiting_payment', 'delivered',
+      'partly_delivered', 'shipped', 'partly_shipped', 'late', 'supplier_problem', 'paid_sending', 'retrying', 'preparing', 'confirmed'])
+    const screenshotState = async (key, orderId) => {
+      await phase('state', orderId ? { key, orderId } : { key })
+      unphotographed.delete(key)
+    }
     // The states the suites reached: the last one recorded for each order, one order per state.
     const reached = () => {
       const last = new Map(read('/tmp/c6-states.jsonl').split('\n').filter(Boolean).map(line => JSON.parse(line))
@@ -227,7 +233,17 @@ async function main() {
     }
     // Screenshots of the faults' states while their profile is still booted.
     const faultScreens = async group => {
-      // States the suites pass through but do not end on are made again here.
+      // States the suites pass through but do not end on are made again here. A paid order not yet sent is one: the
+      // reconciliation job sends it within a minute of its fence being released, so the fence is held for its captures.
+      const held = { states:'paid_sending', late:'supplier_problem' }[group]
+      if (group === 'states') {
+        await act('direct'); await screenshotState('confirmed')
+        await act('direct-ship'); await screenshotState('partly_shipped')
+        await act('direct-deliver'); await screenshotState('partly_delivered')
+        await act('open'); await act('hold-dispatch')
+        try { await act('capture-unsent'); await screenshotState('paid_sending') }
+        finally { await act('release-dispatch') }
+      }
       if (group === 'late') {
         await act('order'); await act('wait-late'); await screenshotState('late')
         await act('open'); await act('hold-dispatch')
@@ -236,8 +252,7 @@ async function main() {
       }
       if (group === 'fail') { await act('order'); await screenshotState('retrying') }
       for (const [key, orderId] of reached()) {
-        if (group === 'late' && key === 'supplier_problem') continue
-        await phase('state', { key, orderId })
+        if (key !== held) await screenshotState(key, orderId)
       }
     }
     const apiGroups = async () => {
@@ -309,6 +324,7 @@ async function main() {
       try {
         if (mode === 'full') await apiGroups()
         await rehearsal()
+        if (mode === 'full' && unphotographed.size) failed.push(`no screenshot of ${[...unphotographed].join(', ')}`)
       } finally {
         await cli('close').catch(() => {})
         mkdirSync(captures)

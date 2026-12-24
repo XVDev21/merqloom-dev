@@ -58,35 +58,18 @@ describe('C6 faults', { concurrency:false }, () => {
       assert.deepEqual(item, { shipped:2, quantity:2 })
     })
 
-    // Partial shipment needs two fulfilments, so it is checked on a paid direct order made from a draft. The order has
-    // no buyer account, so only the merchant view is read.
-    test('two one-unit fulfilments read Partly shipped, then Shipped', async () => {
-      const [{ id:variant }] = await h.rows(`select v.id from product_variant v join product p on p.id = v.product_id
-        where p.handle = 'desk-tray' and v.deleted_at is null limit 1`)
-      const [{ id:option }] = await h.rows('select id from shipping_option where deleted_at is null order by id limit 1')
-      const [{ id:location }] = await h.rows("select id from stock_location where name = 'Demo warehouse' and deleted_at is null")
-      // The granted channel sells supplier stock only; a draft needs the direct warehouse in it too.
-      await h.ok(`/admin/stock-locations/${location}/sales-channels`, { add:[h.facts.channelId] }, h.admin)
-      const { draft_order:draft } = await h.ok('/admin/draft-orders', { region_id:h.facts.regionId, sales_channel_id:h.facts.channelId,
-        email:'c6-direct@example.test', items:[{ variant_id:variant, quantity:2, unit_price:5 }],
-        shipping_methods:[{ name:'Synthetic shipping', shipping_option_id:option, amount:0 }] }, h.admin)
-      const { order } = await h.ok(`/admin/draft-orders/${draft.id}/convert-to-order`, {}, h.admin)
-      // The order keeps its own fulfilments; supplier checkout needs the channel to hold supplier stock only again.
-      await h.ok(`/admin/stock-locations/${location}/sales-channels`, { remove:[h.facts.channelId] }, h.admin)
-      const { order:detail } = await h.ok(`/admin/orders/${order.id}?fields=id,total,items.id`, undefined, h.admin)
-      const { payment_collection:collection } = await h.ok('/admin/payment-collections',
-        { order_id:order.id, amount:Number(detail.total) }, h.admin)
-      await h.ok(`/admin/payment-collections/${collection.id}/mark-as-paid`, { order_id:order.id }, h.admin)
-      const path = `/admin/orders/${order.id}`
-      const items = [{ id:detail.items[0].id, quantity:1 }]
-      for (const [state, label] of [['partly_shipped', 'Partly shipped'], ['shipped', 'Shipped']]) {
-        await h.ok(path + '/fulfillments', { items, location_id:location, no_notification:true }, h.admin)
-        const [{ id:fulfillment }] = await h.rows(`select f.id from order_fulfillment l join fulfillment f on f.id = l.fulfillment_id
-          where l.order_id = $1 and f.shipped_at is null and f.deleted_at is null`, [order.id])
-        await h.ok(`${path}/fulfillments/${fulfillment}/shipments`, { items, labels:[], no_notification:true }, h.admin)
-        const merchant = await h.merchantView({ orderId:order.id })
-        assert.deepEqual([merchant?.state, merchant?.label], [state, label])
-      }
+    // Partial shipment and delivery need two fulfilments, so they are checked on a paid direct order made from a draft.
+    test('a direct order reads confirmed, partly shipped, shipped, partly delivered and delivered', async () => {
+      const order = await h.directOrder()
+      await h.bothSay(order, 'confirmed', ['Order confirmed', 'Ready to fulfil'])
+      await h.directShip(order)
+      await h.bothSay(order, 'partly_shipped', ['Partly on its way', 'Partly shipped'])
+      await h.directShip(order)
+      await h.bothSay(order, 'shipped', ['On its way', 'Shipped'])
+      await h.directDeliver(order)
+      await h.bothSay(order, 'partly_delivered', ['Partly delivered', 'Partly delivered'])
+      await h.directDeliver(order)
+      await h.bothSay(order, 'delivered', ['Delivered', 'Delivered'])
     })
 
     // The synthetic ownership fence of the C5b-0 sequences holds dispatch, so a paid order has no request row.
@@ -144,7 +127,7 @@ describe('C6 faults', { concurrency:false }, () => {
       const view = await h.buyerView(order)
       assert.equal(view.state.key, 'partly_refunded')
       assert.match(view.state.label, /^Partly refunded: .+ of .+ returned$/)
-      assert.equal((await h.merchantView(order)).label, 'Partly refunded')
+      await h.bothSay(order, 'partly_refunded', [view.state.label, 'Partly refunded'])
     })
 
     test('the merchant list shows the newest order first', async () => {

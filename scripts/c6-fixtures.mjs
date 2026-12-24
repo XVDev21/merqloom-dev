@@ -210,6 +210,47 @@ export async function harness() {
     return { delivered:() => ok(path + '/mark-as-delivered', {}, admin) }
   }
 
+  // A paid direct order of two units, made from a draft and owned by the buyer's customer account.
+  const directLocation = async () => (await rows("select id from stock_location where name = 'Demo warehouse' and deleted_at is null"))[0].id
+  async function directOrder() {
+    const headers = await buyerHeaders()
+    const [{ id:customer }] = await rows('select id from customer where email = $1 and has_account and deleted_at is null', [facts.buyer.email])
+    const [{ id:variant }] = await rows(`select v.id from product_variant v join product p on p.id = v.product_id
+      where p.handle = 'desk-tray' and v.deleted_at is null limit 1`)
+    const [{ id:option }] = await rows('select id from shipping_option where deleted_at is null order by id limit 1')
+    const location = await directLocation()
+    // The granted channel sells supplier stock only; a draft needs the direct warehouse in it too.
+    await ok(`/admin/stock-locations/${location}/sales-channels`, { add:[facts.channelId] }, admin)
+    const { draft_order:draft } = await ok('/admin/draft-orders', { region_id:facts.regionId, sales_channel_id:facts.channelId,
+      customer_id:customer, email:'c6-direct@example.test', items:[{ variant_id:variant, quantity:2, unit_price:5 }],
+      shipping_methods:[{ name:'Synthetic shipping', shipping_option_id:option, amount:0 }] }, admin)
+    const { order } = await ok(`/admin/draft-orders/${draft.id}/convert-to-order`, {}, admin)
+    // The order keeps its own fulfilments; supplier checkout needs the channel to hold supplier stock only again.
+    await ok(`/admin/stock-locations/${location}/sales-channels`, { remove:[facts.channelId] }, admin)
+    const { order:detail } = await ok(`/admin/orders/${order.id}?fields=id,total`, undefined, admin)
+    const { payment_collection:collection } = await ok('/admin/payment-collections',
+      { order_id:order.id, amount:Number(detail.total) }, admin)
+    await ok(`/admin/payment-collections/${collection.id}/mark-as-paid`, { order_id:order.id }, admin)
+    return { orderId:order.id, headers }
+  }
+  // Fulfils and ships one unit.
+  async function directShip({ orderId }) {
+    const path = `/admin/orders/${orderId}`
+    const { order:detail } = await ok(path + '?fields=id,items.id', undefined, admin)
+    const items = [{ id:detail.items[0].id, quantity:1 }]
+    await ok(path + '/fulfillments', { items, location_id:await directLocation(), no_notification:true }, admin)
+    const [{ id:fulfillment }] = await rows(`select f.id from order_fulfillment l join fulfillment f on f.id = l.fulfillment_id
+      where l.order_id = $1 and f.shipped_at is null and f.deleted_at is null`, [orderId])
+    await ok(`${path}/fulfillments/${fulfillment}/shipments`, { items, labels:[], no_notification:true }, admin)
+  }
+  // Marks the oldest shipped unit delivered.
+  async function directDeliver({ orderId }) {
+    const [{ id:fulfillment }] = await rows(`select f.id from order_fulfillment l join fulfillment f on f.id = l.fulfillment_id
+      where l.order_id = $1 and f.shipped_at is not null and f.delivered_at is null and f.deleted_at is null
+      order by f.created_at limit 1`, [orderId])
+    await ok(`/admin/orders/${orderId}/fulfillments/${fulfillment}/mark-as-delivered`, {}, admin)
+  }
+
   // The two views of one order: the buyer's read and the merchant's order list (the C6-S shapes).
   const buyerView = async order => (await ok(`/store/orders/${order.orderId}`, undefined, order.headers)).order
   const merchantView = async order => (await ok('/admin/supplier/orders?limit=50', undefined, admin))
@@ -228,7 +269,7 @@ export async function harness() {
 
   return { facts, users, db, call, ok, rows, until, admin, adminToken, buyerHeaders, openCart, tryComplete, complete, openOrder,
     prepare, signed, deliver, send, native, captured, paymentOf, refund, requests, attempts, settled, counts, ship, buyerView,
-    merchantView, bothSay, close:() => db.end() }
+    merchantView, bothSay, directOrder, directShip, directDeliver, close:() => db.end() }
 }
 
 // Runs with medusa exec after the MQ-203 fixture has linked the supplier topology, as in scripts/c5b-runner.mjs: the demo region
@@ -386,6 +427,19 @@ const actions = {
       assert.deepEqual(await h.requests(order.orderId), [])
       console.log('captured; nothing sent to the supplier')
     } finally { await h.close() }
+  },
+  // The direct order the screenshot step walks through its states.
+  async direct() {
+    const h = await harness()
+    try { keep({ orderId:(await h.directOrder()).orderId }); console.log('made one paid direct order') } finally { await h.close() }
+  },
+  async 'direct-ship'() {
+    const h = await harness()
+    try { await h.directShip(journey()); console.log('shipped one unit') } finally { await h.close() }
+  },
+  async 'direct-deliver'() {
+    const h = await harness()
+    try { await h.directDeliver(journey()); console.log('delivered one unit') } finally { await h.close() }
   },
   async capture() {
     const h = await harness()
