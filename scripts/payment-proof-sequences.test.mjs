@@ -359,6 +359,14 @@ describe('sequences', only('sequences'), () => {
       assert.equal(answer.status, 200, answer.text)
       const seen = await state(opened, expected[0])
       assert.equal(seen.partiallyRefunded, expected[1])
+      assert.equal((await orderOf(opened.cartId)) !== undefined, true, 'the refund is on a completed order')
+      // A5: only succeeded refunds count. The admin route cannot leave one unfinished, so the synthetic row is set directly.
+      for (const status of ['pending', 'failed']) {
+        const changed = await db.query('update refund set status = $1 where payment_id = $2', [status, taken.id])
+        assert.equal(changed.rowCount, 1)
+        const counted = await view('sessions', opened.session.id)
+        assert.deepEqual([counted.state, counted.partiallyRefunded], ['verified', false], `a ${status} refund counts as nothing`)
+      }
     })
   }
 
