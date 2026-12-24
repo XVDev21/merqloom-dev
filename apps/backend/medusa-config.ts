@@ -48,7 +48,7 @@ if (quoteRequested) {
 // anywhere else refuses to start; without the flag neither exists and region payment providers are unchanged.
 const c4Requested = c4ProofRequested()
 if (c4Requested && !c4ProofDatabase()) {
-  throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Payment proof requires the disposable mq_c4 database')
+  throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Payment proof requires the disposable mq_c4 database (or mq_c5b under the combined proof)')
 }
 const c5Requested = process.env.MERQLOOM_C5_MAPPING_PROOF === 'yes'
 if (c5Requested) {

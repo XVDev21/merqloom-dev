@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { MedusaContainer } from '@medusajs/framework'
 import { MedusaError } from '@medusajs/framework/utils'
 import { database, type Database } from './import-audit'
-import { proofDatabase, requireProofDatabase } from './routing-proof-target'
+import { proofDatabaseNames, requireProofDatabase } from './routing-proof-target'
 
 type Operation = { supplier_id: string; kind: 'checkout' | 'import' | 'reconcile' | 'dispatch'; target: string }
 type Owner = Operation & { id: string; stock_expired: boolean }
@@ -34,7 +34,7 @@ export async function withProofGate<T>(container: MedusaContainer, supplierId: s
       'select current_database() as database, pg_try_advisory_xact_lock(hashtext(?), hashtext(?)) as acquired',
       [operations, supplierId],
     )
-    if (gate.database !== proofDatabase) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'Dedicated proof database required.')
+    if (!proofDatabaseNames().includes(gate.database)) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'Dedicated proof database required.')
     if (!gate.acquired) throw operationConflict()
     return run(trx)
   })

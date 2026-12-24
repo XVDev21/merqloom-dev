@@ -1,18 +1,12 @@
 import { MedusaError } from '@medusajs/framework/utils'
 import { Migration } from '@medusajs/framework/mikro-orm/migrations'
+import { migrationGuardSql } from '../gate'
 
 export class Migration20261224200000 extends Migration {
   override async up() {
     // Only the runner-marked disposable C4 database may receive these tables. The marker must be a database-level entry
     // (setrole 0) for the connected database, checked before any DDL.
-    this.addSql(`do $$ begin
-      if current_database() <> 'mq_c4' or not exists (
-        select 1 from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase
-        where d.datname = current_database() and s.setrole = 0 and 'merqloom.c4_payment=enabled' = any(s.setconfig)
-      ) then
-        raise exception 'Payment proof migration requires the verified disposable proof database';
-      end if;
-    end $$`)
+    this.addSql(migrationGuardSql())
     // The event id is the primary key, so an id is claimed once (after the signature passes, A3).
     this.addSql(`create table "payment_proof_event" (
       "id" text primary key check (length("id") between 1 and 128),

@@ -5,7 +5,7 @@ import { dispatchRequests, verifyAllocation, type DispatchRequest } from '../../
 import {
   acknowledged, dispatchAttempts, isBlockedDispatch, maxDispatchAttempts, merchantRetries,
 } from '../../../modules/supplier/proof-dispatch'
-import { proofDatabase, supplierMerchantRetryEnabled } from '../../../modules/supplier/routing-proof-target'
+import { proofDatabaseNames, supplierMerchantRetryEnabled } from '../../../modules/supplier/routing-proof-target'
 import type { SupplierGrant } from './access'
 
 type ScopedRequest = DispatchRequest & { linked: boolean; due: boolean; queued: boolean; canceled: boolean; lease_active: boolean | null }
@@ -13,7 +13,7 @@ type ScopedRequest = DispatchRequest & { linked: boolean; due: boolean; queued: 
 export async function merchantProofAvailable(db: Database) {
   if (!supplierMerchantRetryEnabled()) return false
   const { rows } = await db.raw('select current_database() as name')
-  return rows[0]?.name === proofDatabase && await db.schema.hasTable(merchantRetries)
+  return proofDatabaseNames().includes(rows[0]?.name) && await db.schema.hasTable(merchantRetries)
 }
 
 export function scopedRequests(db: Database, grant: SupplierGrant) {
