@@ -507,6 +507,158 @@ if (stage === 'unit') {
 }
 
 if (stage === 'api') {
-  // The stack stage arrives with the implementation (test first for the unit stage; this file is extended before the worker changes).
-  test('the api stage is not written yet', () => { assert.fail('write the api stage cases (C5B_CASE) before the implementation') })
+  // One boot per C5B_CASE on a freshly seeded mq_c5b, set up by scripts/c5b-runner.mjs (C5b-0-T). This stage only asserts.
+  // Every `medusa exec` child keeps all flags and the key file: a child without MERQLOOM_C4_PAYMENT_PROOF would disable the provider row.
+  const caseName = process.env.C5B_CASE ?? ''
+  const refusals = ['unmarked-c4', 'unmarked-c5b', 'no-c4-flag', 'no-routing-flag', 'no-dispatch-flag', 'no-disposable-flag']
+  const origin = process.env.MQ203A_PROOF_ORIGIN ?? ''
+  const fixtureFile = process.env.C5B_FIXTURE ?? ''
+  const PROVIDER = 'pp_mq-sim_mq-sim'
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+  const { Client } = createRequire(new URL('../apps/storefront/package.json', import.meta.url))('pg')
+  const summary = () => JSON.parse(readFileSync(fixtureFile, 'utf8'))
+  const sql = async (text, values = []) => {
+    const db = new Client({connectionString: process.env.DATABASE_URL})
+    await db.connect()
+    try { return (await db.query(text, values)).rows } finally { await db.end() }
+  }
+  const exists = async table => (await sql('select to_regclass($1) as t', [`public.${table}`]))[0].t !== null
+  const count = async table => (await exists(table)) ? (await sql(`select count(*)::int as n from ${table}`))[0].n : 0
+  const send = async (key, path, body, token) => {
+    const response = await fetch(new URL(path, origin), {
+      headers: {'x-publishable-api-key': key, 'content-type': 'application/json', ...(token && {authorization: `Bearer ${token}`})},
+      ...(body && {method: 'POST', body: JSON.stringify(body)}), signal: AbortSignal.timeout(30000),
+    })
+    const text = await response.text()
+    return {status: response.status, text, cache: response.headers.get('cache-control'), data: (() => { try { return JSON.parse(text) } catch { return null } })()}
+  }
+  const store = (key, path, body, token) => send(key, `/store/${path}`, body, token)
+  const exec = (action, env = {}) => spawnSync('pnpm', ['--dir', 'apps/backend', 'exec', 'medusa', 'exec', './src/scripts/mq203a-routing-fixture.ts'], {
+    env: {...process.env, ...env, MQ203A_FIXTURE_ACTION: action}, encoding: 'utf8', timeout: 150000,
+  })
+  const waitFor = async (check, what, limitMs = 90000) => {
+    for (let waited = 0; waited < limitMs; waited += 1000) { const value = await check(); if (value) return value; await sleep(1000) }
+    assert.fail(`timed out waiting for ${what}`)
+  }
+
+  const signIn = async () => {
+    const { publishableKey, customerEmail, customerPassword } = summary()
+    const session = await send(publishableKey, '/auth/customer/emailpass', {email: customerEmail, password: customerPassword})
+    assert.equal(session.status, 200, `buyer sign-in: ${session.status} ${session.text.slice(0, 120)}`)
+    return session.data.token
+  }
+  // A supplier-channel cart with one line, shipping and a payment session of the given provider, ready to complete.
+  const readyCart = async providerId => {
+    const { publishableKey, regionId, channelId, variantId, shippingOptionName } = summary()
+    const token = await signIn()
+    const cart = await store(publishableKey, 'carts', {region_id: regionId, sales_channel_id: channelId}, token)
+    assert.equal(cart.status, 200, `cart: ${cart.status} ${cart.text.slice(0, 160)}`)
+    const id = cart.data.cart.id
+    assert.equal((await store(publishableKey, `carts/${id}/line-items`, {variant_id: variantId, quantity: 1}, token)).status, 200, 'line item')
+    const address = {first_name: 'Proof', last_name: 'Shopper', address_1: '1 Fictional Street', city: 'Makati', postal_code: '1200', country_code: 'ph'}
+    assert.equal((await store(publishableKey, `carts/${id}`, {email: 'c5b-proof@example.test', shipping_address: address, billing_address: address}, token)).status, 200, 'address')
+    const options = (await send(publishableKey, `/store/shipping-options?cart_id=${id}`, undefined, token)).data.shipping_options
+    const option = options.find(item => item.name === shippingOptionName)
+    assert.ok(option, 'the supplier channel exposes its shipping option')
+    assert.equal((await store(publishableKey, `carts/${id}/shipping-methods`, {option_id: option.id}, token)).status, 200, 'shipping method')
+    const collection = await store(publishableKey, 'payment-collections', {cart_id: id}, token)
+    assert.equal(collection.status, 200, 'payment collection')
+    const session = await store(publishableKey, `payment-collections/${collection.data.payment_collection.id}/payment-sessions`, {provider_id: providerId}, token)
+    assert.equal(session.status, 200, `payment session: ${session.status} ${session.text.slice(0, 160)}`)
+    return {id, token, publishableKey}
+  }
+  const complete = ({id, token, publishableKey}) => store(publishableKey, `supplier-proof/carts/${id}/complete`, {}, token)
+  const requestsOf = orderId => sql('select * from supplier_proof_dispatch where order_id = $1', [orderId])
+  const dispatchOf = (orderId, expect) => exec('dispatch', {MQ203B_PROOF_ORDER_ID: orderId, MQ203B_EXPECT_STATE: expect})
+
+  if (caseName === 'combined') {
+    test('the profile action resolves combined only on the fully prepared mq_c5b stack (D1)', {timeout: 200000}, () => {
+      summary() // the runner's inputs first, so a run without a stack fails at once
+      const run = exec('profile')
+      assert.equal(run.status, 0, run.stderr.slice(-400))
+      const line = run.stdout.split('\n').reverse().find(text => text.startsWith('{'))
+      assert.deepEqual(JSON.parse(line ?? '{}'), {profile: 'combined'})
+    })
+
+    test('an unpaid mq-sim order is created by buyer completion, leaves no fence, and dispatch answers waiting with no request row (D3, D4, P-b)', {timeout: 400000}, async () => {
+      const cart = await readyCart(summary().providerId)
+      const completed = await complete(cart)
+      assert.equal(completed.status, 200, `buyer completion: ${completed.status} ${completed.text.slice(0, 200)}`)
+      assert.equal(completed.data.type, 'order')
+      const orderId = completed.data.order.id
+      assert.equal(await count('supplier_proof_operation'), 0, 'an unpaid completion leaves no owner row')
+      const payments = await sql('select count(*)::int as n from payment p join order_payment_collection c on c.payment_collection_id = p.payment_collection_id where c.order_id = $1', [orderId])
+      assert.equal(payments[0].n, 0, 'no native payment without an event')
+      const run = dispatchOf(orderId, 'waiting')
+      assert.equal(run.status, 0, `${run.stdout.slice(-300)} ${run.stderr.slice(-300)}`)
+      for (let tick = 0; tick < 3; tick++) assert.equal(exec('dispatch-scan').status, 0)
+      assert.deepEqual(await requestsOf(orderId), [], 'no request row, however many ticks')
+      assert.equal(await count('supplier_proof_dispatch_attempt'), 0)
+      assert.equal(await count('supplier_proof_operation'), 0, 'waiting leaves no fence either')
+    })
+
+    test("another provider's order in the combined profile gets no request row (D2, sequence 13)", {timeout: 400000}, async () => {
+      const cart = await readyCart(summary().otherProviderId)
+      const completed = await complete(cart)
+      assert.equal(completed.status, 200, `completion: ${completed.status} ${completed.text.slice(0, 200)}`)
+      const orderId = completed.data.order.id
+      const run = dispatchOf(orderId, 'waiting,blocked')
+      assert.equal(run.status, 0, `${run.stdout.slice(-300)} ${run.stderr.slice(-300)}`)
+      assert.deepEqual(await requestsOf(orderId), [], 'nothing stored for another provider')
+      assert.equal(await count('supplier_proof_operation'), 0)
+    })
+
+    test('a captured mq-sim event after completion dispatches exactly once through the payment subscriber or the scan (D2, D4, P-a)', {timeout: 600000}, async () => {
+      const { signEvent, eventBody } = await import('./payment-proof-sim.mjs')
+      const cart = await readyCart(summary().providerId)
+      const completed = await complete(cart)
+      assert.equal(completed.status, 200, `completion: ${completed.status} ${completed.text.slice(0, 200)}`)
+      const orderId = completed.data.order.id
+      const [session] = await sql(`select s.id, s.amount::text as amount, s.currency_code as currency
+        from order_cart oc join cart_payment_collection x on x.cart_id = oc.cart_id join payment_session s on s.payment_collection_id = x.payment_collection_id
+        where oc.order_id = $1 and s.provider_id = $2`, [orderId, PROVIDER])
+      assert.ok(session, 'the order has an mq-sim session')
+      assert.deepEqual(await requestsOf(orderId), [], 'no request before capture')
+      const key = readFileSync(process.env.MERQLOOM_C4_SIM_KEY_FILE, 'utf8').trim()
+      const event = eventBody({id: `c5bmk_${Date.now().toString(36)}`, type: 'payment.captured', sessionId: session.id, amount: session.amount, currency: session.currency.toUpperCase()})
+      const signed = signEvent(key, event, Math.floor(Date.now() / 1000))
+      const hook = await fetch(new URL('/hooks/payment/mq-sim_mq-sim', origin), {method: 'POST', headers: signed.headers, body: signed.rawBody})
+      assert.equal(hook.status, 200)
+      const request = await waitFor(async () => (await requestsOf(orderId))[0], 'the dispatch request after capture')
+      assert.equal(request.order_id, orderId)
+      await waitFor(async () => (await requestsOf(orderId))[0]?.status === 'accepted', 'the request to be accepted')
+      assert.equal((await requestsOf(orderId)).length, 1, 'exactly one request')
+      assert.equal((await sql('select count(*)::int as n from supplier_proof_dispatch_attempt where request_key = $1 and receipt is not null', [request.request_key]))[0].n, 1, 'acknowledged once')
+      assert.equal(await count('supplier_proof_operation'), 0)
+    })
+  }
+
+  if (refusals.includes(caseName)) {
+    test(`${caseName}: checkout and dispatch refuse every order and write nothing (D1 fail closed, sequence 16)`, {timeout: 400000}, async () => {
+      const { publishableKey, otherProviderId } = summary()
+      const before = {orders: await count('"order"'), requests: await count('supplier_proof_dispatch'), attempts: await count('supplier_proof_dispatch_attempt'), operations: await count('supplier_proof_operation')}
+      // The checkout route refuses. Every case uses the system provider, which is registered in all of them.
+      const cart = await readyCart(otherProviderId)
+      const completed = await complete(cart)
+      assert.notEqual(completed.status, 200, `${caseName}: completion must not create an order (${completed.text.slice(0, 160)})`)
+      assert.ok(!/"type"\s*:\s*"order"/.test(completed.text))
+      // Direct worker calls may exit non-zero where a flag is missing; they must never create a request.
+      exec('dispatch', {MQ203B_PROOF_ORDER_ID: 'order_none', MQ203B_EXPECT_STATE: 'blocked'})
+      exec('dispatch-scan')
+      const after = {orders: await count('"order"'), requests: await count('supplier_proof_dispatch'), attempts: await count('supplier_proof_dispatch_attempt'), operations: await count('supplier_proof_operation')}
+      assert.deepEqual(after, before, 'no order, request, attempt or operation row appeared')
+      // The C4 owner route: an empty private 404 where the C4 gate is off, the normal 401 before authentication where it is on.
+      const owner = await send(publishableKey, '/admin/payment-proof/orders/order_none')
+      if (['unmarked-c4', 'no-c4-flag'].includes(caseName)) {
+        assert.deepEqual([owner.status, owner.text, owner.cache], [404, '', 'private, no-store'], `${caseName}: the C4 routes are inert`)
+      } else {
+        assert.equal(owner.status, 401, `${caseName}: the C4 gate is on, so the route asks for authentication`)
+      }
+    })
+  }
+
+  test('the api stage was started with a known C5B_CASE and its inputs', () => {
+    assert.ok(['combined', ...refusals].includes(caseName), `unknown C5B_CASE ${JSON.stringify(caseName)}`)
+    assert.ok(origin && fixtureFile, 'MQ203A_PROOF_ORIGIN and C5B_FIXTURE are set by the runner')
+  })
 }
