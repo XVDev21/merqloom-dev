@@ -418,3 +418,9 @@ test('FU-3: the Supplier requests panel shows the reason and the same Order # as
   // the detail view says the same thing
   assert.match(page.slice(page.indexOf('function RequestDetail')), /requestLine\(request\)/)
 })
+
+test('FU-3: the MQ-302 demo finds the merchant row by the display number, as the panels now show it', () => {
+  const script = readFileSync(new URL('./mq302-demo-browser.js', import.meta.url), 'utf8')
+  assert.match(script, /const reference = 'Order #' \+ order\.display_id/)
+  assert.doesNotMatch(script, /order\.id\.slice\(-8\)/)
+})

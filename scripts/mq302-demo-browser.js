@@ -112,7 +112,7 @@ async page => {
   check(!/\b(shipped|tracking)\b/i.test(text), 'Mock acknowledgment implied shipment')
   await capture(page, 'supplier-preparing-390', [page.getByText(/Order #\d+ · PHP/)])
   await merchant(async tab => {
-    const reference = 'Order ' + order.id.slice(-8).toUpperCase()
+    const reference = 'Order #' + order.display_id
     const row = tab.getByRole('listitem').filter({ hasText: reference })
     await row.getByText('Mock supplier accepted · 1 attempt', { exact: true }).waitFor()
     await row.getByRole('button', { name: /Inspect request/ }).click()
