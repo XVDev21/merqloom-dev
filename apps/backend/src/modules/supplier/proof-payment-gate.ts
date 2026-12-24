@@ -92,9 +92,10 @@ export function recheckDecision(input: {profile: Profile; acknowledged: boolean;
 }
 
 // D4, before any lock or request row. `waiting` creates nothing; an unreadable gate fails closed as `blocked`.
-export function precheckOutcome(profile: Profile, gate: GateReading): 'continue' | 'waiting' | 'blocked' {
+// An existing request row always continues: it must reach the send recheck (D5), which fails it when the payment is no longer verified.
+export function precheckOutcome(profile: Profile, gate: GateReading, hasRequest = false): 'continue' | 'waiting' | 'blocked' {
   if (profile === 'refused') return 'blocked'
-  if (profile === 'default' || gate === 'ok') return 'continue'
+  if (profile === 'default' || gate === 'ok' || hasRequest) return 'continue'
   return gate === 'fail' ? 'waiting' : 'blocked'
 }
 

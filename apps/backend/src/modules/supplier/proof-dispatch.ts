@@ -192,7 +192,8 @@ export async function dispatchSupplierProofOrder(container: MedusaContainer, ord
     const supplier = await proofSupplier(database(container))
     if (!supplier) return 'blocked'
     // D4: an unlocked precheck. `waiting` creates no request row and no owner row.
-    const early = precheckOutcome(profile, await readGate(profile, database(container), orderId))
+    const hasRequest = Boolean(await database(container)(dispatchRequests).where({ order_id: orderId }).first('request_key'))
+    const early = precheckOutcome(profile, await readGate(profile, database(container), orderId), hasRequest)
     if (early === 'waiting') return 'waiting'
     if (early === 'blocked') return 'blocked'
     const request = await allocate(container, supplier.id, orderId, profile)

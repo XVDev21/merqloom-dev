@@ -402,6 +402,10 @@ if (stage === 'unit') {
     assert.equal(precheckOutcome('combined', 'ok'), 'continue')
     assert.equal(precheckOutcome('combined', 'fail'), 'waiting')
     assert.equal(precheckOutcome('combined', 'unreadable'), 'blocked')
+    // Sequence 10: a request row that already exists must reach the send recheck (D5), so the precheck never short-circuits it.
+    for (const gate of ['ok', 'fail', 'unreadable']) assert.equal(precheckOutcome('combined', gate, true), 'continue', `existing request, gate ${gate}`)
+    assert.equal(precheckOutcome('refused', 'fail', true), 'blocked')
+    assert.equal(precheckOutcome('combined', 'fail', false), 'waiting')
   })
 
   // A fake query that answers the C4-0 ledger reads the way Medusa's tables would, and records every statement.
