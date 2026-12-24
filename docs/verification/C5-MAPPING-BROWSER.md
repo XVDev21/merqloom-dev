@@ -38,6 +38,8 @@ The test file is **not** in the root `pnpm test` list, so CI does not run it. Ad
 | `feat/c5-mapping-api` (C5-S, PR #121) | `f42eb60` |
 | `feat/c5-integration` (runner) | `94e5272` |
 
+PR #121 then merged as `990510d`. The merge of this branch with that `main` has the same `apps/` tree and browser specification as the run.
+
 All six phases of `scripts/supplier-mapping-browser.js` passed: `gate-off`, `read-states`, `lifecycle`, `writes`, `exceptions`, `render`.
 
 `render` covers the Suppliers screen and an approved mapping's detail at 320, 390, 768, 1280 and 1440 px in light, dark and system (both schemes): no overflow, targets of at least 44 px up to 390 px, text contrast by computed colour. It also covers 200% text at 320 and 1280 px (no overflow), keyboard (every stop reached changes its outline or shadow when focused) and reduced motion (no running animations).
