@@ -354,7 +354,10 @@ sql() { # database, statement
     const url = new URL(process.env.DATABASE_SERVER); url.pathname = "/" + process.argv[1]
     ;(async () => {
       const db = new Client({ connectionString:url.href }); await db.connect()
-      try { await db.query(process.argv[2]) } finally { await db.end() }
+      try {
+        const { rows } = await db.query(process.argv[2])
+        if (rows.length) process.stdout.write(String(Object.values(rows[0])[0]))
+      } finally { await db.end() }
     })().catch(error => { console.error(error.message); process.exit(1) })
   ' "$1" "$2"
 }
@@ -446,6 +449,11 @@ case "$1" in
         fresh c1_buyer_binding_fresh
         sql c1_buyer_binding_fresh "alter database c1_buyer_binding_fresh set merqloom.c1_buyer_binding = 'enabled'"
         migrate c1_buyer_binding_fresh
+        # The backend checks every binding call against the store and channel it was started with.
+        MERQLOOM_C1_BINDING_STORE=$(sql c1_buyer_binding_fresh "select id from store")
+        MERQLOOM_C1_BINDING_CHANNEL=$(sql c1_buyer_binding_fresh "select default_sales_channel_id from store")
+        printf 'export MERQLOOM_C1_BINDING_STORE=%q MERQLOOM_C1_BINDING_CHANNEL=%q\n' \
+          "$MERQLOOM_C1_BINDING_STORE" "$MERQLOOM_C1_BINDING_CHANNEL" >>/tmp/c6-profile.sh
         serve_backend
         node scripts/c6-fixtures.mjs public
         serve_storefront MEDUSA_PUBLISHABLE_KEY="$(fact defaultKey)" APP_BASE_URL=http://127.0.0.1:8000 \
