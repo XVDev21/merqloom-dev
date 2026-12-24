@@ -80,3 +80,12 @@ These are source-level claims until the C6-T runner exercises them on `mq_c5b` p
 ## Rollback
 
 Unset the C6 flag and marker: the default and C5b-0 profiles behave as on main for dispatch, and the knob and `late` are inert. Revert the PR. No migration, no data change.
+
+
+## Follow-up at the next head: support route and failed payment (Opus rulings 1 and 2)
+
+- `apps/storefront/src/proxy.ts`: `support` added to `storeRoutes`, so `/store/support` reaches its page instead of the product lookup.
+- `read.ts`: where the C4 gate is active (`c4Enabled`, mq_c4 and mq_c5b), the order's C4-0 derived payment state is read through the existing
+  `sessionsOfOrder`, `nativeFacts` and `derivePaymentState` (scalar bindings, no change to payment-proof files). `failed` feeds `paymentFailedFact`
+  in `rules.ts`; the cancelled-payment rule is kept; a capture or a cancelled order always wins.
+- Unverified until the runner: the SQL of that read against the real schema, and a signed failed event on an ordered session reading "Payment failed".

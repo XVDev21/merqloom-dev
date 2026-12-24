@@ -25,6 +25,15 @@ export type OrderFacts = {
   now: Date
 }
 
+// D1 payment failed: every payment cancelled with nothing captured, or the C4-0 derived state `failed` (a signed failed event leaves the
+// session pending authorization, so no payment row exists). A capture or a cancelled order always wins.
+export function paymentFailedFact(input: {
+  paymentCount: number; livePaymentCount: number; captured: number; orderStatus: string; proofState: string | null
+}) {
+  if (input.captured > 0 || input.orderStatus === 'canceled' || input.livePaymentCount > 0) return false
+  return input.paymentCount > 0 || input.proofState === 'failed'
+}
+
 export type OrderState = { key: OrderStateKey; refundPending: boolean; expectedBy: Date | null }
 
 const state = (key: OrderStateKey, extra: Partial<OrderState> = {}): OrderState => ({ key, refundPending: false, expectedBy: null, ...extra })

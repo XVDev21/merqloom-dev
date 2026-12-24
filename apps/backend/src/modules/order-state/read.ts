@@ -2,9 +2,12 @@ import type { MedusaContainer } from '@medusajs/framework'
 import { database, type Database } from '../supplier/import-audit'
 import { dispatchRequests } from '../supplier/proof-dispatch-allocation'
 import { MQ_SIM_PROVIDER } from '../supplier/proof-payment-gate'
+import { c4Enabled } from '../payment-proof/gate'
+import { nativeFacts, sessionsOfOrder, type Query } from '../payment-proof/ledger'
+import { derivePaymentState } from '../payment-proof/rules'
 import { proofC6 } from '../proof-profile'
 import {
-  deriveOrderState, maxRequestAttempts, merchantReason, orderWording, originalTotal, type OrderFacts, type OrderStateKey, type RequestFacts, type Wording,
+  deriveOrderState, maxRequestAttempts, merchantReason, orderWording, originalTotal, paymentFailedFact, type OrderFacts, type OrderStateKey, type RequestFacts, type Wording,
 } from './rules'
 import { expectedByDate, lateSeconds } from './thresholds'
 
@@ -94,6 +97,16 @@ export async function readOrderViews(container: MedusaContainer, orderIds: strin
   const acks = hasRequests ? await db(live(attemptsTable, 'a')).join(live(dispatchRequests, 'r'), 'r.request_key', 'a.request_key')
     .whereIn('r.order_id', orderIds).whereNotNull('a.receipt').groupBy('r.order_id').select('r.order_id as order_id').min('a.created_at as at') : []
   const { rows: [{ now }] } = await db.raw('select clock_timestamp() as now')
+  // D1: the C4-0 derived payment state, only where the C4 gate is active (mq_c4 and mq_c5b). Scalar bindings through the existing reads.
+  const proofStates = new Map<string, string>()
+  if (await c4Enabled(container)) {
+    const query: Query = async (sql, params = []) => (await db.raw(sql, params as never[])).rows
+    for (const order of orders) {
+      const scope = await sessionsOfOrder(query, order.id)
+      if (!scope.found || !scope.sessionIds.length) continue
+      proofStates.set(order.id, derivePaymentState(await nativeFacts(query, scope.sessionIds, scope.collectionIds)).state)
+    }
+  }
 
   const byOrder = {
     payments: group(payments, 'order_id'), captures: group(captures, 'order_id'), refunds: group(refunds, 'order_id'),
@@ -115,7 +128,10 @@ export async function readOrderViews(container: MedusaContainer, orderIds: strin
     const facts: OrderFacts = {
       orderStatus: order.status, provider, supplierLine, authorized: livePayments.length > 0, captured, refunded,
       amount: livePayments.length ? livePayments.reduce((sum, payment) => sum + num(payment.amount), 0) : Number.POSITIVE_INFINITY,
-      paymentFailed: mine('payments').length > 0 && !livePayments.length && !captured && order.status !== 'canceled',
+      paymentFailed: paymentFailedFact({
+        paymentCount: mine('payments').length, livePaymentCount: livePayments.length, captured, orderStatus: order.status,
+        proofState: proofStates.get(order.id) ?? null,
+      }),
       fulfillmentStatus: fulfillmentStatus(mine('items') as never), request, expectedBy: expectedByDate(start, seconds), now: new Date(now),
     }
     const state = deriveOrderState(facts)

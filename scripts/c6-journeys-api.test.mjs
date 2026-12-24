@@ -343,3 +343,44 @@ test('the attempt ceiling has one source: rules.ts equals maxDispatchAttempts an
   assert.doesNotMatch(backend('modules/order-state/read.ts'), />=\s*3\b/)
   assert.match(backend('modules/order-state/read.ts'), /maxRequestAttempts/)
 })
+
+test('payment failed: an mq-sim failed fact on a session with no payment reads Payment failed, and the cancelled rule still holds (D1)', () => {
+  const { paymentFailedFact, deriveOrderState, orderWording } = rules()
+  // a signed failed event leaves the session pending_authorization: no payment row exists, so the old rule saw nothing wrong
+  const failedSession = { paymentCount: 0, livePaymentCount: 0, captured: 0, orderStatus: 'pending', proofState: 'failed' }
+  assert.equal(paymentFailedFact(failedSession), true)
+  const key = deriveOrderState({ ...supplier, provider: 'mq-sim', authorized: false, captured: 0, paymentFailed: paymentFailedFact(failedSession) }).key
+  assert.equal(key, 'payment_failed')
+  assert.equal(orderWording(key, 'buyer', {}).label, "Payment didn't go through")
+  assert.equal(orderWording(key, 'merchant', {}).label, 'Payment failed')
+  // not failed: a pending session, a verified one, a cancelled one
+  for (const proofState of ['pending', 'verified', 'cancelled', 'refunded', null]) {
+    assert.equal(paymentFailedFact({ ...failedSession, proofState }), false, String(proofState))
+  }
+  // the existing rule: every payment cancelled, nothing captured, order not cancelled
+  const cancelledPayment = { paymentCount: 1, livePaymentCount: 0, captured: 0, orderStatus: 'pending', proofState: null }
+  assert.equal(paymentFailedFact(cancelledPayment), true)
+  assert.equal(paymentFailedFact({ ...cancelledPayment, captured: 10 }), false)
+  assert.equal(paymentFailedFact({ ...cancelledPayment, orderStatus: 'canceled' }), false)
+  assert.equal(paymentFailedFact({ ...cancelledPayment, livePaymentCount: 1 }), false)
+  // a failed fact never beats a capture or a cancelled order
+  assert.equal(paymentFailedFact({ ...failedSession, captured: 10 }), false)
+  assert.equal(paymentFailedFact({ ...failedSession, orderStatus: 'canceled' }), false)
+})
+
+test('the order read takes the C4-0 derived payment state only where the C4 gate is active, with scalar bindings (D1)', () => {
+  const source = backend('modules/order-state/read.ts')
+  assert.match(source, /c4Enabled\(container\)/)
+  assert.match(source, /sessionsOfOrder/)
+  assert.match(source, /nativeFacts/)
+  assert.match(source, /derivePaymentState/)
+  assert.match(source, /paymentFailedFact\(/)
+  assert.doesNotMatch(source, /any\(\?\)/)
+})
+
+test('the storefront proxy lets /store/support through to its page (D3)', () => {
+  const source = readFileSync(new URL('../apps/storefront/src/proxy.ts', import.meta.url), 'utf8')
+  const set = /const storeRoutes = new Set\(\[([^\]]*)\]\)/.exec(source)?.[1] ?? ''
+  assert.match(set, /"support"/)
+  for (const route of ['account', 'cart', 'checkout', 'confirmation']) assert.match(set, new RegExp(`"${route}"`))
+})
