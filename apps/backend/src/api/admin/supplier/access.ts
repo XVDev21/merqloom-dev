@@ -6,7 +6,7 @@ import { database, type Database } from '../../../modules/supplier/import-audit'
 import { ImportRejected, supplierLocation } from '../../../modules/supplier/import-plan'
 
 export const identifier = z.string().regex(/^[A-Za-z0-9_]{1,128}$/)
-const capability = z.enum(['read', 'import', 'retry'])
+const capability = z.enum(['read', 'import', 'retry', 'map'])
 type Capability = z.infer<typeof capability>
 const origin = z.string().max(256).refine(value => {
   if (!URL.canParse(value)) return false
@@ -20,7 +20,7 @@ const binding = z.object({
   adminOrigin: origin,
   channelIds: z.array(identifier).min(1).max(16),
   sources: z.array(z.object({ supplierId: identifier, locationId: identifier }).strict()).max(1),
-  permissions: z.array(capability).max(3),
+  permissions: z.array(capability).max(4),
 }).strict()
 
 export type SupplierGrant = Omit<z.infer<typeof binding>, 'sources'> & { sources: Map<string, string> }

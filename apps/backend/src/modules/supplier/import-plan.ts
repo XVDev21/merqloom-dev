@@ -31,17 +31,22 @@ export async function existingTargets(db:Database, supplierId:string, rows:Suppl
   return matches.map(item => item.id)
 }
 
-export async function preflightImport(container:MedusaContainer, supplierId:string, locationId:string, rows:SupplierCsvRow[]):Promise<ImportPlanItem[]> {
+// `approved` is set only under the C5 gate: rows whose mapping was approved in review. The single-pair pin below is lifted for
+// them alone; every other check, including the pinned supplier and location, still applies.
+export async function preflightImport(container:MedusaContainer, supplierId:string, locationId:string, rows:SupplierCsvRow[],
+  approved?:ReadonlyMap<string, {mappingId:string; variantId:string}>):Promise<ImportPlanItem[]> {
   const db = database(container), query = container.resolve(ContainerRegistrationKeys.QUERY)
   const plan:ImportPlanItem[] = []
   for (const row of rows) {
+    const reviewed = approved?.get(row.externalSku)
     // This fixture's native variant must resolve to the SKU the mock supplier fulfills.
-    if (row.variantSku !== 'MQ-SUPPLIER-POUCH') throw new ImportRejected('VARIANT_UNAVAILABLE', row.row)
-    if (row.externalSku !== 'POUCH-NATURAL') throw new ImportRejected('SUPPLIER_SKU_UNAVAILABLE', row.row)
+    if (!reviewed && row.variantSku !== 'MQ-SUPPLIER-POUCH') throw new ImportRejected('VARIANT_UNAVAILABLE', row.row)
+    if (!reviewed && row.externalSku !== 'POUCH-NATURAL') throw new ImportRejected('SUPPLIER_SKU_UNAVAILABLE', row.row)
     const {data:variants} = await query.graph({entity:'product_variant', fields:['id','sku','manage_inventory','product.metadata'], filters:{sku:row.variantSku}})
     if (variants.length !== 1 || !variants[0].manage_inventory || variants[0].product?.metadata?.source !== 'supplier' ||
       variants[0].product?.metadata?.synthetic !== true) throw new ImportRejected('VARIANT_UNAVAILABLE', row.row)
     const variantId = variants[0].id
+    if (reviewed && reviewed.variantId !== variantId) throw new ImportRejected('MAPPING_CONFLICT', row.row)
     const inventoryItemId = await singleManagedItem(db, variantId)
     if (!inventoryItemId) throw new ImportRejected('INVENTORY_AMBIGUOUS', row.row)
     const mapping = await db('supplier_mapping').where({supplier_id:supplierId, external_sku:row.externalSku}).first()

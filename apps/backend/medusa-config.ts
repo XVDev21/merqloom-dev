@@ -41,6 +41,15 @@ if (quoteRequested) {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Quote request proof requires a disposable proof database')
   }
 }
+// C5a v1: the supplier mapping review module (and its guarded migration) loads only on the disposable `mq_c5` proof database.
+// Requesting it anywhere else refuses to start; without the flag the module and its tables are absent.
+const c5Requested = process.env.MERQLOOM_C5_MAPPING_PROOF === 'yes'
+if (c5Requested) {
+  const target = URL.parse(process.env.DATABASE_URL ?? '')
+  if (!target || !['postgres:', 'postgresql:'].includes(target.protocol) || target.pathname !== '/mq_c5') {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Supplier mapping review proof requires the disposable mq_c5 database')
+  }
+}
 // MG v1: merchant Google is off unless its switch and every backend setting are present (partial means off).
 const merchantGoogle = merchantGoogleSettings(process.env)
 
@@ -53,6 +62,7 @@ module.exports = defineConfig({
     ...(presentationProof ? [{ resolve:'./src/modules/merchant-presentation' }] : []),
     ...(publicationProof ? [{ resolve:'./src/modules/merchant-publication' }] : []),
     ...(quoteRequested ? [{ resolve:'./src/modules/merchant-quote' }] : []),
+    ...(c5Requested ? [{ resolve:'./src/modules/supplier-review' }] : []),
     { resolve:'@medusajs/medusa/auth', options: { providers: [
       { resolve:'@medusajs/medusa/auth-emailpass', id:'emailpass' },
       { resolve:'./src/providers/merchant-emailpass', id:'merchant-emailpass' },
