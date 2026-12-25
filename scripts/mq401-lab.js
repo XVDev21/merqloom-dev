@@ -16,7 +16,7 @@ async page => {
       const tab = await warm.newPage()
       if (route.prepare === 'cart') {
         await tab.goto(origin + '/store/desk-tray', { waitUntil:'load' })
-        await tab.getByRole('button', { name:/add to cart/i }).click()
+        await tab.getByRole('button', { name:/^add .*to cart$/i }).click()
         await tab.waitForURL(url => url.pathname === '/store/cart')
       }
       if (route.prepare === 'buyer') {
