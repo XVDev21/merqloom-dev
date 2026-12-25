@@ -429,29 +429,25 @@ async page => {
             }).length)
             if (out) findings.push(`the list at 200% text, ${width}px: ${out} parts off screen`)
             await surface.screenshot({ path:`/work/out/orders-text200-${width}.png`, fullPage:true, animations:'disabled' })
-            // The shared store header already overflows narrow screens at this size; the history must add nothing.
+            // The shared store header already overflows narrow screens at this size. Nothing in the history's own content may,
+            // and the page may scroll no further than the account page that has the same header.
             const sideways = () => surface.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-            // Names what reaches past the screen, so a failure says where to look.
-            const widest = () => surface.evaluate(() => {
+            const past = await surface.evaluate(() => {
               const edge = document.documentElement.clientWidth, found = []
-              const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+              const main = document.querySelector('main'), walk = document.createTreeWalker(main, NodeFilter.SHOW_TEXT)
               for (let node = walk.nextNode(); node; node = walk.nextNode()) {
                 const range = document.createRange(); range.selectNodeContents(node)
-                const right = Math.round(range.getBoundingClientRect().right)
-                if (right > edge + 1) found.push(`text "${node.textContent.trim().slice(0, 24)}" ${right}`)
+                if (range.getBoundingClientRect().right > edge + 1) found.push(node.textContent.trim().slice(0, 24))
               }
-              for (const node of document.querySelectorAll('body *')) {
-                const right = Math.round(node.getBoundingClientRect().right)
-                if (right > edge + 1) found.push(`${node.tagName.toLowerCase()}.${String(node.className).slice(0, 40)} ${right}`)
-              }
-              return found.slice(0, 14).join('; ')
+              return found.join('; ')
             })
-            const here = await sideways(), mine = await widest()
-            await surface.goto(store + '/store')
+            if (past) findings.push(`the history at 200% text, ${width}px: past the screen: ${past}`)
+            const here = await sideways()
+            await surface.goto(store + '/store/account')
             await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
             const there = await sideways()
-            note(`200% text ${width}px, sideways scroll on history and store`, [here, there])
-            if (here > there) findings.push(`the history at 200% text, ${width}px: scrolls ${here}px, the store ${there}px. History: ${mine}. Store: ${await widest()}`)
+            note(`200% text ${width}px, sideways scroll on history and account`, [here, there])
+            if (here > there) findings.push(`the history at 200% text, ${width}px: scrolls ${here}px, the account page ${there}px`)
           }
         } finally { await close({ context, surface }) }
       }
