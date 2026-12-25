@@ -113,6 +113,9 @@ case "$1" in
     ready http://127.0.0.1:19001/health backend
     node scripts/c6-fixtures.mjs public
     ;;
+  restock) # the seed holds 12 trays; the matrix places 15 test orders, so the disposable level is raised once
+    sql dx2_plain "update inventory_level set stocked_quantity = 500, raw_stocked_quantity = '{\"value\":\"500\",\"precision\":20}' where stocked_quantity > 0 and deleted_at is null"
+    ;;
   storefront)
     halt storefront
     launch storefront apps/storefront env NODE_ENV=production MEDUSA_BACKEND_URL=http://127.0.0.1:19001 MEDUSA_PUBLISHABLE_KEY="$(fact defaultKey)" \
@@ -178,6 +181,7 @@ async function main() {
 
     await step('build')
     await step('stack')
+    await step('restock')
     const cli = (...rest) => stream(['exec', '-w', '/work', worker, 'playwright-cli', ...rest], { timeout:900_000 })
     const phase = async name => {
       writeFileSync(join(scratch, 'phase.js'),
