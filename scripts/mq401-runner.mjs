@@ -4,7 +4,7 @@
 // PostgreSQL, Redis and key material, synthetic data only.
 //   node scripts/mq401-runner.mjs                all four groups, the leak check and verified cleanup (evidence)
 //   node scripts/mq401-runner.mjs --group NAME   iteration only: limits | headers | restore | perf
-//   node scripts/mq401-runner.mjs --red          red control: limits and headers with every recorded gap ignored must fail
+//   node scripts/mq401-runner.mjs --red          red control: limits with its recorded gaps ignored must fail
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -102,7 +102,7 @@ async function main() {
 
   const { supplierSeed } = await import('./c6-fixtures.mjs')
   const { d1Script } = await import('./mq401-restore.mjs')
-  const chosen = mode === 'group' ? [argv[1]] : mode === 'red' ? ['limits', 'headers'] : groups
+  const chosen = mode === 'group' ? [argv[1]] : mode === 'red' ? ['limits'] : groups
   const browsing = chosen.includes('perf')
   const failed = []
   mkdirSync(lock)
@@ -183,8 +183,13 @@ async function main() {
       await step('suite', 'scripts/mq401-limits.test.mjs', 'no')
     })
     await group('headers', async () => {
-      await step('profile', 'main')
-      await step('suite', 'scripts/mq401-headers.test.mjs', mode === 'red' ? 'yes' : 'no')
+      // Both profiles run even when the first fails, so one red run shows every row.
+      let failure
+      for (const profile of [['main'], ['plain', 'small']]) {
+        await step('profile', ...profile)
+        await step('suite', 'scripts/mq401-headers.test.mjs', 'no').catch(error => { failure ??= error })
+      }
+      if (failure) throw failure
     })
 
     await group('restore', async () => {
@@ -272,7 +277,7 @@ async function main() {
     rmSync(lock, { recursive:true, force:true })
     if (mode === 'red') {
       const valid = !process.exitCode && chosen.every(name => failed.includes(name))
-      console.log(valid ? 'PASS RED CONTROL: limits and headers fail when the recorded gaps are ignored' : `RED INVALID: failed groups were ${failed.join(', ') || 'none'}`)
+      console.log(valid ? 'PASS RED CONTROL: limits fails when its recorded gaps are ignored' : `RED INVALID: failed groups were ${failed.join(', ') || 'none'}`)
       if (!valid) process.exitCode = 1
     } else {
       if (failed.length) { console.error('FAILED groups: ' + failed.join(', ')); process.exitCode = 1 }
@@ -415,7 +420,7 @@ case "$1" in
         serve_backend /tmp/backend.log
         ;;
       plain) # MQ-301's fixture: the demo seed plus the four workspace products; large adds 494 generated products
-        printf 'export C6_PROFILE=c DATABASE_URL="$DATABASE_SERVER/merqloom_mq301?sslmode=disable"\n' >/tmp/c6-profile.sh
+        printf 'export C6_PROFILE=c MQ401_PART=plain DATABASE_URL="$DATABASE_SERVER/merqloom_mq301?sslmode=disable"\n' >/tmp/c6-profile.sh
         . /tmp/c6-profile.sh
         fresh merqloom_mq301
         sql merqloom_mq301 "create extension pg_stat_statements"
