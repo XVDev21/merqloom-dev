@@ -94,9 +94,13 @@ export function digest(fields:Fields) {
   return createHash('sha256').update(canonical, 'utf8').digest('hex')
 }
 
-export function decide({ priorDigest, digest, recent }:{ priorDigest:string | undefined; digest:string; recent:number }) {
+// `priorDigest` belongs to the request key, which only its sender holds. `duplicate` says the same fields arrived under some
+// key in the last 24 hours: it is looked at after the daily limit, so its answer is always the one a new application gets.
+export function decide({ priorDigest, digest, recent, duplicate }:{ priorDigest:string | undefined; digest:string; recent:number
+  duplicate?:boolean }) {
   if (priorDigest !== undefined) return priorDigest === digest ? 'repeat' : 'reused'
-  return recent < applicationLimit ? 'insert' : 'full'
+  if (recent >= applicationLimit) return 'full'
+  return duplicate ? 'repeat' : 'insert'
 }
 
 const target = { contacted:'contacted', accept:'accepted', decline:'declined' } as const
@@ -114,11 +118,13 @@ export async function submitApplication(container:MedusaContainer, submission:Su
   const { requestKey, ...fields } = submission
   const bodyDigest = digest(fields)
   return database(container).transaction(async (trx:any) => {
-    // One submission at a time, so the daily count and the request key are decided on settled rows.
+    // One submission at a time, so the daily count, the request key and copies are decided on settled rows.
     await trx.raw('select pg_advisory_xact_lock(hashtextextended(?, 0))', ['supplier_application'])
+    const lastDay = () => applications(trx).whereRaw("created_at > now() - interval '24 hours'")
     const prior = await applications(trx).where({ request_key:requestKey }).first('body_digest')
-    const { n } = await applications(trx).whereRaw("created_at > now() - interval '24 hours'").count({ n:'*' }).first()
-    const decision = decide({ priorDigest:prior?.body_digest, digest:bodyDigest, recent:Number(n) })
+    const { n } = await lastDay().count({ n:'*' }).first()
+    const copy = await lastDay().where({ body_digest:bodyDigest }).first('id')
+    const decision = decide({ priorDigest:prior?.body_digest, digest:bodyDigest, recent:Number(n), duplicate:!!copy })
     if (decision === 'reused' || decision === 'full') return decision
     if (decision === 'insert') {
       await applications(trx).insert({ id:newId(), request_key:requestKey, body_digest:bodyDigest, status:'received',

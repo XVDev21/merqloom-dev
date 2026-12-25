@@ -113,18 +113,33 @@ test('a submission is stored once, however often and however concurrently it is 
   assert.equal(rows[0].contact_email, 'supply@example.test')
 })
 
+test('the same application is stored once in 24 hours, whatever its key and however concurrently', options, async () => {
+  const { submitApplication } = application()
+  await db('supplier_application').del()
+  const sends = await Promise.all(Array.from({ length:8 }, () => submitApplication(container(db), submission())))
+  assert.deepEqual([...new Set(sends)], ['received'])
+  assert.equal((await db('supplier_application').select('id')).length, 1)
+  await submitApplication(container(db), submission({ message:'one word more' }))
+  assert.equal((await db('supplier_application').select('id')).length, 2, 'any changed field is a new application')
+  await db('supplier_application').update({ created_at:db.raw("now() - interval '25 hours'") })
+  assert.equal(await submitApplication(container(db), submission()), 'received')
+  assert.equal((await db('supplier_application').select('id')).length, 3, 'after a day it is new again')
+})
+
 test('no more than 50 new applications in 24 hours, under any concurrency', options, async () => {
   const { submitApplication } = application()
   await db('supplier_application').del()
   const kept = submission()
+  const fresh = () => submission({ message:crypto.randomUUID() })
   assert.equal(await submitApplication(container(db), kept), 'received')
-  const results = await Promise.all(Array.from({ length:60 }, () => submitApplication(container(db), submission())))
+  const results = await Promise.all(Array.from({ length:60 }, () => submitApplication(container(db), fresh())))
   assert.equal(results.filter(result => result === 'received').length, 49)
   assert.equal(results.filter(result => result === 'full').length, 11)
   assert.equal(await submitApplication(container(db), kept), 'received', 'a resend still answers once the day is full')
+  assert.equal(await submitApplication(container(db), { ...kept, requestKey:crypto.randomUUID() }), 'full', 'a copy under a new key does not')
   await db('supplier_application').where({ request_key:kept.requestKey }).update({ created_at:db.raw("now() - interval '25 hours'") })
-  assert.equal(await submitApplication(container(db), submission()), 'received')
-  assert.equal(await submitApplication(container(db), submission()), 'full')
+  assert.equal(await submitApplication(container(db), fresh()), 'received')
+  assert.equal(await submitApplication(container(db), fresh()), 'full')
 })
 
 test('the operator lists, reads and moves an application with its exact revision', options, async () => {

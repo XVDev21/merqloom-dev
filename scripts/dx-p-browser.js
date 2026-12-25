@@ -87,10 +87,12 @@ async page => {
         await surface.keyboard.press('Enter')
         await confirmed(surface)
 
-        // Back loads the form again with a new one-time key, so sending from there would be a second application (a recorded limit).
+        // Back loads the form again, filled in, with a new one-time key. Sending it again is confirmed and stores nothing new.
         await surface.goBack()
         await surface.getByLabel('Business name').waitFor()
         check(await surface.locator('input[name=requestKey]').inputValue() !== sentKey, 'Back kept the sent form key')
+        await submit(surface).click()
+        await confirmed(surface)
       } finally { await context.close() }
 
       const plain = await open({ javaScriptEnabled:false })

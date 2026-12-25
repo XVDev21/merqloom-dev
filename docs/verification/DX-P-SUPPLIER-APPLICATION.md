@@ -21,6 +21,7 @@ The storefront cannot see the database, so it follows the flag alone. A flag set
 - `/start/supplier/apply` posts natively (no script needed) to a same-origin handler with the shared 16 KB form cap, which calls the backend route (16 KB body limit).
 - Stored: business name, contact name, contact email, country, product categories, fulfilment and message, plus id, status, revision, the request key, a digest of the fields and timestamps. The consent box is required and not stored. No IP address is stored.
 - Sending one loaded form more than once returns its first result. The same key with changed fields is refused.
+- The same fields sent again within 24 hours under another key (Back, then send) get the normal confirmation and store nothing. The answer is the one any new application gets: once the day is full, a copy is refused like the rest, so it never shows that those details were already sent.
 - **Interim abuse bound:** at most 50 new applications in any rolling 24 hours for the whole installation, until G-W2-3 gets a request rate limit. There is no per-address rule, so a flood can use up a day's 50.
 - The confirmation says only that the application was received and that an operator will review it. No email is sent, and no account or supplier is created.
 - Operator: `MERQLOOM_SUPPLIER_ACTION=list|show|contacted|accept|decline` with `medusa exec ./src/scripts/supplier-application.ts`, plus `MERQLOOM_SUPPLIER_ID` and `MERQLOOM_SUPPLIER_REVISION`. Steps: received → contacted → accepted or declined; received → declined.
@@ -28,7 +29,7 @@ The storefront cannot see the database, so it follows the flag alone. A flag set
 ## Limits
 
 - At 320px with 200% text the large heading breaks inside a word, as the other start pages' headings do. Nothing scrolls sideways.
-- Going back after sending loads the form with a new key. Sending it again stores a second application, which the operator sees twice.
+- A copy that differs in any field is a new application. Once the day's 50 are used, sending a copy again says nothing was saved, although the first one is stored.
 - After a refusal by the server the typed values are not kept. Native field checks catch most mistakes before sending.
 - The account menu's "Become a supplier" link is Sonnet's D2b work.
 - Restyling is Sonnet's D2 work.

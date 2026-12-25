@@ -129,6 +129,16 @@ test('a resend returns its first result, a changed resend is refused, and new on
   assert.equal(decide({ priorDigest:'b', digest:'a', recent:0 }), 'reused')
 })
 
+test('the same application under a new key is not stored again, and looks like any new one', () => {
+  const { decide } = rules()
+  const same = recent => decide({ priorDigest:undefined, digest:'a', recent, duplicate:true })
+  assert.equal(same(0), 'repeat')
+  assert.equal(same(49), 'repeat')
+  // Once the day is full a stranger's copy is refused like anything new, so the answer never says it was already sent.
+  assert.equal(same(50), 'full')
+  assert.equal(decide({ priorDigest:'b', digest:'a', recent:0, duplicate:true }), 'reused')
+})
+
 test('an operator moves an application forward only', () => {
   const { nextStatus } = rules()
   const table = {

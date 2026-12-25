@@ -51,6 +51,9 @@ test('the route stores once, refuses with fixed codes and keeps every answer pri
     private_(response)
     assert.deepEqual(await response.json(), { status:'received' })
   }
+  const copy = await post({ ...first, requestKey:randomUUID() })
+  assert.equal(copy.status, 200)
+  assert.deepEqual(await copy.json(), { status:'received' })
   const cases = [[{ ...first, message:'changed' }, 409, { code:'REQUEST_REUSED' }],
     [valid({ consent:false }), 400, { code:'INVALID', fields:['consent'] }],
     [{ ...valid(), extra:'x' }, 400, { code:'INVALID', fields:['form'] }],
