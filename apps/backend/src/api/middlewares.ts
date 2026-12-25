@@ -18,7 +18,7 @@ const buyerOrderPath = /^\/store\/orders(?:\/[^/]+(?:\/transfer\/[^/]+)?)?\/?$/i
 import { guardTransferCartMutation, transferProofRequested } from '../modules/buyer-ownership/service'
 
 const buyerTransferPath = /^\/internal\/buyer\/transfer\/?$/i
-const buyerBindingPath = /^\/internal\/buyer\/session\/?$/i
+const buyerBindingPath = /^\/internal\/buyer\/(?:session|orders)\/?$/i
 const activationPath = /^\/merchant\/applicant\/activation\/?$/i
 const setupPath = /^\/merchant\/applicant\/setup\/?$/i
 const presentationPath = /^\/merchant\/applicant\/(?:presentation|preview)\/?$/i
@@ -146,6 +146,7 @@ export default defineMiddlewares({
       })),
     ] : []),
     { matcher: '/internal/buyer/session', method:['POST'], bodyParser:{sizeLimit:'1kb'} },
+    { matcher: '/internal/buyer/orders', method:['POST'], bodyParser:{sizeLimit:'1kb'} },
     { matcher: '/auth/:actor/:provider{/*rest}', middlewares:[allowAuthMethod] },
     { matcher: '/merchant/applicant', method:['POST'], middlewares:[
       privateNoStore,

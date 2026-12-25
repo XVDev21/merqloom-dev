@@ -227,6 +227,8 @@ function orderPage({ buyer, failure }) {
     '../../../cart-native':{ StoreFailure, isStoreCurrency:() => true, money:String,
       native:async () => { if (failure) throw new StoreFailure(failure); return { order:{ display_id:1, total:'1', currency_code:'usd', state:{ key:'placed', label:'Placed' } } } } },
     '../../../supplier-config':{ supplierProofKey:() => 'pk_x' },
+    // No Auth0 shopper here: these cases are the supplier-proof buyer's (the shopper's own are in dx-o-orders.test.mjs).
+    '../../ownership':{ ownershipEnabled:() => false }, '../shopper':{ signedInShopper:async () => null },
   }, { loose:true })
   return (id = 'order_01') => OrderStatus({ params:Promise.resolve({ id }) })
 }

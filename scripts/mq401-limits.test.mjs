@@ -19,7 +19,7 @@ const formCap = 16 * KB
 
 // Class "declared": [path, bytes of the sizeLimit in apps/backend/src/api/middlewares.ts].
 const declared = [
-  ['/internal/buyer/session', KB], ['/internal/buyer/transfer', KB], ['/merchant/applicant/activation', 2 * KB],
+  ['/internal/buyer/session', KB], ['/internal/buyer/transfer', KB], ['/internal/buyer/orders', KB], ['/merchant/applicant/activation', 2 * KB],
   ['/merchant/applicant/presentation', 16 * KB], ['/merchant/applicant/publication', 16 * KB], ['/merchant/applicant/publication/1', KB],
   ['/merchant/applicant/quote-request', 8 * KB], ['/merchant/applicant/quote-request/withdraw', KB],
   ['/admin/supplier/imports', 512 * KB], ['/admin/supplier/requests/x/retry', 2 * KB], ['/admin/supplier/mappings', 4 * KB],
@@ -48,7 +48,7 @@ const notExercised = ['/merchant/applicant/presentation', '/merchant/applicant/p
   '/admin/supplier/mappings/x/retire']
 // The internal routes rewrite every client error, a 413 included, to their uniform 404 (middlewares.ts:261-272). The limit
 // itself is observed on the binding profile below.
-const masked = ['/internal/buyer/session', '/internal/buyer/transfer']
+const masked = ['/internal/buyer/session', '/internal/buyer/transfer', '/internal/buyer/orders']
 
 // Framework-default behaviour as measured: the status for a 50 KB, 150 KB and 1.5 MB JSON body.
 const sized = (a, b, c) => ({ '50kb':a, '150kb':b, '1536kb':c })
