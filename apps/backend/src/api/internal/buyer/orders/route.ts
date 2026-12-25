@@ -81,6 +81,7 @@ export async function POST(req:MedusaRequest, res:MedusaResponse) {
     const { rows, metadata } = result
     return res.json({ orders:await shown(req, rows as unknown as Found[]), count:metadata.count, offset:metadata.skip, limit:metadata.take })
   } catch (error) {
-    return deny(error instanceof MedusaError && error.type === MedusaError.Types.NOT_FOUND ? 404 : 503)
+    // A failed workflow rethrows a plain object, so the type is read without an instanceof check.
+    return deny((error as { type?:unknown } | null)?.type === MedusaError.Types.NOT_FOUND ? 404 : 503)
   }
 }
