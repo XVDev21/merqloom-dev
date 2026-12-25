@@ -106,6 +106,9 @@ account, payment or deployment was touched.
 
 ## Limitations
 
+- The order page exists only in the supplier routing proof, and it reads that proof's email-and-password buyer, not the
+  Auth0 shopper the header shows. A signed-out visitor is sent to that buyer's sign-in. An Auth0 shopper has no order page
+  yet.
 - Google sign-in for merchants still lands on `/onboarding`: the provider round trip does not carry the return path.
 - There is no "Orders" menu entry yet: the order list is the next task. "Become a supplier" arrives with DX-P.
 - The store page scrolls sideways at 200% text: 153, 83 and 16px at 320, 390 and 768 before this change, 44, 9 and 16px
