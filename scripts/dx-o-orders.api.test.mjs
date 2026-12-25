@@ -46,8 +46,6 @@ async function operator(db) {
 async function place(db, admin, customer, count) {
   const row = async sql => (await db.query(sql)).rows[0].id
   const region = await row("select id from region where currency_code = 'php' and deleted_at is null limit 1")
-  const variant = await row(`select v.id from product_variant v join product p on p.id = v.product_id
-    where p.handle = 'desk-tray' and v.deleted_at is null limit 1`)
   const option = await row('select id from shipping_option where deleted_at is null order by id limit 1')
   const post = async (path, body) => {
     const answer = await send(path, admin.authorization, body)
@@ -57,7 +55,9 @@ async function place(db, admin, customer, count) {
   const placed = []
   for (let index = 0; index < count; index++) {
     const { draft_order:draft } = await post('/admin/draft-orders', { region_id:region, sales_channel_id:fixture().channelId,
-      customer_id:customer, email:'dxo-order@example.test', items:[{ variant_id:variant, quantity:1, unit_price:450 }],
+      customer_id:customer, email:'dxo-order@example.test',
+      // A custom line reserves no stock, so any number of orders can be placed.
+      items:[{ title:'Synthetic line', quantity:1, unit_price:450 }],
       shipping_methods:[{ name:'Synthetic shipping', shipping_option_id:option, amount:0 }] })
     placed.push((await post(`/admin/draft-orders/${draft.id}/convert-to-order`, {})).order.id)
   }
