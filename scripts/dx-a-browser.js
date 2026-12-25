@@ -324,12 +324,20 @@ async page => {
     await surface.waitForURL(url => url.pathname + url.search === target)
   }
   const history = '/store/account/orders'
+  // Playwright does not intercept a redirected request, so the server's redirect to sign-in is read here and then visited.
+  const signInLink = async context => {
+    const answer = await context.request.get(store + history, { maxRedirects:0 })
+    const location = answer.headers().location ?? ''
+    check(answer.status() === 307 && location === '/store/account/auth/login?returnTo=' + encodeURIComponent(history),
+      `signed out, the history answered ${answer.status()} ${location}`)
+    return store + location
+  }
   phases['orders-empty'] = async () => {
     const { context, surface } = await open()
     try {
       // Signed out, the address leads to sign-in and back.
       context.identity = 'history'
-      await surface.goto(store + history)
+      await surface.goto(await signInLink(context))
       await surface.waitForURL(url => url.pathname === history)
       await surface.getByRole('heading', { level:1, name:'Order history' }).waitFor()
       await surface.getByText('You have no orders yet.').waitFor()
@@ -371,10 +379,11 @@ async page => {
       await surface.goto(store + history)
       await choose(surface, 'Sign out')
       await surface.waitForURL(url => url.pathname === '/store/account')
-      await surface.goBack()
-      await surface.reload()
-      await surface.waitForURL(url => url.pathname !== '/store/account')
-      check(await surface.locator('main li a').count() === 0, 'the list is still there after sign-out')
+      await signInLink(context)
+      // Back asks the server again, which redirects; a list restored from memory would still show its rows.
+      await surface.goBack().catch(() => {})
+      await surface.waitForTimeout(1000)
+      check(await surface.locator('main li a').count() === 0, 'Back shows the list again after sign-out')
     } finally { await close({ context, surface }) }
 
     const plain = await open({ javaScriptEnabled:false })
