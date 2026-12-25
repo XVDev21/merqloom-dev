@@ -1,0 +1,32 @@
+"use client"
+
+import Link from "next/link"
+import { useRef } from "react"
+import NavigationPending from "../store/navigation-pending"
+import { navItems, type NavKind } from "./site-content"
+import styles from "./site.module.css"
+
+// The small-screen navigation, a side panel. It is a native disclosure, so it works without script, and it shares the
+// header-utilities group with the Appearance control, so opening one closes the other. Script adds Escape and a tap on the scrim.
+export default function SiteMenu({signedIn, kind}:{signedIn:boolean; kind:NavKind}) {
+  const menu = useRef<HTMLDetailsElement>(null)
+  const close = () => { if (menu.current) menu.current.open = false }
+  const items = [{ href:"/", label:"Home" }, ...navItems(kind)]
+
+  return <details name="header-utilities" className={styles.menu} ref={menu}
+    onClick={event => { if (event.target === menu.current) close() }}
+    onKeyDown={event => {
+      if (event.key === "Escape" && menu.current?.open) {
+        close()
+        menu.current.querySelector("summary")?.focus()
+      }
+    }}>
+    <summary>Menu</summary>
+    <nav aria-label="Mobile" className={styles.panel}>
+      {items.map(item => item.href.startsWith("#") ? <a key={item.href} href={item.href} onClick={close}>{item.label}</a> : <Link key={item.href} href={item.href} onClick={close}>{item.label}</Link>)}
+      {kind === "landing" && <Link href="/start" onClick={close}>Start selling</Link>}
+      <Link href={signedIn ? "/onboarding" : "/sign-in"} onClick={close}>{signedIn ? "Shop setup" : "Merchant sign-in"}</Link>
+      <Link className={styles.panelStore} href="/store" prefetch={false}>Explore the store<NavigationPending label="Loading the store…" /></Link>
+    </nav>
+  </details>
+}

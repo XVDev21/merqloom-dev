@@ -1,0 +1,57 @@
+/* Drawings made in code. They take every colour from the --il-* tokens of the container they sit in. The state without a loop is the finished
+   drawing: the order card at Merqloom, the tags on the supplier's shelves, the sign lit, every tick drawn, the marker on the last stop.
+   Loops are slow, and only run when the visitor has not asked for less motion. */
+.il { display: block; width: 100%; height: auto; overflow: visible; }
+.il text { font: 650 13px var(--font); fill: var(--il-stroke); }
+.il text.lg { font-size: 15px; }
+.ln { fill: none; stroke: var(--il-stroke); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.soft { fill: var(--il-soft); stroke: var(--il-stroke); stroke-width: 2; stroke-linejoin: round; }
+.glow { fill: var(--il-glow); opacity: .16; }
+.route { fill: none; stroke: var(--il-stroke); stroke-width: 2; stroke-dasharray: 2 9; stroke-linecap: round; opacity: .7; }
+.token { fill: var(--il-token); stroke: none; }
+.tokenMark { fill: none; stroke: var(--il-token-ink); stroke-width: 2.2; stroke-linecap: round; }
+.tick { fill: none; stroke: var(--il-token); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 0; }
+.glyph { display: block; width: 64px; height: 64px; }
+.ring { fill: none; stroke: var(--il-token); stroke-width: 2; transform-box: fill-box; transform-origin: center; opacity: 0; }
+
+.travel { offset-path: path("M70 250 C 170 250, 190 130, 280 130 S 400 250, 490 250"); offset-rotate: 0deg; offset-distance: 50%; }
+.carry { transform: translateX(var(--shift)); }
+.sign { opacity: 1; }
+.pin { transform: translateY(var(--end-y, 0)); }
+.marker { transform: translateX(var(--end-x, 0)); }
+.card { transform: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .travel { animation: travel 9s var(--ease) infinite; }
+  .ring { animation: ring 9s var(--ease) infinite; }
+  .r1 { animation-name: ring1; }
+  .r3 { animation-name: ring3; }
+  @keyframes travel { 0% { offset-distance: 0%; opacity: 0; } 4% { offset-distance: 0%; opacity: 1; } 8% { offset-distance: 0%; } 46% { offset-distance: 50%; } 56% { offset-distance: 50%; } 90% { offset-distance: 100%; opacity: 1; } 96% { offset-distance: 100%; opacity: 0; } 100% { offset-distance: 0%; opacity: 0; } }
+  @keyframes ring1 { 0%, 4% { opacity: 0; transform: scale(.9); } 10% { opacity: .9; } 24%, 100% { opacity: 0; transform: scale(1.35); } }
+  @keyframes ring { 0%, 44% { opacity: 0; transform: scale(.9); } 50% { opacity: .9; } 66%, 100% { opacity: 0; transform: scale(1.35); } }
+  @keyframes ring3 { 0%, 90% { opacity: 0; transform: scale(.9); } 94% { opacity: .9; } 100% { opacity: 0; transform: scale(1.35); } }
+
+  .carry { animation: carry 12s var(--ease) infinite backwards; }
+  .c2 { animation-delay: .5s; }
+  .c3 { animation-delay: 1s; }
+  .sign { animation: open 12s var(--ease) infinite; }
+  @keyframes carry { 0%, 14% { transform: translateX(0); opacity: 1; } 40%, 80% { transform: translateX(var(--shift)); opacity: 1; } 88% { transform: translateX(var(--shift)); opacity: 0; } 89% { transform: translateX(0); opacity: 0; } 97%, 100% { transform: translateX(0); opacity: 1; } }
+  @keyframes open { 0%, 30% { opacity: .25; } 46%, 86% { opacity: 1; } 100% { opacity: .25; } }
+
+  .card { animation: arrive 9s var(--ease) infinite backwards; }
+  .a2 { animation-delay: .9s; }
+  .a3 { animation-delay: 1.8s; }
+  .tick { animation: draw 9s var(--ease) infinite backwards; }
+  .t2 { animation-delay: 1.6s; }
+  .t3 { animation-delay: 3.2s; }
+  .t4 { animation-delay: 4.8s; }
+  @keyframes arrive { 0%, 6% { transform: translate(var(--from-x, -40px), var(--from-y, 0)); opacity: 0; } 20%, 84% { transform: none; opacity: 1; } 94%, 100% { transform: none; opacity: 0; } }
+  @keyframes draw { 0%, 14% { stroke-dashoffset: 1; opacity: 0; } 24%, 84% { stroke-dashoffset: 0; opacity: 1; } 94%, 100% { stroke-dashoffset: 0; opacity: 0; } }
+
+  .pin { animation: walk 9s var(--ease) infinite backwards; }
+  @keyframes walk { 0%, 6% { transform: translateY(0); } 22%, 30% { transform: translateY(40px); } 42%, 50% { transform: translateY(80px); } 62%, 90% { transform: translateY(var(--end-y, 120px)); } 100% { transform: translateY(0); } }
+  .marker { animation: advance 10s var(--ease) infinite backwards; }
+  @keyframes advance { 0%, 12% { transform: translateX(0); } 30%, 42% { transform: translateX(calc(var(--end-x, 240px) / 2)); } 60%, 92% { transform: translateX(var(--end-x, 240px)); } 100% { transform: translateX(0); } }
+}
+
+@media (max-width: 40rem) { .il text { font-size: 19px; } .il text.lg { font-size: 20px; } }

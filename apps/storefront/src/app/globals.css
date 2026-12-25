@@ -35,6 +35,22 @@
   --motion-quick: 130ms;
   --motion-panel: 230ms;
   --motion-ease: cubic-bezier(.2, .75, .25, 1);
+
+  /* DX-1 shared structure tokens: type, space, radius, motion and frame. New names only; no existing value changes.
+     The colour roles are in components/site-palette.module.css until the other page groups move over (DX-2, DX-3). */
+  --font: Manrope, system-ui, sans-serif;
+  --step-0: 1rem;
+  --step-1: 1.125rem;
+  --step-2: clamp(1.25rem, 1.7vw, 1.6rem);
+  --step-3: clamp(2rem, 3.6vw, 3.6rem);
+  --step-4: clamp(2.6rem, 6.2vw, 6.2rem);
+  --space-1: .25rem; --space-2: .5rem; --space-3: .75rem; --space-4: 1rem; --space-5: 1.5rem;
+  --space-6: 2rem; --space-7: 3rem; --space-8: 4.5rem; --space-9: 7rem;
+  --radius-s: 8px; --radius-m: 14px; --radius-l: 24px; --radius-pill: 999px;
+  --motion-base: 230ms;
+  --ease: var(--motion-ease);
+  --measure: 94rem;
+  --gutter: clamp(1.2rem, 5vw, 6rem);
 }
 body { background: var(--ivory); color: var(--ink); font: 1.125rem/1.6 system-ui, sans-serif; }
 main { max-width: 66rem; margin: auto; padding: clamp(1.25rem, 6vw, 5rem); }
