@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { isStoreCurrency, money } from '../../cart-native'
 import styles from '../../store.module.css'
+import journey from '../../transaction.module.css'
 import { ownershipEnabled, shopperOrders } from '../ownership'
 import view from './orders.module.css'
 import { shopperSignIn, signedInShopper } from './shopper'
@@ -48,7 +49,7 @@ export default async function OrderHistory({searchParams}:{searchParams:Promise<
   const {orders, count} = answer.body
   const older = page < lastPage && page * pageSize < count
 
-  return <section className={view.history}>
+  return <section className={`${journey.journey} ${view.history}`}>
     <h1>Order history</h1>
     {orders.length === 0 ? <p>{page > 1 ? 'There are no older orders.' : 'You have no orders yet.'}</p> : <>
       <ul className={view.list}>
