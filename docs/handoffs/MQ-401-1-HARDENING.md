@@ -10,7 +10,7 @@
 
 | Gap | Fix | Expected after the fix |
 | --- | --- | --- |
-| G-W2-1 | Cart, checkout and buyer sign-in handlers refuse an oversized body **before** `request.formData()`. Order: same-origin check first (403), then the cap, then `formData()`. Refuse a declared `Content-Length` over the cap; read a body with no length (chunked) through a byte-capped reader. One shared cap of 16 KB (the largest legitimate post, buyer sign-in fully percent-encoded, is about 4 KB). | 413 with `Cache-Control: private, no-store`, no side effect. Normal posts unchanged (C6 journeys pass). |
+| G-W2-1 | Cart, checkout and buyer sign-in handlers refuse an oversized body **before** `request.formData()`. Order: same-origin check first (403), then the cap, then `formData()`. Refuse a declared `Content-Length` over the cap; read a body with no length (chunked) through a byte-capped reader. One shared cap of 16 KB (the largest legitimate post, buyer sign-in fully percent-encoded, is about 4 KB in ASCII, about 9 KB for a 1,024-character non-ASCII password). | 413 with `Cache-Control: private, no-store`, no side effect. Normal posts unchanged (C6 journeys pass). |
 | G-W2-2 | Set `serverActions.bodySizeLimit` explicitly in `next.config.mjs` to 64 KB (merchant actions carry text fields only; the default is 1 MB). | The runner posts about 70 KB to a merchant server action and records the status with no side effect. Read from Next 16.3.8, an over-limit action answers 500 (`action-handler.js:942` leaves 413 as a TODO); the measurement on 16.5.3 settles it. **Ruling (Opus):** if it is still 500, G-W2-2 closes as "limit explicit, over-limit refused with no side effect; status 500 is Next's behaviour", a recorded residual to recheck on each Next upgrade. No custom wrapper. |
 | G-W3-1 | `metadata.robots = { index:false, follow:false }` on cart, checkout, confirmation, order status and buyer sign-in, as `account/page.tsx:13` does. A shared private layout is allowed if it changes nothing else. | `noindex` in the rendered head. |
 | G-W3-2 | The same on the merchant `/sign-in` page. | `noindex`. |
@@ -31,8 +31,8 @@
 **MQ-401-1-S, Sonnet: the fixes.** Backend qualification is already recorded.
 - `apps/storefront/src/app/store/{cart,checkout,account/sign-in}/action/route.ts`
 - `apps/storefront/src/app/store/{cart,checkout,confirmation}/page.tsx`, `store/account/orders/[id]/page.tsx`, `store/account/sign-in/page.tsx`, `(merchant)/sign-in/page.tsx` (per-page metadata, no new layout)
-- `apps/storefront/src/lib/body-limit.ts` (new; Web APIs only, so the unit test can load it)
-- `apps/storefront/src/lib/form-security.ts` (the 303 header and the small 403/404/413 helper)
+- `apps/storefront/src/app/store/body-limit.ts` (new; Web APIs only, so the unit test can load it)
+- `apps/storefront/src/app/store/form-security.ts` (existing; the 303 header and the small 403/404/413 helper)
 - `apps/storefront/next.config.mjs`
 - `apps/backend/src/api/middlewares.ts`
 - New focused tests: `scripts/mq401-1-fixes.test.mjs` (unit-level: the capped reader, the header middleware matcher). Red first.
@@ -43,8 +43,8 @@
 - `scripts/mq401-runner.mjs`, only if needed for the above.
 - `scripts/mq302-demo-browser.js`, only to fix what the re-run exposes.
 - `scripts/mq401-1-mq302.mjs` (new wrapper, see the MQ-302 row).
-- **Additions to the tables:** `private, no-store` on each 413; a chunked or no-length body over the cap; an under-cap post still accepted; public catalog rows asserting no private header; anonymous 401s on native private routes; the ~70 KB server-action post (G-W2-2).
-- **Red control, redefined:** the updated tables must fail on `f755f44` for every fixed row (about 32 header mismatches plus the limit rows). The remaining gaps (G-W2-3, A15, A18) keep the existing "ignored gap fails" control.
+- **Additions to the tables:** `private, no-store` on each 403, 404 and 413; a chunked or no-length body over the cap; an under-cap post still accepted; public catalog rows asserting no private header; anonymous 401s on native private routes; the ~70 KB server-action post (G-W2-2).
+- **Red control, redefined:** the updated tables must fail on `f755f44` for every fixed row (about 32 header mismatches plus the limit rows). The remaining gaps (G-W2-3, and G-W2-2's residual if it stays 500) keep the existing "ignored gap fails" control. A15 and A18 are unexercised routes, not gaps.
 - `docs/verification/MQ-401-1-RUNNER.md`
 - **Order:** push the expectation change first and show it red on `f755f44` (each fixed row fails). Then run the full MQ-401 runner and the **full C6 runner** (the journeys group alone is API-only and never reaches the storefront handlers) on Sonnet's head merged with yours. Both must pass.
 
