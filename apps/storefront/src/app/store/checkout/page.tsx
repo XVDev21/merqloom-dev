@@ -14,7 +14,7 @@ import CheckoutForm from './checkout-form'
 import { checkoutFields, type CheckoutField } from './validation'
 
 export const dynamic = 'force-dynamic'
-export const metadata = { title: 'Checkout | Merqloom Store' }
+export const metadata = { title: 'Checkout | Merqloom Store', robots: { index: false, follow: false } }
 const errors: Record<string, string> = {
   uncertain: 'Your order may still be processing. Check its status using the same cart.',
   busy: 'An order request is already processing. Please wait, then check its status.',

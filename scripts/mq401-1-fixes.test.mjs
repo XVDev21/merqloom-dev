@@ -76,9 +76,17 @@ test('G-W2-1: normal urlencoded and multipart posts parse as before', async () =
   assert.equal(multipart.get('password').length, 1024)
 })
 
-test('G-W2-1: a request with no body still fails the way formData() did, so the handler catch keeps working', async () => {
+test('G-W2-1: empty and wrong-type bodies behave exactly as request.formData() did', async () => {
   const { readCappedForm } = bodyLimit()
-  await assert.rejects(readCappedForm(new Request('https://shop.test/x', { method: 'POST', headers: { 'content-type': URLENCODED } })).then(form => { if (form === null) throw new Error('null') }), /null|body|form/i)
+  const outcome = async make => { try { return [...(await make()).entries()] } catch (error) { return error.constructor.name } }
+  const requests = [
+    () => new Request('https://shop.test/x', { method: 'POST', headers: { 'content-type': URLENCODED } }),
+    () => new Request('https://shop.test/x', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'a=1' }),
+    () => new Request('https://shop.test/x', { method: 'POST', body: 'a=1' }),
+  ]
+  for (const make of requests) {
+    assert.deepEqual(await outcome(async () => readCappedForm(make())), await outcome(async () => make().formData()))
+  }
 })
 
 test('G-W3-3: every answer of the form helpers carries private, no-store', () => {
