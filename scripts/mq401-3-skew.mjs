@@ -2,7 +2,7 @@
 // MQ-401-3-T (docs/handoffs/MQ-401-3-RECOVERY.md, G-W6-4): an older backend image on a newer schema, on a disposable stack.
 // Old is the parent of the newest migration-adding commit, new is origin/main (or the given commit); both are built from git archive.
 // Each case migrates a fresh database with the new image, checks the new backend on it (control), then the old one on the same
-// database with the same environment. A reference database migrated by the old image shows what the new schema adds.
+// database with the same environment, then the new one again. A reference database migrated by the old image shows what the new schema adds.
 //   node scripts/mq401-3-skew.mjs [new-commit]
 import { spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
@@ -186,9 +186,12 @@ async function main() {
       const before = { schema:schemaHash(item.database), providers:providers(item.database) }
       const rolledBack = await serve(`${item.name}-old-backend`, 'old', env, { MQ_KEY:key })
       const after = { schema:schemaHash(item.database), providers:providers(item.database) }
+      // The old release can write to the newer database at startup, so the new one is started once more to see what comes back.
+      const forward = await serve(`${item.name}-new-again`, 'new', env, { MQ_KEY:key })
       summary.cases[item.name] = {
-        newSchemaAdds:adds, control, old:rolledBack,
+        newSchemaAdds:adds, control, old:rolledBack, forward,
         schemaUnchangedByOld:before.schema === after.schema, providersBefore:before.providers, providersAfter:after.providers,
+        providersAfterRollForward:providers(item.database),
       }
       console.log(JSON.stringify(summary.cases[item.name], null, 2))
     }
@@ -235,7 +238,7 @@ for (const item of cases) {
   const found = summary.cases[item.name]
   if (!found) { failures.push(item.name + ': did not finish'); continue }
   for (const table of item.adds) if (!found.newSchemaAdds.tables.includes(table)) failures.push(`${item.name}: the new schema lacks ${table}, so there is no skew`)
-  for (const [side, served] of [['new (control)', found.control], ['old', found.old]]) {
+  for (const [side, served] of [['new (control)', found.control], ['old', found.old], ['new again', found.forward]]) {
     for (const [check, value] of Object.entries(served.checks)) if (!value.pass) failures.push(`${item.name}: ${side} ${check} failed`)
   }
 }
