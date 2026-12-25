@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import { readPresentation } from '../../session'
 import { signOutApplicant, submitPresentation } from '../../actions'
+import { signInFor } from '../../sign-in/return-path'
 import PresentationForm from './presentation-form'
 import styles from '../../merchant.module.css'
 
@@ -8,11 +9,12 @@ export const metadata = {title:'Edit presentation | Merqloom',robots:{index:fals
 
 export default async function Editor({searchParams}:{searchParams:Promise<{saved?:string;expired?:string}>}) {
   const query = await searchParams
+  const signIn = signInFor('/onboarding/presentation')
   const draft = await readPresentation(false).catch(()=>null)
-  if (draft?.status === 'signed-out' && !query.expired) redirect('/sign-in')
+  if (draft?.status === 'signed-out' && !query.expired) redirect(signIn)
   if (draft?.status === 'expired' || draft?.status === 'signed-out' || query.expired === '1')
     return <section className={styles.panel}><h1>Your session expired.</h1>
-      <p>Your changes were not saved. Sign in again to continue.</p><a href="/sign-in">Sign in</a></section>
+      <p>Your changes were not saved. Sign in again to continue.</p><a href={signIn}>Sign in</a></section>
   return <div className={styles.activation}>
     <aside className={styles.rail} aria-label="Merchant workspace">
       <a className={styles.railItem} href="/onboarding">Back to setup</a>

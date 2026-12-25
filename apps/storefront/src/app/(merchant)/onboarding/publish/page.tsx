@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 import { signOutApplicant, submitPublication } from '../../actions'
+import { signInFor } from '../../sign-in/return-path'
 import { publicationPage } from '../../session'
 import styles from '../../merchant.module.css'
 import PublishReview from './publish-review'
@@ -20,9 +21,10 @@ export default async function Review({params,searchParams}:{
   const selected = number === undefined ? undefined : /^[1-9]\d{0,9}$/.test(number) ? Number(number) : NaN
   const handle = typeof attempt === 'string' ? attempt : undefined
   const page = await publicationPage(selected,handle).catch(()=>null)
-  if (page?.status === 'signed-out') redirect('/sign-in')
+  const signIn = signInFor('/onboarding/publish' + (number ? '/versions/' + number : history ? '/versions' : ''))
+  if (page?.status === 'signed-out') redirect(signIn)
   if (page?.status === 'expired') return <section className={styles.panel}>
-    <h1>Your session expired.</h1><a href="/sign-in">Sign in</a>
+    <h1>Your session expired.</h1><a href={signIn}>Sign in</a>
   </section>
   const ready = page?.status === 'ready' && !error ? page : null
   const reason = page?.status === 'ready' ? error : page?.status

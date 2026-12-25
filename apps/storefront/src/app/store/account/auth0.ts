@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { NextRequest, NextResponse } from 'next/server'
 import { sessionCookie } from '../session'
 import { buyerCancelled, buyerSignedIn, buyerSignedOut, type VerifiedBuyer } from './ownership'
+import { shopperReturn } from './return-path'
 
 export const accountPath = '/store/account'
 const authPath = accountPath + '/auth'
@@ -47,14 +48,15 @@ export function buyerAuth() {
       domain, clientId, clientSecret, secret, appBaseUrl:base.origin, routes:buyerRoutes,
       signInReturnToPath:accountPath, enableAccessTokenEndpoint:false,
       authorizationParameters:{scope:'openid profile email'},
-      session:{rolling:false, absoluteDuration:3600, cookie:{name:'merqloom_store_account', path:accountPath, secure:base.protocol === 'https:'}},
+      session:{rolling:false, absoluteDuration:3600, cookie:{name:'merqloom_store_account', path:'/', secure:base.protocol === 'https:'}},
       transactionCookie:{prefix:'merqloom_store_tx_', path:authPath, secure:base.protocol === 'https:'},
-      onCallback:async (error, _context, session) => {
+      onCallback:async (error, context, session) => {
         const result = callback.getStore()
         if (result && !error && session) result.buyer = { sub:session.user.sub, email:session.user.email,
           sid:session.internal?.sid ?? '', createdAt:session.internal?.createdAt ?? Math.floor(Date.now() / 1000) }
         if (result && (error?.cause as { code?: string } | undefined)?.code === 'access_denied') result.cancelled = true
-        return NextResponse.redirect(new URL(error ? accountPath+'?error=auth' : accountPath, base), 303)
+        const target = error ? accountPath+'?error=auth' : shopperReturn(context.returnTo) ?? accountPath
+        return NextResponse.redirect(new URL(target, base), 303)
       },
     })
   } catch {
@@ -85,6 +87,9 @@ export async function handleBuyerAuth(request:NextRequest) {
     const mode = request.nextUrl.searchParams.get('mode')
     const provider = request.nextUrl.searchParams.get('provider')
     if (mode === 'signup') url.searchParams.set('screen_hint', 'signup')
+    // The header names the page it was on. The account page names none and keeps the account as its return.
+    const from = request.nextUrl.searchParams.get('returnTo')
+    if (from !== null) url.searchParams.set('returnTo', shopperReturn(from) ?? '/store')
     if (provider) {
       const connections = socialConnections()
       const connection = provider === 'google' || provider === 'apple' ? connections[provider] : undefined
@@ -112,7 +117,11 @@ export async function handleBuyerAuth(request:NextRequest) {
       return cleanup(recovery)
     }
     response.headers.set('Cache-Control', privateHeaders['Cache-Control'])
-    if (result.buyer) await buyerSignedIn(request, response, result.buyer)
+    if (result.buyer) {
+      // A moved cart, a conflict or a refusal is explained on the account page, so it is never skipped past.
+      const state = await buyerSignedIn(request, response, result.buyer)
+      if (state && state !== 'linked') response.headers.set('Location', new URL(accountPath, base).href)
+    }
     if (result.cancelled && await buyerCancelled(request, response)) {
       response.headers.set('Location', new URL(accountPath, base).href)
     }

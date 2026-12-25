@@ -1,0 +1,12 @@
+.menu { position: relative; z-index: 12; }
+.menu summary { display: flex; align-items: center; min-height: 44px; padding: 0 .55rem; border-radius: .35rem; list-style: none; cursor: pointer; color: var(--brand-forest); }
+.menu summary::-webkit-details-marker { display: none; }
+.menu summary:hover, .menu[open] summary { background: var(--brand-mist); }
+.panel { position: absolute; top: calc(100% + 4px); right: 0; display: grid; width: max-content; min-width: 12rem; max-width: min(18rem, calc(100vw - 2.5rem)); padding: .3rem; border: 1px solid var(--edge-line); border-radius: .55rem; background: var(--surface); color: var(--ink); box-shadow: 0 6px 22px #10101826; }
+.panel p, .panel a { margin: 0; padding: 0 .65rem; }
+.panel p { padding-block: .6rem; font-weight: 500; overflow-wrap: anywhere; }
+.panel a { display: flex; align-items: center; min-height: 44px; border-radius: .3rem; }
+.panel a:hover { background: var(--brand-mist); }
+.panel .work { border-top: 1px solid var(--edge-line); border-radius: 0; }
+.menu :focus-visible { outline: 3px solid var(--action); outline-offset: 1px; }
+@media (prefers-reduced-motion: no-preference) { .menu[open] .panel { animation: appear 120ms ease-out; } @keyframes appear { from { opacity: 0; transform: translateY(-3px); } } }

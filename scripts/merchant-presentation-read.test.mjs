@@ -7,6 +7,9 @@ const source = readFileSync(new URL('../apps/storefront/src/app/(merchant)/onboa
 const ts=createRequire(new URL('../apps/storefront/package.json',import.meta.url))('typescript')
 const view = await import('data:text/javascript,'+encodeURIComponent(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText))
 const {decode,normalizeText} = view
+const returnPath = {}
+new Function('exports',ts.transpileModule(readFileSync(new URL('../apps/storefront/src/app/(merchant)/sign-in/return-path.ts',import.meta.url),'utf8'),
+  {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(returnPath)
 test('canonical reads and wrong surface',()=>{
   for(const preview of [true,false]){
     for(const body of [cases.waiting,cases.unavailable,cases.nameRequired,...(preview?[cases.populatedPreview,cases.emptyPreview]:[cases.saved,cases.emptyDraft])]){
@@ -47,7 +50,7 @@ test('assignment loss during overview keeps sign-out without claiming expiry or 
         readActivation:async()=>({status:'assigned',name:'EarlierName',storeName:'EarlierStore',email:'EarlierEmail'}),
         presentationEnabled:()=>true, readPresentation:async()=>({status}),
       },
-      '../actions':{signOutApplicant:async()=>{}},
+      '../actions':{signOutApplicant:async()=>{}}, '../sign-in/return-path':returnPath,
       '../merchant.module.css':{default:{}},
       'next/link':{default:'a'}, '../../store/pending-button':{default:'button'},
     }
@@ -74,7 +77,7 @@ test('hydrated action metadata stays out of the native save payload',async()=>{
       presentationEnabled:()=>true,readPresentation:async()=>cases.emptyDraft,
       postPresentation:async body=>{posts.push(body); return Response.json(cases.saved)},
     },
-    './onboarding/presentation/view':view,
+    './onboarding/presentation/view':view, './sign-in/return-path':returnPath,
   }
   const exports = {}
   new Function('require','exports',js)(id=>imports[id],exports)
@@ -101,7 +104,7 @@ test('both save actions invalidate prior workspace navigation before redirecting
     const events = []
     const imports = {
       'next/navigation':{redirect:()=>{events.push('redirect'); throw new Error('redirect')}},
-      'next/cache':{revalidatePath:(path,type)=>events.push([path,type])},
+      'next/cache':{revalidatePath:(path,type)=>events.push([path,type])}, './sign-in/return-path':returnPath,
       './session':{presentationEnabled:()=>true,readPresentation:async()=>({status}),saveActivation:async()=>({status})},
     }
     const exports = {}
@@ -125,7 +128,7 @@ test('privacy disclosure distinguishes empty and populated previews and is absen
     const exports = {}
     const imports = {
       'react/jsx-runtime': load('react/jsx-runtime'), 'next/navigation': {},
-      '../../../(merchant)/session': {readPresentation:async()=>body},
+      '../../../(merchant)/session': {readPresentation:async()=>body}, '../../../(merchant)/sign-in/return-path': returnPath,
       './preview-catalog': {__esModule:true,default:()=>null}, '../../preview-shell.module.css': {__esModule:true,default:{}},
     }
     new Function('exports','require',js)(exports,id=>imports[id])

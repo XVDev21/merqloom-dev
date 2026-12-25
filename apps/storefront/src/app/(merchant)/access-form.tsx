@@ -17,9 +17,9 @@ function GoogleMark({ muted = false }: { muted?:boolean }) {
 
 // The single merchant entry page. `register` is the "Create account" mode; both modes share one Google control that
 // signs in or creates after the provider has proved the identity, so the page never says whether an account exists.
-export async function AccessForm({ register=false,error }: { register?:boolean;error?:string }) {
+export async function AccessForm({ register=false,error,back }: { register?:boolean;error?:string;back?:string }) {
   const current = await readApplicant().catch(()=>undefined)
-  if (current) redirect('/onboarding')
+  if (current) redirect(back ?? '/onboarding')
   const google = merchantGoogleEnabled()
   const message = error === 'service' || current === undefined ? 'Merchant access is temporarily unavailable. Please try again.'
     : error === 'fields' ? 'Enter a valid email address and password.'
@@ -34,6 +34,6 @@ export async function AccessForm({ register=false,error }: { register?:boolean;e
     <button type="button" disabled>Continue with Apple <small>Unavailable</small></button>
   </div>
   // Both form actions go to the client panel, which uses the one for the mode on screen.
-  return <EntryPanel initial={register ? 'create' : 'sign-in'} message={message} social={social}
+  return <EntryPanel initial={register ? 'create' : 'sign-in'} message={message} social={social} back={back}
     signIn={submitApplicant.bind(null,false)} create={submitApplicant.bind(null,true)} />
 }
