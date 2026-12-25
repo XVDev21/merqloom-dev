@@ -133,7 +133,8 @@ async function proof() {
   // Everything in the databases is read through psql inside the postgres container.
   const psql = (database, sql) => docker(['exec', postgres, 'psql', '-U', 'postgres', '-d', database, '-At', '-F', '|', '-v', 'ON_ERROR_STOP=1', '-c', sql]).then(r => r.stdout)
   const snapshot = async database => {
-    const schema = createHash('sha256').update((await docker(['exec', postgres, 'pg_dump', '-U', 'postgres', '--schema-only', '--no-owner', database])).stdout).digest('hex')
+    const dump = (await docker(['exec', postgres, 'pg_dump', '-U', 'postgres', '--schema-only', '--no-owner', database])).stdout
+    const schema = createHash('sha256').update(dump).digest('hex')
     const tables = {}
     const rows = await psql(database, `select table_schema || '.' || table_name,
       (xpath('/row/n/text()', query_to_xml(format('select count(*) as n from %I.%I', table_schema, table_name), false, true, '')))[1]::text,
@@ -142,7 +143,7 @@ async function proof() {
     for (const line of rows.split('\n').filter(Boolean)) { const [name, n, h] = line.split('|'); tables[name] = { rows:Number(n), checksum:h } }
     // The migration tables, held apart so a failure names them: Medusa's own records of what has run.
     const migrations = Object.fromEntries(Object.entries(tables).filter(([name]) => /migration/i.test(name)))
-    return { schema, tables, migrations }
+    return { schema, tables, migrations, dump }
   }
   const total = snapshot => Object.keys(snapshot.tables).length
   const migrationRows = snapshot => Object.values(snapshot.migrations).reduce((sum, table) => sum + table.rows, 0)
@@ -234,6 +235,13 @@ async function proof() {
     must(second.exit === 0, 'the second migrate failed:\n' + second.log.split('\n').slice(-25).join('\n'))
     const again = await snapshot('mq401_3')
     const changed = sameDatabase(migrated, again)
+    if (changed.length) {
+      // Say what moved: schema lines only in one dump, and the tables whose rows differ.
+      const lines = text => text.split('\n')
+      const only = (left, right) => { const rest = new Map(); for (const line of lines(right)) rest.set(line, (rest.get(line) ?? 0) + 1); return lines(left).filter(line => { const n = rest.get(line) ?? 0; if (n) rest.set(line, n - 1); return !n }) }
+      report.second_run_diff = { only_after_first:only(migrated.dump, again.dump).slice(0, 40), only_after_second:only(again.dump, migrated.dump).slice(0, 40),
+        tables:Object.keys(again.tables).filter(name => JSON.stringify(again.tables[name]) !== JSON.stringify(migrated.tables[name])) }
+    }
     must(changed.length === 0, 'the second migrate changed the database: ' + changed.join(', '))
     report.database = { tables_before_migrate:total(fresh), tables_after_first:total(migrated), tables_after_second:total(again),
       migration_tables:Object.keys(migrated.migrations), migration_rows:migrationRows(migrated), schema_sha256:migrated.schema, second_run_changed:changed }
