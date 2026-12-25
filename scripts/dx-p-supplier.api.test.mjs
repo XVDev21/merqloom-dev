@@ -26,7 +26,9 @@ const private_ = response => assert.equal(response.headers.get('cache-control'),
 const command = (values, flag = 'yes') => execFileSync('pnpm', ['--dir', 'apps/backend', 'exec', 'medusa', 'exec',
   './src/scripts/supplier-application.ts'], { encoding:'utf8', stdio:['ignore', 'pipe', 'pipe'], timeout:300_000,
   env:{ ...process.env, MERQLOOM_SUPPLIER_APPLICATION_PROOF:flag, ...values } })
-const answer = output => JSON.parse(output.split('\n').filter(line => /^[[{]/.test(line) && !line.includes('"level"')).at(-1))
+// The command's own line is the last JSON one that is not the logger's. The safe logger hides error text, so a refusal
+// is seen as a failed exit that changed nothing.
+const answer = output => JSON.parse(output.split('\n').filter(line => /^[[{]/.test(line) && !line.startsWith('{"event"')).at(-1))
 
 test('without the flag every request is an empty private 404 and the command refuses', { skip:state !== 'off' }, async () => {
   for (const request of [() => post(valid()), () => post('x'.repeat(20 * 1024)), () => post('{'),
@@ -37,7 +39,7 @@ test('without the flag every request is an empty private 404 and the command ref
     private_(response)
   }
   assert.deepEqual(await rows('dxp-api@example.test'), [])
-  assert.throws(() => command({ MERQLOOM_SUPPLIER_ACTION:'list' }, ''), error => /not enabled on this database/.test(error.stdout + error.stderr))
+  assert.throws(() => command({ MERQLOOM_SUPPLIER_ACTION:'list' }, ''), { status:1 })
 })
 
 test('the route stores once, refuses with fixed codes and keeps every answer private', { skip:state !== 'on' }, async () => {
@@ -87,7 +89,8 @@ test('the operator command lists, shows and answers an application', { skip:stat
   assert.equal(run('show').contactEmail, 'dxp-api@example.test')
   assert.deepEqual(run('contacted', '1'), { id:row.id, result:'applied' })
   assert.deepEqual(run('contacted', '1'), { id:row.id, result:'repeated' })
-  assert.throws(() => run('accept', '1'), error => /application changed/.test(error.stdout + error.stderr))
+  assert.throws(() => run('accept', '1'), { status:1 })
+  assert.equal((await rows('dxp-api@example.test'))[0].revision, 2, 'a stale step changes nothing')
   assert.deepEqual(run('accept', '2'), { id:row.id, result:'applied' })
   assert.equal((await rows('dxp-api@example.test'))[0].status, 'accepted')
 })
