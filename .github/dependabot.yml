@@ -42,12 +42,16 @@ updates:
       # Next, React and their types move together.
       next-react:
         patterns: ["next", "react", "react-dom", "@types/react", "@types/react-dom", "eslint-config-next"]
+      # The two catch-all groups exclude Medusa and Next/React, so a Medusa package can never move alone
+      # (a lone @medusajs/types 2.24 against a 2.23 runtime broke the typecheck in Dependabot PR #145).
       dev-tooling:
         dependency-type: "development"
         update-types: ["minor", "patch"]
+        exclude-patterns: ["@medusajs/*", "next", "react", "react-dom", "@types/react", "@types/react-dom", "eslint-config-next"]
       runtime:
         dependency-type: "production"
         update-types: ["minor", "patch"]
+        exclude-patterns: ["@medusajs/*", "next", "react", "react-dom", "@types/react", "@types/react-dom", "eslint-config-next"]
       # Security update PRs (switched on in settings) arrive in two groups instead of one PR per package.
       security-next-react:
         applies-to: security-updates
