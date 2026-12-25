@@ -88,7 +88,7 @@ test('checkout rejects missing fields and completes one simulated order', async 
   assert.equal(prepared.status, 303)
   assert.match(prepared.headers.get('location'), /review/)
   const review = await (await fetch(prepared.headers.get('location'), {headers:{cookie}})).text()
-  assert.match(review, /Simulated shipping/)
+  assert.match(review, /<dt>Shipping<\/dt>/)
   assert.match(review, /PHP\s460\.00/)
   const redis = redisClient()
   try {
@@ -390,7 +390,7 @@ test('an uncertain completion stays locked when a retry cannot establish the out
     assert.match(retry.headers.get('location'), /uncertain/)
     assert.equal((await sessionFor(redis, cookie)).phase, 'completing')
     const page = await (await fetch(origin + '/store/checkout', {headers:{cookie}})).text()
-    assert.match(page, /Check simulated order status/)
+    assert.match(page, /Check order status/)
     const reset = await post('/store/cart/action', {action:'reset'}, cookie)
     assert.match(reset.headers.get('location'), /uncertain/)
   } finally { await redis.quit() }

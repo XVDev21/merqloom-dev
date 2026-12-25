@@ -39,7 +39,7 @@ async page => {
     const review = await content(tab)
     const expectedPrice = amount === 460 ? 450 : 320
     for (const text of [product, 'Natural × 1', `PHP ${expectedPrice}.00`, 'PHP 10.00', 'PHP 0.00',
-      `PHP ${amount}.00`, 'Payment and shipping are simulated']) {
+      `PHP ${amount}.00`, 'Orders placed here are tests']) {
       check(review.includes(text), 'Store review differs from the expected item, totals or disclosure')
     }
     await button(tab, 'Place test order').click()

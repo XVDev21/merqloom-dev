@@ -64,7 +64,7 @@ async page => {
       await act(surface, submit, keyboard, `${name}: review order`)
       await surface.getByRole('button', { name:'Place test order' }).waitFor()
       const review = await look(surface, `${name}-review`)
-      check(review.includes('simulated'), `${name}: the review does not say the payment is simulated`)
+      check(review.includes('Test mode.'), `${name}: the review does not show the test-mode notice`)
       await act(surface, surface.getByRole('button', { name:'Place test order' }), keyboard, `${name}: place order`)
       await surface.waitForURL(url => url.pathname === '/store/confirmation')
       await look(surface, `${name}-receipt`)

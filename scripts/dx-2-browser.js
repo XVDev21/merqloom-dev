@@ -1,0 +1,198 @@
+// DX-2 store browser journeys. scripts/dx-2-runner.mjs sets globalThis.DX2 to { phase, before } and runs one phase at a time with
+// playwright-cli run-code. With `before`, nothing is asserted: the phases record and photograph what the old build shows.
+// Disposable stack only: the storefront is on 127.0.0.1:8000, checkout is simulated and every detail is fictional.
+//   store   a guest shopper at 5 widths x light, dark, system: catalog, product, cart, checkout, review, confirmation, support, empty cart
+//   checks  200% text on every store page, the switch against the OS, keyboard focus, no script
+async page => {
+  const { phase, before } = globalThis.DX2
+  const store = 'http://127.0.0.1:8000'
+  const browser = page.context().browser()
+  const findings = [], seen = {}
+  let stopped = ''
+  const check = (value, message) => { if (!value) throw new Error(message) }
+  const sizes = { 320:700, 390:844, 768:1024, 1280:800, 1440:900 }
+  const widths = Object.keys(sizes).map(Number)
+  const themes = [['light', { appearance:'light', colorScheme:'dark' }], ['dark', { appearance:'dark', colorScheme:'light' }], ['system', { colorScheme:'dark' }]]
+  const open = async ({ width = 390, appearance, javaScriptEnabled = true, ...options } = {}) => {
+    const context = await browser.newContext({ viewport:{ width, height:sizes[width] }, reducedMotion:'reduce', javaScriptEnabled, ...options })
+    if (appearance) await context.addInitScript(value => localStorage.setItem('merqloom-appearance', value), appearance)
+    const surface = await context.newPage()
+    surface.setDefaultTimeout(30000)
+    surface.on('pageerror', error => findings.push(`page error at ${surface.url()}: ${error.message}`))
+    return { context, surface }
+  }
+  const close = async ({ context, surface }) => {
+    stopped = `${surface.url()} showing: ${(await surface.locator('main').innerText({ timeout:2000 }).catch(() => '')).slice(0, 300)}`
+    await context.close()
+  }
+
+  // Contrast against what is painted behind the text (the same reading as scripts/platform-browser.js), and the copy a shopper reads.
+  const bannedCopy = /simulat|fictional|\bdemo\b|\bsynthetic\b|not (?:yet )?available|\bnot yet\b|coming soon|\bStudio\b/i
+  const audit = surface => surface.evaluate(banned => {
+    const parse = value => { const parts = value.match(/[\d.]+/g).map(Number); return value.startsWith('color(') ? parts.slice(0, 3).map(n => n * 255).concat(parts[3] ?? 1) : parts.concat(1).slice(0, 4) }
+    const opaque = node => { const bg = parse(getComputedStyle(node).backgroundColor); return bg[3] > 0.99 ? bg.slice(0, 3) : null }
+    const light = rgb => { const [r, g, b] = rgb.map(n => { const c = n / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+    const backdrop = element => {
+      element.scrollIntoView({ block:'center', inline:'nearest', behavior:'instant' })
+      const box = element.getBoundingClientRect()
+      const stack = document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+      if (stack.some(node => element.contains(node))) for (const node of stack) { if (node !== element && element.contains(node)) continue; const bg = opaque(node); if (bg) return bg }
+      for (let node = element; node; node = node.parentElement) { const bg = opaque(node); if (bg) return bg }
+      return [255, 255, 255]
+    }
+    const low = [], copy = []
+    for (const element of document.querySelectorAll('h1,h2,h3,p,li,a,button,label,small,summary,dt,dd,legend,figcaption,span,strong')) {
+      const style = getComputedStyle(element), box = element.getBoundingClientRect()
+      if (!box.width || !box.height || style.visibility === 'hidden' || style.display === 'none' || element.closest('[aria-hidden="true"]') || parseFloat(style.opacity) === 0) continue
+      const own = [...element.childNodes].filter(node => node.nodeType === 3).map(node => node.textContent).join('').trim()
+      if (!own) continue
+      if (banned && new RegExp(banned, 'i').test(own)) copy.push(own.slice(0, 80))
+      const front = light(parse(style.color).slice(0, 3)), back = light(backdrop(element))
+      const ratio = (Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05)
+      const large = parseFloat(style.fontSize) >= 24 || (parseFloat(style.fontSize) >= 18.66 && parseInt(style.fontWeight, 10) >= 700)
+      if (ratio < (large ? 3 : 4.5)) low.push(`${ratio.toFixed(2)} "${own.slice(0, 40)}"`)
+    }
+    window.scrollTo({ top:0, behavior:'instant' })
+    return { low:[...new Set(low)].slice(0, 6), copy:[...new Set(copy)].slice(0, 6), over:document.documentElement.scrollWidth - document.documentElement.clientWidth }
+  }, bannedCopy.source)
+  // One look at a page: wait for it, photograph it, and record overflow, low contrast and banned copy.
+  const look = async (surface, name, { notice = false } = {}) => {
+    await surface.locator('main h1, main h2').first().waitFor()
+    const result = await audit(surface)
+    if (result.over > 0) findings.push(`${name}: horizontal overflow of ${result.over}px`)
+    for (const row of result.low) findings.push(`${name}: contrast ${row}`)
+    for (const row of result.copy) findings.push(`${name}: banned copy "${row}"`)
+    if (notice && !before && !await surface.locator('[data-simulation-notice]').count()) findings.push(`${name}: no test-mode notice`)
+    await surface.screenshot({ path:`/work/out/${name}.png`, fullPage:true, animations:'disabled' })
+  }
+  const guestOrder = async (surface, tag) => {
+    await surface.goto(store + '/store/cart')
+    await look(surface, `${tag}-cart-empty`)
+    await surface.goto(store + '/store')
+    await look(surface, `${tag}-catalog`, { notice:true })
+    await surface.goto(store + '/store/desk-tray')
+    await look(surface, `${tag}-product`, { notice:true })
+    await surface.getByRole('button', { name:/^Add .* to cart$/ }).click()
+    await surface.waitForURL(url => url.pathname === '/store/cart')
+    await look(surface, `${tag}-cart`)
+    await surface.getByRole('link', { name:'Continue to checkout' }).click()
+    await surface.getByRole('heading', { level:1, name:'Checkout' }).waitFor()
+    await look(surface, `${tag}-checkout`, { notice:true })
+    await surface.locator('main form button[type=submit], main form button:not([type])').last().click()
+    await surface.locator('main [role=alert]').first().waitFor()
+    await look(surface, `${tag}-checkout-errors`)
+    const fields = { Email:'dx2-guest@example.test', 'First name':'Test', 'Last name':'Shopper', 'Street address':'1 Test Street', 'City or municipality':'Makati', 'Philippine postal code':'1200' }
+    for (const [label, value] of Object.entries(fields)) await surface.getByLabel(label).fill(value)
+    await surface.locator('main form button[type=submit], main form button:not([type])').last().click()
+    await surface.getByRole('button', { name:'Place test order' }).waitFor()
+    await look(surface, `${tag}-review`, { notice:true })
+    await surface.getByRole('button', { name:'Place test order' }).click()
+    await surface.waitForURL(url => url.pathname === '/store/confirmation')
+    await look(surface, `${tag}-confirmation`, { notice:true })
+    await surface.goto(store + '/store/support')
+    await look(surface, `${tag}-support`)
+  }
+
+  const phases = {
+    async store() {
+      for (const width of widths) for (const [theme, options] of themes) {
+        const session = await open({ width, ...options })
+        try { await guestOrder(session.surface, `${width}-${theme}`) } finally { await close(session) }
+      }
+    },
+    async checks() {
+      // 200% text: the store has always scrolled sideways here. Record how far and what sticks out, on every page, for every narrow width.
+      const session = await open({ width:390 })
+      const { surface } = session
+      try {
+        await surface.goto(store + '/store/desk-tray')
+        await surface.getByRole('button', { name:/^Add .* to cart$/ }).click()
+        await surface.waitForURL(url => url.pathname === '/store/cart')
+        await surface.goto(store + '/store/checkout')
+        const fields = { Email:'dx2-text@example.test', 'First name':'Test', 'Last name':'Shopper', 'Street address':'1 Test Street', 'City or municipality':'Makati', 'Philippine postal code':'1200' }
+        for (const [label, value] of Object.entries(fields)) await surface.getByLabel(label).fill(value)
+        await surface.locator('main form button[type=submit], main form button:not([type])').last().click()
+        await surface.getByRole('button', { name:'Place test order' }).click()
+        await surface.waitForURL(url => url.pathname === '/store/confirmation')
+        const pages = ['/store', '/store/desk-tray', '/store/cart', '/store/confirmation', '/store/support', '/store/account']
+        const wide = {}
+        for (const width of [320, 390, 768]) {
+          await surface.setViewportSize({ width, height:sizes[width] })
+          for (const path of pages) {
+            await surface.goto(store + path)
+            await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+            const out = await surface.evaluate(() => {
+              const root = document.documentElement
+              const wide = [...document.querySelectorAll('body *')].filter(node => getComputedStyle(node).position !== 'fixed' && node.getBoundingClientRect().right > root.clientWidth + 1)
+                .slice(0, 3).map(node => node.tagName.toLowerCase() + '.' + String(node.className).split(' ')[0] + ' ' + Math.round(node.getBoundingClientRect().right) + 'px')
+              return { over:root.scrollWidth - root.clientWidth, wide }
+            })
+            wide[`${path} @${width}`] = out.over > 0 ? `${out.over}px: ${out.wide.join(' | ')}` : 'none'
+            if (out.over > 0) findings.push(`${path} at ${width}px and 200% text: scrolls sideways by ${out.over}px (${out.wide.join(' | ')})`)
+          }
+        }
+        seen['sideways scroll at 200% text'] = wide
+      } finally { await close(session) }
+
+      // The switch against the system, on the catalog page.
+      for (const os of ['light', 'dark']) {
+        const probe = await open({ width:1280, colorScheme:os })
+        try {
+          await probe.surface.goto(store + '/store')
+          const canvas = () => probe.surface.evaluate(() => getComputedStyle(document.querySelector('main').parentElement).backgroundColor)
+          const read = {}
+          for (const mode of ['system', 'light', 'dark']) {
+            await probe.surface.evaluate(value => { document.documentElement.dataset.appearance = value }, mode)
+            await probe.surface.waitForTimeout(400)
+            read[mode] = await canvas()
+          }
+          seen[`canvas with a ${os} system`] = read
+          if (!before) {
+            const rgb = { light:'rgb(251, 250, 245)', dark:'rgb(13, 25, 23)' }
+            check(read.system === rgb[os] && read.light === rgb.light && read.dark === rgb.dark, `the switch does not decide the store's colours on a ${os} system: ${JSON.stringify(read)}`)
+          }
+        } finally { await close(probe) }
+      }
+
+      // Keyboard: every stop on the catalog and product pages shows a focus ring.
+      const keys = await open({ width:1280 })
+      try {
+        for (const path of ['/store', '/store/desk-tray']) {
+          await keys.surface.goto(store + path)
+          const bad = []
+          let stops = 0
+          for (let i = 0; i < 60; i++) {
+            await keys.surface.keyboard.press('Tab')
+            const stop = await keys.surface.evaluate(() => {
+              const node = document.activeElement, style = getComputedStyle(node)
+              return { tag:node.tagName, text:(node.textContent || node.getAttribute('aria-label') || '').trim().slice(0, 30), ring:(style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2) || style.boxShadow !== 'none' }
+            })
+            if (stop.tag === 'BODY') break
+            stops++
+            if (!stop.ring) bad.push(stop.text)
+          }
+          seen[`keyboard ${path}`] = `${stops} stops, ${bad.length} without a ring`
+          if (bad.length) findings.push(`${path}: no focus ring on ${bad.join(', ')}`)
+        }
+      } finally { await close(keys) }
+
+      // No script: the catalog and a product are readable, and the product still has its add-to-cart form.
+      const plain = await open({ width:390, javaScriptEnabled:false })
+      try {
+        await plain.surface.goto(store + '/store')
+        seen['no script, catalog'] = (await plain.surface.locator('main').innerText()).length
+        await plain.surface.goto(store + '/store/desk-tray')
+        seen['no script, product has a form'] = await plain.surface.locator('main form button').count()
+        if (!before) check(await plain.surface.locator('main form button').count(), 'without script the product page has no add-to-cart button')
+      } finally { await close(plain) }
+    },
+  }
+  check(phases[phase], `unknown phase ${phase}`)
+  try { await phases[phase]() } catch (error) {
+    throw new Error(`${error.message.split('\n')[0]} at ${stopped}`)
+  }
+  // The old build is being described, not accepted: what is wrong with it is part of the record.
+  if (before) { if (findings.length) seen['findings on the old build'] = findings.slice(0, 80) }
+  else check(!findings.length, `findings (${findings.length}): ${findings.slice(0, 40).join(' | ')}`)
+  return { phase, seen }
+}

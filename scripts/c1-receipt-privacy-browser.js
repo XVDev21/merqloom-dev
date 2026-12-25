@@ -73,7 +73,7 @@ async page => {
   }
 
   // Anything of the departed buyer's order: items, amounts, status, controls over it, receipt or identity.
-  const private_ = /Walnut|PHP\s|Order status pending|Check your order|Check simulated order status|Order placed|View confirmation|Test order confirmed|Receipt #|Order #|private@example\.test/
+  const private_ = /Walnut|PHP\s|Order status pending|Check your order|Check order status|Order placed|View confirmation|Test order confirmed|Receipt #|Order #|private@example\.test/
   const everyRoute = ['/store/cart', '/store/checkout', '/store/confirmation', '/store/account']
   const look = async (surface, who, routes = everyRoute) => {
     for (const route of routes) {
@@ -143,7 +143,7 @@ async page => {
     await page.goto(base + '/store/cart')
     await heading(page, 'Order status pending')
     await page.goto(base + '/store/checkout')
-    await page.getByRole('button', { name: 'Check simulated order status' }).click()
+    await page.getByRole('button', { name: 'Check order status' }).click()
     await heading(page, 'Test order confirmed')
   } else if (scenario === 'control-recovery') {
     // A signed-in buyer who stays signed in recovers their own order.
@@ -152,7 +152,7 @@ async page => {
     await reachUncertain(page)
     await page.goto(account)
     await page.goto(base + '/store/checkout')
-    await page.getByRole('button', { name: 'Check simulated order status' }).click()
+    await page.getByRole('button', { name: 'Check order status' }).click()
     await heading(page, 'Test order confirmed')
   } else if (scenario === 'logout') {
     await page.context().clearCookies()
@@ -172,7 +172,7 @@ async page => {
         await signIn(surface, 'h' + index)
         await reachUncertain(surface)
         if (state.completed) {
-          await surface.getByRole('button', { name: 'Check simulated order status' }).click()
+          await surface.getByRole('button', { name: 'Check order status' }).click()
           await heading(surface, 'Test order confirmed')
         }
         states.push({ ...state, jar: await surface.context().cookies() })

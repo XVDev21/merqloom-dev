@@ -66,7 +66,7 @@ const label = a => a.label.replace(/\s*→$/, '')
 const section = (markup, id) => (markup.match(new RegExp(`<section[^>]*id="${id}"[\\s\\S]*?</section>`)) ?? [''])[0]
 
 // ---- Colour: one scope, the switch works ----
-const cssFiles = ['components/site.module.css', 'components/site-palette.module.css', 'components/illustrations/illustrations.module.css', 'platform.module.css', 'start/start.module.css']
+const cssFiles = ['components/site.module.css', 'components/palette.module.css', 'components/illustrations/illustrations.module.css', 'platform.module.css', 'start/start.module.css']
 const hex = value => { const n = parseInt(value.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255] }
 const lum = value => { const [r, g, b] = hex(value).map(c => { c /= 255; return c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4 }); return .2126 * r + .7152 * g + .0722 * b }
 const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05) }
@@ -86,7 +86,7 @@ test('colour: no stylesheet of these pages sets color-scheme or follows the syst
 })
 
 test('colour: palette B (deep teal and pale citron) is defined once, as light-dark pairs, and reads from the appearance', () => {
-  const css = read('components/site-palette.module.css')
+  const css = read('components/palette.module.css')
   const want = { canvas: ['#fbfaf5', '#0d1917'], surface: ['#eef1e1', '#142623'], ink: ['#14221f', '#eef4e6'], muted: ['#455652', '#b9c8c0'], edge: ['#6d7d75', '#7c978d'], accent: ['#0f4d46', '#dcf29a'], action: ['#0f4d46', '#dcf29a'], 'on-action': ['#f4faea', '#14221f'] }
   for (const [name, [light, dark]] of Object.entries(want)) assert.deepEqual(token(css, name), { light, dark }, name)
   for (const old of ['ivory', 'muted-text', 'edge-line', 'brand-mist']) assert.match(css, new RegExp(`--${old}:`), 'the shared Appearance control reads --' + old)
@@ -94,7 +94,7 @@ test('colour: palette B (deep teal and pale citron) is defined once, as light-da
 })
 
 test('colour: text and control contrast holds in both appearances (computed from the tokens)', () => {
-  const css = read('components/site-palette.module.css')
+  const css = read('components/palette.module.css')
   const t = Object.fromEntries(['canvas', 'surface', 'ink', 'muted', 'edge', 'accent', 'action', 'on-action'].map(name => [name, token(css, name)]))
   for (const mode of ['light', 'dark']) {
     const c = name => t[name][mode]

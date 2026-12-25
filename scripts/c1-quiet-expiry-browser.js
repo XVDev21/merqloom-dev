@@ -49,7 +49,7 @@ async page => {
     await surface.locator('main h1').waitFor()
   }
 
-  const departed = `Walnut|Order status pending|Check your order|Check simulated order status|Order placed|View confirmation|` +
+  const departed = `Walnut|Order status pending|Check your order|Check order status|Order placed|View confirmation|` +
     `Test order confirmed|Receipt #|Order #|private@example\\.test|${run}-a@`
   // A fresh guest cart has prices of its own.
   const private_ = new RegExp(departed + '|PHP\\s')

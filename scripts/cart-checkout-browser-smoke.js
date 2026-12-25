@@ -81,7 +81,7 @@ async page => {
     const submit = document.querySelector('input[name="action"][value="complete"]')?.form
     return submit && Boolean(total.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING)
   }), 'Review must present the amount before the final action')
-  check(await page.getByText(/Payment and shipping are simulated/).count() > 0, 'Missing pre-submit disclosure')
+  check(await page.getByText(/Orders placed here are tests/).count() > 0, 'Missing pre-submit disclosure')
   await page.getByRole('link', {name:'Edit contact and address'}).click()
   await page.getByLabel('Philippine postal code').fill('12')
   // Submit the native form directly so the server, not client validation, rejects it.
@@ -115,7 +115,7 @@ async page => {
   await page.unroute('**/store/checkout/action')
   await page.getByRole('heading', {name:'Test order confirmed'}).waitFor()
   await publicCopy()
-  await page.getByText(/Payment and shipping are simulated/).waitFor()
+  await page.getByText(/Orders placed here are tests/).waitFor()
   await page.reload()
   await page.getByRole('heading', {name:'Test order confirmed'}).waitFor()
   await shotWidths('confirmation', page.getByRole('heading', {name:'Test order confirmed'}))

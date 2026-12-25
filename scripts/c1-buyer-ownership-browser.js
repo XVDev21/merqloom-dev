@@ -167,7 +167,7 @@ async page => {
       await discardedCart(other)
     } finally { await stale.close() }
     await page.goto(cartPage)
-    await page.getByText(/Checkout from your account is not available yet/).waitFor()
+    await page.getByText(/This cart is saved to your account\./).waitFor()
     await noContents(page)
     check(await main(page).locator('a[href="/store/checkout"]').count() === 0, 'An adopted cart still offers checkout')
     const frozen = await text(page)

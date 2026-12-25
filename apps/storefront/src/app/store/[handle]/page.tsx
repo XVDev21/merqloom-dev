@@ -12,6 +12,7 @@ import PendingButton from "../pending-button"
 import StoreState from "../store-state"
 import styles from "../store.module.css"
 import NavigationPending from "../navigation-pending"
+import TestModeNotice from "../test-mode-notice"
 
 const readProduct = cache(getProduct)
 
@@ -85,8 +86,7 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
       </figure>
       <div className={styles.specs}>
         <h1>{product.title}</h1>
-        {product.metadata?.synthetic === true && <p className={styles.simulationNotice} data-simulation-notice>
-          Fictional product in a simulated store. No real payment, delivery or supplier is involved.</p>}
+        <TestModeNotice also={product.metadata?.synthetic === true} />
         {selected ? <div className={styles.stock} role="status">
           <p className={styles.price}>{price ?? "Price unavailable"}</p>
           <p>{availability(selected, supplier && !supplierStock)}</p>

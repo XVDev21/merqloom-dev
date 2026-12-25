@@ -8,6 +8,8 @@ import { browserSessionActive, readSession } from '../session'
 import { buyerForCart, signInPath } from '../buyer-session'
 import { isStoreCurrency, StoreFailure } from '../cart-native'
 import styles from '../store.module.css'
+import TestModeNotice from '../test-mode-notice'
+import { isSimulationCheckout } from '../checkout-mode'
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Order confirmation | Merqloom Store', robots: { index: false, follow: false } }
@@ -29,14 +31,15 @@ export default async function Confirmation() {
   return <section className={view.journey}>
     <div className={view.receiptLayout}>
       <div className={view.confirmed}>
-        <h1>Test order confirmed</h1>
-        <p>Order #{order.displayId} is confirmed. Payment and shipping are simulated: no charge or delivery will take place.</p>
+        <h1>{isSimulationCheckout() ? 'Test order confirmed' : 'Order confirmed'}</h1>
+        <p>Order #{order.displayId} is confirmed.</p>
+        <TestModeNotice />
         {order.orderId && <Link className={view.statusLink} href={`/store/account/orders/${order.orderId}`} prefetch={false}>View order status</Link>}
       </div>
       <div className={view.paper}>
         <h2>Receipt #{order.displayId}</h2>
         <ReceiptLines currency={currency} items={order.items} />
-        <OrderTotals currency={currency} items={order.itemSubtotal} shippingLabel="Simulated shipping" shipping={order.shippingTotal} tax={order.taxTotal} total={order.total} />
+        <OrderTotals currency={currency} items={order.itemSubtotal} shippingLabel="Shipping" shipping={order.shippingTotal} tax={order.taxTotal} total={order.total} />
         <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="reset" /><PendingButton>Start a new cart</PendingButton></form>
       </div>
     </div>

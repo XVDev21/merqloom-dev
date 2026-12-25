@@ -74,7 +74,7 @@ const prepared = await form('/store/checkout/action', {action:'prepare',email:'c
 const reviewUrl = redirectTo(prepared, '/store/checkout')
 assert.ok(reviewUrl.searchParams.get('review') === '1', 'Order is ready for review')
 const review = await (await fetch(reviewUrl, {headers:{cookie},redirect:'manual'})).text()
-assert.ok(review.includes('Payment and shipping are simulated'), 'Review discloses simulation')
+assert.ok(review.includes('Orders placed here are tests'), 'Review shows the test-mode notice')
 const completed = await form('/store/checkout/action', {action:'complete'}, cookie)
 const confirmationUrl = redirectTo(completed, '/store/confirmation')
 const confirmation = await (await fetch(confirmationUrl, {headers:{cookie},redirect:'manual'})).text()

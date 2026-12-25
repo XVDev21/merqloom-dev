@@ -37,7 +37,7 @@
   --motion-ease: cubic-bezier(.2, .75, .25, 1);
 
   /* DX-1 shared structure tokens: type, space, radius, motion and frame. New names only; no existing value changes.
-     The colour roles are in components/site-palette.module.css until the other page groups move over (DX-2, DX-3). */
+     The colour roles are in components/palette.module.css until the other page groups move over (DX-2, DX-3). */
   --font: Manrope, system-ui, sans-serif;
   --step-0: 1rem;
   --step-1: 1.125rem;
