@@ -135,7 +135,9 @@ async function proof() {
   const psql = (database, sql) => docker(['exec', postgres, 'psql', '-U', 'postgres', '-d', database, '-At', '-F', '|', '-v', 'ON_ERROR_STOP=1', '-c', sql]).then(r => r.stdout)
   const snapshot = async database => {
     const dump = (await docker(['exec', postgres, 'pg_dump', '-U', 'postgres', '--schema-only', '--no-owner', database])).stdout
-    const schema = createHash('sha256').update(dump).digest('hex')
+    // pg_dump does not fix the order of some entries between two runs on an untouched database (the stability control below
+    // caught it), so the schema is compared as a sorted set of lines; the object oids below catch anything recreated.
+    const schema = createHash('sha256').update(dump.split('\n').sort().join('\n')).digest('hex')
     const tables = {}
     const rows = await psql(database, `select table_schema || '.' || table_name,
       (xpath('/row/n/text()', query_to_xml(format('select count(*) as n from %I.%I', table_schema, table_name), false, true, '')))[1]::text,
