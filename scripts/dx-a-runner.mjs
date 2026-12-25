@@ -110,9 +110,10 @@ case "$1" in
     sql postgres "create database $db"
     sql $db "alter database $db set merqloom.c1_buyer_binding = 'enabled'"
     export DATABASE_URL="$DATABASE_SERVER/$db?sslmode=disable"
-    pnpm --dir apps/backend exec medusa db:migrate >>/tmp/migrate.log 2>&1 || { tail -20 /tmp/migrate.log; exit 1; }
+    # The binding module and its tables exist only when these are set, so they are set before the migration.
     export MERQLOOM_C1_BINDING_DATABASE_URL="$DATABASE_URL" MERQLOOM_C1_BINDING_PROOF=yes MERQLOOM_C1_CART_TRANSFER_PROOF=yes
     export MERQLOOM_C1_BINDING_ISSUER=https://buyer.example.test/ MERQLOOM_C1_BINDING_SECRET="$C6_BINDING_SECRET"
+    pnpm --dir apps/backend exec medusa db:migrate >>/tmp/migrate.log 2>&1 || { tail -20 /tmp/migrate.log; exit 1; }
     export MERQLOOM_C1_BINDING_STORE=$(sql $db "select id from store")
     export MERQLOOM_C1_BINDING_CHANNEL=$(sql $db "select default_sales_channel_id from store")
     launch backend apps/backend/.medusa/server env NODE_ENV=production node ../../node_modules/@medusajs/cli/cli.js start --host 127.0.0.1 --port 19001
@@ -229,6 +230,8 @@ async function main() {
     await step('storefront', 'merchant')
     await phase('merchant')
     await step('assign')
+    // The assigned workspace is read on the plain stack: the setup proofs need a backend this run does not start.
+    await step('storefront', 'shop')
     await phase('assigned')
     console.log(before ? '\nBEFORE observations recorded.' : '\nPASS DX-A browser journeys.')
   } catch (error) {

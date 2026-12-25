@@ -59,7 +59,7 @@ export function EntryPanel({ initial, message, signIn, create, social, back }: {
     <p className={styles.swap}>{both(mode, 'Sign in to check your shop setup.', 'Create an account to start assisted shop setup.')}</p>
     {shown && <p role="alert">{shown}</p>}
     {social}
-    <p className={styles.divider}>Or use your email</p>
+    {social && <p className={styles.divider}>Or use your email</p>}
     <form action={register ? create : signIn}>
       {back && <input type="hidden" name="return" value={back} />}
       <label>Email address<input name="email" type="email" autoComplete="username" maxLength={254} required /></label>

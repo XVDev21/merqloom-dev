@@ -349,3 +349,21 @@ test('an assigned merchant is told the operator signs in separately, with no way
   assert.match(html, /Your operator manages your products with a separate operator sign-in\./)
   assert.doesNotMatch(html, /href="[^"]*\/(?:app|admin)(?:\/|")|\bAdmin\b/)
 })
+
+test('the account page offers only the providers that are configured', async () => {
+  const page = async connections => {
+    const { default:AccountPage } = load('app/store/account/page.tsx', {
+      'next/link':link, './auth0':{ buyerAuth:() => ({ getSession:async () => null }), socialConnections:() => connections,
+        buyerRoutes:{ login:'/store/account/auth/login', logout:'/store/account/auth/logout' } },
+      './ownership':{ ownershipEnabled:() => false },
+      './entry-panel':{ __esModule:true, default:({ children }) => React.createElement('section', null, children), entryView:state => state },
+    }, { loose:true })
+    return renderToStaticMarkup(await AccountPage({ searchParams:Promise.resolve({}) }))
+  }
+  const none = await page({})
+  assert.doesNotMatch(none, /Continue with|Unavailable|<button/)
+  assert.match(none, /Sign in/)
+  const google = await page({ google:'google-oauth2' })
+  assert.match(google, /href="\/store\/account\/auth\/login\?provider=google"[^>]*>Continue with Google</)
+  assert.doesNotMatch(google, /Apple/)
+})

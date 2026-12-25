@@ -8,9 +8,8 @@
 .body p { color:var(--muted-text); margin:.8rem 0; }
 .actions,.social { display:grid; gap:.7rem; margin-top:1.3rem; }
 .social { margin-top:1rem; }
-.social a,.social button,.actions button,.secondary { display:inline-flex; justify-content:center; align-items:center; min-height:46px; padding:.6rem 1rem; border:1px solid var(--edge-line); border-radius:var(--radius-control); color:var(--ink); background:var(--surface); font-family:inherit; font-weight:700; text-decoration:none; }
+.social a,.actions button,.secondary { display:inline-flex; justify-content:center; align-items:center; min-height:46px; padding:.6rem 1rem; border:1px solid var(--edge-line); border-radius:var(--radius-control); color:var(--ink); background:var(--surface); font-family:inherit; font-weight:700; text-decoration:none; }
 .body button:disabled { cursor:default; opacity:1; color:var(--muted-text); }
-.social small { font-size:.74rem; margin-inline-start:.65rem; }
 .social a:hover,.secondary:hover { background:var(--brand-mist); }
 .body>a { margin:.5rem .5rem 0 0; }
 @media(max-width:730px) { .panel { grid-template-columns:1fr; } }

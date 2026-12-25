@@ -103,22 +103,18 @@ test('no /start destination, alternate bottom link or old Google start route is 
   }
 })
 
-test('Apple is visible, disabled and marked Unavailable, with no destination or handler, in both modes', async () => {
+test('no control is offered that cannot be used: there is no Apple button in either mode', async () => {
   for (const props of [{}, create]) {
-    const html = await page(props), apple = html.match(/<button[^>]*>[^<]*Continue with Apple[\s\S]*?<\/button>/)?.[0]
-    assert.ok(apple)
-    assert.match(apple, /\bdisabled\b/); assert.match(apple, /type="button"/); assert.match(text(apple), /Unavailable/)
-    assert.doesNotMatch(apple, /href|formaction|onclick/)
+    const html = await page(props)
+    assert.doesNotMatch(html, /Apple|Unavailable/)
+    assert.doesNotMatch(html, /<button[^>]*\bdisabled\b/)
   }
 })
 
-test('Google not configured: a disabled Google control marked Unavailable in both modes and email stays usable', async () => {
+test('Google not configured: no Google control and no divider, and email stays usable', async () => {
   for (const props of [{}, create]) {
     const html = await page(props, { google: false })
-    assert.doesNotMatch(html, /merchant-auth/)
-    const button = html.match(/<button[^>]*>[\s\S]*?Continue with Google[\s\S]*?<\/button>/)?.[0]
-    assert.match(button, /\bdisabled\b/); assert.match(text(button), /Unavailable/)
-    assert.match(button, /aria-hidden="true"/, 'the mark stays decorative')
+    assert.doesNotMatch(html, /merchant-auth|Continue with|Or use your email|class="social"/)
     assert.match(html, /name="email"/); assert.match(html, /name="password"/)
   }
 })
@@ -214,7 +210,7 @@ test('styles: motion is optional, short, transform and opacity only; targets, to
 test('styles: every entry track can shrink and long words wrap, so 320px at 200% text reflows', () => {
   assert.match(css, /\.modes \{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/)
   assert.match(css, /\.social \{[^}]*grid-template-columns:minmax\(0,1fr\)/)
-  assert.match(css, /\.social a, \.merchant \.social button \{[^}]*flex-wrap:wrap[^}]*min-width:0/)
+  assert.match(css, /\.merchant \.social a \{[^}]*flex-wrap:wrap[^}]*min-width:0/)
   assert.match(css, /\.entry form \{[^}]*grid-template-columns:minmax\(0,1fr\)/)
   assert.match(css, /\.entry input \{[^}]*width:100%[^}]*min-width:0/)
   assert.match(css, /\.entry h1 \{[^}]*overflow-wrap:anywhere/)

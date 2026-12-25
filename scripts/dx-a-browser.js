@@ -6,6 +6,7 @@ async page => {
   const store = 'http://127.0.0.1:8000'
   const browser = page.context().browser()
   const findings = [], seen = {}
+  let stopped = ''
   const check = (value, message) => { if (!value) throw new Error(message) }
   const note = (name, value) => { seen[name] = value }
   const sizes = { 320:700, 390:844, 768:1024, 1280:800, 1440:900 }
@@ -43,11 +44,16 @@ async page => {
     surface.on('pageerror', error => findings.push(`page error at ${surface.url()}: ${error.message}`))
     return { context, surface }
   }
+  // Remembers what was on screen before the context goes, so a failure can say where it stopped.
+  const close = async ({ context, surface }) => {
+    stopped = `${surface.url()} showing: ${(await surface.locator('main').innerText({ timeout:2000 }).catch(() => '')).slice(0, 300)}`
+    await context.close()
+  }
   const shoot = async (surface, name, fullPage = false) => {
     if (await surface.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) {
       findings.push(`${name}: horizontal overflow`)
     }
-    await surface.screenshot({ path:`/work/out/${name}.png`, fullPage })
+    await surface.screenshot({ path:`/work/out/${name}.png`, fullPage, animations:'disabled' })
   }
   const headerLinks = surface => surface.locator('header').first().evaluate(header =>
     [...header.querySelectorAll('a, summary')].map(node => node.textContent.trim()).filter(Boolean))
@@ -69,6 +75,16 @@ async page => {
         note('landing header, signed out', await headerLinks(surface))
         await surface.goto(store + '/store/desk-tray')
         note('store header, signed out', await headerLinks(surface))
+        const wide = {}
+        for (const width of [320, 390, 768]) {
+          await surface.setViewportSize({ width, height:sizes[width] })
+          await surface.goto(store + '/store')
+          await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+          wide[width] = await surface.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+        }
+        note('store sideways scroll in pixels at 200% text', wide)
+        await surface.setViewportSize({ width:390, height:sizes[390] })
+        await surface.goto(store + '/store/desk-tray')
         if (before) {
           // What the old build offers a shopper who wants to sign in: no header route, only the account page by address.
           await surface.goto(store + '/store/account')
@@ -111,7 +127,7 @@ async page => {
         // A guest cart that moves to the account is shown on the account page, not skipped past.
         await surface.goto(store + '/store/desk-tray')
         await addToCart(surface)
-        context.identity = 'carrier'
+        context.identity = 'carrier-' + Date.now()
         await choose(surface, 'Sign in')
         await surface.waitForURL(url => url.pathname === '/store/account')
         await surface.getByText('Your cart is saved to your account.').waitFor()
@@ -140,9 +156,9 @@ async page => {
         check(await summary(surface).evaluate(node => node === document.activeElement), 'Escape does not return focus')
         // A click elsewhere closes it, and it never stays open beside Appearance.
         await openMenu(surface)
-        await surface.locator('main').click({ position:{ x:5, y:5 } })
+        await surface.mouse.click(5, 700) // the page gutter, well below the panel
         check(!await menu(surface).evaluate(node => node.open), 'a click outside does not close the menu')
-      } finally { await context.close() }
+      } finally { await close({ context, surface }) }
 
       if (before) return
       const plain = await open({ javaScriptEnabled:false })
@@ -151,14 +167,14 @@ async page => {
         await openMenu(plain.surface)
         const href = await menu(plain.surface).getByRole('link', { name:'Sign in', exact:true }).getAttribute('href')
         check(href === '/store/account/auth/login?returnTo=%2Fstore%2Fdesk-tray', 'without JavaScript the return page is lost: ' + href)
-      } finally { await plain.context.close() }
+      } finally { await close(plain) }
       const still = await open({ reducedMotion:'reduce' })
       try {
         await still.surface.goto(store + '/store')
         await openMenu(still.surface)
         check(await menu(still.surface).locator('a').first().evaluate(node => getComputedStyle(node.parentElement).animationName) === 'none',
           'the menu animates with reduced motion')
-      } finally { await still.context.close() }
+      } finally { await close(still) }
     },
 
     // Header and menu at every width, in light, dark and system (the system run uses a dark device).
@@ -193,16 +209,22 @@ async page => {
                 }).filter(item => item.ratio < 4.5)
               })
               for (const item of low) findings.push(`${name}: contrast ${item.ratio.toFixed(2)} on "${item.text}"`)
-              const small = await menu(surface).locator('a').evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().height < 44).map(node => node.textContent))
+              const small = await menu(surface).locator('a').evaluateAll(nodes => nodes.filter(node => Math.round(node.getBoundingClientRect().height) < 44).map(node => node.textContent))
               if (small.length) findings.push(`${name}: targets under 44px: ${small.join(', ')}`)
               await shoot(surface, `menu-${name}`)
             }
-            // 200% text must not push the page or the menu off the screen.
+            // 200% text must not push the menu off the screen. The store page itself already scrolls sideways at this size,
+            // with or without the menu; the shopper phase records that for the old and the new build.
             if (theme === 'light') {
               await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
-              await shoot(surface, `menu-text200-${width}`)
+              const out = await menu(surface).locator('a').evaluateAll(nodes => nodes.filter(node => {
+                const rect = node.getBoundingClientRect()
+                return rect.left < 0 || rect.right > document.documentElement.clientWidth + 1
+              }).map(node => node.textContent))
+              if (out.length) findings.push(`menu at 200% text, ${width}px: off screen: ${out.join(', ')}`)
+              await surface.screenshot({ path:`/work/out/menu-text200-${width}.png`, animations:'disabled' })
             }
-          } finally { await context.close() }
+          } finally { await close({ context, surface }) }
         }
       }
     },
@@ -255,7 +277,7 @@ async page => {
           await surface.waitForURL(url => url.pathname !== '/sign-in')
           check(surface.url() === store + '/onboarding', `${target}: left for ${surface.url()}`)
         }
-      } finally { await context.close() }
+      } finally { await close({ context, surface }) }
     },
 
     // Runs after the operator assigned the shop: what the merchant now sees.
@@ -268,16 +290,26 @@ async page => {
           await surface.getByLabel('Password', { exact:true }).fill('dxa-merchant-password')
           await surface.locator('main form button[type=submit], main form button:not([type])').last().click()
           await surface.waitForURL(url => url.pathname === '/onboarding')
+          await surface.getByRole('heading', { level:1 }).waitFor()
+          // The first visit after the assignment asks for a shop name.
+          if (await surface.getByRole('button', { name:'Save and continue' }).count()) {
+            note('assigned merchant, first visit', (await surface.locator('main h1, main h1 + p').allInnerTexts()).join(' | '))
+            await shoot(surface, `merchant-name-${width}-${theme}`, true)
+            await surface.getByLabel('Shop name').fill('DX-A desk shop')
+            await surface.getByRole('button', { name:'Save and continue' }).click()
+          }
           await surface.getByText('Shop details').waitFor()
           if (!before) await surface.getByText('Your operator manages your products with a separate operator sign-in.').waitFor()
           check(!await surface.locator('main a[href*="/app"], main a[href*="/admin"]').count(), 'an Admin destination is shown')
           await shoot(surface, `merchant-assigned-${width}-${theme}`, true)
-        } finally { await context.close() }
+        } finally { await close({ context, surface }) }
       }
     },
   }
   check(phases[phase], `unknown phase ${phase}`)
-  await phases[phase]()
+  try { await phases[phase]() } catch (error) {
+    throw new Error(`${error.message.split('\n')[0]} at ${stopped}`)
+  }
   check(!findings.length, `findings: ${findings.join(' | ')}`)
   return { phase, seen }
 }

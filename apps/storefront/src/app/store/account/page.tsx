@@ -80,6 +80,8 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
     if (session && (state === 'conflict' || state === 'denied')) return <EntryPanel view={entryView(state)} email={session.user.email} signedIn/>
   }
   const connections = socialConnections()
+  // Only a sign-in that works is offered.
+  const providers = auth ? (['google','apple'] as const).filter(provider => connections[provider]) : []
   const {error} = await searchParams
   const adopted = state === 'ready'
   if (session) return <EntryPanel view={entryView('ready')} email={session.user.email}
@@ -95,11 +97,7 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
       <a className={view.action} href={buyerRoutes.login}>Sign in</a>
       <a className={styles.secondary} href={buyerRoutes.login+'?mode=signup'}>Create an account</a>
     </div> : <div className={styles.actions}><button disabled>Sign in</button><button disabled>Create an account</button></div>}
-    <div className={styles.social}>{(['google','apple'] as const).map(provider => {
-      const label = 'Continue with ' + (provider === 'google' ? 'Google' : 'Apple')
-      return auth && connections[provider]
-        ? <a key={provider} href={buyerRoutes.login+'?provider='+provider}>{label}</a>
-        : <button disabled key={provider}>{label} <small>Unavailable</small></button>
-    })}</div>
+    {providers.length > 0 && <div className={styles.social}>{providers.map(provider =>
+      <a key={provider} href={buyerRoutes.login+'?provider='+provider}>Continue with {provider === 'google' ? 'Google' : 'Apple'}</a>)}</div>}
   </EntryPanel>
 }
