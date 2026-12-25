@@ -274,8 +274,8 @@ async function proof() {
     await psql('mq401_3_copy_b', 'create table mq401_3_probe (id int)')
     const controlA = sameDatabase(migrated, await snapshot('mq401_3_copy_a'))
     const controlB = sameDatabase(migrated, await snapshot('mq401_3_copy_b'))
-    must(controlA.includes('migrations differ'), 'control: a deleted migration record was not detected')
-    must(controlB.includes('schema differ') && controlB.includes('tables differ'), 'control: an added table was not detected')
+    must(controlA.includes('migrations differ'), 'control: a deleted migration record was not detected, saw: ' + controlA.join(', '))
+    must(controlB.includes('schema differ') && controlB.includes('tables differ'), 'control: an added table was not detected, saw: ' + controlB.join(', '))
     report.controls = { deleted_migration_record:controlA, added_table:controlB }
 
     // 4. Start does not migrate: backend-runtime on an empty database leaves it empty.
