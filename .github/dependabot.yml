@@ -1,12 +1,73 @@
-# To get started with Dependabot version updates, you'll need to specify which
-# package ecosystems to update and where the package manifests are located.
-# Please see the documentation for all configuration options:
-# https://docs.github.com/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
-# Plain Implementation for now
+# Dependabot for Merqloom.
+#
+# Project rules this file follows (CLAUDE.md, MQ-401-0 W1):
+# - Dependabot only proposes. Every pull request it opens is reviewed, passes Foundation and Compose,
+#   and is merged only with Xyrel's approval. Nothing here merges on its own.
+# - Security alerts and security update PRs are switched on in the repository settings, not here,
+#   and are not delayed by the cooldown below. They are grouped (security-* groups) so a fix is one reviewable PR.
+# - Version updates are weekly, few and grouped, so they don't crowd out roadmap work.
+# - Major versions need planned work (Medusa, Next and React move together), so they are not proposed.
+# - Node 22.23.4 and pnpm 10.11.1 are pinned project-wide (Dockerfile, CI, engines, packageManager).
+#   A pin change is an owner decision, so Docker images are not managed here.
+# Docs: https://docs.github.com/code-security/dependabot/working-with-dependabot/dependabot-options-reference
 
 version: 2
 updates:
-  - package-ecosystem: "" # See documentation for possible values
-    directory: "/" # Location of package manifests
+  # pnpm workspace: the root lockfile plus the backend and storefront manifests.
+  - package-ecosystem: "npm"
+    directories:
+      - "/"
+      - "/apps/*"
     schedule:
       interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Manila"
+    open-pull-requests-limit: 3
+    # Wait a week before proposing a newly published version (supply-chain safety).
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+      prefix-development: "chore(deps-dev)"
+    labels:
+      - "dependencies"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      # Medusa packages must stay on one version.
+      medusa:
+        patterns: ["@medusajs/*"]
+      # Next, React and their types move together.
+      next-react:
+        patterns: ["next", "react", "react-dom", "@types/react", "@types/react-dom", "eslint-config-next"]
+      dev-tooling:
+        dependency-type: "development"
+        update-types: ["minor", "patch"]
+      runtime:
+        dependency-type: "production"
+        update-types: ["minor", "patch"]
+      # Security update PRs (switched on in settings) arrive in two groups instead of one PR per package.
+      security-next-react:
+        applies-to: security-updates
+        patterns: ["next", "react", "react-dom"]
+      security-other:
+        applies-to: security-updates
+        patterns: ["*"]
+        exclude-patterns: ["next", "react", "react-dom"]
+
+  # CI actions (checkout, setup-node): at most one grouped PR a month.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+      timezone: "Asia/Manila"
+    open-pull-requests-limit: 1
+    commit-message:
+      prefix: "ci(deps)"
+    labels:
+      - "dependencies"
+    groups:
+      actions:
+        patterns: ["*"]
