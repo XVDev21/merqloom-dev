@@ -83,16 +83,14 @@ async page => {
         await surface.keyboard.press('Space')
         await surface.keyboard.press('Tab')
         check(await submit(surface).evaluate(node => node === document.activeElement), 'send is not after consent')
+        const sentKey = await surface.locator('input[name=requestKey]').inputValue()
         await surface.keyboard.press('Enter')
         await confirmed(surface)
 
-        // Back restores the same form and its one-time key: sending it again is confirmed and stores nothing new.
+        // Back loads the form again with a new one-time key, so sending from there would be a second application (a recorded limit).
         await surface.goBack()
         await surface.getByLabel('Business name').waitFor()
-        if (await surface.getByLabel('Business name').inputValue()) {
-          await submit(surface).click()
-          await confirmed(surface)
-        } else findings.push('Back did not restore the form, so the resend was not exercised')
+        check(await surface.locator('input[name=requestKey]').inputValue() !== sentKey, 'Back kept the sent form key')
       } finally { await context.close() }
 
       const plain = await open({ javaScriptEnabled:false })

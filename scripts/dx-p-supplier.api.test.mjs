@@ -66,7 +66,7 @@ test('the route stores once, refuses with fixed codes and keeps every answer pri
   assert.equal((await rows('dxp-api@example.test')).length, 1)
 })
 
-test('the storefront handler carries a form into one stored row', { skip:state !== 'on' }, async () => {
+test('the storefront handler carries a form into one stored row, a resend included', { skip:state !== 'on' }, async () => {
   const form = { ...valid({ contactEmail:'dxp-form@example.test', fulfilment:'We hold stock.\r\nWe ship in two days.' }), consent:'yes' }
   const send = origin => fetch(store + '/start/supplier/apply/action', { method:'POST', redirect:'manual',
     headers:{ origin, 'content-type':'application/x-www-form-urlencoded' }, body:new URLSearchParams(form).toString() })
@@ -75,7 +75,10 @@ test('the storefront handler carries a form into one stored row', { skip:state !
   assert.equal(response.status, 303)
   assert.match(response.headers.get('location'), /\/start\/supplier\/apply\?sent=1$/)
   private_(response)
-  const [row] = await rows('dxp-form@example.test')
+  assert.match((await send(store)).headers.get('location'), /\?sent=1$/, 'the same form sent twice is confirmed')
+  const stored = await rows('dxp-form@example.test')
+  assert.equal(stored.length, 1)
+  const [row] = stored
   assert.equal(row.fulfilment, 'We hold stock.\nWe ship in two days.')
   assert.equal(row.status, 'received')
 })
@@ -95,7 +98,7 @@ test('the operator command lists, shows and answers an application', { skip:stat
   assert.equal((await rows('dxp-api@example.test'))[0].status, 'accepted')
 })
 
-test('the browser journeys stored one row each, a resend included', { skip:state !== 'after' }, async () => {
+test('the browser journeys stored one row each', { skip:state !== 'after' }, async () => {
   assert.equal((await rows('dxp-keyboard@example.test')).length, 1)
   assert.equal((await rows('dxp-nojs@example.test')).length, 1)
 })
