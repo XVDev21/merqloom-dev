@@ -191,7 +191,18 @@ async page => {
                 await surface.waitForURL(url => url.pathname === '/store')
               } else await surface.goto(store + '/store')
               const name = `${who}-${width}-${theme}`
-              if (who === 'signed-out') await shoot(surface, `header-${width}-${theme}`)
+              if (who === 'signed-out') {
+                await shoot(surface, `header-${width}-${theme}`)
+                // The two sign-in pages changed too: they no longer show a button that cannot be used.
+                for (const [shot, target] of [['shopper-sign-in', '/store/account'], ['merchant-sign-in', '/sign-in']]) {
+                  await surface.goto(store + target)
+                  await surface.getByRole('heading', { level:1 }).first().waitFor()
+                  await shoot(surface, `${shot}-${width}-${theme}`, true)
+                }
+                await surface.goto(store + '/store')
+              }
+              // The old build has no menu, so its pictures end here.
+              if (before) break
               await openMenu(surface)
               const box = await menu(surface).locator('a').first().evaluate(node => {
                 const rect = node.parentElement.getBoundingClientRect()
@@ -215,7 +226,7 @@ async page => {
             }
             // 200% text must not push the menu off the screen. The store page itself already scrolls sideways at this size,
             // with or without the menu; the shopper phase records that for the old and the new build.
-            if (theme === 'light') {
+            if (theme === 'light' && !before) {
               await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
               const out = await menu(surface).locator('a').evaluateAll(nodes => nodes.filter(node => {
                 const rect = node.getBoundingClientRect()
@@ -310,6 +321,8 @@ async page => {
   try { await phases[phase]() } catch (error) {
     throw new Error(`${error.message.split('\n')[0]} at ${stopped}`)
   }
-  check(!findings.length, `findings: ${findings.join(' | ')}`)
+  // The old build is being described, not accepted: what is wrong with it is part of the record.
+  if (before && findings.length) seen['findings on the old build'] = findings
+  else check(!findings.length, `findings: ${findings.join(' | ')}`)
   return { phase, seen }
 }

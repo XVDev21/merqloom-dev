@@ -226,7 +226,7 @@ async function main() {
     await step('storefront', 'shop')
     await cli('open', 'http://127.0.0.1:8000/store')
     await phase('shopper')
-    if (!before) await phase('matrix')
+    await phase('matrix')
     await step('storefront', 'merchant')
     await phase('merchant')
     await step('assign')
