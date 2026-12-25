@@ -3,6 +3,7 @@ import { notFound, redirect } from 'next/navigation'
 import { isStoreCurrency, money } from '../../cart-native'
 import styles from '../../store.module.css'
 import journey from '../../transaction.module.css'
+import TestModeNotice from '../../test-mode-notice'
 import { ownershipEnabled, shopperOrders } from '../ownership'
 import view from './orders.module.css'
 import { shopperSignIn, signedInShopper } from './shopper'
@@ -62,7 +63,7 @@ export default async function OrderHistory({searchParams}:{searchParams:Promise<
           </Link>
         </li>)}
       </ul>
-      <p className={view.note}>Payment and shipping are simulated.</p>
+      <TestModeNotice />
     </>}
     {(page > 1 || older) && <nav className={view.pages} aria-label="Order history pages">
       {page > 1 && <Link href={pageHref(page - 1)} prefetch={false}>Newer orders</Link>}

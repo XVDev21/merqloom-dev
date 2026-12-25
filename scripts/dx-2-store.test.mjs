@@ -52,7 +52,7 @@ const testMode = { MERQLOOM_CHECKOUT_MODE: 'simulation', MERQLOOM_TEST_DISPOSABL
 const liveMode = { MERQLOOM_CHECKOUT_MODE: undefined, MERQLOOM_TEST_DISPOSABLE: undefined, MERQLOOM_MQ203A_DISPOSABLE: undefined }
 
 // ---- Colour: the store is in the shared palette scope ----
-const storeStyles = ['store/store.module.css', 'store/transaction.module.css', 'store/shop-introduction.module.css']
+const storeStyles = ['store/store.module.css', 'store/transaction.module.css', 'store/shop-introduction.module.css', 'store/account/orders/orders.module.css']
 const stripComments = css => css.replace(/\/\*[\s\S]*?\*\//g, '')
 
 test('palette: the shared scope is components/palette.module.css and still sets no colour scheme', () => {
@@ -110,8 +110,8 @@ test('notice: the shared component says the same thing everywhere, and only in t
   assert.equal(await withEnv(liveMode, async () => renderToStaticMarkup(await Notice({ also: false }))), '')
 })
 
-test('notice: the catalog, product, checkout and confirmation pages show the shared component and no inline phrase', () => {
-  for (const file of ['store/page.tsx', 'store/[handle]/page.tsx', 'store/checkout/page.tsx', 'store/confirmation/page.tsx']) {
+test('notice: the catalog, product, checkout, confirmation and order pages show the shared component and no inline phrase', () => {
+  for (const file of ['store/page.tsx', 'store/[handle]/page.tsx', 'store/checkout/page.tsx', 'store/confirmation/page.tsx', 'store/account/orders/page.tsx', 'store/account/orders/[id]/page.tsx']) {
     const source = read(file)
     assert.match(source, /import TestModeNotice from ['"][./]+\/test-mode-notice['"]/, `${file} imports the notice`)
     assert.match(source, /<TestModeNotice\b[^>]*\/>/, `${file} renders the notice`)
@@ -119,7 +119,7 @@ test('notice: the catalog, product, checkout and confirmation pages show the sha
 })
 
 // ---- Wording sheet (section 8.2 of the brief): the words a shopper reads on the store pages ----
-const wordingFiles = ['store/page.tsx', 'store/[handle]/page.tsx', 'store/cart/page.tsx', 'store/checkout/page.tsx', 'store/checkout/checkout-form.tsx', 'store/confirmation/page.tsx', 'store/support/page.tsx', 'store/layout.tsx', 'store/test-mode-notice.tsx']
+const wordingFiles = ['store/page.tsx', 'store/[handle]/page.tsx', 'store/cart/page.tsx', 'store/checkout/page.tsx', 'store/checkout/checkout-form.tsx', 'store/confirmation/page.tsx', 'store/support/page.tsx', 'store/layout.tsx', 'store/test-mode-notice.tsx', 'store/account/orders/page.tsx', 'store/account/orders/[id]/page.tsx']
 // String literals and JSX text only, so identifiers such as isSimulationCheckout are not read as copy.
 const copyOf = source => {
   // Values compared against an environment variable are configuration, not copy.
@@ -132,7 +132,8 @@ test('wording: no demo, fictional, simulated, synthetic, future-only or "Studio"
   const banned = /simulat(?:ed|ion|e)\b|\bfictional\b|\bdemo\b|\bsynthetic\b|not (?:yet )?available|\bnot yet\b|coming soon|\bStudio\b/i
   for (const file of wordingFiles) {
     const copy = copyOf(read(file))
-    const found = copy.split('\n').filter(line => banned.test(line))
+    // The order history's refusal is a real state of an account without orders access, not future-only copy; DX-O asserts it word for word.
+    const found = copy.split('\n').filter(line => banned.test(line) && line !== 'Orders are not available for this account.')
     assert.deepEqual(found, [], `${file} has banned copy`)
   }
 })

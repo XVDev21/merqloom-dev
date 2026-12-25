@@ -5,6 +5,7 @@ import { isStoreCurrency, money, native, StoreFailure } from '../../../cart-nati
 import type { StoreCurrency } from '../../../session'
 import styles from '../../../store.module.css'
 import { supplierProofKey } from '../../../supplier-config'
+import TestModeNotice from '../../../test-mode-notice'
 import view from '../../../transaction.module.css'
 import { ownershipEnabled, shopperOrders } from '../../ownership'
 import { shopperSignIn, signedInShopper } from '../shopper'
@@ -27,9 +28,9 @@ function OrderCard({order, href, back, backLabel}:{order:Status & {currency_code
       <h2>{order.state.label}</h2>
       {order.state.next && <p>Next: {order.state.next}</p>}
       <p>Order #{order.display_id} · {money(Number(order.total), order.currency_code)}</p>
-      <p>Payment and shipping are simulated.</p>
       <a href={href}>Refresh status</a>
     </div>
+    <TestModeNotice />
   </section>
 }
 
