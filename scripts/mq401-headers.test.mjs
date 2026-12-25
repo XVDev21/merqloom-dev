@@ -1,0 +1,209 @@
+// MQ-401-0 W3: cache and robots headers per route, on the production builds. Runs only inside the worker that
+// scripts/mq401-runner.mjs starts, on profile "main". Row names are the IDs of the route table in
+// docs/verification/MQ-401-0-AUDIT.md (section W3). A row's `rule` is the policy; `gap.seen` is what a recorded defect
+// shows today. The runner exit rule: a new gap or a vanished gap fails.
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { harness } from './c6-fixtures.mjs'
+import { verdict } from './mq401-runner.mjs'
+
+const store = 'http://127.0.0.1:8000'
+const api = 'http://127.0.0.1:19001'
+
+// Policy P1 and P3 of the audit. A JSON route needs no robots rule.
+const page = status => ({ status, private:true, noStore:true, noindex:true })
+const private_ = status => ({ status, private:true, noStore:true })
+const open = status => ({ status, noindex:false })
+const presentation = status => ({ ...page(status), referrer:'no-referrer' })
+
+// [row, method, path, who, rule, gap]. {names} in a path are filled from the fixture.
+const rows = [
+  ['A1', 'GET', '/', 'none', open(200)],
+  ['A2', 'GET', '/store', 'none', open(200)],
+  ['A3', 'GET', '/store/desk-tray', 'none', open(200)],
+  ['A4', 'GET', '/store/no-such-product', 'none', page(404)],
+  ['A5', 'GET', '/store/support', 'none', open(200)],
+  ['A6', 'GET', '/help', 'none', open(200)],
+  ['A7', 'GET', '/help/no-such-guide', 'none', page(404)],
+  ['A8', 'GET', '/roadmap', 'none', open(308)],
+  ['A9', 'GET', '/store/account', 'cookie', page(200)],
+  ['A10', 'GET', '/store/account/sign-in', 'none', page(200)],
+  ['A11', 'GET', '/store/account/orders/{order}', 'cookie', page(200)],
+  ['A12', 'GET', '/store/cart', 'cookie', page(200)],
+  ['A13', 'GET', '/store/checkout', 'cookie', page(200)],
+  ['A14', 'GET', '/store/confirmation', 'cookie', page(200)],
+  // Buyer sign-in is not configured in this profile, so the Auth0 redirect itself is not exercised.
+  ['A15', 'GET', '/store/account/auth/login', 'none', private_(503)],
+  ['A16', 'GET', '/merchant-auth', 'none', { status:404, private:true, noStore:true, noindex:true }],
+  ['A17', 'GET', '/sign-in', 'none', page(200)],
+  // A18 (the applicant pages inside their profile) is not exercised: these are the closed-profile answers, row A19.
+  ['A19 onboarding', 'GET', '/onboarding', 'none', page(307)],
+  ['A19 preview', 'GET', '/onboarding/preview', 'none', page(404)],
+  ['A19 presentation', 'GET', '/onboarding/presentation', 'none', page(404)],
+  ['A19 publish', 'GET', '/onboarding/publish', 'none', page(404)],
+  ['A19 versions', 'GET', '/onboarding/publish/versions', 'none', page(404)],
+  ['A19 version', 'GET', '/onboarding/publish/versions/1', 'none', page(404)],
+  ['A19 quote', 'GET', '/onboarding/quote', 'none', page(404)],
+
+  ['B1', 'POST', '/store/cart/action', 'cookie', private_(303)],
+  ['B2', 'POST', '/store/checkout/action', 'cookie', private_(303)],
+  ['B3', 'POST', '/store/account/sign-in/action', 'none', private_(303)],
+
+  ['C1', 'GET', '{api}/store/shop-presentation', 'store', { status:404, private:false, noStore:true, referrer:'no-referrer' }],
+  ['C2', 'GET', '{api}/merchant/applicant', 'none', private_(401)],
+  ['C3', 'POST', '{api}/merchant/applicant', 'none', private_(401)],
+  ['C4', 'GET', '{api}/merchant/applicant/activation', 'none', private_(401)],
+  ['C5', 'GET', '{api}/merchant/applicant/setup', 'none', private_(404)],
+  ['C6 presentation', 'GET', '{api}/merchant/applicant/presentation', 'none', presentation(404)],
+  ['C6 preview', 'GET', '{api}/merchant/applicant/preview', 'none', presentation(404)],
+  ['C7 list', 'GET', '{api}/merchant/applicant/publication', 'none', presentation(404)],
+  ['C7 version', 'GET', '{api}/merchant/applicant/publication/1', 'none', presentation(404)],
+  ['C8 request', 'GET', '{api}/merchant/applicant/quote-request', 'none', presentation(404)],
+  ['C8 withdraw', 'POST', '{api}/merchant/applicant/quote-request/withdraw', 'none', presentation(404)],
+  ['C9', 'POST', '{api}/internal/buyer/session', 'none', private_(404)],
+  ['C10', 'POST', '{api}/internal/buyer/transfer', 'none', private_(404)],
+  ['C11 list', 'GET', '{api}/store/orders', 'buyer', private_(200)],
+  ['C11 one', 'GET', '{api}/store/orders/{order}', 'buyer', private_(200)],
+  ['C11 anonymous', 'GET', '{api}/store/orders/{order}', 'store', private_(404)],
+  ['C11 transfer request', 'POST', '{api}/store/orders/{order}/transfer/request', 'buyer', private_(404)],
+  ['C11 transfer accept', 'POST', '{api}/store/orders/{order}/transfer/accept', 'buyer', private_(404)],
+  ['C11 transfer decline', 'POST', '{api}/store/orders/{order}/transfer/decline', 'buyer', private_(404)],
+  ['C11 transfer cancel', 'POST', '{api}/store/orders/{order}/transfer/cancel', 'buyer', private_(404)],
+  ['C12', 'POST', '{api}/store/carts/{cart}/complete', 'buyer', private_(404)],
+  ['C13 complete', 'POST', '{api}/store/supplier-proof/carts/{cart}/complete', 'buyer', private_(200)],
+  ['C13 availability', 'GET', '{api}/store/supplier-proof/availability', 'store', private_(404)],
+  ['C14 overview', 'GET', '{api}/admin/supplier/overview', 'admin', private_(200)],
+  ['C14 orders', 'GET', '{api}/admin/supplier/orders', 'admin', private_(200)],
+  ['C14 request', 'GET', '{api}/admin/supplier/requests/{order}', 'admin', private_(200)],
+  ['C14 import', 'GET', '{api}/admin/supplier/imports/{import}', 'admin', private_(200)],
+  ['C14 imports', 'POST', '{api}/admin/supplier/imports', 'admin', private_(400)],
+  ['C14 retry', 'POST', '{api}/admin/supplier/requests/{order}/retry', 'admin', private_(400)],
+  ['C14 anonymous', 'GET', '{api}/admin/supplier/overview', 'none', private_(401)],
+  ['C15 mappings', 'GET', '{api}/admin/supplier/mappings', 'admin', private_(404)],
+  ['C15 mapping', 'GET', '{api}/admin/supplier/mappings/x', 'admin', private_(404)],
+  ['C15 adopt', 'POST', '{api}/admin/supplier/mappings/x/adopt', 'admin', private_(404)],
+  ['C15 approve', 'POST', '{api}/admin/supplier/mappings/x/approve', 'admin', private_(404)],
+  ['C15 cost', 'POST', '{api}/admin/supplier/mappings/x/cost', 'admin', private_(404)],
+  ['C15 retire', 'POST', '{api}/admin/supplier/mappings/x/retire', 'admin', private_(404)],
+  ['C15 exceptions', 'GET', '{api}/admin/supplier/exceptions', 'admin', private_(404)],
+  ['C16 order', 'GET', '{api}/admin/payment-proof/orders/{order}', 'admin', private_(200)],
+  ['C16 session', 'GET', '{api}/admin/payment-proof/sessions/{session}', 'admin', private_(200)],
+  ['C17', 'POST', '{api}/auth/customer/emailpass', 'none', private_(401)],
+  ['C18 create cart', 'POST', '{api}/store/carts', 'buyer', private_(200)],
+  ['C18 cart', 'GET', '{api}/store/carts/{reader}', 'buyer', private_(200)],
+  ['C18 customer', 'GET', '{api}/store/customers/me', 'buyer', private_(200)],
+  ['C18 line item', 'POST', '{api}/store/carts/{reader}/line-items', 'buyer', private_(400)],
+  ['C18 payment collection', 'POST', '{api}/store/payment-collections', 'buyer', private_(400)],
+  ['C19', 'GET', '{api}/store/regions', 'store', open(200)],
+  ['C20 me', 'GET', '{api}/admin/users/me', 'admin', private_(200)],
+  ['C20 orders', 'GET', '{api}/admin/orders', 'admin', private_(200)],
+  ['C20 ui', 'GET', '{api}/app', 'none', open(200)],
+  ['C21', 'GET', '{api}/health', 'none', open(200)],
+]
+// Every entry is a defect the audit predicted (section W3) and the run measured.
+const uncached = { private:false, noStore:false }
+const gap = (id, seen, names) => Object.fromEntries(names.map(name => [name, { id, seen }]))
+const gaps = {
+  ...gap('G-W3-1', { noindex:false }, ['A10', 'A11', 'A12', 'A13', 'A14']),
+  ...gap('G-W3-2', { noindex:false }, ['A17']),
+  ...gap('G-W3-3', uncached, ['B1', 'B2', 'B3']),
+  ...gap('G-W3-4', uncached, ['C2', 'C3']),
+  ...gap('G-W3-5', uncached, ['C17', 'C18 create cart', 'C18 cart', 'C18 customer', 'C18 line item', 'C18 payment collection', 'C20 me', 'C20 orders']),
+}
+const publicRows = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'C1', 'C19', 'C21']
+
+function files(root, names, found = []) {
+  for (const entry of readdirSync(root, { withFileTypes:true })) {
+    if (entry.isDirectory()) files(`${root}/${entry.name}`, names, found)
+    else if (names.includes(entry.name)) found.push(`${root}/${entry.name}`)
+  }
+  return found
+}
+// A route file as a pattern: groups vanish, [id] is one segment, [[...x]] is any tail.
+const pattern = (file, root) => new RegExp('^' + (file.slice(root.length).replace(/\/[^/]+$/, '').replace(/\/\([^)]*\)/g, '')
+  .replace(/\/\[\[\.\.\.[^\]]+\]\]/g, '(/.*)?').replace(/\[[^\]]+\]/g, '[^/]+') || '/') + '$')
+
+test('every page and route of the source has a row', () => {
+  const paths = rows.map(([, , path]) => path.replace('{api}', '').replace(/\{[a-z]+\}/g, 'x'))
+  const missing = [['apps/storefront/src/app', ['page.tsx', 'route.ts']], ['apps/backend/src/api', ['route.ts']]]
+    .flatMap(([root, names]) => files(root, names).filter(file => !paths.some(path => pattern(file, root).test(path))))
+  assert.deepEqual(missing, [])
+})
+
+test('cache and robots headers match the table', async () => {
+  const h = await harness()
+  try {
+    const buyer = await h.buyerHeaders()
+    const order = await h.openOrder(buyer)
+    await h.send(order, 'captured')
+    await h.captured(order)
+    const open_ = await h.openCart(buyer)
+    const [{ id:run }] = await h.rows('select id from supplier_import_run order by created_at desc limit 1')
+    const reader = await h.openCart(buyer)
+    const names = { order:order.orderId, cart:open_.cartId, reader:reader.cartId, session:order.session.id, import:run }
+
+    // The storefront's own session: sign in, then keep one line in a cart.
+    const jar = new Map()
+    const post = async (path, form, origin = store) => {
+      const response = await fetch(store + path, { method:'POST', redirect:'manual', body:new URLSearchParams(form),
+        headers:{ origin, ...(jar.size && { cookie:[...jar].map(([k, v]) => `${k}=${v}`).join('; ') }) } })
+      for (const value of response.headers.getSetCookie()) { const [name, ...rest] = value.split(';')[0].split('='); jar.set(name, rest.join('=')) }
+      return response
+    }
+    const signed = await post('/store/account/sign-in/action', { email:h.facts.buyer.email, password:h.facts.buyer.password, next:'/store' })
+    assert.equal(signed.headers.get('location')?.includes('error='), false, 'the storefront sign-in failed')
+    const added = await post('/store/cart/action', { action:'add', handle:'organizer-pouch', variant_id:h.facts.variantId, quantity:'1' })
+    assert.equal(added.headers.get('location')?.includes('error='), false,
+      `the storefront add to cart answered ${added.status} ${added.headers.get('location')}`)
+
+    const headersFor = {
+      none:{}, admin:h.admin, buyer, store:{ 'x-publishable-api-key':h.facts.publishableKey },
+      cookie:{ cookie:[...jar].map(([k, v]) => `${k}=${v}`).join('; ') },
+    }
+    const secrets = [h.facts.buyer.email, h.facts.buyer.password, h.admin.authorization.slice(7), buyer.authorization.slice(7),
+      process.env.DATABASE_URL, process.env.JWT_SECRET, process.env.COOKIE_SECRET, process.env.MERQLOOM_CHECKOUT_SECRET, '/run/c6/', ...jar.values()]
+    const observed = {}, leaks = []
+    for (const [row, method, template, who] of rows) {
+      const path = template.replace('{api}', api).replace(/\{([a-z]+)\}/g, (_all, name) => names[name])
+      const url = path.startsWith('http') ? path : store + path
+      const response = await fetch(url, { method, redirect:'manual', signal:AbortSignal.timeout(60000),
+        headers:{ ...headersFor[who], ...(method === 'POST' && (url.startsWith(api) ? { 'content-type':'application/json' } : { origin:store,
+          'content-type':'application/x-www-form-urlencoded' })) },
+        body:method === 'POST' ? (url.startsWith(api) ? '{}' : 'action=probe') : undefined })
+      const body = await response.text()
+      const cache = response.headers.get('cache-control') ?? ''
+      observed[row] = { status:response.status, private:/\bprivate\b/.test(cache), noStore:/\bno-store\b/.test(cache),
+        noindex:/noindex/i.test(response.headers.get('x-robots-tag') ?? '') || /<meta[^>]+name="robots"[^>]+content="[^"]*noindex/i.test(body),
+        referrer:response.headers.get('referrer-policy') ?? '', cache }
+      if (publicRows.includes(row)) {
+        const everything = body + JSON.stringify([...response.headers])
+        for (const [index, secret] of secrets.entries()) if (secret && everything.includes(secret)) leaks.push(`${row}: value ${index}`)
+        for (const shape of [/MERQLOOM_/, /error_code/, /\bat [^\n<>]{1,200}:\d+:\d+/]) if (shape.test(everything)) leaks.push(`${row}: ${shape}`)
+      }
+    }
+    // B4, a merchant server action: the audit asks for its headers to be measured, not judged.
+    const [action] = Object.keys(JSON.parse(readFileSync('apps/storefront/.next/server/server-reference-manifest.json', 'utf8')).node)
+    const acted = await fetch(store + '/sign-in', { method:'POST', redirect:'manual', body:'[]',
+      headers:{ origin:store, 'next-action':action, 'content-type':'text/plain;charset=UTF-8' } })
+    await acted.body?.cancel()
+    observed.B4 = { status:acted.status, cache:acted.headers.get('cache-control') ?? '' }
+
+    // The public rows again with a signed-in buyer: nothing of that identity may be echoed.
+    const [{ id:customer }] = await h.rows('select id from customer where email = $1 and has_account and deleted_at is null', [h.facts.buyer.email])
+    for (const [row, method, template, who] of rows.filter(([row]) => publicRows.includes(row))) {
+      const api_ = template.startsWith('{api}')
+      const response = await fetch(api_ ? template.replace('{api}', api) : store + template, { method, redirect:'manual',
+        headers:api_ ? { ...headersFor[who], ...buyer } : headersFor.cookie, signal:AbortSignal.timeout(60000) })
+      const everything = await response.text() + JSON.stringify([...response.headers])
+      for (const [index, secret] of [...secrets, customer].entries()) {
+        if (secret && everything.includes(secret)) leaks.push(`${row} signed in: value ${index}`)
+      }
+    }
+    writeFileSync('/tmp/results/headers.json', JSON.stringify(observed, null, 1))
+    assert.deepEqual(leaks, [], 'a secret, session or identity value appears in a public response')
+    const table = { ...Object.fromEntries(rows.map(([row, , , , rule]) => [row, { rule, gap:gaps[row] }])), B4:{ rule:{} } }
+    const problems = verdict(table, observed, { ignoreGaps:process.env.MQ401_IGNORE_GAPS === 'yes' })
+    assert.equal(problems.length, 0, '\n' + problems.join('\n'))
+  } finally { await h.close() }
+})

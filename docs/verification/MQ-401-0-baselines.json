@@ -1,0 +1,1307 @@
+{
+ "head": "a38de3dd7b125e139e8d1c484cd9f46fd7382f42",
+ "base": "959b0727853544ba6d5d1cfcd1cc64e31b234e6b",
+ "date": "2026-12-25",
+ "machine": {
+  "threads": 12,
+  "memory_gib": 15,
+  "other_containers": 4,
+  "load_at_start": [
+   1.4,
+   1.6,
+   1.7
+  ]
+ },
+ "limits": {
+  "/internal/buyer/session": {
+   "over": 404,
+   "answered": "{\"code\":\"BUYER_BINDING_UNAVAILABLE\"}",
+   "underRefused": false,
+   "at1536kb": 404
+  },
+  "/internal/buyer/transfer": {
+   "over": 404,
+   "answered": "{\"code\":\"BUYER_TRANSFER_UNAVAILABLE\"}",
+   "underRefused": false,
+   "at1536kb": 404
+  },
+  "/merchant/applicant/activation": {
+   "over": 413,
+   "answered": "{\"code\":\"REQUEST_REJECTED\"}",
+   "underRefused": false,
+   "at1536kb": 413
+  },
+  "/merchant/applicant/presentation": {
+   "over": 404,
+   "answered": "",
+   "underRefused": false,
+   "at1536kb": 404
+  },
+  "/merchant/applicant/publication": {
+   "over": 404,
+   "answered": "",
+   "underRefused": false,
+   "at1536kb": 404
+  },
+  "/merchant/applicant/publication/1": {
+   "over": 404,
+   "answered": "",
+   "underRefused": false,
+   "at1536kb": 404
+  },
+  "/merchant/applicant/quote-request": {
+   "over": 404,
+   "answered": "",
+   "underRefused": false,
+   "at1536kb": 404
+  },
+  "/merchant/applicant/quote-request/withdraw": {
+   "over": 404,
+   "answered": "",
+   "underRefused": false,
+   "at1536kb": 404
+  },
+  "/admin/supplier/imports": {
+   "over": 413,
+   "answered": "{\"error\":{\"code\":\"SUPPLIER_REQUEST_REJECTED\"}}",
+   "underRefused": false,
+   "at1536kb": 413
+  },
+  "/admin/supplier/requests/x/retry": {
+   "over": 413,
+   "answered": "{\"error\":{\"code\":\"SUPPLIER_REQUEST_REJECTED\"}}",
+   "underRefused": false,
+   "at1536kb": 413
+  },
+  "/admin/supplier/mappings": {
+   "over": 404,
+   "answered": "",
+   "underRefused": false,
+   "at1536kb": 404
+  },
+  "/admin/supplier/mappings/x/adopt": {
+   "over": 404,
+   "answered": "",
+   "underRefused": false,
+   "at1536kb": 404
+  },
+  "/admin/supplier/mappings/x/approve": {
+   "over": 404,
+   "answered": "",
+   "underRefused": false,
+   "at1536kb": 404
+  },
+  "/admin/supplier/mappings/x/cost": {
+   "over": 404,
+   "answered": "",
+   "underRefused": false,
+   "at1536kb": 404
+  },
+  "/admin/supplier/mappings/x/retire": {
+   "over": 404,
+   "answered": "",
+   "underRefused": false,
+   "at1536kb": 404
+  },
+  "/merchant/applicant": {
+   "50kb": 401,
+   "150kb": 413,
+   "1536kb": 413
+  },
+  "/merchant/applicant/preview": {
+   "50kb": 404,
+   "150kb": 404,
+   "1536kb": 404
+  },
+  "/hooks/payment/mq-sim_mq-sim": {
+   "50kb": 200,
+   "150kb": 413,
+   "1536kb": 413
+  },
+  "/auth/customer/emailpass": {
+   "50kb": 401,
+   "150kb": 413,
+   "1536kb": 413
+  },
+  "/auth/user/emailpass": {
+   "50kb": 401,
+   "150kb": 413,
+   "1536kb": 413
+  },
+  "/store/carts": {
+   "50kb": 400,
+   "150kb": 413,
+   "1536kb": 413
+  },
+  "/admin/products": {
+   "50kb": 400,
+   "150kb": 413,
+   "1536kb": 413
+  },
+  "/store/carts/x/complete": {
+   "50kb": 404,
+   "150kb": 413,
+   "1536kb": 413
+  },
+  "/store/supplier-proof/carts/x/complete": {
+   "50kb": 401,
+   "150kb": 413,
+   "1536kb": 413
+  },
+  "/store/orders/x/transfer/request": {
+   "50kb": 404,
+   "150kb": 404,
+   "1536kb": 404
+  },
+  "/store/orders/x/transfer/accept": {
+   "50kb": 404,
+   "150kb": 404,
+   "1536kb": 404
+  },
+  "/store/orders/x/transfer/decline": {
+   "50kb": 404,
+   "150kb": 404,
+   "1536kb": 404
+  },
+  "/store/orders/x/transfer/cancel": {
+   "50kb": 404,
+   "150kb": 404,
+   "1536kb": 404
+  },
+  "/store/cart/action": {
+   "large": 303
+  },
+  "/store/checkout/action": {
+   "large": 303
+  },
+  "/store/account/sign-in/action": {
+   "large": 303
+  },
+  "merchant server action": {
+   "50kb": 200,
+   "150kb": 200,
+   "1536kb": 500
+  },
+  "request rate": {
+   "limited": false
+  },
+  "side effects": {
+   "changed": [
+    "public.payment_proof_refusal 1"
+   ]
+  }
+ },
+ "limits_binding": {
+  "500 bytes": {
+   "status": 200,
+   "resolved": true
+  },
+  "2 KB": {
+   "status": 404,
+   "resolved": false
+  }
+ },
+ "headers": {
+  "A1": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-cache, no-store, max-age=0, must-revalidate"
+  },
+  "A2": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-cache, no-store, max-age=0, must-revalidate"
+  },
+  "A3": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-cache, no-store, max-age=0, must-revalidate"
+  },
+  "A4": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": true,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "A5": {
+   "status": 200,
+   "private": false,
+   "noStore": false,
+   "noindex": false,
+   "referrer": "",
+   "cache": "s-maxage=31536000"
+  },
+  "A6": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-cache, no-store, max-age=0, must-revalidate"
+  },
+  "A7": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": true,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "A8": {
+   "status": 308,
+   "private": false,
+   "noStore": false,
+   "noindex": false,
+   "referrer": "",
+   "cache": "s-maxage=31536000"
+  },
+  "A9": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": true,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "A10": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-cache, no-store, max-age=0, must-revalidate"
+  },
+  "A11": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-cache, no-store, max-age=0, must-revalidate"
+  },
+  "A12": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-cache, no-store, max-age=0, must-revalidate"
+  },
+  "A13": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-cache, no-store, max-age=0, must-revalidate"
+  },
+  "A14": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-cache, no-store, max-age=0, must-revalidate"
+  },
+  "A15": {
+   "status": 503,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "A16": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": true,
+   "referrer": "no-referrer",
+   "cache": "private, no-store"
+  },
+  "A17": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-cache, no-store, max-age=0, must-revalidate"
+  },
+  "A19 onboarding": {
+   "status": 307,
+   "private": true,
+   "noStore": true,
+   "noindex": true,
+   "referrer": "same-origin",
+   "cache": "private, no-store"
+  },
+  "A19 preview": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": true,
+   "referrer": "same-origin",
+   "cache": "private, no-store"
+  },
+  "A19 presentation": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": true,
+   "referrer": "same-origin",
+   "cache": "private, no-store"
+  },
+  "A19 publish": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": true,
+   "referrer": "same-origin",
+   "cache": "private, no-store"
+  },
+  "A19 versions": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": true,
+   "referrer": "same-origin",
+   "cache": "private, no-store"
+  },
+  "A19 version": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": true,
+   "referrer": "same-origin",
+   "cache": "private, no-store"
+  },
+  "A19 quote": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": true,
+   "referrer": "same-origin",
+   "cache": "private, no-store"
+  },
+  "B1": {
+   "status": 303,
+   "private": false,
+   "noStore": false,
+   "noindex": false,
+   "referrer": "",
+   "cache": ""
+  },
+  "B2": {
+   "status": 303,
+   "private": false,
+   "noStore": false,
+   "noindex": false,
+   "referrer": "",
+   "cache": ""
+  },
+  "B3": {
+   "status": 303,
+   "private": false,
+   "noStore": false,
+   "noindex": false,
+   "referrer": "",
+   "cache": ""
+  },
+  "C1": {
+   "status": 404,
+   "private": false,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "no-referrer",
+   "cache": "no-store"
+  },
+  "C2": {
+   "status": 401,
+   "private": false,
+   "noStore": false,
+   "noindex": false,
+   "referrer": "",
+   "cache": ""
+  },
+  "C3": {
+   "status": 401,
+   "private": false,
+   "noStore": false,
+   "noindex": false,
+   "referrer": "",
+   "cache": ""
+  },
+  "C4": {
+   "status": 401,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C5": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C6 presentation": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": true,
+   "referrer": "no-referrer",
+   "cache": "private, no-store"
+  },
+  "C6 preview": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": true,
+   "referrer": "no-referrer",
+   "cache": "private, no-store"
+  },
+  "C7 list": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": true,
+   "referrer": "no-referrer",
+   "cache": "private, no-store"
+  },
+  "C7 version": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": true,
+   "referrer": "no-referrer",
+   "cache": "private, no-store"
+  },
+  "C8 request": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": true,
+   "referrer": "no-referrer",
+   "cache": "private, no-store"
+  },
+  "C8 withdraw": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": true,
+   "referrer": "no-referrer",
+   "cache": "private, no-store"
+  },
+  "C9": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C10": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C11 list": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C11 one": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C11 anonymous": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C11 transfer request": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C11 transfer accept": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C11 transfer decline": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C11 transfer cancel": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C12": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C13 complete": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C13 availability": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C14 overview": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C14 orders": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C14 request": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C14 import": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C14 imports": {
+   "status": 400,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C14 retry": {
+   "status": 400,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C14 anonymous": {
+   "status": 401,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C15 mappings": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C15 mapping": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C15 adopt": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C15 approve": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C15 cost": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C15 retire": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C15 exceptions": {
+   "status": 404,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C16 order": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C16 session": {
+   "status": 200,
+   "private": true,
+   "noStore": true,
+   "noindex": false,
+   "referrer": "",
+   "cache": "private, no-store"
+  },
+  "C17": {
+   "status": 401,
+   "private": false,
+   "noStore": false,
+   "noindex": false,
+   "referrer": "",
+   "cache": ""
+  },
+  "C18 create cart": {
+   "status": 200,
+   "private": false,
+   "noStore": false,
+   "noindex": false,
+   "referrer": "",
+   "cache": ""
+  },
+  "C18 cart": {
+   "status": 200,
+   "private": false,
+   "noStore": false,
+   "noindex": false,
+   "referrer": "",
+   "cache": ""
+  },
+  "C18 customer": {
+   "status": 200,
+   "private": false,
+   "noStore": false,
+   "noindex": false,
+   "referrer": "",
+   "cache": ""
+  },
+  "C18 line item": {
+   "status": 400,
+   "private": false,
+   "noStore": false,
+   "noindex": false,
+   "referrer": "",
+   "cache": ""
+  },
+  "C18 payment collection": {
+   "status": 400,
+   "private": false,
+   "noStore": false,
+   "noindex": false,
+   "referrer": "",
+   "cache": ""
+  },
+  "C19": {
+   "status": 200,
+   "private": false,
+   "noStore": false,
+   "noindex": false,
+   "referrer": "",
+   "cache": ""
+  },
+  "C20 me": {
+   "status": 200,
+   "private": false,
+   "noStore": false,
+   "noindex": false,
+   "referrer": "",
+   "cache": ""
+  },
+  "C20 orders": {
+   "status": 200,
+   "private": false,
+   "noStore": false,
+   "noindex": false,
+   "referrer": "",
+   "cache": ""
+  },
+  "C20 ui": {
+   "status": 200,
+   "private": false,
+   "noStore": false,
+   "noindex": false,
+   "referrer": "",
+   "cache": "no-cache"
+  },
+  "C21": {
+   "status": 200,
+   "private": false,
+   "noStore": false,
+   "noindex": false,
+   "referrer": "",
+   "cache": ""
+  },
+  "B4": {
+   "status": 200,
+   "cache": "private, no-cache, no-store, max-age=0, must-revalidate"
+  }
+ },
+ "restore": {
+  "tables": 165,
+  "rows": 1171,
+  "sequences": 8,
+  "settings": [
+   "merqloom.c4_payment=enabled",
+   "merqloom.c5b_dispatch=enabled",
+   "merqloom.c6_journeys=enabled"
+  ],
+  "orders": 12,
+  "states": {
+   "refunded": 2,
+   "awaiting_payment": 3,
+   "preparing": 1,
+   "shipped": 1,
+   "delivered": 1,
+   "paid_sending": 1,
+   "partly_refunded": 1,
+   "cancelled": 1,
+   "payment_failed": 1
+  },
+  "tables_changed_by_d1_read": [],
+  "restore_ms": 627,
+  "backup_age_at_restore_ms": 2230,
+  "dump_bytes": 567914
+ },
+ "lab_small": {
+  "viewport": {
+   "width": 390,
+   "height": 844
+  },
+  "cpu": 4,
+  "network": {
+   "offline": false,
+   "latency": 150,
+   "downloadThroughput": 200000,
+   "uploadThroughput": 93750
+  },
+  "settle_ms": 3000,
+  "routes": [
+   {
+    "route": "/store",
+    "lcp_ms": 604,
+    "lcp_range_ms": [
+     596,
+     604
+    ],
+    "cls": 0.0294,
+    "bytes": 257446,
+    "element": "img"
+   },
+   {
+    "route": "/store/desk-tray",
+    "lcp_ms": 488,
+    "lcp_range_ms": [
+     484,
+     492
+    ],
+    "cls": 0.0125,
+    "bytes": 206562,
+    "element": "img"
+   },
+   {
+    "route": "/store/cart",
+    "lcp_ms": 488,
+    "lcp_range_ms": [
+     488,
+     492
+    ],
+    "cls": 0.0016,
+    "bytes": 206345,
+    "element": "h1"
+   },
+   {
+    "route": "/store/support",
+    "lcp_ms": 460,
+    "lcp_range_ms": [
+     460,
+     480
+    ],
+    "cls": 0.0027,
+    "bytes": 197533,
+    "element": "h1"
+   }
+  ]
+ },
+ "lab_large": {
+  "viewport": {
+   "width": 390,
+   "height": 844
+  },
+  "cpu": 4,
+  "network": {
+   "offline": false,
+   "latency": 150,
+   "downloadThroughput": 200000,
+   "uploadThroughput": 93750
+  },
+  "settle_ms": 3000,
+  "routes": [
+   {
+    "route": "/store",
+    "lcp_ms": 604,
+    "lcp_range_ms": [
+     600,
+     616
+    ],
+    "cls": 0.0294,
+    "bytes": 250229,
+    "element": "img"
+   },
+   {
+    "route": "/store/desk-tray",
+    "lcp_ms": 504,
+    "lcp_range_ms": [
+     496,
+     504
+    ],
+    "cls": 0.0125,
+    "bytes": 206562,
+    "element": "img"
+   },
+   {
+    "route": "/store/cart",
+    "lcp_ms": 484,
+    "lcp_range_ms": [
+     480,
+     492
+    ],
+    "cls": 0.0016,
+    "bytes": 206347,
+    "element": "h1"
+   },
+   {
+    "route": "/store/support",
+    "lcp_ms": 456,
+    "lcp_range_ms": [
+     452,
+     464
+    ],
+    "cls": 0.0027,
+    "bytes": 197532,
+    "element": "h1"
+   }
+  ]
+ },
+ "lab_order": {
+  "viewport": {
+   "width": 390,
+   "height": 844
+  },
+  "cpu": 4,
+  "network": {
+   "offline": false,
+   "latency": 150,
+   "downloadThroughput": 200000,
+   "uploadThroughput": 93750
+  },
+  "settle_ms": 3000,
+  "routes": [
+   {
+    "route": "order status",
+    "lcp_ms": 452,
+    "lcp_range_ms": [
+     452,
+     472
+    ],
+    "cls": 0.0024,
+    "bytes": 196678,
+    "element": "h1"
+   }
+  ]
+ },
+ "counts_small": {
+  "database": "PostgreSQL 16",
+  "skuCount": 6,
+  "orders": 2,
+  "rows": [
+   {
+    "stage": "Platform",
+    "lines": 0,
+    "status": 200,
+    "elapsedMs": 33,
+    "statements": 0,
+    "medusaCalls": {}
+   },
+   {
+    "stage": "catalog",
+    "lines": 0,
+    "status": 200,
+    "elapsedMs": 69,
+    "statements": 24,
+    "medusaCalls": {
+     "GET /store/:other": 1,
+     "GET /store/regions": 1,
+     "GET /store/products": 1
+    }
+   },
+   {
+    "stage": "PDP",
+    "lines": 0,
+    "status": 200,
+    "elapsedMs": 65,
+    "statements": 31,
+    "medusaCalls": {
+     "GET /store/products": 2,
+     "GET /store/regions": 1
+    }
+   },
+   {
+    "stage": "checkout details",
+    "lines": 1,
+    "status": 200,
+    "elapsedMs": 29,
+    "statements": 15,
+    "medusaCalls": {
+     "GET /store/carts/:id": 1
+    }
+   },
+   {
+    "stage": "prepare",
+    "lines": 1,
+    "status": 303,
+    "elapsedMs": 697,
+    "statements": 436,
+    "medusaCalls": {
+     "GET /store/carts/:id": 2,
+     "GET /store/regions": 1,
+     "GET /store/products": 1,
+     "POST /store/carts/:id": 1,
+     "GET /store/shipping-options": 1,
+     "POST /store/carts/:id/shipping-methods": 1,
+     "POST /store/payment-collections": 1,
+     "POST /store/payment-collections/:id/payment-sessions": 1
+    }
+   },
+   {
+    "stage": "review",
+    "lines": 1,
+    "status": 200,
+    "elapsedMs": 39,
+    "statements": 21,
+    "medusaCalls": {
+     "GET /store/carts/:id": 1
+    }
+   },
+   {
+    "stage": "place order",
+    "lines": 1,
+    "status": 303,
+    "elapsedMs": 281,
+    "statements": 142,
+    "medusaCalls": {
+     "GET /store/carts/:id": 1,
+     "GET /store/regions": 1,
+     "GET /store/products": 1,
+     "POST /store/carts/:id/complete": 1
+    }
+   },
+   {
+    "stage": "confirmation",
+    "lines": 1,
+    "status": 200,
+    "elapsedMs": 9,
+    "statements": 0,
+    "medusaCalls": {}
+   },
+   {
+    "stage": "checkout details",
+    "lines": 3,
+    "status": 200,
+    "elapsedMs": 29,
+    "statements": 15,
+    "medusaCalls": {
+     "GET /store/carts/:id": 1
+    }
+   },
+   {
+    "stage": "prepare",
+    "lines": 3,
+    "status": 303,
+    "elapsedMs": 659,
+    "statements": 485,
+    "medusaCalls": {
+     "GET /store/carts/:id": 2,
+     "GET /store/regions": 3,
+     "GET /store/products": 3,
+     "POST /store/carts/:id": 1,
+     "GET /store/shipping-options": 1,
+     "POST /store/carts/:id/shipping-methods": 1,
+     "POST /store/payment-collections": 1,
+     "POST /store/payment-collections/:id/payment-sessions": 1
+    }
+   },
+   {
+    "stage": "review",
+    "lines": 3,
+    "status": 200,
+    "elapsedMs": 34,
+    "statements": 21,
+    "medusaCalls": {
+     "GET /store/carts/:id": 1
+    }
+   },
+   {
+    "stage": "place order",
+    "lines": 3,
+    "status": 303,
+    "elapsedMs": 301,
+    "statements": 192,
+    "medusaCalls": {
+     "GET /store/carts/:id": 1,
+     "GET /store/regions": 3,
+     "GET /store/products": 3,
+     "POST /store/carts/:id/complete": 1
+    }
+   },
+   {
+    "stage": "confirmation",
+    "lines": 3,
+    "status": 200,
+    "elapsedMs": 7,
+    "statements": 0,
+    "medusaCalls": {}
+   }
+  ]
+ },
+ "counts_large": {
+  "database": "PostgreSQL 16",
+  "skuCount": 6,
+  "orders": 2,
+  "rows": [
+   {
+    "stage": "Platform",
+    "lines": 0,
+    "status": 200,
+    "elapsedMs": 34,
+    "statements": 0,
+    "medusaCalls": {}
+   },
+   {
+    "stage": "catalog",
+    "lines": 0,
+    "status": 200,
+    "elapsedMs": 54,
+    "statements": 24,
+    "medusaCalls": {
+     "GET /store/:other": 1,
+     "GET /store/regions": 1,
+     "GET /store/products": 1
+    }
+   },
+   {
+    "stage": "PDP",
+    "lines": 0,
+    "status": 200,
+    "elapsedMs": 65,
+    "statements": 31,
+    "medusaCalls": {
+     "GET /store/products": 2,
+     "GET /store/regions": 1
+    }
+   },
+   {
+    "stage": "checkout details",
+    "lines": 1,
+    "status": 200,
+    "elapsedMs": 33,
+    "statements": 15,
+    "medusaCalls": {
+     "GET /store/carts/:id": 1
+    }
+   },
+   {
+    "stage": "prepare",
+    "lines": 1,
+    "status": 303,
+    "elapsedMs": 747,
+    "statements": 436,
+    "medusaCalls": {
+     "GET /store/carts/:id": 2,
+     "GET /store/regions": 1,
+     "GET /store/products": 1,
+     "POST /store/carts/:id": 1,
+     "GET /store/shipping-options": 1,
+     "POST /store/carts/:id/shipping-methods": 1,
+     "POST /store/payment-collections": 1,
+     "POST /store/payment-collections/:id/payment-sessions": 1
+    }
+   },
+   {
+    "stage": "review",
+    "lines": 1,
+    "status": 200,
+    "elapsedMs": 36,
+    "statements": 21,
+    "medusaCalls": {
+     "GET /store/carts/:id": 1
+    }
+   },
+   {
+    "stage": "place order",
+    "lines": 1,
+    "status": 303,
+    "elapsedMs": 275,
+    "statements": 142,
+    "medusaCalls": {
+     "GET /store/carts/:id": 1,
+     "GET /store/regions": 1,
+     "GET /store/products": 1,
+     "POST /store/carts/:id/complete": 1
+    }
+   },
+   {
+    "stage": "confirmation",
+    "lines": 1,
+    "status": 200,
+    "elapsedMs": 9,
+    "statements": 0,
+    "medusaCalls": {}
+   },
+   {
+    "stage": "checkout details",
+    "lines": 3,
+    "status": 200,
+    "elapsedMs": 30,
+    "statements": 15,
+    "medusaCalls": {
+     "GET /store/carts/:id": 1
+    }
+   },
+   {
+    "stage": "prepare",
+    "lines": 3,
+    "status": 303,
+    "elapsedMs": 643,
+    "statements": 485,
+    "medusaCalls": {
+     "GET /store/carts/:id": 2,
+     "GET /store/regions": 3,
+     "GET /store/products": 3,
+     "POST /store/carts/:id": 1,
+     "GET /store/shipping-options": 1,
+     "POST /store/carts/:id/shipping-methods": 1,
+     "POST /store/payment-collections": 1,
+     "POST /store/payment-collections/:id/payment-sessions": 1
+    }
+   },
+   {
+    "stage": "review",
+    "lines": 3,
+    "status": 200,
+    "elapsedMs": 37,
+    "statements": 21,
+    "medusaCalls": {
+     "GET /store/carts/:id": 1
+    }
+   },
+   {
+    "stage": "place order",
+    "lines": 3,
+    "status": 303,
+    "elapsedMs": 295,
+    "statements": 192,
+    "medusaCalls": {
+     "GET /store/carts/:id": 1,
+     "GET /store/regions": 3,
+     "GET /store/products": 3,
+     "POST /store/carts/:id/complete": 1
+    }
+   },
+   {
+    "stage": "confirmation",
+    "lines": 3,
+    "status": 200,
+    "elapsedMs": 7,
+    "statements": 0,
+    "medusaCalls": {}
+   }
+  ]
+ }
+}
