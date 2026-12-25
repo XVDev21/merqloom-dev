@@ -227,7 +227,7 @@ async function main() {
           clearTimeout(timer)
           child = undefined
           if (code === 0 && !interrupted) resolve(output)
-          else reject(new Error(`playwright-cli ${args[0]} failed`))
+          else reject(new Error(`playwright-cli ${args[0]} failed (${code}): ${output.slice(-1500)}`))
         })
       })
       const spec = readFileSync(join(cwd, 'scripts/mq401-lab.js'), 'utf8').split('\n').filter(line => !line.startsWith('//')).join('\n').trim()
