@@ -1,0 +1,41 @@
+# DX-P · supplier applications (proof setups only)
+
+**This is not a production feature.** On any install without the flag and the marked disposable database there is no form, no Apply button, no submit route and no table. Collecting real applicants' details needs Xyrel's approval of privacy and retention terms first (Xyrel chose proof-only, 26 December 2026).
+
+Contract: `docs/handoffs/DX-0-DESIGN-AND-ACCOUNTS.md`, lane DX-P. Base: main `3fd0ea9`.
+
+## The gate
+
+| Part | On only when |
+|---|---|
+| Backend module and migration | `MERQLOOM_SUPPLIER_APPLICATION_PROOF=yes` and the database is named `mq_dxp`. The flag with any other database name refuses to start. |
+| Migration `Migration20261226000100` | the connected database is `mq_dxp` and carries the database-level marker `merqloom.dxp_supplier=enabled` |
+| `POST /store/supplier-application` | flag, database name and marker; otherwise an empty private 404 |
+| Form, handler and Apply button (storefront) | `MERQLOOM_SUPPLIER_APPLICATION_PROOF=yes`; otherwise 404 and no link |
+| Operator command | as the submit route; otherwise it refuses |
+
+The storefront cannot see the database, so it follows the flag alone. A flag set without the backend gate shows a form that stores nothing and says the application could not be confirmed.
+
+## What it does
+
+- `/start/supplier/apply` posts natively (no script needed) to a same-origin handler with the shared 16 KB form cap, which calls the backend route (16 KB body limit).
+- Stored: business name, contact name, contact email, country, product categories, fulfilment and message, plus id, status, revision, the request key, a digest of the fields and timestamps. The consent box is required and not stored. No IP address is stored.
+- A resend of the same form returns its first result. The same key with changed fields is refused.
+- **Interim abuse bound:** at most 50 new applications in any rolling 24 hours for the whole installation, until G-W2-3 gets a request rate limit. There is no per-address rule, so a flood can use up a day's 50.
+- The confirmation says only that the application was received and that an operator will review it. No email is sent, and no account or supplier is created.
+- Operator: `MERQLOOM_SUPPLIER_ACTION=list|show|contacted|accept|decline` with `medusa exec ./src/scripts/supplier-application.ts`, plus `MERQLOOM_SUPPLIER_ID` and `MERQLOOM_SUPPLIER_REVISION`. Steps: received → contacted → accepted or declined; received → declined.
+
+## Limits
+
+- After a refusal by the server the typed values are not kept. Native field checks catch most mistakes before sending.
+- The account menu's "Become a supplier" link is Sonnet's D2b work.
+- Restyling is Sonnet's D2 work.
+- There is no retention, export or deletion tool. That belongs with the privacy terms.
+
+## Checks
+
+_To be completed on the final head._
+
+## Rollback
+
+Revert the pull request. Without the flag nothing changes on any install. A proof database that was migrated keeps its table; `down()` refuses, so applications are not dropped by accident.
