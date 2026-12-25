@@ -386,7 +386,7 @@ case "$1" in
     migrate c6_template
     ;;
   profile) # main | binding | plain small|large: a fresh database, redis and processes
-    halt storefront; halt backend; flush
+    halt forward; halt storefront; halt backend; flush
     rm -f /run/c6/owner.json /run/c6/supplier-owner.json /run/c6/operators.json /tmp/c6-fixture.json /tmp/c5b-fixture.json /tmp/c6-journey.json /tmp/c6-states.jsonl
     case "$2" in
       main)
@@ -452,7 +452,7 @@ case "$1" in
     node scripts/c6-fixtures.mjs order
     ;;
   source) # everything stops; then the source is measured before the dump
-    halt storefront; halt backend; flush
+    halt forward; halt storefront; halt backend; flush
     . /tmp/c6-profile.sh
     d1 "$DATABASE_URL" /tmp/d1-source.json
     node scripts/mq401-restore.mjs snapshot "$DATABASE_URL" /tmp/source.json

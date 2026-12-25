@@ -60,6 +60,8 @@ const recorded = {
   ...Object.fromEntries(['request', 'accept', 'decline', 'cancel'].map(name => [`/store/orders/x/transfer/${name}`, sized(404, 404, 404)])),
 }
 const gaps = {
+  // Next 16.5.3 answers an over-limit server action 500, not 413. The limit is explicit and nothing is written.
+  'merchant server action':{ id:'G-W2-2 residual', seen:{ '70kb':500, '1536kb':500 } },
   'request rate':{ id:'G-W2-3', seen:{ limited:false } },
 }
 
