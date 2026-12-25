@@ -27,10 +27,10 @@ Route 1: the parent is removed by MQ-401-2-S. Route 2: lockfile refresh inside t
 | #19, #20, #26 | `follow-redirects@1.16.0` | backend > `@medusajs/cli` > `@medusajs/telemetry` > `axios` | `^1.16.0` | 2: 1.16.2 |
 | #24, #51 | `postcss-selector-parser@6.1.4` | storefront > `tailwindcss` | `^6.1.1`, `^6.1.2` | 2: 6.1.6 |
 | #27, #38 | `minimatch@10.2.6` | root > `@medusajs/eslint-plugin` > `@typescript-eslint/parser@8.72.0` > `typescript-estree` | `^10.2.2` | 2: refresh `@typescript-eslint/*` 8.72.0 inside `^8.72.0` (8.73 and later ask `minimatch ^11`; 8.77.0 is already locked) |
-| #34, #48 | `glob@14.0.2` | backend > `@medusajs/cli` | exactly `14.0.2` (three Medusa packages) | 3: 14.0.6 |
+| #34, #48 | `glob@14.0.2` | backend > `@medusajs/cli` | exactly `14.0.2` (`@medusajs/cli`, `@medusajs/framework`, `@medusajs/admin-bundler`, all 2.23.0) | 3: 14.0.6 |
 | #35, #42, #43 | `cross-spawn@7.0.6` | root > `eslint` | `^7.0.6`, `^7.0.3` | 2: 7.1.1 |
 | #36, #37, #38 | `minimatch@11.0.4` | backend > `@medusajs/cli` > `glob@14.0.2` | `^11.0.0` (`glob@14.0.6` asks `^11.0.5`) | 2: 11.0.8 or later |
-| #40, #41 | `dompurify@3.4.17` | backend > `@medusajs/medusa` > `@medusajs/cloud` | exactly `3.4.17` | 3: 3.5.0 (what newer `@medusajs/cloud` asks) |
+| #40, #41 | `dompurify@3.4.17` | backend > `@medusajs/medusa` > `@medusajs/cloud` | exactly `3.4.17` (`@medusajs/cloud@2.23.0`) | 3: 3.5.0 (what newer `@medusajs/cloud` asks) |
 | #44, #45 | `protobufjs@7.6.5` | backend > `@medusajs/cli` > `@medusajs/deps` > OpenTelemetry > `@grpc/proto-loader` | `^7.5.5` | 2: 7.6.6 |
 | #46 | `semver@6.3.1` | storefront > `next` > `styled-jsx` > `@babel/core` | `^6` | 2: 6.3.2 |
 | #47 | `semver@7.5.4` | backend > `@medusajs/cli` > ... > `@rushstack/node-core-library` | `~7.5.4` | 3: 7.8.6 |
@@ -41,11 +41,13 @@ Route 1: the parent is removed by MQ-401-2-S. Route 2: lockfile refresh inside t
 The planned overrides, to be confirmed against the lockfile after S merges:
 
 ```json
-"ajv@>=7.0.0-alpha.0 <8.18.0": "8.18.0",
-"glob@>=13.0.5 <14.0.6": "14.0.6",
-"dompurify@<3.5.0": "3.5.0",
+"ajv@>=8.0.0 <8.18.0": "8.18.0",
+"glob@>=14.0.0 <14.0.6": "14.0.6",
+"dompurify@>=3.0.0 <3.5.0": "3.5.0",
 "semver@>=7.0.0 <7.8.6": "7.8.6"
 ```
+
+Each selector covers only vulnerable versions of the locked major, so no override moves a dependency across a major. The `glob` and `dompurify` overrides replace exact pins in the Medusa packages named above; Opus ruled them inside the contract (same major). The proof includes `medusa build` with the Admin bundle and the full C6 runner. An override that breaks either is dropped and its alert recorded as a residual.
 
 ## Effect of S's removals (predicted)
 
