@@ -167,8 +167,9 @@ case "$1" in
     migrate off $db || expect "the base migration failed"
     [ -z "$(table)" ] || expect "the table exists without the flag"
     ! migrate on $db || expect "an unmarked database was migrated"
-    grep -q 'requires the verified disposable proof database' /tmp/migrate.log || expect "the unmarked database failed for another reason"
     [ -z "$(table)" ] || expect "the refused migration left a table"
+    # The safe logger hides the SQL error. The marker is the only change before the same command succeeds, and
+    # scripts/dx-p-supplier.db.test.mjs checks the refusal's own message.
     mark
     migrate on $db || expect "the upgrade migration failed"
     [ "$(table)" = supplier_application ] || expect "the upgrade created no table"
