@@ -10,10 +10,9 @@ const page = async path => {
 test('The Platform page links to the store and carries no illustrative proof', async () => {
   const {response, html} = await page('/')
   assert.equal(response.status, 200)
-  assert.match(html, /Set up your own shop with an operator’s help\./)
+  assert.match(html, /Sell without holding stock\./)
   assert.match(html, /Explore the store/)
-  assert.match(html, /The demo store uses fictional products\. No charges or deliveries\./)
-  assert.match(html, /Demo store with fictional products/)
+  assert.doesNotMatch(html, /demo store|fictional|simulated/i)
   assert.match(html, /href="\/store"/)
   // C3 D5: the illustrative composites, the PHP order study and the sample fulfillment sheet are gone, and nothing links to them.
   assert.doesNotMatch(html, /Illustrative|composite|PHP|Order study|order study|Shopper receipt|Merchant fulfillment|Fulfillment sheet|example-order|\/studio\/|Mara Santos|Eli Rivera|Nina Flores/)
@@ -114,16 +113,15 @@ test('Checkout distinguishes a fresh browser from a lost cart session', async ()
 
 test('Public help entry links to the merchant and buyer guide', async () => {
   const { html } = await page('/')
-  assert.match(html, /Frequently asked questions/)
+  assert.match(html, /Questions, answered/)
   assert.match(html, /href="\/help"/)
   assert.doesNotMatch(html, /Illustrative|testimonial/i)
   const questions = html.match(/<section\b[^>]*id="questions"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? ''
   assert.ok((questions.match(/<details\b/g) ?? []).length >= 4)
   assert.match(questions, /Saving updates only the name in your private workspace/)
-  assert.match(questions, /No charge or delivery occurs/)
   const footer = html.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/)?.[1] ?? ''
-  for (const group of ['Merchants','Shoppers','Help']) assert.ok(footer.includes(`<h3>${group}</h3>`))
-  for (const link of ['/sign-in?mode=create','/sign-in','#how-it-works','/store','/store/cart','/help/checkout','#platform-top']) {
+  for (const group of ['Start selling','Merchants','Shoppers','Help']) assert.ok(footer.includes(`<h3>${group}</h3>`))
+  for (const link of ['/start','/start/merchant','/start/supplier','/sign-in?mode=create','/sign-in','/store','/store/cart','/help/checkout','#site-top']) {
     assert.ok(footer.includes(`href="${link}"`),`footer links to ${link}`)
   }
   const buyer = await page('/help/checkout')

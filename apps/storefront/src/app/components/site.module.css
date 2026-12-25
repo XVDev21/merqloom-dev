@@ -1,0 +1,80 @@
+/* The frame shared by the landing page and the start-selling pages: header, buttons, sections, footer. Colours come from site-palette. */
+.page { position: relative; }
+.page :is(h1,h2,h3,p,figure,ol,ul,dl,dd) { margin: 0; }
+.page :is(h1,h2,h3) { text-wrap: balance; overflow-wrap: anywhere; }
+.page main { padding: 0; max-width: none; margin: 0; }
+:where(.page) a { color: inherit; font-weight: 700; text-underline-offset: .24em; }
+.page li { padding: 0; border: 0; }
+.page :focus-visible { outline: var(--focus-width) solid var(--accent); outline-offset: 3px; }
+.band :focus-visible { outline-color: var(--hero-action); }
+.skip { position: fixed; z-index: 40; left: 1rem; top: 1rem; background: var(--surface); color: var(--ink); padding: .6rem .9rem; border-radius: var(--radius-s); }
+.skip:not(:focus) { clip-path: inset(50%); }
+
+.wrap { box-sizing: border-box; margin-inline: auto; width: min(calc(100% - 2 * var(--gutter)), var(--measure)); }
+
+/* A band is a full-width ground in the hero gradient. The header lies over the first one. */
+.band, .header { --accent: var(--hero-action); }
+.band { background: var(--hero-bg), var(--hero-stop-2); color: var(--hero-ink); --btn-bg: var(--hero-action); --btn-ink: var(--hero-on-action);
+  --il-stroke: var(--hero-ink); --il-soft: rgb(244 250 234 / .1); --il-token: var(--hero-action); --il-token-ink: var(--hero-on-action); --il-glow: var(--hero-ink); }
+
+.header { position: absolute; z-index: 3; inset: 0 0 auto; margin: 0; padding: 0; border: 0; color: var(--hero-ink); }
+.header .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 2rem; padding-block: 1.1rem; }
+.brand, .header a { text-decoration: none; }
+/* The shared wordmark is nowrap and sized in rem, so it would overflow a 320px phone at 200% text. Its size follows the viewport here only. */
+.page :is(.brand, .footerBrand a) > span { font-size: min(1.6rem, 9vw); max-width: 100%; }
+.desktopNav, .utilities { display: flex; align-items: center; gap: clamp(.75rem, 2vw, 2rem); font-size: .9rem; }
+.desktopNav { margin-left: clamp(1rem, 4vw, 4rem); }
+.utilities { margin-left: auto; gap: .8rem; flex-wrap: wrap; min-width: 0; }
+.desktopNav a, .login, .startLink { display: inline-flex; align-items: center; min-height: 44px; }
+.startLink { padding-inline: 1.1rem; border: 2px solid var(--hero-ink); border-radius: var(--radius-pill); }
+.header a:hover, .footer a:hover { text-decoration: underline; }
+.header [role=status], .footer [role=status] { font-size: .75rem; }
+.menu { display: none; }
+
+.button { display: inline-flex; justify-content: space-between; align-items: center; gap: .6rem 1.2rem; min-height: 52px; max-width: 100%; box-sizing: border-box; padding: .75rem 1.4rem; flex-wrap: wrap;
+  overflow-wrap: anywhere; border-radius: var(--radius-pill); background: var(--btn-bg, var(--action)); color: var(--btn-ink, var(--on-action)); font-weight: 750; text-decoration: none; }
+.button:hover { filter: brightness(1.06); }
+.outline { background: transparent; color: inherit; border: 2px solid currentColor; }
+.textLink { position: relative; display: inline-flex; align-items: center; gap: .4em; min-height: 44px; font-weight: 750; }
+.textLink [role=status]:not(:empty) { position: absolute; top: 100%; left: 0; white-space: nowrap; font-size: .75rem; }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1.6rem; }
+
+.section { padding-block: clamp(3.5rem, 7vw, 7.5rem); }
+.page h2 { font: 700 var(--step-3)/1.04 var(--font); letter-spacing: -.045em; }
+.page h3 { font: 700 var(--step-2)/1.25 var(--font); letter-spacing: -.02em; }
+
+.footer { background: radial-gradient(circle, var(--line) 1px, transparent 1.4px) 0 0 / 22px 22px, var(--surface); padding-block: clamp(2.5rem, 5vw, 4.5rem); }
+.footer .wrap { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 2fr); gap: 2rem 4rem; }
+.footerBrand { display: grid; gap: .5rem; align-content: start; }
+.footerBrand p { color: var(--muted); }
+.footerNav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.5rem; }
+.footerNav div { display: grid; gap: .1rem; align-content: start; }
+.footerNav a, .footerBack a { display: inline-flex; align-items: center; gap: .4em; min-height: 44px; text-decoration: none; font-weight: 600; }
+.footerNav h3 { font: 700 1rem/1.3 var(--font); margin-bottom: .3rem; }
+.footerBack { grid-column: 1 / -1; }
+
+@media (max-width: 56rem) {
+  .desktopNav, .login, .startLink { display: none; }
+  .menu { display: block; }
+  .menu summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; padding-inline: .6rem; font-weight: 700; list-style: none; }
+  .menu summary::-webkit-details-marker { display: none; }
+  .menu[open]::after { content: ""; position: fixed; z-index: 29; inset: 0; background: rgb(8 20 18 / .55); }
+  .panel { position: fixed; z-index: 30; inset: 0 0 0 auto; width: min(22rem, 88vw); box-sizing: border-box; overflow-y: auto; display: grid; align-content: start; gap: .2rem; padding: 4.5rem 1.4rem 1.4rem; background: var(--surface); color: var(--ink); border-left: 1px solid var(--edge); }
+  .panel a { display: flex; align-items: center; min-height: 48px; text-decoration: none; font-size: 1.1rem; }
+  .panelStore { flex-direction: column; align-items: flex-start; justify-content: center; }
+  .panelStore [role=status] { display: block; min-height: 1rem; font-size: .75rem; line-height: 1rem; }
+  .menu[open] summary { position: relative; z-index: 31; color: var(--ink); }
+  .footer .wrap { grid-template-columns: minmax(0, 1fr); }
+  .footerNav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 30rem) { .footerNav { grid-template-columns: minmax(0, 1fr); } }
+@media (scripting: none) { .menu summary { cursor: pointer; } }
+
+/* Entrances: each part rises once as it enters the screen. Content is in place without script and without motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .button, .page a { transition: background-color var(--motion-quick) ease-out, color var(--motion-quick) ease-out, filter var(--motion-quick) ease-out; }
+  .button:active { transform: scale(.98); }
+  .reveal { animation: rise 1ms linear both; animation-timeline: view(); animation-range: entry 0% entry 40%; }
+  @keyframes rise { from { opacity: 0; transform: translateY(1.5rem); } }
+  :global(html):has(.page):not(:has(.page :focus-visible)) { scroll-behavior: smooth; }
+}

@@ -1,0 +1,23 @@
+import Link from "next/link"
+import { Appearance } from "./appearance"
+import Brand from "./brand"
+import { navItems, type NavKind } from "./site-content"
+import SiteMenu from "./site-menu"
+import styles from "./site.module.css"
+
+// The header sits over the first band of every page, so its colours are the band's.
+export default function SiteHeader({signedIn, kind}:{signedIn:boolean; kind:NavKind}) {
+  return <header className={styles.header}><div className={styles.wrap}>
+    <Link href="/" className={styles.brand} aria-label="Merqloom home"><Brand /></Link>
+    <nav className={styles.desktopNav} aria-label="Site">
+      {navItems(kind).map(item => item.href.startsWith("#") ? <a key={item.href} href={item.href}>{item.label}</a> : <Link key={item.href} href={item.href}>{item.label}</Link>)}
+      <Link href="/store" prefetch={false}>Store ↗</Link>
+    </nav>
+    <div className={styles.utilities}>
+      <Appearance />
+      <Link className={styles.login} href={signedIn ? "/onboarding" : "/sign-in"}>{signedIn ? "Shop setup" : "Merchant sign-in"}</Link>
+      <Link className={styles.startLink} href="/start">Start selling</Link>
+      <SiteMenu signedIn={signedIn} kind={kind} />
+    </div>
+  </div></header>
+}

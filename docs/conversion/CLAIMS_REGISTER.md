@@ -104,11 +104,13 @@ The sales landing expansion adds Nina Flores as a third illustrative composite. 
 
 ## C3 Platform and quote request
 
-Date: 2026-12-23, Manila. Lane C3-U (Sonnet), branch `feat/c3-platform-ui`. Scope: every visible sentence on `/` (with the proof flag off and on) and on `/onboarding/quote` and the `/onboarding` Quote card, in every state. The exact final text of each entry is in the second column. Dates and counts shown in a sentence are written as `<date>`, `<date and time>` and `<count>`. Account and request data typed by the merchant is not copy and is not listed.
+Date: 2026-12-23, Manila. Lane C3-U (Sonnet), branch `feat/c3-platform-ui`. Scope: every visible sentence on `/onboarding/quote` (and, until DX-1 replaced the page, on `/` with the proof flag off and on) and the `/onboarding` Quote card, in every state. The exact final text of each entry is in the second column. Dates and counts shown in a sentence are written as `<date>`, `<date and time>` and `<count>`. Account and request data typed by the merchant is not copy and is not listed.
 
 Status: drafted by Sonnet. Sol verifies each claim against the route and evidence, Astra approves the wording and renders, and Xyrel confirms the actual offer and costs (the claim policy above). Nothing here is approved yet. The commit that carries these texts is the head recorded in [C3-PLATFORM-BROWSER.md](../verification/C3-PLATFORM-BROWSER.md).
 
 Rules applied (C3-PLATFORM.md): no testimonials, client names, counts, ratings or urgency; no “instant” provisioning; no price, reply window or inclusion outside `approvedOffer`; no PHP amount; no mention of payments, supplier dispatch or tracking except in the “not available yet” section. `scripts/merchant-quote-panel.test.mjs` requires every rendered sentence to match an entry here and every entry to be rendered.
+
+Retired under DX-1: every entry for `/` (the Platform page) moved to the DX-1 section below, because the page was rebuilt. Git history keeps the C3-U entries. The sentences shared with `/onboarding/quote` stay here for that route only.
 
 Retired under D5: the three illustrative composites, the PHP recorded-order study and the sample fulfillment sheet (entries above, “Platform testimonials” and the MQ-101 and UX-002 reviews). They are removed from `/` and no page links to them. The entries stay above as history.
 
@@ -119,115 +121,54 @@ Retired under D5: the three illustrative composites, the PHP recorded-order stud
 | C3-003 | 11 to 50 products | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-004 | 2 to 80 characters. Currently <count>. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-005 | 51 to 200 products | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-006 | A private preview before publishing | / | Synthetic proof text from C3-PLATFORM.json, labelled “Example terms for testing only”. Renders only when the proof flag is on; with `approvedOffer` null it never appears. Not an offer, price or reply window. |
-| C3-007 | A quote request doesn’t assign a store, publish anything, take payment or create a commitment. | / and /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-008 | An operator assigns your store and you finish setup | / | Three-step flow from C3-PLATFORM.md. Steps 1 and 3 follow the activation flow; step 2 describes the operator conversation and carries no reply window, channel or price. Lead review needed for step 2. |
-| C3-009 | An operator connects your account to a store. | / | Verified by merchant activation (MERCHANT_ACTIVATION.md), the name form and the private preview (C2 presentation). Limits: an operator must assign the store first. |
+| C3-007 | A quote request doesn’t assign a store, publish anything, take payment or create a commitment. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-010 | An operator will review your request and contact you at this address. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-011 | Anything else we should know? (optional) | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-012 | Ask for a quote for assisted setup. | /onboarding/quote and /onboarding card | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-013 | Ask for a quote to start assisted setup, or check where you are in setup. | / | Closing invitation. The action and destination match the hero. |
 | C3-014 | Back to setup | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-015 | Back to top | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
-| C3-016 | Before setup begins, an operator talks through your shop and what you want to sell. | / | Three-step flow from C3-PLATFORM.md. Steps 1 and 3 follow the activation flow; step 2 describes the operator conversation and carries no reply window, channel or price. Lead review needed for step 2. |
-| C3-017 | Browse the Store | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
 | C3-018 | Business name | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-019 | Check the form and try again. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-020 | Check these fields | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-021 | Checkout and carts | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
 | C3-022 | Choose one | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-023 | Choose one. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-024 | Closed on <date>. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-025 | Commerce for independent shops. | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
-| C3-026 | Create a merchant account and an operator connects you to your own store. You name your shop, add products and preview it privately. | / | Describes assisted setup as it works today (activation, name form, private preview). No performance or timing claim. |
-| C3-027 | Create a merchant account to start assisted setup. Come back with the same sign-in to check your assignment. | / | Closing invitation. The action and destination match the hero. |
-| C3-028 | Create a merchant account, then ask for a quote to start assisted setup. | / | Closing invitation. The action and destination match the hero. |
-| C3-029 | Create your account | / | Three-step flow from C3-PLATFORM.md. Steps 1 and 3 follow the activation flow; step 2 describes the operator conversation and carries no reply window, channel or price. Lead review needed for step 2. |
-| C3-030 | Demo store with fictional products | / | Development disclosure MQ-CL-002. The tray is a fixture product in the demo catalog (MQ-102). |
 | C3-031 | Describe what you sell in 10 to 280 characters. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-032 | Direct stock is inventory you hold and fulfill. Sourced items use a separate supplier stock record. Check availability on the product page before adding an item to the cart. | / | Carried over from the MQ-101 and UX-002 FAQ, narrowed to remove the order study. Limits: demo catalog only. |
-| C3-033 | Does saving a shop name publish my store? | / | Carried over from the MQ-101 and UX-002 FAQ, narrowed to remove the order study. Limits: demo catalog only. |
 | C3-034 | Enter your business name, 2 to 80 characters. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-035 | Example terms for testing only | / | Synthetic proof text from C3-PLATFORM.json, labelled “Example terms for testing only”. Renders only when the proof flag is on; with `approvedOffer` null it never appears. Not an offer, price or reply window. |
-| C3-036 | Example: priced after a review of your catalog size and stock source. | / | Synthetic proof text from C3-PLATFORM.json, labelled “Example terms for testing only”. Renders only when the proof flag is on; with `approvedOffer` null it never appears. Not an offer, price or reply window. |
-| C3-037 | Example: within two business days | / | Synthetic proof text from C3-PLATFORM.json, labelled “Example terms for testing only”. Renders only when the proof flag is on; with `approvedOffer` null it never appears. Not an offer, price or reply window. |
-| C3-038 | Explore the store | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
-| C3-039 | Explore the store ↗ | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
-| C3-040 | Frequently asked questions | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
-| C3-041 | Help | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
-| C3-042 | Help Center | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
-| C3-043 | How does sourced stock differ from stock I hold? | / | Carried over from the MQ-101 and UX-002 FAQ, narrowed to remove the order study. Limits: demo catalog only. |
-| C3-044 | How it works | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
 | C3-045 | How many products do you expect to list? | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-046 | How setup works | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
 | C3-047 | I hold the stock myself | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-048 | I’m not sure yet | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-049 | In one to three months | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-050 | Included | / | Headings for the synthetic offer lists. Shown only with an offer. |
-| C3-051 | Is a quote request a commitment? | / | Non-commitment sentence required by C3-PLATFORM.md. The quote action assigns nothing and takes no payment. |
 | C3-052 | Later than that | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-053 | Live payments | / | Synthetic proof text from C3-PLATFORM.json, labelled “Example terms for testing only”. Renders only when the proof flag is on; with `approvedOffer` null it never appears. Not an offer, price or reply window. |
-| C3-054 | Live payments, supplier ordering and delivery tracking are not available yet. | / | States the limits plainly. Payments are simulated (MQ-103), supplier ordering is PLANNED (MQ-CL-005) and no tracking exists. No claim beyond the demo. |
-| C3-055 | Loading the store… | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
-| C3-056 | Make room for your shop. | / | Closing invitation. The action and destination match the hero. |
-| C3-057 | Menu | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
-| C3-058 | Merchant sign-in | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
-| C3-059 | Merchants | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
 | C3-060 | Merqloom may contact me at this address about this request. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-061 | More than 200 products | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-062 | Mostly from suppliers | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-063 | No. The public Store lets you browse products and review a cart. No charge or delivery occurs. | / | Carried over from the MQ-101 and UX-002 FAQ, narrowed to remove the order study. Limits: demo catalog only. |
-| C3-064 | Not included | / | Headings for the synthetic offer lists. Shown only with an offer. |
-| C3-065 | One product prepared with an operator | / | Synthetic proof text from C3-PLATFORM.json, labelled “Example terms for testing only”. Renders only when the proof flag is on; with `approvedOffer` null it never appears. Not an offer, price or reply window. |
 | C3-066 | Opening | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-067 | Products | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-068 | Quote | /onboarding/quote and /onboarding card | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-069 | Quote requests are temporarily unavailable. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-070 | Read about checkout | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
-| C3-071 | Read about stock and orders | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
-| C3-072 | Read the setup guide | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
-| C3-073 | Register with an email you can return to. Sign in later to check the same application. | / | Three-step flow from C3-PLATFORM.md. Steps 1 and 3 follow the activation flow; step 2 describes the operator conversation and carries no reply window, channel or price. Lead review needed for step 2. |
-| C3-074 | Request a quote | / and /onboarding/quote | Three-step flow from C3-PLATFORM.md. Steps 1 and 3 follow the activation flow; step 2 describes the operator conversation and carries no reply window, channel or price. Lead review needed for step 2. |
+| C3-074 | Request a quote | /onboarding/quote | Three-step flow from C3-PLATFORM.md. Steps 1 and 3 follow the activation flow; step 2 describes the operator conversation and carries no reply window, channel or price. Lead review needed for step 2. |
 | C3-075 | Request closed | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-076 | Request received | /onboarding/quote and /onboarding card | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-077 | Resume shop setup | / | The one primary action. Label and destination are checked by the platform panel test. |
-| C3-078 | Return to your merchant workspace or check where you are in setup. | / | Closing invitation. The action and destination match the hero. |
-| C3-079 | Saving updates only the name in your private workspace. To view and manage the catalog, open Products and sign in with your authorized Admin account. | / | Carried over from the MQ-101 and UX-002 FAQ, narrowed to remove the order study. Limits: demo catalog only. |
 | C3-080 | Send a new request | /onboarding/quote and /onboarding card | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-081 | Send request | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-082 | Send the same request again | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-083 | Sending… | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-084 | Set up your own shop with an operator’s help. | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
 | C3-085 | Shop access is unavailable. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-086 | Shop setup | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
-| C3-087 | Shoppers | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
 | C3-088 | Sign in | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-089 | Sign in, then tell us about your shop. An operator reviews your request. | / | Three-step flow from C3-PLATFORM.md. Steps 1 and 3 follow the activation flow; step 2 describes the operator conversation and carries no reply window, channel or price. Lead review needed for step 2. |
-| C3-090 | Skip to content | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
 | C3-091 | Some of each | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-092 | Start over | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-093 | Start your shop | / | The one primary action. Label and destination are checked by the platform panel test. |
 | C3-094 | Stock | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-095 | Stock and orders | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
-| C3-096 | Store assignment and shop name | / | Synthetic proof text from C3-PLATFORM.json, labelled “Example terms for testing only”. Renders only when the proof flag is on; with `approvedOffer` null it never appears. Not an offer, price or reply window. |
-| C3-097 | Storefront ↗ | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
 | C3-098 | Submitted <date>. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-099 | Supplier ordering | / | Synthetic proof text from C3-PLATFORM.json, labelled “Example terms for testing only”. Renders only when the proof flag is on; with `approvedOffer` null it never appears. Not an offer, price or reply window. |
 | C3-100 | Tell us about your shop so an operator can prepare a quote. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-101 | That request is too long to send. Shorten your answers and try again. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-102 | The demo store simulates checkout. No payment is taken and nothing is delivered. | / | States the limits plainly. Payments are simulated (MQ-103), supplier ordering is PLANNED (MQ-CL-005) and no tracking exists. No claim beyond the demo. |
-| C3-103 | The demo store uses fictional products. No charges or deliveries. | / | Development disclosure MQ-CL-002. The tray is a fixture product in the demo catalog (MQ-102). |
 | C3-104 | The request you sent | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-105 | These steps are available now. | / | Verified by merchant activation (MERCHANT_ACTIVATION.md), the name form and the private preview (C2 presentation). Limits: an operator must assign the store first. |
 | C3-106 | This page was out of date. Here is where your request stands. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-107 | This request is closed. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-108 | Tick the box so we know we may contact you. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-109 | Try again | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-110 | Up to 1,000 characters. Line breaks are fine. Currently <count>. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-111 | Use up to 1,000 characters. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-112 | View cart | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
 | C3-113 | View your request | /onboarding/quote and /onboarding card | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-114 | Visit the Help Center | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
 | C3-115 | We closed this request because we didn’t hear back from you. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-116 | We contacted you | /onboarding/quote and /onboarding card | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-117 | We contacted you on <date>. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
@@ -235,32 +176,193 @@ Retired under D5: the three illustrative composites, the PHP recorded-order stud
 | C3-119 | We couldn’t confirm your request. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-120 | We couldn’t take this request on. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-121 | We replied with a quote. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-122 | We review your shop with you | / | Three-step flow from C3-PLATFORM.md. Steps 1 and 3 follow the activation flow; step 2 describes the operator conversation and carries no reply window, channel or price. Lead review needed for step 2. |
 | C3-123 | We’ll use your account email address: | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-124 | What assisted setup includes | / | Verified by merchant activation (MERCHANT_ACTIVATION.md), the name form and the private preview (C2 presentation). Limits: an operator must assign the store first. |
 | C3-125 | What do you sell? | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-126 | What happens after I create an account? | / | Carried over from the MQ-101 and UX-002 FAQ, narrowed to remove the order study. Limits: demo catalog only. |
-| C3-127 | What is not available yet | / | States the limits plainly. Payments are simulated (MQ-103), supplier ordering is PLANNED (MQ-CL-005) and no tracking exists. No claim beyond the demo. |
 | C3-128 | What you sell | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-129 | What’s included | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
 | C3-130 | When would you like to open? | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-131 | When your store is ready, you name your shop and open Products in Admin with your separately authorized Admin account. | / | Three-step flow from C3-PLATFORM.md. Steps 1 and 3 follow the activation flow; step 2 describes the operator conversation and carries no reply window, channel or price. Lead review needed for step 2. |
 | C3-132 | Where does your stock come from? | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-133 | Will trying the public Store charge me or send a parcel? | / | Carried over from the MQ-101 and UX-002 FAQ, narrowed to remove the order study. Limits: demo catalog only. |
 | C3-134 | Withdraw request | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-135 | Withdraw this request | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-136 | Withdrawing closes this request for good. A later request counts toward the limit of three requests in 24 hours. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-137 | Withdrawing… | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-138 | Within a month | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-139 | You can return to setup with the same merchant sign-in. An operator assigns your store before you can name your shop and open your workspace. | / | Carried over from the MQ-101 and UX-002 FAQ, narrowed to remove the order study. Limits: demo catalog only. |
 | C3-140 | You can send a new request below. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-141 | You open Products in Admin to manage your catalog and stock. | / | Verified by merchant activation (MERCHANT_ACTIVATION.md), the name form and the private preview (C2 presentation). Limits: an operator must assign the store first. |
-| C3-142 | You preview your shop privately. | / | Verified by merchant activation (MERCHANT_ACTIVATION.md), the name form and the private preview (C2 presentation). Limits: an operator must assign the store first. |
-| C3-143 | You save the shop name you want to see in your workspace. | / | Verified by merchant activation (MERCHANT_ACTIVATION.md), the name form and the private preview (C2 presentation). Limits: an operator must assign the store first. |
 | C3-144 | You withdrew this request. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
-| C3-145 | You’ll create a merchant account first. | / | Navigation or interface label. Destinations are checked by public-copy.test.mjs and the platform panel test. |
 | C3-146 | You’ve reached the limit of three requests in 24 hours. | /onboarding/quote and /onboarding card | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-147 | You’ve reached the limit of three requests in 24 hours. You can send another after <date and time> (Asia/Manila). | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-148 | Your request changed before we could withdraw it. Check the status below. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-149 | Your request was not sent. Sign in again to continue. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
 | C3-150 | Your session expired. | /onboarding/quote | C3-PLATFORM.md Amendment 1 and the quote panel tests (`scripts/merchant-quote-panel.test.mjs`). |
+
+## DX-1 Landing and start-selling pages
+
+Date: 2026-12-25, Manila. Lane DX-S (Sonnet), branch `feat/dx-1-landing`. Scope: every visible sentence, label, drawing title, drawing description and drawing label on `/`, `/start`, `/start/merchant` and `/start/supplier`, signed out and signed in, with the quote proof off and on. Decisions: Xyrel approved palette B and the DX-0 brief recommendations on 2026-12-25; claims C1 and C4 stay, worded as how Merqloom works and not as results achieved (relayed by Opus). The exact final text of each entry is in the second column.
+
+Rules applied: no testimonial, logo, rating, count, price or urgency; no “demo”, “fictional”, “simulated”, “sample” or future-only wording; no price, reply window or inclusion outside `approvedOffer` or the labelled proof. `scripts/dx-1-landing.test.mjs` requires every rendered sentence to match an entry here and every entry to be rendered. Claim ids C1 to C8 are those of docs/design/DX-0-BRIEF.md, section 8.4. The “C3 Platform and quote request” section above keeps the entries for `/onboarding/quote`; its entries for `/` are retired here.
+
+Status: drafted by Sonnet. Sol verifies each claim against the route and evidence; Xyrel confirms C1 and C4 against production behaviour before they are described as results.
+
+| ID | Exact text | Surface | Evidence and limits |
+| --- | --- | --- | --- |
+| DX1-001 | A checklist of four lines. A person moves down beside it and each line is ticked off as they reach it. | / | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-002 | A line with three stops: Placed, Confirmed and Shipped. A marker moves along it from the first stop to the last. | / | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-003 | A person reviews your shop with you before your store is assigned. | / | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-004 | A private preview | / | C6 · The private preview (`(preview)/onboarding/preview`) and the publish review (`(merchant)/onboarding/publish`) exist. |
+| DX1-005 | A private preview before publishing | /, /start/merchant | Renders only from `approvedOffer` or the labelled disposable proof (docs/handoffs/C3-PLATFORM.json). Not an offer, price or reply window; absent while `approvedOffer` is null and the proof is off. |
+| DX1-006 | A private preview. See your shop as shoppers will, before you publish it. | /start | C6 · The private preview (`(preview)/onboarding/preview`) and the publish review (`(merchant)/onboarding/publish`) exist. |
+| DX1-007 | A quote request doesn’t assign a store, publish anything, take payment or create a commitment. | / | Same sentence as C3-007: a quote request creates no commitment (C3-PLATFORM.md Amendment 1). |
+| DX1-008 | A single list holds three orders. They arrive one after another from different sides, and each line gets a tick when it lands. | / | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-009 | A supplier keeps the stock and ships the orders for it. | /start | C1 · Model wording approved by Xyrel on 2026-12-25: how Merqloom works, not a result achieved. Dispatch records and the dispatch API exist (docs/verification/MQ-203B-DISPATCH.md, C5B-0-DISPATCH-API.md). No real supplier shipment is claimed. |
+| DX1-010 | An operator assigns every store | / | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-011 | An operator connects your account to a store and sets it up with you. | / | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-012 | An operator reviews your shop with you and assigns your store. You then name your shop and add your products. | / | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-013 | An operator sets it up with you | /, /start/merchant | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-014 | An operator talks through your shop and what you want to sell, then assigns your store. | /, /start/merchant | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-015 | An operator talks through your shop with you, assigns your store and helps you finish setup. | /start/merchant | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-016 | An operator works through your setup, one line at a time | / | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-017 | An order belongs to the account that placed it, never to an email address. | / | C8 · An order belongs to the account that placed it; there is no email-based ownership (CLAUDE.md, `modules/buyer-ownership`). |
+| DX1-018 | An order from your shop is recorded once and handed to whoever holds the stock. | /start | C1 · Model wording approved by Xyrel on 2026-12-25: how Merqloom works, not a result achieved. Dispatch records and the dispatch API exist (docs/verification/MQ-203B-DISPATCH.md, C5B-0-DISPATCH-API.md). No real supplier shipment is claimed. |
+| DX1-019 | An order travels from your shop, through Merqloom, to a supplier | /, /start | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-020 | An order’s status moves from placed, to confirmed, to shipped | / | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-021 | Ask for a quote to start assisted setup, or check where you are in setup. | / | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-022 | Assisted setup | / | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-023 | Assisted setup. A private preview before you publish. | / | C6 · The private preview (`(preview)/onboarding/preview`) and the publish review (`(merchant)/onboarding/publish`) exist. |
+| DX1-024 | Assisted setup. An operator connects your account to a store and sets it up with you. | /start | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-025 | Back to top | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-026 | Become a merchant | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-027 | Become a merchant instead | /start/supplier | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-028 | Become a supplier | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-029 | Browse the Store | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-030 | Businesses that hold stock and can ship orders to shoppers. | /start/supplier | C1 · Model wording approved by Xyrel on 2026-12-25: how Merqloom works, not a result achieved. Dispatch records and the dispatch API exist (docs/verification/MQ-203B-DISPATCH.md, C5B-0-DISPATCH-API.md). No real supplier shipment is claimed. |
+| DX1-031 | Checkout and carts | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-032 | Commerce for independent shops. | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-033 | Confirmed | / | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-034 | Create a merchant account to start assisted setup. Come back with the same sign-in to check your assignment. | /, /start/merchant | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-035 | Create a merchant account with an email you can return to. Sign in later to check the same application. | /, /start/merchant | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-036 | Create a merchant account, and an operator connects you to your own store. You name your shop, add products and preview it privately. | /start/merchant | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-037 | Create a merchant account, then ask for a quote to start assisted setup. | /, /start/merchant | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-038 | Do I need to hold stock? | / | C2 · A separate supplier stock record exists (`apps/backend/src/modules/supplier`), and the Help chapter on stock and orders says the same. |
+| DX1-039 | Does saving a shop name publish my store? | / | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-040 | Each shopper has an order page on their own account that shows the status of their order. | / | C4 · Model wording approved by Xyrel on 2026-12-25. The order page exists at `store/account/orders/[id]` and shows the order status. No result is claimed. |
+| DX1-041 | Example terms for testing only | /, /start/merchant | Renders only from `approvedOffer` or the labelled disposable proof (docs/handoffs/C3-PLATFORM.json). Not an offer, price or reply window; absent while `approvedOffer` is null and the proof is off. |
+| DX1-042 | Example: priced after a review of your catalog size and stock source. | /, /start/merchant | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-043 | Example: within two business days | /, /start/merchant | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-044 | Explore the store | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-045 | Explore the store ↗ | / | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-046 | Features | / | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-047 | Help | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-048 | Help Center | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-049 | Home | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-050 | How it works | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-051 | How selling without stock works. | /start | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-052 | Included | /, /start/merchant | Renders only from `approvedOffer` or the labelled disposable proof (docs/handoffs/C3-PLATFORM.json). Not an offer, price or reply window; absent while `approvedOffer` is null and the proof is off. |
+| DX1-053 | Independent sellers who want to sell products without buying and storing stock first. | /start/merchant | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-054 | Is a quote request a commitment? | / | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-055 | Is my shop separate from other shops? | / | One isolated merchant deployment with its own accounts (docs/decisions/ADR-008-commercial-pilot.md). |
+| DX1-056 | Live payments | /, /start/merchant | Renders only from `approvedOffer` or the labelled disposable proof (docs/handoffs/C3-PLATFORM.json). Not an offer, price or reply window; absent while `approvedOffer` is null and the proof is off. |
+| DX1-057 | Loading the store… | / | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-058 | Make room for your shop. | /, /start/merchant | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-059 | Manage your catalog and stock in Admin with your own authorized account. | / | Carried over from the C3 capability list: products and stock are managed in Admin with a separately authorized account (docs/verification/C3-PLATFORM-BROWSER.md). |
+| DX1-060 | Menu | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-061 | Merchant sign-in | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-062 | Merchants | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-063 | Merchants on Merqloom sell products that suppliers hold. A supplier keeps the stock and ships the orders for it. | /start/supplier | C1 · Model wording approved by Xyrel on 2026-12-25: how Merqloom works, not a result achieved. Dispatch records and the dispatch API exist (docs/verification/MQ-203B-DISPATCH.md, C5B-0-DISPATCH-API.md). No real supplier shipment is claimed. |
+| DX1-064 | Merqloom | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-065 | Merqloom keeps your stock as a separate supplier stock record, so merchants can see what is available. | /start/supplier | C2 · A separate supplier stock record exists (`apps/backend/src/modules/supplier`), and the Help chapter on stock and orders says the same. |
+| DX1-066 | Merqloom routes the order | /start | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-067 | Merqloom sets up your online shop with an operator, connects it to supplier stock and keeps every order in one place. | / | C5, C2 and C3 · An operator sets up the shop (`(merchant)/onboarding`), supplier stock is a separate record (`apps/backend/src/modules/supplier`) and orders are native Admin records (docs/verification/M1_ACCEPTANCE.md). Model wording, not a result. |
+| DX1-068 | Name your shop, add products in Admin with your separately authorized Admin account and preview it privately before you publish. | /, /start/merchant | C6 · The private preview (`(preview)/onboarding/preview`) and the publish review (`(merchant)/onboarding/publish`) exist. |
+| DX1-069 | No. Stock your supplier holds is kept as a separate supplier stock record. Stock you hold yourself is yours to count and ship. | / | C1 · Model wording approved by Xyrel on 2026-12-25: how Merqloom works, not a result achieved. Dispatch records and the dispatch API exist (docs/verification/MQ-203B-DISPATCH.md, C5B-0-DISPATCH-API.md). No real supplier shipment is claimed. |
+| DX1-070 | Not included | /, /start/merchant | Renders only from `approvedOffer` or the labelled disposable proof (docs/handoffs/C3-PLATFORM.json). Not an offer, price or reply window; absent while `approvedOffer` is null and the proof is off. |
+| DX1-071 | On the left, your shop holds three tags: Stock, Space and Shipping. The tags slide across to the shelves of the supplier on the right, and the shop sign lights up as open. | /, /start/supplier | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-072 | One place for every order | / | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-073 | One product prepared with an operator | /, /start/merchant | Renders only from `approvedOffer` or the labelled disposable proof (docs/handoffs/C3-PLATFORM.json). Not an offer, price or reply window; absent while `approvedOffer` is null and the proof is off. |
+| DX1-074 | Open | /, /start/supplier | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-075 | Open a shop of your own, or supply the shops that sell without stock. | /start | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-076 | Open your own shop and let a supplier hold the stock. | /start/supplier | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-077 | Open your shop with an operator’s help. | /start/merchant | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-078 | Orders and their status stay together in Admin. | /start | C3 · Orders are native Admin records (docs/verification/M1_ACCEPTANCE.md). |
+| DX1-079 | Orders belong to accounts | / | C8 · An order belongs to the account that placed it; there is no email-based ownership (CLAUDE.md, `modules/buyer-ownership`). |
+| DX1-080 | Orders for your stock are recorded with their status. | /start/supplier | C3 · Orders are native Admin records (docs/verification/M1_ACCEPTANCE.md). |
+| DX1-081 | Orders from your shop are kept together as records in Admin, so you can see what came in and where each one stands. | / | C3 · Orders are native Admin records (docs/verification/M1_ACCEPTANCE.md). |
+| DX1-082 | Placed | / | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-083 | Preview privately, then publish | /, /start/merchant | C6 · The private preview (`(preview)/onboarding/preview`) and the publish review (`(merchant)/onboarding/publish`) exist. |
+| DX1-084 | Prices. A price for each product you supply. | /start/supplier | Supplier stock and prices are recorded per product by the supplier module (`apps/backend/src/modules/supplier`). Where orders ship from is C1 model wording, not a result. |
+| DX1-085 | Products and stock in Admin | / | Carried over from the C3 capability list: products and stock are managed in Admin with a separately authorized account (docs/verification/C3-PLATFORM-BROWSER.md). |
+| DX1-086 | Products and stock in Admin. Manage your catalog and stock in Admin with your own authorized account. | /start | Carried over from the C3 capability list: products and stock are managed in Admin with a separately authorized account (docs/verification/C3-PLATFORM-BROWSER.md). |
+| DX1-087 | Questions | / | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-088 | Questions, answered | / | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-089 | Read about stock and orders | / | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-090 | Read the setup guide | / | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-091 | Request a quote | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-092 | Resume shop setup | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-093 | Return to your merchant workspace or check where you are in setup. | /, /start/merchant | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-094 | Saving updates only the name in your private workspace. To view and manage the catalog, open Products and sign in with your authorized Admin account. | / | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-095 | See how it works | /, /start/supplier | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-096 | See your shop as shoppers will, before you publish it. | / | C6 · The private preview (`(preview)/onboarding/preview`) and the publish review (`(merchant)/onboarding/publish`) exist. |
+| DX1-097 | Sell without holding stock. | / | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-098 | Selling for a shop instead? | /start/supplier | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-099 | Separate sign-ins | / | C7 · Buyer, applicant, operator and native Admin identities are separate (CLAUDE.md, docs/decisions/ADR-008-commercial-pilot.md). |
+| DX1-100 | Set up with a person, not a manual | / | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-101 | Shipped | / | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-102 | Shipping | /, /start/supplier | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-103 | Shop setup | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-104 | Shoppers | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-105 | Shoppers see where their order stands | / | C4 · Model wording approved by Xyrel on 2026-12-25. The order page exists at `store/account/orders/[id]` and shows the order status. No result is claimed. |
+| DX1-106 | Shoppers, merchants and operators each sign in to their own account. | / | C7 · Buyer, applicant, operator and native Admin identities are separate (CLAUDE.md, docs/decisions/ADR-008-commercial-pilot.md). |
+| DX1-107 | Sign in, then request a quote. An operator reviews your request. | /, /start/merchant | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-108 | Skip to content | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-109 | Space | /, /start/supplier | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-110 | Start a shop, not a warehouse. | / | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-111 | Start selling | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-112 | Start your shop | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-113 | Starting to sell online usually means buying stock, finding somewhere to keep it and wiring up a way to ship it, before the first sale. | / | Reasoning about starting a shop. It makes no statistic or outcome claim (docs/design/DX-0-BRIEF.md, section 6). |
+| DX1-114 | Stock | /, /start/supplier | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-115 | Stock and orders | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-116 | Stock records. What you hold and how much of it. | /start/supplier | Supplier stock and prices are recorded per product by the supplier module (`apps/backend/src/modules/supplier`). Where orders ship from is C1 model wording, not a result. |
+| DX1-117 | Stock your supplier holds is a separate record from stock you hold yourself. | / | C2 · A separate supplier stock record exists (`apps/backend/src/modules/supplier`), and the Help chapter on stock and orders says the same. |
+| DX1-118 | Stock, space and shipping move from your shop to the supplier | /, /start/supplier | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-119 | Store assignment and shop name | /, /start/merchant | Renders only from `approvedOffer` or the labelled disposable proof (docs/handoffs/C3-PLATFORM.json). Not an offer, price or reply window; absent while `approvedOffer` is null and the proof is off. |
+| DX1-120 | Store ↗ | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-121 | Supplier | /, /start, /start/supplier | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-122 | Supplier ordering | /, /start/merchant | Renders only from `approvedOffer` or the labelled disposable proof (docs/handoffs/C3-PLATFORM.json). Not an offer, price or reply window; absent while `approvedOffer` is null and the proof is off. |
+| DX1-123 | Supplier stock kept apart | / | C2 · A separate supplier stock record exists (`apps/backend/src/modules/supplier`), and the Help chapter on stock and orders says the same. |
+| DX1-124 | Supplier stock kept apart. Stock your supplier holds is a separate record from stock you hold yourself. | /start | C2 · A separate supplier stock record exists (`apps/backend/src/modules/supplier`), and the Help chapter on stock and orders says the same. |
+| DX1-125 | Suppliers | /start, /start/merchant, /start/supplier | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-126 | Suppliers hold the stock | /start | C2 · A separate supplier stock record exists (`apps/backend/src/modules/supplier`), and the Help chapter on stock and orders says the same. |
+| DX1-127 | Supply the shops that sell without stock. | /start/supplier | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-128 | Tell us about your shop | /, /start/merchant | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-129 | The model, in four steps | /start | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-130 | Three orders arrive and settle into one list | / | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-131 | Three stops joined by a dotted route: your shop on the left, Merqloom in the middle and a supplier on the right. A small order card moves along the route and each stop lights up as it arrives. | /, /start | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-132 | View cart | all pages | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-133 | Visit the Help Center | / | Navigation or action label. The label and its destination are checked by `scripts/dx-1-landing.test.mjs`; the one action keeps the label and destination rule of C3-U. |
+| DX1-134 | What Merqloom does for you today | /start | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-135 | What Merqloom does with it | /start/supplier | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-136 | What a supplier provides | /start/supplier | C2 · A separate supplier stock record exists (`apps/backend/src/modules/supplier`), and the Help chapter on stock and orders says the same. |
+| DX1-137 | What assisted setup includes | /, /start/merchant | Renders only from `approvedOffer` or the labelled disposable proof (docs/handoffs/C3-PLATFORM.json). Not an offer, price or reply window; absent while `approvedOffer` is null and the proof is off. |
+| DX1-138 | What happens after I create an account? | / | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-139 | What setup looks like | /start/merchant | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-140 | What the operator does | /start/merchant | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-141 | What you can rely on | / | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-142 | What you get | / | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-143 | Where orders ship from. The place each order ships from. | /start/supplier | Supplier stock and prices are recorded per product by the supplier module (`apps/backend/src/modules/supplier`). Where orders ship from is C1 model wording, not a result. |
+| DX1-144 | Which are you? | /start | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-145 | Who it’s for | /start/merchant, /start/supplier | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-146 | Who ships an order? | / | C1 · Model wording approved by Xyrel on 2026-12-25: how Merqloom works, not a result achieved. Dispatch records and the dispatch API exist (docs/verification/MQ-203B-DISPATCH.md, C5B-0-DISPATCH-API.md). No real supplier shipment is claimed. |
+| DX1-147 | Whoever holds the stock: you for your own, your supplier for theirs. Merqloom keeps the order and its status in one place. | / | C1 · Model wording approved by Xyrel on 2026-12-25: how Merqloom works, not a result achieved. Dispatch records and the dispatch API exist (docs/verification/MQ-203B-DISPATCH.md, C5B-0-DISPATCH-API.md). No real supplier shipment is claimed. |
+| DX1-148 | Why Merqloom | / | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-149 | With Merqloom, your supplier holds the stock. You run the shop: the name, the catalog and the customers. An operator sets it up with you. | / | C2 · A separate supplier stock record exists (`apps/backend/src/modules/supplier`), and the Help chapter on stock and orders says the same. |
+| DX1-150 | Yes. Each shop is its own deployment with its own accounts: shoppers, merchants and operators sign in separately. | / | C7 · Buyer, applicant, operator and native Admin identities are separate (CLAUDE.md, docs/decisions/ADR-008-commercial-pilot.md). |
+| DX1-151 | You | /, /start/supplier | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-152 | You choose what to sell, name your shop and manage your catalog. | /start | Carried over from the C3 capability list: products and stock are managed in Admin with a separately authorized account (docs/verification/C3-PLATFORM-BROWSER.md). |
+| DX1-153 | You preview first | / | C6 · The private preview (`(preview)/onboarding/preview`) and the publish review (`(merchant)/onboarding/publish`) exist. |
+| DX1-154 | You return to setup with the same merchant sign-in. An operator assigns your store before you name your shop and open your workspace. | / | C5 · The assignment and setup flow under `(merchant)/onboarding` and docs/handoffs/C3-PLATFORM.md. An operator assigns the store. |
+| DX1-155 | You run the shop | /start | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-156 | You run the shop. Your suppliers hold the stock. Merqloom connects the two and keeps every order in one place. | /start | C1, C2 and C3 · How the model works: suppliers hold and ship stock they hold, supplier stock is a separate record, orders are native Admin records. Model wording approved by Xyrel on 2026-12-25, not a result achieved. |
+| DX1-157 | You see everything in one place | /start | C3 · Orders are native Admin records (docs/verification/M1_ACCEPTANCE.md). |
+| DX1-158 | You see your shop privately before you publish it. | / | C6 · The private preview (`(preview)/onboarding/preview`) and the publish review (`(merchant)/onboarding/publish`) exist. |
+| DX1-159 | You’ll create a merchant account first. | / | Heading or framing sentence. It states no fact beyond the sections it introduces. |
+| DX1-160 | Your Admin account is separate from your merchant sign-in, so you authorize it on its own. | /start/merchant | C7 · Buyer, applicant, operator and native Admin identities are separate (CLAUDE.md, docs/decisions/ADR-008-commercial-pilot.md). |
+| DX1-161 | Your shop | /, /start | Drawing made in code (`components/illustrations`). It shows the model, not an outcome, and carries no figure, name or count. |
+| DX1-162 | Your supplier holds the stock. You run the shop: the name, the catalog and the customers. | /start/merchant | C2 · A separate supplier stock record exists (`apps/backend/src/modules/supplier`), and the Help chapter on stock and orders says the same. |

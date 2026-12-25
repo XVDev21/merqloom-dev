@@ -346,153 +346,7 @@ test('the stylesheet uses the merchant tokens only and respects reduced motion',
   assert.match(css, /minmax\(0,\s*1fr\)/)
 })
 
-// ---- The Platform page (`/`), rendered with the offer module stubbed the way C3-I's offer.ts behaves. ----
-const syntheticOffer = examples.offer
-const nextImage = { __esModule: true, default: ({ priority: _p, ...props }) => h('img', props) }
-const nextLink = { __esModule: true, default: ({ prefetch: _p, ...props }) => h('a', props) }
-const plain = name => ({ __esModule: true, default: props => h('div', { 'data-stub': name }, props.children), [name]: props => h('div', { 'data-stub': name }) })
-function platform({ signedIn = false, offer = null, enabled = offer !== null } = {}) {
-  const menu = compile('components/platform-menu.tsx', { ...runtime, 'next/link': nextLink, '../store/navigation-pending': plain('NavigationPending'), '../platform.module.css': styleStub })
-  return compile('page.tsx', {
-    ...runtime, 'next/image': nextImage, 'next/link': nextLink,
-    './(merchant)/session': { readApplicant: async () => signedIn ? { id: 'a' } : null },
-    './components/appearance': plain('Appearance'), './components/brand': plain('Brand'),
-    './store/navigation-pending': plain('NavigationPending'), './components/platform-menu': menu,
-    './offer': { platformOffer: () => offer, quoteActionEnabled: () => enabled },
-    './platform.module.css': styleStub,
-  })
-}
-const home = async options => renderToStaticMarkup(await platform(options).default())
-const anchors = markup => [...markup.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map(match => ({ href: match[1], label: text(match[2]), tag: match[0] }))
-const primaries = markup => anchors(markup).filter(a => /class="[^"]*\bbutton\b/.test(a.tag))
-
-test('platform: the removed content is gone from the page and its source', async () => {
-  for (const options of [{}, { signedIn: true }, { offer: syntheticOffer }]) {
-    const markup = await home(options)
-    assert.doesNotMatch(markup, /Illustrative|composite|PHP|Order study|order study|Recorded order|recorded|Fulfillment|fulfillment sheet|example-order|shop-stories|Mara Santos|Eli Rivera|Nina Flores/)
-    assert.doesNotMatch(markup, /\/studio\/|concept-visualization|Pack from your shelves|Compare tray finishes|Inspect the organizer pouch/)
-    assert.doesNotMatch(markup, /testimonial|\bratings?\b|customer reviews|\bcustomers\b|\d stars?/i)
-  }
-  assert.ok(!has('components/shop-perspectives.tsx'), 'shop-perspectives is deleted')
-  assert.doesNotMatch(read('page.tsx'), /studio\.module|studio-menu|ShopPerspectives|OrderSheet/)
-})
-
-test('platform: one h1, the contract sections in order, each named', async () => {
-  const markup = await home()
-  assert.equal((markup.match(/<h1\b/g) ?? []).length, 1)
-  const ids = [...markup.matchAll(/<section\b[^>]*id="([^"]+)"/g)].map(match => match[1])
-  assert.deepEqual(ids, ['included', 'how-it-works', 'not-yet', 'questions'])
-  for (const id of ids) assert.match(markup, new RegExp(`<section[^>]*id="${id}"[^>]*aria-labelledby="${id}-title"`))
-  for (const id of [...ids, 'closing']) assert.match(markup, new RegExp(`<h2[^>]*id="${id}-title"`))
-  const positions = ['<h1', 'id="included-title"', 'id="how-it-works-title"', 'id="not-yet-title"', 'id="questions-title"', 'id="closing-title"', '<footer'].map(needle => markup.indexOf(needle))
-  assert.deepEqual([...positions].sort((a, b) => a - b), positions)
-  assert.ok(positions.every(position => position > -1))
-  assert.match(markup, /<main\b[^>]*id="platform-content"/)
-  assert.match(markup, /href="#platform-content"/)
-})
-
-test('platform: before approval the one action is Start your shop, signed in it resumes setup', async () => {
-  const out = primaries(await home())
-  assert.ok(out.length >= 2)
-  assert.deepEqual([...new Set(out.map(a => a.label.replace(/\s*→$/, '')))], ['Start your shop'])
-  assert.deepEqual([...new Set(out.map(a => a.href))], ['/sign-in?mode=create'])
-  const back = primaries(await home({ signedIn: true }))
-  assert.deepEqual([...new Set(back.map(a => a.label.replace(/\s*→$/, '')))], ['Resume shop setup'])
-  assert.deepEqual([...new Set(back.map(a => a.href))], ['/onboarding'])
-  const t = text(await home())
-  assert.doesNotMatch(t, /Request a quote|Example terms|You’ll create a merchant account first/)
-})
-
-test('platform: with the quote action on, one label and one destination for each audience', async () => {
-  const out = await home({ offer: syntheticOffer })
-  const a = primaries(out)
-  assert.deepEqual([...new Set(a.map(x => x.label.replace(/\s*→$/, '')))], ['Request a quote'])
-  assert.deepEqual([...new Set(a.map(x => x.href))], ['/sign-in?mode=create'])
-  assert.match(text(out), /You'll create a merchant account first\./)
-  const back = primaries(await home({ offer: syntheticOffer, signedIn: true }))
-  assert.deepEqual([...new Set(back.map(x => x.href))], ['/onboarding/quote'])
-  assert.doesNotMatch(text(await home({ offer: syntheticOffer, signedIn: true })), /create a merchant account first/)
-  // Proof on without an offer: the action is available, but no terms are invented.
-  const bare = text(await home({ enabled: true }))
-  assert.match(bare, /Request a quote/)
-  assert.doesNotMatch(bare, /Example terms|within two business days/)
-})
-
-test('platform: terms, prices and a reply window appear only from the offer, labelled', async () => {
-  const none = text(await home())
-  for (const phrase of ['Example terms for testing only', 'Store assignment and shop name', 'within two business days', 'priced after a review']) assert.ok(!none.includes(phrase), phrase)
-  assert.doesNotMatch(none, /\$|USD|₱|price|pricing|per month|business days/i)
-  const markup = await home({ offer: syntheticOffer })
-  const t = text(markup)
-  for (const phrase of [syntheticOffer.label, ...syntheticOffer.includes, ...syntheticOffer.excludes, syntheticOffer.quoteBasis, syntheticOffer.replyWindow]) assert.ok(t.includes(phrase), phrase)
-  assert.match(markup, /<section[^>]*id="included"[\s\S]*Example terms for testing only[\s\S]*<\/section>/)
-})
-
-test('platform: how it works is a real ordered list of the three steps', async () => {
-  const markup = await home()
-  const list = markup.match(/<section[^>]*id="how-it-works"[\s\S]*?<\/section>/)[0]
-  assert.match(list, /<ol\b/)
-  const titles = [...list.matchAll(/<h3\b[^>]*>([\s\S]*?)<\/h3>/g)].map(match => text(match[1]))
-  assert.deepEqual(titles, ['Create your account', 'We review your shop with you', 'An operator assigns your store and you finish setup'])
-  const approved = (await home({ offer: syntheticOffer })).match(/<section[^>]*id="how-it-works"[\s\S]*?<\/section>/)[0]
-  assert.deepEqual([...approved.matchAll(/<h3\b[^>]*>([\s\S]*?)<\/h3>/g)].map(match => text(match[1]))[0], 'Request a quote')
-})
-
-test('platform: what is not available yet is stated plainly, and nowhere else', async () => {
-  const markup = await home()
-  const section = text(markup.match(/<section[^>]*id="not-yet"[\s\S]*?<\/section>/)[0])
-  for (const word of [/live payments/i, /supplier ordering/i, /delivery tracking/i]) assert.match(section, word)
-  const rest = text(markup.replace(/<section[^>]*id="not-yet"[\s\S]*?<\/section>/, ''))
-  assert.doesNotMatch(rest, /live payments|delivery tracking|dispatch|instant/i)
-})
-
-test('platform: one captioned figure of the demo store, from the catalogue images', async () => {
-  const markup = await home()
-  const figures = markup.match(/<figure\b[\s\S]*?<\/figure>/g) ?? []
-  assert.equal(figures.length, 1)
-  assert.match(figures[0], /<img[^>]*src="\/catalog\/[a-z-]+\.webp"[^>]*alt="[^"]+"/)
-  assert.match(figures[0], /<figcaption[^>]*>Demo store with fictional products<\/figcaption>/)
-  assert.ok(anchors(markup).some(a => a.href === '/store' && /Explore the store/.test(a.label)))
-  assert.match(text(markup), /fictional products\. No charges or deliveries\./)
-})
-
-test('platform: every destination resolves, nothing external, every anchor has its target', async () => {
-  for (const options of [{}, { signedIn: true }, { offer: syntheticOffer }, { offer: syntheticOffer, signedIn: true }]) {
-    const markup = await home(options)
-    const allowed = new Set(['/', '/sign-in', '/sign-in?mode=create', '/onboarding', '/store', '/store/cart', '/help', '/help/stock-and-orders', '/help/checkout'])
-    if (options.offer && options.signedIn) allowed.add('/onboarding/quote')
-    for (const { href } of anchors(markup)) {
-      if (href.startsWith('#')) assert.match(markup, new RegExp(`id="${href.slice(1)}"`), href)
-      else assert.ok(allowed.has(href), 'unexpected destination ' + href)
-    }
-    assert.doesNotMatch(markup, /mailto:|tel:|https?:\/\//)
-    assert.doesNotMatch(markup, /<form\b/)
-  }
-})
-
-test('platform: the menu keeps the shared header behaviour', async () => {
-  const markup = await home()
-  assert.match(markup, /<details[^>]*name="header-utilities"/)
-  assert.match(markup, /<summary[^>]*>Menu<\/summary>/)
-  const source = read('components/platform-menu.tsx')
-  assert.match(source, /^"use client"|^'use client'/)
-  assert.match(source, /Escape/)
-  assert.doesNotMatch(source, /studio\.module|Order study|example-order/)
-  const nav = markup.match(/<nav[^>]*aria-label="Mobile"[\s\S]*?<\/nav>/)[0]
-  for (const [href, name] of [['#how-it-works', 'How it works'], ['#included', 'What’s included'], ['/sign-in', 'Merchant sign-in'], ['/store', 'Explore the store']]) assert.match(nav, new RegExp(`href="${href}"[^>]*>(?:[\\s\\S]*?)${name}`), name)
-})
-
-test('platform: its own stylesheet, the teal and citron palette, no old studio classes, motion and focus handled', () => {
-  assert.ok(has('platform.module.css'))
-  const css = read('platform.module.css')
-  assert.match(css, /light-dark\(/)
-  assert.match(css, /prefers-reduced-motion/)
-  assert.match(css, /:focus-visible/)
-  assert.match(css, /--surface:|--edge-line:|--brand-mist:|--action:/, 'shared appearance control tokens are themed on the root')
-  assert.doesNotMatch(css, /gradient|box-shadow|backdrop-filter|text-shadow/)
-  assert.match(css, /min-height:\s*4[4-9]px/)
-  assert.match(read('page.tsx'), /platform\.module\.css/)
-})
+// The Platform page (`/`) and its claims moved to scripts/dx-1-landing.test.mjs when DX-1 rebuilt it.
 
 test('help: no chapter links to the removed order study or sample receipt, and none quotes it', () => {
   const chapters = compile('help/chapters.ts').chapters
@@ -505,21 +359,16 @@ test('help: no chapter links to the removed order study or sample receipt, and n
   assert.equal(chapters.find(chapter => chapter.slug === 'checkout').title, 'Checkout and carts')
 })
 
-// ---- The claims register: every visible sentence on `/` and `/onboarding/quote` has a C3 entry, and every entry is on a page. ----
+// ---- The claims register: every visible sentence on `/onboarding/quote` has a C3 entry, and every entry is on a page. ----
 const leaf = /<(h1|h2|h3|p|li|dt|summary|figcaption|a|label|small|option|button)\b[^>]*>((?:(?!<(?:h1|h2|h3|p|li|dt|dd|summary|figcaption|a|label|small|option|button)\b)[\s\S])*?)<\/\1>/g
 // Typed or account data (the email address, the summary values) is not copy; the sentences around it are.
 const units = markup => [...markup.replace(/<span [^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/span>/g, '').replace(/<strong class="email">[^<]*<\/strong>/g, '').replace(/<dd\b[\s\S]*?<\/dd>/g, '').matchAll(leaf)]
   .map(match => text(match[2])).filter(Boolean).map(unit => unit
     .replace(/\d{1,2} [A-Z][a-z]+ \d{4}, \d{1,2}:\d{2} [ap]m/g, '<date and time>').replace(/\d{1,2} [A-Z][a-z]+ \d{4}/g, '<date>').replace(/Currently \d+/g, 'Currently <count>'))
 // Pending labels are hidden while idle, so the unit scan skips them; they are visible copy and are added by hand below.
-async function claimUnits(part) {
+async function claimUnits() {
   const found = new Set()
   const add = markup => units(markup).forEach(unit => found.add(unit))
-  if (part !== 'quote') {
-    for (const options of [{}, { signedIn: true }, { offer: syntheticOffer }, { offer: syntheticOffer, signedIn: true }]) add(await home(options))
-    found.add('Loading the store…')
-  }
-  if (part === 'platform') return [...found].sort()
   found.add('Sending…'); found.add('Withdrawing…')
   const input = { requestKey: get('none').requestKey, businessName: 'H', productSummary: 'short', catalogSize: '', stockSource: '', launchWindow: '', note: '', consent: false }
   const closed = reason => ({ ...get('closed'), request: { ...get('closed').request, closeReason: reason } })

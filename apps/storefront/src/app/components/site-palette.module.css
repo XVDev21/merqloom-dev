@@ -1,0 +1,48 @@
+/* Palette B for the landing page, the start-selling pages and, as each page group moves over, the rest of the storefront:
+   deep teal and pale citron, in light and dark. One scope that sets no colour scheme of its own: the Light, Dark and System switch on <html> decides
+   which half of every light-dark() pair is used. The old global names are mapped below so the shared Appearance control follows.
+   DX-2 and DX-3 move the other page groups here and then retire the old purple values in globals.css. */
+.site {
+  --canvas: light-dark(#fbfaf5, #0d1917);
+  --surface: light-dark(#eef1e1, #142623);
+  --wash-1: light-dark(#e1e9cd, #1f3a35);
+  --wash-2: light-dark(#d7ebe3, #17332e);
+  --ink: light-dark(#14221f, #eef4e6);
+  --muted: light-dark(#455652, #b9c8c0);
+  --line: light-dark(#c9d3c2, #2a4640);
+  --edge: light-dark(#6d7d75, #7c978d);
+  --accent: light-dark(#0f4d46, #dcf29a);
+  --action: light-dark(#0f4d46, #dcf29a);
+  --on-action: light-dark(#f4faea, #14221f);
+
+  /* The hero band is deep teal in both appearances. Its text colours are fixed against these three stops. */
+  --hero-stop-1: light-dark(#0b3a35, #07211d);
+  --hero-stop-2: light-dark(#0f4d46, #0d3a35);
+  --hero-stop-3: light-dark(#1b6a5c, #14544c);
+  --hero-ink: #f4faea;
+  --hero-muted: #d3e4dc;
+  --hero-action: #dcf29a;
+  --hero-on-action: #14221f;
+  --hero-bg: radial-gradient(circle at 86% 12%, rgb(220 242 154 / .22), transparent 42%), linear-gradient(135deg, var(--hero-stop-1), var(--hero-stop-2), var(--hero-stop-3));
+  --story-bg: radial-gradient(60% 50% at 100% 0%, var(--wash-1), transparent 70%), radial-gradient(55% 50% at 0% 100%, var(--wash-2), transparent 70%);
+
+  /* Drawings take their colours from the container they sit in. */
+  --il-stroke: var(--ink);
+  --il-soft: color-mix(in srgb, var(--ink) 7%, var(--surface));
+  --il-token: var(--accent);
+  --il-token-ink: var(--on-action);
+  --il-glow: var(--wash-1);
+
+  /* The old global names, mapped so shared controls read this palette. */
+  --ivory: var(--canvas);
+  --muted-text: var(--muted);
+  --edge-line: var(--edge);
+  --brand-mist: var(--wash-1);
+  --brand-emerald: var(--accent);
+  --danger: light-dark(#872a22, #ffbcb1);
+
+  background: var(--canvas);
+  color: var(--ink);
+  font: var(--step-0)/1.6 var(--font);
+  min-height: 100vh;
+}

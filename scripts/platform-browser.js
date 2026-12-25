@@ -180,6 +180,28 @@ async page => {
 
   // --- The public page -------------------------------------------------------------------------------------------------
   const removed = /Illustrative|composite|PHP|Order study|order study|Recorded order|Fulfillment|fulfillment sheet|example-order|\/studio\/|Mara Santos|Eli Rivera|Nina Flores/
+  const wording = /\bdemo\b|fictional|simulat|\bsample\b|not (?:yet )?available|coming soon|\bnot yet\b|testimonial|Studio/i
+  // DX-1: the Light and Dark switch changes the page, also against the operating system, and nothing overrides the scheme on its own.
+  const themeSwitch = async (label, path) => {
+    await page.setViewportSize({ width: 1280, height: 900 })
+    const surface = () => page.evaluate(() => ({ appearance: document.documentElement.dataset.appearance, canvas: getComputedStyle(document.querySelector('#site-top')).backgroundColor, hero: getComputedStyle(document.querySelector('main section')).backgroundImage.slice(0, 60), rogue: [...document.querySelectorAll('*')].filter(el => getComputedStyle(el).colorScheme !== getComputedStyle(document.documentElement).colorScheme).slice(0, 3).map(el => el.tagName + '.' + el.className) }))
+    for (const os of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: os })
+      await open(path)
+      await page.evaluate(() => { localStorage.removeItem('merqloom-appearance'); document.documentElement.dataset.appearance = 'system' })
+      const system = await surface()
+      for (const choice of ['Dark', 'Light']) {
+        await page.locator('header details').filter({ hasText: 'Appearance' }).locator('summary').click()
+        await page.getByRole('button', { name: choice, exact: true }).click()
+        const now = await surface()
+        const want = choice === 'Dark' ? 'rgb(13, 25, 23)' : 'rgb(251, 250, 245)'
+        expect(now.appearance === choice.toLowerCase() && now.canvas === want, `${label} ${path}: with the system on ${os}, choosing ${choice} gives ${now.canvas} (${now.appearance}), expected ${want}`)
+        expect(now.rogue.length === 0, `${label} ${path}: an element sets its own colour scheme: ${now.rogue.join(', ')}`)
+      }
+      expect(system.canvas === (os === 'dark' ? 'rgb(13, 25, 23)' : 'rgb(251, 250, 245)'), `${label} ${path}: System does not follow the ${os} system: ${system.canvas}`)
+    }
+    await page.emulateMedia({ colorScheme: null })
+  }
   const publicPage = async proof => {
     const label = `${phase} /`
     const response = await open('/')
@@ -187,13 +209,15 @@ async page => {
     const text = await bodyText()
     const html = await page.content()
     expect(await page.locator('h1').count() === 1, `${label}: expected one h1`)
-    expect(/Set up your own shop with an operator’s help\./.test(text), `${label}: the headline is missing`)
+    expect(/Sell without holding stock\./.test(text), `${label}: the headline is missing`)
     expect(!removed.test(text) && !removed.test(html), `${label}: removed content is still on the page or in its markup`)
     expect(!/testimonial/i.test(html), `${label}: testimonial markup is present`)
-    expect(/Demo store with fictional products/.test(text) && /The demo store uses fictional products\. No charges or deliveries\./.test(text), `${label}: the demo store figure or its disclosure is missing`)
-    expect(await page.locator('main figure img[src*="catalog"], main figure img[src*="tray"]').count() === 1, `${label}: expected one demo store picture`)
+    expect(!wording.test(text.replace(/Example terms for testing only/g, '')), `${label}: demo, simulated or future-only wording is on the page`)
+    expect(await page.locator('main svg[role="img"]').count() >= 5, `${label}: expected the hero, story and reason drawings`)
+    expect(await page.locator('main img').count() === 0, `${label}: expected no raster picture`)
     const sections = await page.locator('main section[aria-labelledby]').evaluateAll(all => all.map(section => section.id))
-    expect(JSON.stringify(sections) === JSON.stringify(['included', 'how-it-works', 'not-yet', 'questions', '']), `${label}: sections ${JSON.stringify(sections)}`)
+    const wanted = ['story', 'why', 'how-it-works', 'features', 'trust', ...(proof ? ['offer'] : []), 'questions', 'closing']
+    expect(JSON.stringify(sections) === JSON.stringify(wanted), `${label}: sections ${JSON.stringify(sections)}`)
     // One primary action: one label and one destination, repeated in the hero and the closing section.
     const primary = await page.locator('main a[class*="button"]').evaluateAll(all => all.map(a => [a.textContent.replace(/→/, '').trim(), a.getAttribute('href')]))
     const labels = [...new Set(primary.map(row => row[0]))], targets = [...new Set(primary.map(row => row[1]))]
@@ -238,6 +262,15 @@ async page => {
     await menu.getByRole('link', { name: 'How it works' }).click()
     expect(!await menu.evaluate(el => el.open) && new URL(page.url()).hash === '#how-it-works', `${label}: the menu anchor did not close the menu and navigate`)
     await page.setViewportSize({ width: 1280, height: 900 })
+    await open('/')
+    await themeSwitch(label, '/')
+    for (const path of ['/start', '/start/merchant', '/start/supplier']) {
+      const response = await open(path)
+      expect(response.status() === 200, `${label} ${path}: status ${response.status()}`)
+      expect(await page.locator('h1').count() === 1 && !wording.test((await bodyText()).replace(/Example terms for testing only/g, '')), `${label} ${path}: heading count or wording`)
+      await themeSwitch(label, path)
+      await matrix(`${label} ${path}`)
+    }
     await open('/')
     await keyboard(label)
     await matrix(label)
