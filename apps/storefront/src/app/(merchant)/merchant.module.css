@@ -23,10 +23,8 @@
 .swap > * { grid-area:1 / 1; min-width:0; }
 .swap > [aria-hidden=true] { opacity:0; visibility:hidden; transform:translateY(6px); }
 .social { display:grid; grid-template-columns:minmax(0,1fr); gap:.75rem; margin:1.5rem 0 .75rem; }
-.merchant .social a, .merchant .social button { display:flex; flex-wrap:wrap; min-width:0; overflow-wrap:anywhere; align-items:center; justify-content:center; gap:.2em .6em; min-height:46px; box-sizing:border-box; padding:.7rem 1rem; border:1px solid var(--edge-line); border-radius:6px; background:var(--surface); color:var(--ink); font-weight:750; text-decoration:none; text-align:center; }
-.merchant .social a svg, .merchant .social button svg { flex:none; }
-.merchant .social button:disabled { background:var(--brand-mist); color:var(--muted-text); cursor:not-allowed; }
-.social small { font-weight:500; }
+.merchant .social a { display:flex; flex-wrap:wrap; min-width:0; overflow-wrap:anywhere; align-items:center; justify-content:center; gap:.2em .6em; min-height:46px; box-sizing:border-box; padding:.7rem 1rem; border:1px solid var(--edge-line); border-radius:6px; background:var(--surface); color:var(--ink); font-weight:750; text-decoration:none; text-align:center; }
+.merchant .social a svg { flex:none; }
 .methodNote, .divider { margin:0 0 .25rem; color:var(--muted-text); font-size:.9rem; }
 .divider { max-width:none; display:flex; align-items:center; gap:.75rem; margin-top:1.25rem; font-weight:700; }
 .divider::before, .divider::after { content:""; flex:1; border-top:1px solid var(--edge-line); }

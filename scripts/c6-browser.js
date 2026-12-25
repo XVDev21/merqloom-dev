@@ -228,14 +228,21 @@ async page => {
       } finally { await other.context.close() }
       await page.context().clearCookies()
       await page.goto(store + orderPath())
-      check((await look(page, 'signed-out')).includes('Order unavailable'), 'a signed-out reader is not refused')
-      await buyerSignIn(page, C6.buyer, orderPath())
+      // DX-A: a signed-out reader is sent to sign in, and the form brings them back to this order.
+      await look(page, 'signed-out')
+      check(new URL(page.url()).pathname === '/store/account/sign-in', 'a signed-out reader is not sent to sign-in')
+      await page.getByLabel('Email').fill(C6.buyer.email)
+      await page.getByLabel('Password').fill(C6.buyer.password)
+      await page.locator('main form button').click()
+      await page.waitForURL(url => url.pathname === orderPath())
       await page.goto(store + orderPath())
       check(!(await text(page)).includes('Order unavailable'), 'the owner cannot read the order before expiry')
     },
     async expired() {
       await page.goto(store + orderPath())
-      check((await look(page, 'expired')).includes('Order unavailable'), 'an expired session still reads the order')
+      await look(page, 'expired')
+      check(new URL(page.url()).pathname === '/store/account/sign-in', 'an expired session is not sent to sign-in')
+      check(!await page.locator('[data-order-state]').count(), 'an expired session still reads the order')
     },
   }
   check(phases[C6.phase], `unknown phase ${C6.phase}`)

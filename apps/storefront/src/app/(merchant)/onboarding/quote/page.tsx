@@ -5,6 +5,7 @@ import PendingButton from '../../../store/pending-button'
 import QuoteStatus, { QuoteProblem } from './quote-status'
 import { copy, quoteTitle } from './view'
 import styles from '../../merchant.module.css'
+import { signInFor } from '../../sign-in/return-path'
 
 export const dynamic = 'force-dynamic'
 export const metadata = {title:quoteTitle,robots:{index:false,follow:false}}
@@ -15,7 +16,7 @@ export default async function Quote({searchParams}:{searchParams:Promise<{attemp
   const handle = typeof attempt === 'string' ? attempt : undefined
   const page = await quotePage(handle).catch(()=>({status:'service' as const}))
   if (page.status === 'disabled') notFound()
-  if (page.status === 'signed-out') redirect('/sign-in')
+  if (page.status === 'signed-out') redirect(signInFor('/onboarding/quote'))
   const banner = notice === 'conflict' || notice === 'withdraw-conflict' ? notice : undefined
   const ready = page.status === 'ready' ? page : null
   const retry = ready?.retry

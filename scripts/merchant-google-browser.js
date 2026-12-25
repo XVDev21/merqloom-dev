@@ -44,32 +44,24 @@ async page => {
     // The switch: two ordinary links, the current one marked.
     const switchLinks = await page.getByRole('navigation', { name: 'Account access' }).getByRole('link').evaluateAll(all => all.map(a => [a.getAttribute('href'), a.textContent.trim(), a.getAttribute('aria-current')]))
     expect(JSON.stringify(switchLinks) === JSON.stringify([['/sign-in', 'Sign in', mode === 'sign-in' ? 'page' : null], ['/sign-in?mode=create', 'Create account', mode === 'create' ? 'page' : null]]), `${label}: switch ${JSON.stringify(switchLinks)}`)
-    const google = page.getByText('Continue with Google', { exact: false }).first()
-    const apple = page.getByRole('button', { name: /Continue with Apple/ })
-    expect(await google.count() === 1, `${label}: no Continue with Google control`)
-    expect(await apple.count() === 1 && await apple.isDisabled() && /Unavailable/.test(await apple.innerText()), `${label}: Apple is not a disabled Unavailable button`)
-    expect(await apple.getAttribute('href') === null && await apple.getAttribute('formaction') === null, `${label}: Apple has a destination`)
-    if (enabled) {
-      const link = page.getByRole('link', { name: 'Continue with Google', exact: true })
-      expect(await link.count() === 1, `${label}: the Google link's accessible name is not exactly "Continue with Google"`)
-    } else {
-      const off = page.getByRole('button', { name: /Continue with Google/ })
-      expect(await off.count() === 1 && await off.isDisabled() && /Unavailable/.test(await off.innerText()), `${label}: the disabled Google control is missing`)
-      console.log(`${label}: disabled Google accessible name: ` + JSON.stringify(await off.evaluate(el => el.textContent.replace(/\s+/g, ' ').trim())))
-    }
+    const google = page.getByRole('link', { name: 'Continue with Google', exact: true })
+    expect(await google.count() === (enabled ? 1 : 0), `${label}: the Google control is ${enabled ? 'missing' : 'offered while it cannot be used'}`)
+    expect(await page.getByRole('button', { name: /Continue with/ }).count() === 0, `${label}: a provider button that does nothing`)
     expect(await page.locator('main form').count() === 1, `${label}: only the password form may exist`)
     const email = page.getByLabel('Email address'), password = page.getByLabel('Password', { exact: true })
     expect(await email.count() === 1 && await password.count() === 1, `${label}: the email form is not usable`)
     const y = async locator => (await locator.first().boundingBox())?.y ?? -1
     const divider = page.getByText('Or use your email', { exact: true })
-    const [gy, dy, ey] = [await y(google), await y(divider), await y(email)]
-    expect(gy >= 0 && gy < dy && dy < ey, `${label}: order is Google ${gy}, divider ${dy}, email ${ey}`)
+    if (enabled) {
+      const [gy, dy, ey] = [await y(google), await y(divider), await y(email)]
+      expect(gy >= 0 && gy < dy && dy < ey, `${label}: order is Google ${gy}, divider ${dy}, email ${ey}`)
+    } else expect(await divider.count() === 0, `${label}: a divider with nothing above it`)
     expect(await page.locator('main hr, main img').count() === 0, `${label}: rule or image in the entry page`)
     const body = await mainText(page)
     expect(/Registered with a password\? Keep signing in with your email and password\./.test(body) === (mode === 'sign-in'), `${label}: password guidance`)
     expect(/An operator connects your store before you can manage it\./.test(body) === (mode === 'create'), `${label}: operator explanation`)
     expect(await page.getByRole('button', { name: mode === 'create' ? 'Create merchant account' : 'Sign in', exact: true }).count() === 1, `${label}: submit button name`)
-    expect(await page.locator('main svg[aria-hidden=true]').count() >= 1, `${label}: the Google mark is missing or not aria-hidden`)
+    if (enabled) expect(await page.locator('main svg[aria-hidden=true]').count() >= 1, `${label}: the Google mark is missing or not aria-hidden`)
   }
 
   const responsive = async ([path, , mode]) => {
@@ -96,13 +88,12 @@ async page => {
         return { name: (el.getAttribute('name') ?? el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 30), ring: style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2, inMain: !!el.closest('main') } }))
     }
     const inMain = order.filter(item => item.inMain), names = inMain.map(item => item.name)
-    expect(!names.some(name => /Continue with Apple/.test(name)), `${label}: disabled Apple received focus`)
     const iSignIn = names.indexOf('Sign in'), iCreate = names.indexOf('Create account'), iEmail = names.indexOf('email'), iPassword = names.indexOf('password')
     expect(iSignIn === 0 && iCreate === 1, `${label}: the switch is not first in tab order: ${JSON.stringify(names)}`)
     expect(iEmail > 1 && iPassword > iEmail, `${label}: email then password not reached: ${JSON.stringify(names)}`)
     const iGoogle = names.findIndex(name => /Continue with Google/.test(name))
     if (enabled) expect(iGoogle > iCreate && iGoogle < iEmail, `${label}: Google is not between the switch and the email field: ${JSON.stringify(names)}`)
-    else expect(iGoogle === -1, `${label}: the disabled Google control received focus`)
+    else expect(iGoogle === -1, `${label}: a Google control received focus`)
     expect(inMain.every(item => item.ring), `${label}: a focused control has no visible ring: ${JSON.stringify(inMain.filter(item => !item.ring).map(item => item.name))}`)
   }
 

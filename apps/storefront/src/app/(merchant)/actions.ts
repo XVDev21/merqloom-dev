@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { enterApplicant, leaveApplicant, saveActivation } from './session'
+import { merchantReturn } from './sign-in/return-path'
 
 function leavePrivateView(destination:string):never {
   // HTTP no-store alone does not evict Next's in-memory history after an action redirect.
@@ -13,15 +14,16 @@ function leavePrivateView(destination:string):never {
 export async function submitApplicant(register:boolean, form:FormData) {
   const email = form.get('email')
   const password = form.get('password')
+  // The protected page that sent the visitor here, if it is one of ours.
+  const back = merchantReturn(form.get('return'))
   // One entry page: a failed submission returns to it in the mode the user submitted from.
-  const path = register ? '/sign-in?mode=create' : '/sign-in'
-  const failed = (code:string) => path + (register ? '&' : '?') + 'error=' + code
+  const failed = (error:string) => '/sign-in?' + new URLSearchParams({...(register && {mode:'create'}), ...(back && {return:back}), error})
   if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
     || typeof password !== 'string' || password.length > 128 || password.length < (register ? 12 : 1)) redirect(failed('fields'))
   let accepted:boolean
   try { accepted = await enterApplicant(email.trim().toLowerCase(),password,register) }
   catch { redirect(failed('service')) }
-  redirect(accepted ? '/onboarding' : failed('credentials'))
+  redirect(accepted ? back ?? '/onboarding' : failed('credentials'))
 }
 
 export async function signOutApplicant() {

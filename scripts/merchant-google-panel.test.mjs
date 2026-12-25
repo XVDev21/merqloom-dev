@@ -25,6 +25,7 @@ function compile(path, stubs) {
   }, loaded, loaded.exports)
   return loaded.exports
 }
+const returnPath = () => compile('(merchant)/sign-in/return-path.ts', {})
 const navigation = { redirect: to => { throw new Redirected(to) }, permanentRedirect: to => { throw new Redirected(to, true) } }
 const common = { 'react/jsx-runtime': load('react/jsx-runtime'), 'next/navigation': navigation }
 const styleStub = { __esModule: true, default: new Proxy({}, { get: (_, name) => String(name) }) }
@@ -102,22 +103,18 @@ test('no /start destination, alternate bottom link or old Google start route is 
   }
 })
 
-test('Apple is visible, disabled and marked Unavailable, with no destination or handler, in both modes', async () => {
+test('no control is offered that cannot be used: there is no Apple button in either mode', async () => {
   for (const props of [{}, create]) {
-    const html = await page(props), apple = html.match(/<button[^>]*>[^<]*Continue with Apple[\s\S]*?<\/button>/)?.[0]
-    assert.ok(apple)
-    assert.match(apple, /\bdisabled\b/); assert.match(apple, /type="button"/); assert.match(text(apple), /Unavailable/)
-    assert.doesNotMatch(apple, /href|formaction|onclick/)
+    const html = await page(props)
+    assert.doesNotMatch(html, /Apple|Unavailable/)
+    assert.doesNotMatch(html, /<button[^>]*\bdisabled\b/)
   }
 })
 
-test('Google not configured: a disabled Google control marked Unavailable in both modes and email stays usable', async () => {
+test('Google not configured: no Google control and no divider, and email stays usable', async () => {
   for (const props of [{}, create]) {
     const html = await page(props, { google: false })
-    assert.doesNotMatch(html, /merchant-auth/)
-    const button = html.match(/<button[^>]*>[\s\S]*?Continue with Google[\s\S]*?<\/button>/)?.[0]
-    assert.match(button, /\bdisabled\b/); assert.match(text(button), /Unavailable/)
-    assert.match(button, /aria-hidden="true"/, 'the mark stays decorative')
+    assert.doesNotMatch(html, /merchant-auth|Continue with|Or use your email|class="social"/)
     assert.match(html, /name="email"/); assert.match(html, /name="password"/)
   }
 })
@@ -155,7 +152,7 @@ test('markup carries no secret, provider diagnostics or email', async () => {
 })
 
 test('/sign-in passes only the exact mode create; anything else is sign-in', async () => {
-  const entryPage = compile('(merchant)/sign-in/page.tsx', { ...common, '../access-form': { AccessForm: () => null } }).default
+  const entryPage = compile('(merchant)/sign-in/page.tsx', { ...common, './return-path': returnPath(), '../access-form': { AccessForm: () => null } }).default
   const props = async query => (await entryPage({ searchParams: Promise.resolve(query) })).props
   for (const [query, create] of [[{ mode: 'create' }, true], [{}, false], [{ mode: 'CREATE' }, false], [{ mode: ['create', 'x'] }, false], [{ mode: 'x', error: 'google' }, false]]) {
     assert.equal((await props(query)).register, create, JSON.stringify(query))
@@ -169,7 +166,7 @@ test('/start is gone: no page, no redirect, no folder (the route answers 404)', 
 })
 
 test('the tab title follows the mode', async () => {
-  const entryPage = compile('(merchant)/sign-in/page.tsx', { ...common, '../access-form': { AccessForm: () => null } })
+  const entryPage = compile('(merchant)/sign-in/page.tsx', { ...common, './return-path': returnPath(), '../access-form': { AccessForm: () => null } })
   const title = async query => (await entryPage.generateMetadata({ searchParams: Promise.resolve(query) })).title
   assert.equal(await title({}), 'Merchant sign-in | Merqloom')
   assert.equal(await title({ mode: 'create' }), 'Create merchant account | Merqloom')
@@ -177,7 +174,7 @@ test('the tab title follows the mode', async () => {
 })
 
 test('password errors return to the page in the mode the user submitted from; success opens onboarding', async () => {
-  const stubs = { ...common, 'next/cache': { revalidatePath: () => {} }, './onboarding/presentation/view': {}, './session': { enterApplicant: async (email) => {
+  const stubs = { ...common, 'next/cache': { revalidatePath: () => {} }, './onboarding/presentation/view': {}, './sign-in/return-path': returnPath(), './session': { enterApplicant: async (email) => {
     if (email === 'down@c2.example.test') throw new Error('service'); return email === 'ok@c2.example.test' } } }
   const { submitApplicant } = compile('(merchant)/actions.ts', stubs)
   const form = (email, password) => { const data = new FormData(); data.set('email', email); data.set('password', password); return data }
@@ -213,7 +210,7 @@ test('styles: motion is optional, short, transform and opacity only; targets, to
 test('styles: every entry track can shrink and long words wrap, so 320px at 200% text reflows', () => {
   assert.match(css, /\.modes \{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/)
   assert.match(css, /\.social \{[^}]*grid-template-columns:minmax\(0,1fr\)/)
-  assert.match(css, /\.social a, \.merchant \.social button \{[^}]*flex-wrap:wrap[^}]*min-width:0/)
+  assert.match(css, /\.merchant \.social a \{[^}]*flex-wrap:wrap[^}]*min-width:0/)
   assert.match(css, /\.entry form \{[^}]*grid-template-columns:minmax\(0,1fr\)/)
   assert.match(css, /\.entry input \{[^}]*width:100%[^}]*min-width:0/)
   assert.match(css, /\.entry h1 \{[^}]*overflow-wrap:anywhere/)

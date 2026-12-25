@@ -129,9 +129,10 @@
   .productLink:focus-visible .image { transition: none; }
 }
 @media (max-width: 650px) {
-  .store .header { flex-wrap: nowrap; gap: .75rem; }
+  .store .header { gap: .25rem .75rem; }
   .brand > span:first-child { font-size: 1.15rem; }
-  .header nav { gap: .75rem; font-size: .85rem; }
+  .header nav { flex-basis: 100%; align-items: center; gap: .75rem; font-size: .85rem; }
+  .header nav > :last-child { margin-inline-start: auto; }
   .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; gap: .7rem; }
   .filters button { grid-column: 1 / -1; }
   .filters a { grid-column: 1 / -1; }

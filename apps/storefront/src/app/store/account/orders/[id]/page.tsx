@@ -1,7 +1,8 @@
 import Link from 'next/link'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { readBuyer, signInPath } from '../../../buyer-session'
 import { isStoreCurrency, money, native, StoreFailure } from '../../../cart-native'
+import type { StoreCurrency } from '../../../session'
 import styles from '../../../store.module.css'
 import { supplierProofKey } from '../../../supplier-config'
 import view from '../../../transaction.module.css'
@@ -22,19 +23,24 @@ export default async function OrderStatus({params}: {params:Promise<{id:string}>
     <Link href={signInPath(href)}>Sign in</Link><p><Link href="/store">Back to store</Link></p>
   </section>
   if (!valid) return unavailable
-  let order: Status
+  let order: (Status & {currency_code:StoreCurrency}) | undefined
   try {
     const buyer = await readBuyer()
-    if (!buyer) return unavailable
-    ;({order} = await native<{order:Status}>(`orders/${id}`, undefined, 'GET', buyer.access))
-    if (!order || !isStoreCurrency(order.currency_code) || typeof order.state?.key !== 'string' || typeof order.state.label !== 'string' ||
-      !Number.isFinite(Number(order.total))) throw new Error('Order status unavailable')
+    if (buyer) {
+      const {order:found} = await native<{order:Status}>(`orders/${id}`, undefined, 'GET', buyer.access)
+      if (!found || !isStoreCurrency(found.currency_code) || typeof found.state?.key !== 'string' || typeof found.state.label !== 'string' ||
+        !Number.isFinite(Number(found.total))) throw new Error('Order status unavailable')
+      order = {...found, currency_code:found.currency_code}
+    }
   } catch (error) {
-    if (error instanceof StoreFailure && [401,403,404].includes(error.status)) return unavailable
-    return <section className={styles.message}><h1>Order status temporarily unavailable</h1>
+    const refused = error instanceof StoreFailure ? error.status : 0
+    if (refused === 403 || refused === 404) return unavailable
+    if (refused !== 401) return <section className={styles.message}><h1>Order status temporarily unavailable</h1>
       <p>Refresh to check your order again.</p><a href={href}>Retry status</a>
     </section>
   }
+  // Signed out, or a sign-in the store no longer accepts.
+  if (!order) redirect(signInPath(href))
   return <section className={view.journey}>
     <Link className={view.returnLink} href="/store">Back to store</Link>
     <h1>Order status</h1>

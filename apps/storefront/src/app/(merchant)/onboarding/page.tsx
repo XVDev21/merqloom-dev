@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { readActivation, setupProofEnabled, readPresentation, presentationEnabled, publicationStatus, quoteSummaryView } from '../session'
 import { signOutApplicant } from '../actions'
+import { signInFor } from '../sign-in/return-path'
 import PendingButton from '../../store/pending-button'
 import SetupPanel from './setup-panel'
 import ShopNameForm from './name-form'
@@ -17,18 +18,19 @@ function Refresh({children}:{children:React.ReactNode}) {
 export default async function Onboarding({searchParams}:{searchParams:Promise<{error?:string;edit?:string}>}) {
   const query = await searchParams
   const editing = query.edit === '1'
+  const signIn = signInFor(editing ? '/onboarding?edit=1' : '/onboarding')
   let activation:Awaited<ReturnType<typeof readActivation>> | {status:'access-lost'} | undefined = await readActivation(editing ? 'edit' : 'overview').catch(()=>undefined)
-  if (activation?.status === 'signed-out') redirect('/sign-in')
+  if (activation?.status === 'signed-out') redirect(signIn)
   let publication: string | undefined
   let presentation = false
   if (!editing && activation?.status === 'assigned' && activation.name && presentationEnabled()) {
     const result = await readPresentation(false,activation).catch(()=>null)
     presentation = result?.status === 'assigned'
-    if (result?.status === 'signed-out') redirect('/sign-in')
+    if (result?.status === 'signed-out') redirect(signIn)
     if (result?.status === 'assigned' && process.env.MERQLOOM_C2_PUBLICATION_PROOF === 'yes') {
       const status = await publicationStatus(result).catch(()=>null)
       if (!status) activation = {status:'setup-failed'}
-      else if (status.status === 'signed-out') redirect('/sign-in')
+      else if (status.status === 'signed-out') redirect(signIn)
       else if (status.status === 'ready') publication = status.text
       else activation = {status:status.status === 'expired' ? 'expired' : 'access-lost'}
     }
@@ -64,7 +66,7 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
       </> : activation.status === 'expired' ? <>
         <h1 id="activation-title">Your session expired.</h1>
         <p>Sign in again to pick up where you left off.</p>
-        <Link className={styles.primary} href="/sign-in">Sign in</Link>
+        <Link className={styles.primary} href={signIn}>Sign in</Link>
       </> : shop ? showWorkspace ? <>
         <h1 id="activation-title">{shop.name ?? 'Set up your shop'}</h1>
         {shop.setup ? <SetupPanel publication={publication} presentation={presentation} view={shop.setup} /> : <>
@@ -74,6 +76,7 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
           <strong>Shop details</strong>
           <span>Assigned store <strong>{shop.storeName}</strong></span>
           {shop.name && <Link href="/onboarding?edit=1" prefetch={false}>Edit shop name</Link>}
+          <span>Your operator manages your products with a separate operator sign-in.</span>
         </div>
         {quoteCard}
       </> : <>

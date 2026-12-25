@@ -1,8 +1,8 @@
 import { Appearance } from "../components/appearance"
 import Link from "next/link"
-import { isSimulationCheckout } from './checkout-mode'
 import Brand from "../components/brand"
 import palette from "../components/shop-palette.module.css"
+import AccountMenu from '../components/account-menu'
 import styles from "./store.module.css"
 
 export default function StoreLayout({ children }: { children: React.ReactNode }) {
@@ -12,7 +12,7 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
       <Link className={styles.brand} href="/store"><Brand /> <span className={styles.brandSuffix}>Store</span></Link>
       <nav aria-label="Store">
         <Link href="/" aria-label="Merqloom Studio">Studio</Link>
-        {!isSimulationCheckout() && <Link href="/store/account">Account</Link>}
+        <AccountMenu />
         <Link href="/store/cart">Cart</Link><Appearance />
       </nav>
     </header>

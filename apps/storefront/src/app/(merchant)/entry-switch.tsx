@@ -10,7 +10,11 @@ import styles from './merchant.module.css'
 export type Mode = 'sign-in' | 'create'
 type FormAction = (form: FormData) => void | Promise<void>
 
-export const entryUrl = (mode: Mode) => mode === 'create' ? '/sign-in?mode=create' : '/sign-in'
+// `back` is the protected page the visitor came from, already checked by the server.
+export const entryUrl = (mode: Mode, back?: string) => {
+  const query = new URLSearchParams({ ...(mode === 'create' && { mode }), ...(back && { return: back }) }).toString()
+  return query ? '/sign-in?' + query : '/sign-in'
+}
 export const entryTitle = (mode: Mode) => mode === 'create' ? 'Create merchant account | Merqloom' : 'Merchant sign-in | Merqloom'
 
 // Modified or non-primary clicks keep the browser's own link behaviour (new tab, new window, download, context menu).
@@ -25,8 +29,8 @@ const both = (mode: Mode, signIn: ReactNode, create: ReactNode) => [
   <span key="create" data-for="create" aria-hidden={mode !== 'create'}>{create}</span>,
 ]
 
-export function EntryPanel({ initial, message, signIn, create, social }: {
-  initial: Mode; message?: string | false; signIn: FormAction; create: FormAction; social: ReactNode
+export function EntryPanel({ initial, message, signIn, create, social, back }: {
+  initial: Mode; message?: string | false; signIn: FormAction; create: FormAction; social: ReactNode; back?: string
 }) {
   const [mode, setMode] = useState<Mode>(initial)
   const [shown, setShown] = useState(message)
@@ -41,7 +45,7 @@ export function EntryPanel({ initial, message, signIn, create, social }: {
     event.preventDefault()
     if (next === mode) return
     setMode(next); setShown(undefined); setSwitched(true)
-    window.history.replaceState(null, '', entryUrl(next))
+    window.history.replaceState(null, '', entryUrl(next, back))
     document.title = entryTitle(next)
   }
 
@@ -49,14 +53,15 @@ export function EntryPanel({ initial, message, signIn, create, social }: {
     <h1 className={styles.swap}>{both(mode, 'Merchant sign-in', 'Start your shop.')}</h1>
     <nav className={styles.modes} aria-label="Account access">
       <span className={styles.indicator} aria-hidden="true"></span>
-      <a href="/sign-in" aria-current={register ? undefined : 'page'} onClick={go('sign-in')}>Sign in</a>
-      <a href="/sign-in?mode=create" aria-current={register ? 'page' : undefined} onClick={go('create')}>Create account</a>
+      <a href={entryUrl('sign-in', back)} aria-current={register ? undefined : 'page'} onClick={go('sign-in')}>Sign in</a>
+      <a href={entryUrl('create', back)} aria-current={register ? 'page' : undefined} onClick={go('create')}>Create account</a>
     </nav>
     <p className={styles.swap}>{both(mode, 'Sign in to check your shop setup.', 'Create an account to start assisted shop setup.')}</p>
     {shown && <p role="alert">{shown}</p>}
     {social}
-    <p className={styles.divider}>Or use your email</p>
+    {social && <p className={styles.divider}>Or use your email</p>}
     <form action={register ? create : signIn}>
+      {back && <input type="hidden" name="return" value={back} />}
       <label>Email address<input name="email" type="email" autoComplete="username" maxLength={254} required /></label>
       <label>Password<input name="password" type="password" autoComplete={register?'new-password':'current-password'} minLength={register?12:1} maxLength={128} required aria-describedby={register?'password-guidance':undefined} /></label>
       <small id="password-guidance" className={styles.swap}>{both(mode, null, 'Use at least 12 characters.')}</small>

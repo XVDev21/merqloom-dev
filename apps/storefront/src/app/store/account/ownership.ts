@@ -137,10 +137,12 @@ export async function buyerSignedIn(request: NextRequest, response: NextResponse
       return
     }
     publish(response, token)
+    return next.state
   }
   const held = await stored(old)
   if (!old || !held) return rotate()
-  if (!(await withSessionLock(old, rotate)).busy) return
+  const locked = await withSessionLock(old, rotate)
+  if (!locked.busy) return locked.value
   // A request is in flight on the earlier session. Never leave it in another buyer's browser.
   if (held.account?.subject === subject || (!held.account && held.phase !== 'completing')) return
   const token = newToken()
