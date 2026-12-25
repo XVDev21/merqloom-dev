@@ -4,6 +4,7 @@
 //   node scripts/dx-a-runner.mjs                  build the committed HEAD and run the assertions
 //   node scripts/dx-a-runner.mjs --before <ref>   build <ref> and only record what a shopper and a merchant see there
 //   node scripts/dx-a-runner.mjs --orders         DX-O: the order history at HEAD, its access rules and its journeys
+//   node scripts/dx-a-runner.mjs --supplier       DX-P: supplier applications at HEAD, off and on, with the migration checks
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -150,10 +151,55 @@ case "$1" in
       } finally { await db.end() }
     '
     ;;
-  storefront) # shop | merchant: the merchant flags switch the commercial profile, whose currency the demo catalog does not have
+  supplier-db) # DX-P: every other database is refused; the table arrives on an existing install and on a fresh one
+    db=mq_dxp
+    table() { sql $db "select coalesce(to_regclass('public.supplier_application')::text, '')"; }
+    mark() { sql $db "alter database $db set merqloom.dxp_supplier = 'enabled'"; }
+    migrate() { # on | off, database
+      local flag=; [ "$1" = on ] && flag=yes
+      MERQLOOM_SUPPLIER_APPLICATION_PROOF=$flag DATABASE_URL="$DATABASE_SERVER/$2?sslmode=disable" pnpm --dir apps/backend exec medusa db:migrate >/tmp/migrate.log 2>&1
+    }
+    expect() { tail -20 /tmp/migrate.log; echo "$1"; exit 1; }
+    sql postgres "create database dxp_other"
+    ! migrate on dxp_other || expect "another database name was migrated"
+    grep -q 'requires the disposable mq_dxp database' /tmp/migrate.log || expect "another database name failed for another reason"
+    sql postgres "create database $db"
+    migrate off $db || expect "the base migration failed"
+    [ -z "$(table)" ] || expect "the table exists without the flag"
+    ! migrate on $db || expect "an unmarked database was migrated"
+    grep -q 'requires the verified disposable proof database' /tmp/migrate.log || expect "the unmarked database failed for another reason"
+    [ -z "$(table)" ] || expect "the refused migration left a table"
+    mark
+    migrate on $db || expect "the upgrade migration failed"
+    [ "$(table)" = supplier_application ] || expect "the upgrade created no table"
+    echo "PASS upgrade: absent without the flag, refused unmarked, created once marked"
+    sql postgres "drop database $db with (force)"
+    sql postgres "create database $db"
+    mark
+    migrate on $db || expect "the fresh migration failed"
+    [ "$(table)" = supplier_application ] || expect "the fresh migration created no table"
+    echo "PASS fresh"
+    export DATABASE_URL="$DATABASE_SERVER/$db?sslmode=disable"
+    launch backend apps/backend/.medusa/server env NODE_ENV=production node ../../node_modules/@medusajs/cli/cli.js start --host 127.0.0.1 --port 19001
+    ready http://127.0.0.1:19001/health backend
+    node scripts/c6-fixtures.mjs public
+    export -p >/tmp/dxa-env.sh
+    ;;
+  supplier-backend-on)
+    . /tmp/dxa-env.sh
+    halt backend
+    launch backend apps/backend/.medusa/server env NODE_ENV=production MERQLOOM_SUPPLIER_APPLICATION_PROOF=yes node ../../node_modules/@medusajs/cli/cli.js start --host 127.0.0.1 --port 19001
+    ready http://127.0.0.1:19001/health backend
+    ;;
+  supplier-api) # off | on | after
+    . /tmp/dxa-env.sh
+    DXP_STATE=$2 node --test --test-reporter=spec --test-concurrency=1 scripts/dx-p-supplier.api.test.mjs
+    ;;
+  storefront) # shop | merchant | supplier: the merchant flags switch the commercial profile, whose currency the demo catalog does not have
     halt storefront
     export MERQLOOM_C1_BINDING_STORE=$(fact storeId) MERQLOOM_C1_BINDING_CHANNEL=$(fact channelId)
     if [ "$2" = merchant ]; then export MERQLOOM_BOOTSTRAP_PROFILE=commercial MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_C2_PUBLICATION_PROOF=yes MERQLOOM_C3_QUOTE_PROOF=yes; fi
+    if [ "$2" = supplier ]; then export MERQLOOM_SUPPLIER_APPLICATION_PROOF=yes; fi
     launch storefront apps/storefront env NODE_ENV=production MEDUSA_BACKEND_URL=http://127.0.0.1:19001 MEDUSA_PUBLISHABLE_KEY="$(fact defaultKey)" \
       MERQLOOM_CHECKOUT_MODE=simulation MERQLOOM_TEST_DISPOSABLE=yes NODE_EXTRA_CA_CERTS=/tmp/issuer.pem APP_BASE_URL=http://127.0.0.1:8000 \
       AUTH0_DOMAIN=buyer.example.test AUTH0_CLIENT_ID=synthetic-client MERQLOOM_C1_CART_TRANSFER_PROOF=yes \
@@ -168,19 +214,20 @@ async function main() {
   const args = process.argv.slice(2)
   const before = args.length === 2 && args[0] === '--before'
   const orders = args.length === 1 && args[0] === '--orders'
-  if (args.length && !before && !orders) throw new Error('Usage: node scripts/dx-a-runner.mjs [--before <ref> | --orders]')
+  const supplier = args.length === 1 && args[0] === '--supplier'
+  if (args.length && !before && !orders && !supplier) throw new Error('Usage: node scripts/dx-a-runner.mjs [--before <ref> | --orders | --supplier]')
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only commits.')
   const head = git('rev-parse', 'HEAD')
   const built = before ? git('rev-parse', '--verify', args[1] + '^{commit}') : head
   console.log(`Inputs: build ${built}; browser spec from ${head}${before ? '; BEFORE (observations only)' : ''}`)
-  const spec = git('show', 'HEAD:scripts/dx-a-browser.js').split('\n').filter(line => !line.startsWith('//')).join('\n').trim()
+  const spec = git('show', `HEAD:scripts/${supplier ? 'dx-p' : 'dx-a'}-browser.js`).split('\n').filter(line => !line.startsWith('//')).join('\n').trim()
   mkdirSync(lock)
   let scratch
   const stop = () => { interrupted = true; child?.kill('SIGTERM') }
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
   try {
-    writeFileSync(join(lock, 'owner'), `${namespace} co-engineer DX-A from ${cwd} ${new Date().toISOString()}\n`)
+    writeFileSync(join(lock, 'owner'), `${namespace} co-engineer DX-${supplier ? 'P' : 'A'} from ${cwd} ${new Date().toISOString()}\n`)
     scratch = mkdtempSync(join(tmpdir(), 'merqloom-dxa-'))
     const archive = paths => run('git', ['archive', built, '--', ...paths], { encoding:'buffer', timeout:120_000 })
     const manifests = ['Dockerfile', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'apps/backend/package.json', 'apps/storefront/package.json']
@@ -223,7 +270,7 @@ async function main() {
     for (const name of ['issuer.key', 'issuer.pem', 'dxa.sh']) docker(['cp', join(scratch, name), worker + ':/tmp/' + name])
 
     await step('build')
-    await step('stack')
+    await step(supplier ? 'supplier-db' : 'stack')
     const cli = (...rest) => stream(['exec', '-w', '/work', worker, 'playwright-cli', ...rest], { timeout:900_000 })
     const phase = async (name, more = {}) => {
       writeFileSync(join(scratch, 'phase.js'),
@@ -235,7 +282,16 @@ async function main() {
     }
     await step('storefront', 'shop')
     await cli('open', 'http://127.0.0.1:8000/store')
-    if (orders) {
+    if (supplier) {
+      await step('supplier-api', 'off')
+      await phase('off')
+      await step('supplier-backend-on')
+      await step('storefront', 'supplier')
+      await step('supplier-api', 'on')
+      await phase('on')
+      await step('supplier-api', 'after')
+      console.log('\nPASS DX-P supplier applications: migration, gate, route, operator command and browser journeys.')
+    } else if (orders) {
       await phase('orders-empty')
       const seeded = JSON.parse(/^SEEDED (.*)$/m.exec(await step('seed', 'dxa-history@example.test', '11'))[1])
       await step('api')
@@ -257,7 +313,7 @@ async function main() {
     process.exitCode = 1
   } finally {
     if (scratch) {
-      const shots = join(handoffs, orders ? `dx-o-shots-${id}` : `dx-a-shots-${before ? 'before' : 'after'}-${id}`)
+      const shots = join(handoffs, supplier ? `dx-p-shots-${id}` : orders ? `dx-o-shots-${id}` : `dx-a-shots-${before ? 'before' : 'after'}-${id}`)
       mkdirSync(shots)
       const copied = spawnSync('docker', ['cp', worker + ':/work/out/.', shots], { encoding:'utf8', timeout:120_000 })
       console.log(copied.status === 0 ? `Screenshots copied to ${shots}` : 'No screenshots to copy')

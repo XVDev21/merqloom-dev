@@ -2,6 +2,7 @@ import { loadEnv, defineConfig, MedusaError } from '@medusajs/framework/utils'
 import { safeLogger } from './src/lib/safe-logger'
 import { merchantGoogleSettings } from './src/providers/merchant-google'
 import { c4ProofDatabase, c4ProofRequested } from './src/modules/payment-proof/gate'
+import { supplierApplicationProofEnabled } from './src/modules/supplier-application/application'
 
 loadEnv(process.env.NODE_ENV || 'development', process.cwd())
 
@@ -42,6 +43,12 @@ if (quoteRequested) {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Quote request proof requires a disposable proof database')
   }
 }
+// DX-P: supplier applications (and their guarded migration) load only on the disposable `mq_dxp` proof database. Requesting
+// them anywhere else refuses to start; without the flag the module and table are absent. Not a production feature.
+const supplierApplicationRequested = process.env.MERQLOOM_SUPPLIER_APPLICATION_PROOF === 'yes'
+if (supplierApplicationRequested && !supplierApplicationProofEnabled()) {
+  throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Supplier application proof requires the disposable mq_dxp database')
+}
 // C5a v1: the supplier mapping review module (and its guarded migration) loads only on the disposable `mq_c5` proof database.
 // Requesting it anywhere else refuses to start; without the flag the module and its tables are absent.
 // C4-0 v1: the simulator payment provider and its ledger module load only on the disposable `mq_c4` proof database. Requesting them
@@ -69,6 +76,7 @@ module.exports = defineConfig({
     ...(presentationProof ? [{ resolve:'./src/modules/merchant-presentation' }] : []),
     ...(publicationProof ? [{ resolve:'./src/modules/merchant-publication' }] : []),
     ...(quoteRequested ? [{ resolve:'./src/modules/merchant-quote' }] : []),
+    ...(supplierApplicationRequested ? [{ resolve:'./src/modules/supplier-application' }] : []),
     ...(c5Requested ? [{ resolve:'./src/modules/supplier-review' }] : []),
     ...(c4Requested ? [
       { resolve:'./src/modules/payment-proof' },
