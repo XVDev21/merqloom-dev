@@ -12,7 +12,7 @@ import { browserSessionActive, readSession } from '../session'
 import styles from '../store.module.css'
 
 export const dynamic = 'force-dynamic'
-export const metadata = { title: 'Cart | Merqloom Store' }
+export const metadata = { title: 'Cart | Merqloom Store', robots: { index: false, follow: false } }
 
 const messages: Record<string, string> = {
   expired: 'This cart is no longer available. Start a new cart to continue.',

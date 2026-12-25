@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { redirectForm, sameOrigin } from '../../form-security'
+import { NextRequest } from 'next/server'
+import { readCappedForm } from '../../body-limit'
+import { privateResponse, redirectForm, sameOrigin } from '../../form-security'
 import { getProduct, isSupplierProofProduct } from '../../catalog'
 import { buyerForCart, checkCartOwner, getSessionCart, readBuyer, signInPath } from '../../buyer-session'
 import { createCart, native, StoreFailure } from '../../cart-native'
@@ -13,9 +14,10 @@ const safeQuantity = (value: FormDataEntryValue | null) => {
 }
 
 export async function POST(request: NextRequest) {
-  if (!sameOrigin(request)) return new NextResponse('Forbidden', { status: 403 })
+  if (!sameOrigin(request)) return privateResponse(403, 'Forbidden')
   try {
-    const form = await request.formData()
+    const form = await readCappedForm(request)
+    if (!form) return privateResponse(413, 'Payload Too Large')
     const action = form.get('action')
     let current = await readSession()
     if (action === 'reset') {

@@ -1,14 +1,16 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
+import { readCappedForm } from '../../../body-limit'
 import { buyerReturn, signInBuyer, signInPath } from '../../../buyer-session'
-import { redirectForm, sameOrigin } from '../../../form-security'
+import { privateResponse, redirectForm, sameOrigin } from '../../../form-security'
 import { supplierProofKey } from '../../../supplier-config'
 
 export async function POST(request: NextRequest) {
-  if (!supplierProofKey()) return new NextResponse(null, {status:404})
-  if (!sameOrigin(request)) return new NextResponse(null, {status:403})
+  if (!supplierProofKey()) return privateResponse(404)
+  if (!sameOrigin(request)) return privateResponse(403)
   let next = '/store'
   try {
-    const form = await request.formData()
+    const form = await readCappedForm(request)
+    if (!form) return privateResponse(413, 'Payload Too Large')
     next = buyerReturn(form.get('next'))
     const email = form.get('email'), password = form.get('password')
     if (typeof email === 'string' && email.trim().length > 0 && email.length <= 120 &&
