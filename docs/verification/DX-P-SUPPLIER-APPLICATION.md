@@ -27,6 +27,7 @@ The storefront cannot see the database, so it follows the flag alone. A flag set
 
 ## Limits
 
+- At 320px with 200% text the large heading breaks inside a word, as the other start pages' headings do. Nothing scrolls sideways.
 - Going back after sending loads the form with a new key. Sending it again stores a second application, which the operator sees twice.
 - After a refusal by the server the typed values are not kept. Native field checks catch most mistakes before sending.
 - The account menu's "Become a supplier" link is Sonnet's D2b work.
