@@ -153,6 +153,8 @@ async function proof() {
       select 't', tgrelid::regclass::text, tgname, oid from pg_trigger where not tgisinternal order by 1, 2, 3`)
     return { schema, objects, tables, migrations, dump }
   }
+  const lines = text => text.split('\n')
+  const only = (left, right) => { const rest = new Map(); for (const line of lines(right)) rest.set(line, (rest.get(line) ?? 0) + 1); return lines(left).filter(line => { const n = rest.get(line) ?? 0; if (n) rest.set(line, n - 1); return !n }) }
   const total = snapshot => Object.keys(snapshot.tables).length
   const migrationRows = snapshot => Object.values(snapshot.migrations).reduce((sum, table) => sum + table.rows, 0)
   const attempt = async (image, database, name) => {
@@ -237,9 +239,15 @@ async function proof() {
     must(first.exit === 0, 'the first migrate failed:\n' + first.log.split('\n').slice(-25).join('\n'))
     const migrated = await snapshot('mq401_3')
     // The control for the comparison itself: two snapshots of an untouched database are equal.
-    const unchanged = sameDatabase(migrated, await snapshot('mq401_3'))
-    must(unchanged.length === 0, 'two snapshots of the same untouched database differ in ' + unchanged.join(', '))
     kept.before = migrated.dump
+    const repeat = await snapshot('mq401_3')
+    kept.repeat = repeat.dump
+    const unchanged = sameDatabase(migrated, repeat)
+    if (unchanged.length) {
+      report.stability_diff = { only_first:only(migrated.dump, repeat.dump).slice(0, 20), only_second:only(repeat.dump, migrated.dump).slice(0, 20),
+        objects_first:only(migrated.objects, repeat.objects).slice(0, 20), objects_second:only(repeat.objects, migrated.objects).slice(0, 20) }
+    }
+    must(unchanged.length === 0, 'two snapshots of the same untouched database differ in ' + unchanged.join(', '))
     must(total(migrated) > 0 && migrationRows(migrated) > 0, 'the first migrate created no tables or recorded no migration')
     console.log('\n== migrate (database already at head)')
     const second = report.steps['migrate 2'] = await attempt(migrateImage, 'mq401_3', 'migrate-2')
@@ -250,8 +258,6 @@ async function proof() {
     const changed = sameDatabase(migrated, again)
     if (changed.length) {
       // Say what moved: schema lines only in one dump, and the tables whose rows differ.
-      const lines = text => text.split('\n')
-      const only = (left, right) => { const rest = new Map(); for (const line of lines(right)) rest.set(line, (rest.get(line) ?? 0) + 1); return lines(left).filter(line => { const n = rest.get(line) ?? 0; if (n) rest.set(line, n - 1); return !n }) }
       report.second_run_diff = { only_after_first:only(migrated.dump, again.dump).slice(0, 40), only_after_second:only(again.dump, migrated.dump).slice(0, 40),
         tables:Object.keys(again.tables).filter(name => JSON.stringify(again.tables[name]) !== JSON.stringify(migrated.tables[name])),
         objects_only_after_first:only(migrated.objects, again.objects).slice(0, 40), objects_only_after_second:only(again.objects, migrated.objects).slice(0, 40),
