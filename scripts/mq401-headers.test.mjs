@@ -36,7 +36,7 @@ const rows = [
   ['A15', 'GET', '/store/account/auth/login', 'none', private_(503)],
   ['A16', 'GET', '/merchant-auth', 'none', { status:404, private:true, noStore:true, noindex:true }],
   ['A17', 'GET', '/sign-in', 'none', page(200)],
-  ['A18 onboarding', 'GET', '/onboarding', 'none', page(200)],
+  ['A18 onboarding', 'GET', '/onboarding', 'none', page(307)],
   ['A18 preview', 'GET', '/onboarding/preview', 'none', page(404)],
   ['A18 presentation', 'GET', '/onboarding/presentation', 'none', page(404)],
   ['A18 publish', 'GET', '/onboarding/publish', 'none', page(404)],
