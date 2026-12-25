@@ -20,6 +20,8 @@ jobs:
         run: |
           npm install -g pnpm@10.11.1
           pnpm install --frozen-lockfile
+      - name: Check the lockfile against the pinned advisories
+        run: node scripts/mq401-2-advisories.mjs
       - name: Start isolated services and migrate
         run: |
           ./scripts/local-env.sh
