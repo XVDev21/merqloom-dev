@@ -59,7 +59,7 @@ export function dockerfileProblems(baseText, currentText) {
 // ---- Snapshot comparison (pure) ----------------------------------------------------------------------------------------
 export function sameDatabase(before, after) {
   const problems = []
-  for (const part of ['schema', 'tables', 'migrations']) {
+  for (const part of ['schema', 'objects', 'tables', 'migrations']) {
     try { deepStrictEqual(after[part], before[part]) } catch { problems.push(`${part} differ`) }
   }
   return problems
@@ -111,6 +111,7 @@ async function proof() {
   const report = { head, base:await git('rev-parse', base), id, steps:{} }
 
   let child, scratch, locked = false, interrupted = false
+  const kept = {} // schema dumps, written next to the results when a comparison fails
   const docker = (args, options = {}) => run('docker', args, { ...options, onChild:started => { child = started } })
   const stop = () => { interrupted = true; child?.kill('SIGTERM') }
   process.once('SIGINT', stop)
@@ -143,7 +144,12 @@ async function proof() {
     for (const line of rows.split('\n').filter(Boolean)) { const [name, n, h] = line.split('|'); tables[name] = { rows:Number(n), checksum:h } }
     // The migration tables, held apart so a failure names them: Medusa's own records of what has run.
     const migrations = Object.fromEntries(Object.entries(tables).filter(([name]) => /migration/i.test(name)))
-    return { schema, tables, migrations, dump }
+    // Identity of every relation, constraint and trigger: an object that was dropped and created again has a new oid.
+    const objects = await psql(database, `select 'r', n.nspname, c.relname, c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname not in ('pg_catalog', 'information_schema', 'pg_toast') union all
+      select 'c', conrelid::regclass::text, conname, oid from pg_constraint where connamespace not in (select oid from pg_namespace where nspname in ('pg_catalog', 'information_schema')) union all
+      select 't', tgrelid::regclass::text, tgname, oid from pg_trigger where not tgisinternal order by 1, 2, 3`)
+    return { schema, objects, tables, migrations, dump }
   }
   const total = snapshot => Object.keys(snapshot.tables).length
   const migrationRows = snapshot => Object.values(snapshot.migrations).reduce((sum, table) => sum + table.rows, 0)
@@ -228,19 +234,26 @@ async function proof() {
     console.log(`exit ${first.exit} in ${first.ms} ms`)
     must(first.exit === 0, 'the first migrate failed:\n' + first.log.split('\n').slice(-25).join('\n'))
     const migrated = await snapshot('mq401_3')
+    // The control for the comparison itself: two snapshots of an untouched database are equal.
+    const unchanged = sameDatabase(migrated, await snapshot('mq401_3'))
+    must(unchanged.length === 0, 'two snapshots of the same untouched database differ in ' + unchanged.join(', '))
+    kept.before = migrated.dump
     must(total(migrated) > 0 && migrationRows(migrated) > 0, 'the first migrate created no tables or recorded no migration')
     console.log('\n== migrate (database already at head)')
     const second = report.steps['migrate 2'] = await attempt(migrateImage, 'mq401_3', 'migrate-2')
     console.log(`exit ${second.exit} in ${second.ms} ms`)
     must(second.exit === 0, 'the second migrate failed:\n' + second.log.split('\n').slice(-25).join('\n'))
     const again = await snapshot('mq401_3')
+    kept.after = again.dump
     const changed = sameDatabase(migrated, again)
     if (changed.length) {
       // Say what moved: schema lines only in one dump, and the tables whose rows differ.
       const lines = text => text.split('\n')
       const only = (left, right) => { const rest = new Map(); for (const line of lines(right)) rest.set(line, (rest.get(line) ?? 0) + 1); return lines(left).filter(line => { const n = rest.get(line) ?? 0; if (n) rest.set(line, n - 1); return !n }) }
       report.second_run_diff = { only_after_first:only(migrated.dump, again.dump).slice(0, 40), only_after_second:only(again.dump, migrated.dump).slice(0, 40),
-        tables:Object.keys(again.tables).filter(name => JSON.stringify(again.tables[name]) !== JSON.stringify(migrated.tables[name])) }
+        tables:Object.keys(again.tables).filter(name => JSON.stringify(again.tables[name]) !== JSON.stringify(migrated.tables[name])),
+        objects_only_after_first:only(migrated.objects, again.objects).slice(0, 40), objects_only_after_second:only(again.objects, migrated.objects).slice(0, 40),
+        first_differing_line:lines(migrated.dump).findIndex((line, index) => line !== lines(again.dump)[index]) }
     }
     must(changed.length === 0, 'the second migrate changed the database: ' + changed.join(', '))
     report.database = { tables_before_migrate:total(fresh), tables_after_first:total(migrated), tables_after_second:total(again),
@@ -290,6 +303,7 @@ async function proof() {
   } finally {
     mkdirSync(results, { recursive:true })
     writeFileSync(join(results, 'migrate.json'), JSON.stringify(report, null, 1))
+    if (!report.pass) for (const [name, text] of Object.entries(kept)) writeFileSync(join(results, `schema-${name}.sql`), text)
     console.log(`Results written to ${results}/migrate.json`)
     try { await cleanup(); console.log('Disposable containers, network and images removed; cleanup verified.') }
     catch (error) { console.error(error.message); process.exitCode = 1 }
