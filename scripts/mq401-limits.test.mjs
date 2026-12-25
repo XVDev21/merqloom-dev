@@ -60,7 +60,10 @@ const gaps = {
 }
 
 const rows = Object.fromEntries([
-  ...declared.map(([path]) => [path, { rule:{ over:notExercised.includes(path) || masked.includes(path) ? 404 : 413, underRefused:false } }]),
+  ...declared.map(([path]) => {
+    const over = notExercised.includes(path) || masked.includes(path) ? 404 : 413
+    return [path, { rule:{ over, at1536kb:over, underRefused:false } }]
+  }),
   ...framework.map(([path]) => [path, { rule:recorded[path] }]),
   ...unlimited.map(path => [path, { rule:{ large:413 } }]),
   ['merchant server action', { rule:sized(200, 200, 413) }],
