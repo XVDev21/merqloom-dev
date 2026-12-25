@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // DX-2: the real backend, production storefront and Chromium inside one disposable container on an internal network with no
-// published ports. tmpfs PostgreSQL, synthetic buyer issuer and fictional test data only. Screenshots go to the handoff folder.
+// published ports. tmpfs PostgreSQL and fictional test data only. Screenshots go to the handoff folder.
 // Derived from scripts/dx-2-runner.mjs (same stack); this one runs the store: catalog, product, cart, checkout, confirmation, support.
 //   node scripts/dx-2-runner.mjs                  build the committed HEAD and run the assertions
 //   node scripts/dx-2-runner.mjs --before <ref>   build <ref> and only record what a shopper sees there
@@ -104,31 +104,19 @@ case "$1" in
     NODE_OPTIONS=--max-old-space-size=2048 pnpm --dir apps/storefront build
     DATABASE_URL="$DATABASE_SERVER/postgres?sslmode=disable" node scripts/container/wait-dependencies.cjs
     ;;
-  stack)
-    launch issuer /workspace node scripts/c1-buyer-ownership.test.mjs issuer /tmp/issuer.key /tmp/issuer.pem
-    NODE_EXTRA_CA_CERTS=/tmp/issuer.pem ready https://buyer.example.test/.well-known/openid-configuration issuer
-    db=c1_buyer_binding_fresh
+  stack) # the plain guest profile of scripts/c6-runner.mjs (profile C): no buyer binding, no sign-in provider
+    db=dx2_plain
     sql postgres "create database $db"
-    sql $db "alter database $db set merqloom.c1_buyer_binding = 'enabled'"
     export DATABASE_URL="$DATABASE_SERVER/$db?sslmode=disable"
-    # The binding module and its tables exist only when these are set, so they are set before the migration.
-    export MERQLOOM_C1_BINDING_DATABASE_URL="$DATABASE_URL" MERQLOOM_C1_BINDING_PROOF=yes MERQLOOM_C1_CART_TRANSFER_PROOF=yes
-    export MERQLOOM_C1_BINDING_ISSUER=https://buyer.example.test/ MERQLOOM_C1_BINDING_SECRET="$C6_BINDING_SECRET"
     pnpm --dir apps/backend exec medusa db:migrate >>/tmp/migrate.log 2>&1 || { tail -20 /tmp/migrate.log; exit 1; }
-    export MERQLOOM_C1_BINDING_STORE=$(sql $db "select id from store")
-    export MERQLOOM_C1_BINDING_CHANNEL=$(sql $db "select default_sales_channel_id from store")
     launch backend apps/backend/.medusa/server env NODE_ENV=production node ../../node_modules/@medusajs/cli/cli.js start --host 127.0.0.1 --port 19001
     ready http://127.0.0.1:19001/health backend
     node scripts/c6-fixtures.mjs public
-    export -p >/tmp/dx2-env.sh
     ;;
   storefront)
     halt storefront
-    export MERQLOOM_C1_BINDING_STORE=$(fact storeId) MERQLOOM_C1_BINDING_CHANNEL=$(fact channelId)
     launch storefront apps/storefront env NODE_ENV=production MEDUSA_BACKEND_URL=http://127.0.0.1:19001 MEDUSA_PUBLISHABLE_KEY="$(fact defaultKey)" \
-      MERQLOOM_CHECKOUT_MODE=simulation MERQLOOM_TEST_DISPOSABLE=yes NODE_EXTRA_CA_CERTS=/tmp/issuer.pem APP_BASE_URL=http://127.0.0.1:8000 \
-      AUTH0_DOMAIN=buyer.example.test AUTH0_CLIENT_ID=synthetic-client MERQLOOM_C1_CART_TRANSFER_PROOF=yes \
-      MERQLOOM_C1_BINDING_SECRET="$C6_BINDING_SECRET" MERQLOOM_C1_BINDING_ISSUER=https://buyer.example.test/ \
+      MERQLOOM_CHECKOUT_MODE=simulation MERQLOOM_TEST_DISPOSABLE=yes APP_BASE_URL=http://127.0.0.1:8000 \
       node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 8000
     ready http://127.0.0.1:8000/store storefront
     ;;
@@ -173,8 +161,7 @@ async function main() {
       POSTGRES_PASSWORD:password, DATABASE_SERVER:`postgres://postgres:${password}@postgres:5432`,
       REDIS_URL:'redis://redis:6379', MERQLOOM_REDIS_URL:'redis://redis:6379', MEDUSA_DISABLE_TELEMETRY:'true',
       NEXT_TELEMETRY_DISABLED:'1', MERQLOOM_LOOPBACK_HTTP:'true', MERQLOOM_CHECKOUT_SECRET:randomBytes(32).toString('hex'),
-      C6_BINDING_SECRET:randomBytes(32).toString('hex'), AUTH0_CLIENT_SECRET:randomBytes(32).toString('hex'),
-      AUTH0_SECRET:randomBytes(32).toString('hex'), JWT_SECRET:randomBytes(32).toString('hex'),
+      JWT_SECRET:randomBytes(32).toString('hex'),
       COOKIE_SECRET:randomBytes(32).toString('hex'), STORE_CORS:'http://127.0.0.1:8000',
       ADMIN_CORS:'http://127.0.0.1:19001', AUTH_CORS:'http://127.0.0.1:19001',
     }
@@ -183,14 +170,11 @@ async function main() {
     docker(['run', ...common, '--name', namespace + '-pg', '--network-alias', 'postgres', '--memory', '768m',
       '--tmpfs', '/var/lib/postgresql/data', '--env-file', envFile, 'postgres:16-alpine'])
     docker(['run', ...common, '--name', namespace + '-redis', '--network-alias', 'redis', '--memory', '128m', 'redis:7-alpine'])
-    // The synthetic issuer listens inside the worker, so its name resolves to loopback there.
-    docker(['run', ...common, '--name', worker, '--memory', '8g', '--add-host', 'buyer.example.test:127.0.0.1',
+    docker(['run', ...common, '--name', worker, '--memory', '8g',
       '--tmpfs', '/run/c6:mode=0700', '--env-file', envFile, '--entrypoint', 'sleep', image, 'infinity'])
     docker(['cp', '-', worker + ':/workspace'], { input:archive([]), timeout:120_000 })
-    run('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-keyout', join(scratch, 'issuer.key'),
-      '-out', join(scratch, 'issuer.pem'), '-subj', '/CN=buyer.example.test', '-addext', 'subjectAltName=DNS:buyer.example.test'])
     writeFileSync(join(scratch, 'dx2.sh'), workerScript)
-    for (const name of ['issuer.key', 'issuer.pem', 'dx2.sh']) docker(['cp', join(scratch, name), worker + ':/tmp/' + name])
+    for (const name of ['dx2.sh']) docker(['cp', join(scratch, name), worker + ':/tmp/' + name])
 
     await step('build')
     await step('stack')
