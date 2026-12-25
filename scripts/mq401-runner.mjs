@@ -183,8 +183,13 @@ async function main() {
       await step('suite', 'scripts/mq401-limits.test.mjs', 'no')
     })
     await group('headers', async () => {
-      await step('profile', 'main')
-      await step('suite', 'scripts/mq401-headers.test.mjs', mode === 'red' ? 'yes' : 'no')
+      // Both profiles run even when the first fails, so one red run shows every row.
+      let failure
+      for (const profile of [['main'], ['plain', 'small']]) {
+        await step('profile', ...profile)
+        await step('suite', 'scripts/mq401-headers.test.mjs', mode === 'red' ? 'yes' : 'no').catch(error => { failure ??= error })
+      }
+      if (failure) throw failure
     })
 
     await group('restore', async () => {
@@ -381,7 +386,7 @@ case "$1" in
     migrate c6_template
     ;;
   profile) # main | binding | plain small|large: a fresh database, redis and processes
-    halt storefront; halt backend; flush
+    halt forward; halt storefront; halt backend; flush
     rm -f /run/c6/owner.json /run/c6/supplier-owner.json /run/c6/operators.json /tmp/c6-fixture.json /tmp/c5b-fixture.json /tmp/c6-journey.json /tmp/c6-states.jsonl
     case "$2" in
       main)
@@ -415,7 +420,7 @@ case "$1" in
         serve_backend /tmp/backend.log
         ;;
       plain) # MQ-301's fixture: the demo seed plus the four workspace products; large adds 494 generated products
-        printf 'export C6_PROFILE=c DATABASE_URL="$DATABASE_SERVER/merqloom_mq301?sslmode=disable"\n' >/tmp/c6-profile.sh
+        printf 'export C6_PROFILE=c MQ401_PART=plain DATABASE_URL="$DATABASE_SERVER/merqloom_mq301?sslmode=disable"\n' >/tmp/c6-profile.sh
         . /tmp/c6-profile.sh
         fresh merqloom_mq301
         sql merqloom_mq301 "create extension pg_stat_statements"
@@ -447,7 +452,7 @@ case "$1" in
     node scripts/c6-fixtures.mjs order
     ;;
   source) # everything stops; then the source is measured before the dump
-    halt storefront; halt backend; flush
+    halt forward; halt storefront; halt backend; flush
     . /tmp/c6-profile.sh
     d1 "$DATABASE_URL" /tmp/d1-source.json
     node scripts/mq401-restore.mjs snapshot "$DATABASE_URL" /tmp/source.json

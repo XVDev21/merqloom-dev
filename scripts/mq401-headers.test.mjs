@@ -1,7 +1,7 @@
 // MQ-401-0 W3: cache and robots headers per route, on the production builds. Runs only inside the worker that
 // scripts/mq401-runner.mjs starts, on profile "main". Row names are the IDs of the route table in
-// docs/verification/MQ-401-0-AUDIT.md (section W3). A row's `rule` is the policy; `gap.seen` is what a recorded defect
-// shows today. The runner exit rule: a new gap or a vanished gap fails.
+// docs/verification/MQ-401-0-AUDIT.md (section W3). A row's `rule` is the policy; `gap.seen` is a recorded residual. The
+// runner exit rule: a new gap or a vanished gap fails.
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
@@ -15,9 +15,13 @@ const api = 'http://127.0.0.1:19001'
 const page = status => ({ status, private:true, noStore:true, noindex:true })
 const private_ = status => ({ status, private:true, noStore:true })
 const open = status => ({ status, noindex:false })
+// Public API answers: a header matcher that reaches them is a defect too.
+const shared = status => ({ status, private:false, noStore:false, noindex:false })
+const elsewhere = { origin:'https://elsewhere.example.test' }
+const oversized = { body:'action=probe&pad=' + 'x'.repeat(32 * 1024) }
 const presentation = status => ({ ...page(status), referrer:'no-referrer' })
 
-// [row, method, path, who, rule, gap]. {names} in a path are filled from the fixture.
+// [row, method, path, who, rule, request]. {names} in a path are filled from the fixture.
 const rows = [
   ['A1', 'GET', '/', 'none', open(200)],
   ['A2', 'GET', '/store', 'none', open(200)],
@@ -49,6 +53,12 @@ const rows = [
   ['B1', 'POST', '/store/cart/action', 'cookie', private_(303)],
   ['B2', 'POST', '/store/checkout/action', 'cookie', private_(303)],
   ['B3', 'POST', '/store/account/sign-in/action', 'none', private_(303)],
+  ['B1 oversized', 'POST', '/store/cart/action', 'cookie', private_(413), oversized],
+  ['B2 oversized', 'POST', '/store/checkout/action', 'cookie', private_(413), oversized],
+  ['B3 oversized', 'POST', '/store/account/sign-in/action', 'none', private_(413), oversized],
+  ['B1 cross-origin', 'POST', '/store/cart/action', 'cookie', private_(403), elsewhere],
+  ['B2 cross-origin', 'POST', '/store/checkout/action', 'cookie', private_(403), elsewhere],
+  ['B3 cross-origin', 'POST', '/store/account/sign-in/action', 'none', private_(403), elsewhere],
 
   ['C1', 'GET', '{api}/store/shop-presentation', 'store', { status:404, private:false, noStore:true, referrer:'no-referrer' }],
   ['C2', 'GET', '{api}/merchant/applicant', 'none', private_(401)],
@@ -90,28 +100,25 @@ const rows = [
   ['C16 order', 'GET', '{api}/admin/payment-proof/orders/{order}', 'admin', private_(200)],
   ['C16 session', 'GET', '{api}/admin/payment-proof/sessions/{session}', 'admin', private_(200)],
   ['C17', 'POST', '{api}/auth/customer/emailpass', 'none', private_(401)],
+  ['C17 success', 'POST', '{api}/auth/customer/emailpass', 'none', private_(200), { credentials:true }],
   ['C18 create cart', 'POST', '{api}/store/carts', 'buyer', private_(200)],
   ['C18 cart', 'GET', '{api}/store/carts/{reader}', 'buyer', private_(200)],
   ['C18 customer', 'GET', '{api}/store/customers/me', 'buyer', private_(200)],
   ['C18 line item', 'POST', '{api}/store/carts/{reader}/line-items', 'buyer', private_(400)],
   ['C18 payment collection', 'POST', '{api}/store/payment-collections', 'buyer', private_(400)],
-  ['C19', 'GET', '{api}/store/regions', 'store', open(200)],
+  ['C18 anonymous', 'GET', '{api}/store/customers/me', 'store', private_(401)],
+  ['C19', 'GET', '{api}/store/regions', 'store', shared(200)],
+  ['C19 products', 'GET', '{api}/store/products', 'store', shared(200)],
   ['C20 me', 'GET', '{api}/admin/users/me', 'admin', private_(200)],
   ['C20 orders', 'GET', '{api}/admin/orders', 'admin', private_(200)],
-  ['C20 ui', 'GET', '{api}/app', 'none', open(200)],
-  ['C21', 'GET', '{api}/health', 'none', open(200)],
+  ['C20 anonymous', 'GET', '{api}/admin/users/me', 'none', private_(401)],
+  ['C20 ui', 'GET', '{api}/app', 'none', shared(200)],
+  ['C21', 'GET', '{api}/health', 'none', shared(200)],
 ]
-// Every entry is a defect the audit predicted (section W3) and the run measured.
-const uncached = { private:false, noStore:false }
-const gap = (id, seen, names) => Object.fromEntries(names.map(name => [name, { id, seen }]))
-const gaps = {
-  ...gap('G-W3-1', { noindex:false }, ['A10', 'A11', 'A12', 'A13', 'A14']),
-  ...gap('G-W3-2', { noindex:false }, ['A17']),
-  ...gap('G-W3-3', uncached, ['B1', 'B2', 'B3']),
-  ...gap('G-W3-4', uncached, ['C2', 'C3']),
-  ...gap('G-W3-5', uncached, ['C17', 'C18 create cart', 'C18 cart', 'C18 customer', 'C18 line item', 'C18 payment collection', 'C20 me', 'C20 orders']),
-}
-const publicRows = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'C1', 'C19', 'C21']
+// Medusa's own admin authentication answers an anonymous /admin request before any of this app's middleware runs
+// (router.js:155, authenticate-middleware.js:80), so no header middleware reaches it.
+const gaps = { 'C20 anonymous':{ id:'G-W3-5 residual', seen:{ private:false, noStore:false } } }
+const publicRows = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'C1', 'C19', 'C19 products', 'C21']
 
 function files(root, names, found = []) {
   for (const entry of readdirSync(root, { withFileTypes:true })) {
@@ -124,14 +131,28 @@ function files(root, names, found = []) {
 const pattern = (file, root) => new RegExp('^' + (file.slice(root.length).replace(/\/[^/]+$/, '').replace(/\/\([^)]*\)/g, '')
   .replace(/\/\[\[\.\.\.[^\]]+\]\]/g, '(/.*)?').replace(/\[[^\]]+\]/g, '[^/]+') || '/') + '$')
 
-test('every page and route of the source has a row', () => {
+// The plain profile has no supplier buyer key, which is the only way to reach the sign-in handler's 404.
+const main = { skip:process.env.MQ401_PART === 'plain' }
+
+test('the buyer sign-in handler answers 404 privately where buyer sign-in is off', { skip:process.env.MQ401_PART !== 'plain' }, async () => {
+  const response = await fetch(store + '/store/account/sign-in/action', { method:'POST', redirect:'manual', body:'action=probe',
+    headers:{ origin:store, 'content-type':'application/x-www-form-urlencoded' }, signal:AbortSignal.timeout(60000) })
+  await response.body?.cancel()
+  const cache = response.headers.get('cache-control') ?? ''
+  const observed = { 'B3 off':{ status:response.status, private:/\bprivate\b/.test(cache), noStore:/\bno-store\b/.test(cache), cache } }
+  writeFileSync('/tmp/results/headers-plain.json', JSON.stringify(observed, null, 1))
+  const problems = verdict({ 'B3 off':{ rule:private_(404) } }, observed)
+  assert.equal(problems.length, 0, '\n' + problems.join('\n'))
+})
+
+test('every page and route of the source has a row', main, () => {
   const paths = rows.map(([, , path]) => path.replace('{api}', '').replace(/\{[a-z]+\}/g, 'x'))
   const missing = [['apps/storefront/src/app', ['page.tsx', 'route.ts']], ['apps/backend/src/api', ['route.ts']]]
     .flatMap(([root, names]) => files(root, names).filter(file => !paths.some(path => pattern(file, root).test(path))))
   assert.deepEqual(missing, [])
 })
 
-test('cache and robots headers match the table', async () => {
+test('cache and robots headers match the table', main, async () => {
   const h = await harness()
   try {
     const buyer = await h.buyerHeaders()
@@ -164,13 +185,15 @@ test('cache and robots headers match the table', async () => {
     const secrets = [h.facts.buyer.email, h.facts.buyer.password, h.admin.authorization.slice(7), buyer.authorization.slice(7),
       process.env.DATABASE_URL, process.env.JWT_SECRET, process.env.COOKIE_SECRET, process.env.MERQLOOM_CHECKOUT_SECRET, '/run/c6/', ...jar.values()]
     const observed = {}, leaks = []
-    for (const [row, method, template, who] of rows) {
+    for (const [row, method, template, who, , request = {}] of rows) {
       const path = template.replace('{api}', api).replace(/\{([a-z]+)\}/g, (_all, name) => names[name])
       const url = path.startsWith('http') ? path : store + path
       const response = await fetch(url, { method, redirect:'manual', signal:AbortSignal.timeout(60000),
-        headers:{ ...headersFor[who], ...(method === 'POST' && (url.startsWith(api) ? { 'content-type':'application/json' } : { origin:store,
-          'content-type':'application/x-www-form-urlencoded' })) },
-        body:method === 'POST' ? (url.startsWith(api) ? '{}' : 'action=probe') : undefined })
+        headers:{ ...headersFor[who], ...(method === 'POST' && (url.startsWith(api) ? { 'content-type':'application/json' } : {
+          origin:request.origin ?? store, 'content-type':'application/x-www-form-urlencoded' })) },
+        body:method !== 'POST' ? undefined : request.credentials
+          ? JSON.stringify({ email:h.facts.buyer.email, password:h.facts.buyer.password })
+          : request.body ?? (url.startsWith(api) ? '{}' : 'action=probe') })
       const body = await response.text()
       const cache = response.headers.get('cache-control') ?? ''
       observed[row] = { status:response.status, private:/\bprivate\b/.test(cache), noStore:/\bno-store\b/.test(cache),

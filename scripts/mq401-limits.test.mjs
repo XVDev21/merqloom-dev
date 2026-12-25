@@ -12,6 +12,10 @@ const store = 'http://127.0.0.1:8000'
 const api = 'http://127.0.0.1:19001'
 const KB = 1024
 const sizes = [50 * KB, 150 * KB, 1536 * KB]
+// Merchant actions are capped at 64 KB (MQ-401-1 G-W2-2), so about 70 KB is just over.
+const actionSizes = [50 * KB, 70 * KB, 1536 * KB]
+// The storefront handlers share one 16 KB cap (MQ-401-1 G-W2-1).
+const formCap = 16 * KB
 
 // Class "declared": [path, bytes of the sizeLimit in apps/backend/src/api/middlewares.ts].
 const declared = [
@@ -30,8 +34,12 @@ const framework = [
   ['/store/orders/x/transfer/request', 'buyer'], ['/store/orders/x/transfer/accept', 'buyer'],
   ['/store/orders/x/transfer/decline', 'buyer'], ['/store/orders/x/transfer/cancel', 'buyer'],
 ]
-// Class "no limit": the Next route handlers, which read the whole form.
-const unlimited = ['/store/cart/action', '/store/checkout/action', '/store/account/sign-in/action']
+// Class "storefront form": the Next route handlers. `under` is what each answers once it has parsed a harmless form.
+const forms = [
+  ['/store/cart/action', 'action=probe', '303 invalid'],
+  ['/store/checkout/action', 'action=probe', '303 expired'],
+  ['/store/account/sign-in/action', 'email=mq401-nobody%40example.test&password=wrong-password', '303 credentials'],
+]
 
 // Declared-limit routes that are off in this profile answer 404 whatever the size: their limit is not exercised here.
 const notExercised = ['/merchant/applicant/presentation', '/merchant/applicant/publication', '/merchant/applicant/publication/1',
@@ -52,10 +60,8 @@ const recorded = {
   ...Object.fromEntries(['request', 'accept', 'decline', 'cancel'].map(name => [`/store/orders/x/transfer/${name}`, sized(404, 404, 404)])),
 }
 const gaps = {
-  // The Next route handlers read the whole form: 6 MB is accepted.
-  ...Object.fromEntries(unlimited.map(path => [path, { id:'G-W2-1', seen:{ large:303 } }])),
-  // Over Next's server action limit the answer is a 500, not a 413.
-  'merchant server action':{ id:'G-W2-2', seen:{ '1536kb':500 } },
+  // Next 16.5.3 answers an over-limit server action 500, not 413. The limit is explicit and nothing is written.
+  'merchant server action':{ id:'G-W2-2 residual', seen:{ '70kb':500, '1536kb':500 } },
   'request rate':{ id:'G-W2-3', seen:{ limited:false } },
 }
 
@@ -65,8 +71,8 @@ const rows = Object.fromEntries([
     return [path, { rule:{ over, at1536kb:over, underRefused:false } }]
   }),
   ...framework.map(([path]) => [path, { rule:recorded[path] }]),
-  ...unlimited.map(path => [path, { rule:{ large:413 } }]),
-  ['merchant server action', { rule:sized(200, 200, 413) }],
+  ...forms.map(([path, , under]) => [path, { rule:{ under, chunkedUnder:under, over:413, chunkedOver:413, large:413 } }]),
+  ['merchant server action', { rule:{ '50kb':200, '70kb':413, '1536kb':413 } }],
   ['request rate', { rule:{ limited:true } }],
   ['side effects', { rule:{ changed:['public.payment_proof_refusal 1'] } }],
 ])
@@ -77,7 +83,7 @@ const main = { skip:process.env.MQ401_PART === 'binding' }
 test('every POST route of the source has a row', main, () => {
   const walk = root => readdirSync(root, { withFileTypes:true }).flatMap(entry =>
     entry.isDirectory() ? walk(`${root}/${entry.name}`) : entry.name === 'route.ts' ? [`${root}/${entry.name}`] : [])
-  const paths = [...declared.map(([path]) => path), ...framework.map(([path]) => path), ...unlimited]
+  const paths = [...declared.map(([path]) => path), ...framework.map(([path]) => path), ...forms.map(([path]) => path)]
   const missing = ['apps/storefront/src/app', 'apps/backend/src/api'].flatMap(root => walk(root)
     .filter(file => /export (async function|const) POST\b/.test(readFileSync(file, 'utf8')))
     .filter(file => {
@@ -120,16 +126,38 @@ test('oversized bodies and request rate match the table', main, async () => {
       observed[path] = {}
       for (const size of sizes) observed[path][`${size / KB}kb`] = await status(api + path, headers, json(size))
     }
-    for (const path of unlimited) {
-      const headers = { origin:store, 'content-type':'application/x-www-form-urlencoded' }
-      observed[path] = { large:await status(store + path, headers, 'mq401=' + 'x'.repeat(6144 * KB)) }
+    // A declared length and, as a stream, none: a reader that only trusts Content-Length is seen.
+    const chunked = text => new ReadableStream({ start(controller) {
+      const bytes = new TextEncoder().encode(text)
+      for (let at = 0; at < bytes.length; at += KB) controller.enqueue(bytes.subarray(at, at + KB))
+      controller.close()
+    } })
+    const post = async (path, fields, bytes, streamed) => {
+      const prefix = fields + '&pad='
+      const text = prefix + 'x'.repeat(bytes - prefix.length)
+      try {
+        const response = await fetch(store + path, { method:'POST', redirect:'manual', signal:AbortSignal.timeout(60000),
+          headers:{ origin:store, 'content-type':'application/x-www-form-urlencoded' },
+          ...(streamed ? { body:chunked(text), duplex:'half' } : { body:text }) })
+        await response.body?.cancel()
+        return { status:response.status, location:response.headers.get('location') }
+      } catch { return { status:'connection closed' } }
+    }
+    for (const [path, fields] of forms) {
+      const parsed = async streamed => {
+        const answer = await post(path, fields, formCap - 16, streamed)
+        return `${answer.status} ${answer.location && new URL(answer.location).searchParams.get('error')}`
+      }
+      observed[path] = { under:await parsed(false), chunkedUnder:await parsed(true),
+        over:(await post(path, fields, formCap + 16, false)).status, chunkedOver:(await post(path, fields, 2 * formCap, true)).status,
+        large:(await post(path, fields, 6144 * KB, false)).status }
     }
     // A server action is addressed by the ID in the build's manifest.
     const manifest = 'apps/storefront/.next/server/server-reference-manifest.json'
     assert.ok(existsSync(manifest), 'the storefront build has no server action manifest')
     const [action] = Object.keys(JSON.parse(readFileSync(manifest, 'utf8')).node)
     observed['merchant server action'] = {}
-    for (const size of sizes) {
+    for (const size of actionSizes) {
       observed['merchant server action'][`${size / KB}kb`] = await status(store + '/sign-in',
         { origin:store, 'next-action':action, 'content-type':'text/plain;charset=UTF-8' }, JSON.stringify(['x'.repeat(size)]))
     }
