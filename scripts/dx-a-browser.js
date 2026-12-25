@@ -431,12 +431,27 @@ async page => {
             await surface.screenshot({ path:`/work/out/orders-text200-${width}.png`, fullPage:true, animations:'disabled' })
             // The shared store header already overflows narrow screens at this size; the history must add nothing.
             const sideways = () => surface.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-            const here = await sideways()
+            // Names what reaches past the screen, so a failure says where to look.
+            const widest = () => surface.evaluate(() => {
+              const edge = document.documentElement.clientWidth, found = []
+              const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+              for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+                const range = document.createRange(); range.selectNodeContents(node)
+                const right = Math.round(range.getBoundingClientRect().right)
+                if (right > edge + 1) found.push(`text "${node.textContent.trim().slice(0, 24)}" ${right}`)
+              }
+              for (const node of document.querySelectorAll('body *')) {
+                const right = Math.round(node.getBoundingClientRect().right)
+                if (right > edge + 1) found.push(`${node.tagName.toLowerCase()}.${String(node.className).slice(0, 40)} ${right}`)
+              }
+              return found.slice(0, 14).join('; ')
+            })
+            const here = await sideways(), mine = await widest()
             await surface.goto(store + '/store')
             await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
             const there = await sideways()
             note(`200% text ${width}px, sideways scroll on history and store`, [here, there])
-            if (here > there) findings.push(`the history at 200% text, ${width}px: scrolls ${here}px, the store ${there}px`)
+            if (here > there) findings.push(`the history at 200% text, ${width}px: scrolls ${here}px, the store ${there}px. History: ${mine}. Store: ${await widest()}`)
           }
         } finally { await close({ context, surface }) }
       }
