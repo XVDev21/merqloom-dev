@@ -61,7 +61,9 @@ function compare(restoreMs, ageMs, bytes) {
   assert.deepEqual(plain.settings, [], 'the control restore unexpectedly carried database settings')
   assert.deepEqual(plain.tables, source.tables, 'the control restore differs in its rows')
 
-  const states = read('d1-source'), again = read('d1-restored')
+  // A view carries the clock of the read that built it, which is not stored state; every other field must be equal.
+  const views = name => JSON.parse(readFileSync(`/tmp/${name}.json`, 'utf8'), (key, value) => key === 'now' ? undefined : value)
+  const states = views('d1-source'), again = views('d1-restored')
   assert.ok(states.length > 0 && states.every(([, view]) => view), 'the source has an order without a state')
   assert.deepEqual(again, states, 'D1 order states differ')
   const changed = names.filter(name => JSON.stringify(after.tables[name]) !== JSON.stringify(restored.tables[name]))
