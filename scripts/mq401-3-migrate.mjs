@@ -66,12 +66,12 @@ export function sameDatabase(before, after) {
 }
 
 // ---- The full proof ----------------------------------------------------------------------------------------------------
-function run(command, args, { input, timeout = 120_000, allowFail = false, onChild } = {}) {
+function run(command, args, { input, timeout = 120_000, allowFail = false, onChild, keepBytes = 60_000 } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, stdio:[input ? 'pipe' : 'ignore', 'pipe', 'pipe'] })
     onChild?.(child)
     let stdout = '', stderr = ''
-    const keep = (text, add) => (text + add).slice(-60_000)
+    const keep = (text, add) => (text + add).slice(-keepBytes) // the tail of a long build log is enough; a dump must come whole
     child.stdout.on('data', data => { stdout = keep(stdout, data) })
     child.stderr.on('data', data => { stderr = keep(stderr, data) })
     if (input) { child.stdin.on('error', () => {}); child.stdin.end(input) }
@@ -135,8 +135,9 @@ async function proof() {
   const psql = (database, sql) => docker(['exec', postgres, 'psql', '-U', 'postgres', '-d', database, '-At', '-F', '|', '-v', 'ON_ERROR_STOP=1', '-c', sql]).then(r => r.stdout)
   const snapshot = async database => {
     // Newer pg_dump writes a random \restrict / \unrestrict token into every dump; it is not schema, so it is dropped.
-    const dump = (await docker(['exec', postgres, 'pg_dump', '-U', 'postgres', '--schema-only', '--no-owner', database])).stdout
+    const dump = (await docker(['exec', postgres, 'pg_dump', '-U', 'postgres', '--schema-only', '--no-owner', database], { keepBytes:256 * 1024 ** 2 })).stdout
       .split('\n').filter(line => !/^\\(un)?restrict /.test(line)).join('\n')
+    must(/^-- PostgreSQL database dump/m.test(dump) && /-- PostgreSQL database dump complete/.test(dump), 'the schema dump is not whole')
     const schema = createHash('sha256').update(dump).digest('hex')
     const tables = {}
     const rows = await psql(database, `select table_schema || '.' || table_name,
