@@ -52,13 +52,44 @@ All in the pinned Node 22.23.4 image with `--network none`, reusing the Compose 
 
 The 64 browser lines are in `checks.txt` in the shot folder.
 
+## Contrast checker: overlay backdrop
+
+**Finding.** `platform-browser.js` `backdrop()` took the first opaque background walking up from the element. The header is absolutely positioned over the hero band and is not inside it, so its ancestors are the page canvas. In light mode that is `#fbfaf5` under pale header text (`#f4faea`): contrast 1.02. In dark mode the canvas is dark, so the same links passed by accident. Every finding in my reproduction was a header control (Appearance, Merchant sign-in, Start selling, Menu, the wordmark and the page nav).
+
+**Was it real?** No. The pixels behind the header controls were measured: every header control was screenshotted with its text and borders made transparent, and the worst pixel against the real text colour was taken. Across 4 pages, light, dark and both system modes, 5 widths (80 control sets): **lowest 4.86** (`Start selling`, `/start/merchant`, light, 1280); none below 4.5. The hero text colours are also checked against all three gradient stops in `dx-1-landing.test.mjs`.
+
+**Change (checker, not page).** `backdrop()` now uses the first opaque background under the element's centre, topmost first (`document.elementsFromPoint`), skipping the element's own descendants (its text) and counting its own background. It is used only when the element is itself in that stack, meaning it is painted there. Otherwise, and for any element it cannot place, it falls back to the old ancestor walk. The element is scrolled to the centre first so the point is in the viewport, and the scroll is reset. Nothing is excluded.
+
+**One more case found on the way.** The skip link is hidden with `clip-path: inset(50%)`, which also removes it from hit-testing, so a first version read the hero under it (1.70). Hence the "painted there" condition. When shown on focus it has its own `--surface` background, which the fallback measures.
+
+**Evidence** (offline built app, the same backdrop code as the spec, saved under `contrast/` in the shot folder):
+
+| Run | Old backdrop | New backdrop |
+| --- | --- | --- |
+| #169 head, 4 pages, light, dark, system (both OS), 5 widths, 4,100 rows | 200 findings, all header | **0** |
+| Same with reduced motion, so the 480 below-fold rows that wait on a scroll reveal are measured too (4,580 rows) | 200, all header | **0** |
+| main `67a04fc` landing, 1,284 real rows | 0 | 0; the two backdrops agree on **all** rows |
+
+Fault controls injected into main's page, 20 combinations each (4 modes × 5 widths), so a clean page cannot make the comparison trivially equal:
+
+| Control | Old flags | New flags |
+| --- | --- | --- |
+| A: pale grey text in the page flow (a fault in light modes only) | 10 | 10 |
+| B: overlay text coloured exactly like whatever is painted behind it (zero contrast) | 10 | **20** |
+| C: clipped link, readable on its own background | 0 | 0 |
+| D: clipped link whose text equals its own background (a real fault) | 20 | 20 |
+
+So the new backdrop only changes the overlay case, and there in both directions: it clears the header's false findings and catches overlay faults the ancestor walk passes. The `elementsFromPoint` hit test ignores `pointer-events: none` elements and reads background colour only, not gradients; both limits are the old checker's too.
+
+**Not shown:** the other pages the spec visits (onboarding, quote, store, merchant). They were not run here; any overlay on them is now measured against what is painted. The guarded `platform-browser` run on the pushed head is the check for those.
+
 ## Screenshots (not committed)
 
 `~/merqloom-dev/.git/merqloom-handoffs/dx-1-shots-r1/`: `before/` (main, `/` only: 15 matrix shots and the two against-the-system shots), `after/` (60 matrix shots and eight against-the-system shots), and contact sheets `sheet-<page>-<width>.png` (before, before dark where the page existed, then after light, dark, system), `checks.txt`, `overflow.txt`. Limit: the Chromium image has no Georgia, so the wordmark appears in DejaVu Serif in every shot, before and after.
 
 ## Not run, and why
 
-- `scripts/public-copy.test.mjs` and `scripts/platform-browser.js` need a live storefront and, for the second, the guarded C3 runner. I updated them and checked that they parse; I did not run them. Opus runs them in the guarded runner.
+- `scripts/public-copy.test.mjs` and `scripts/platform-browser.js` need a live storefront and the guarded runner. I did not run them myself; I parse-checked them. Opus ran both at head `35ca234`: `public-copy` 8 of 8, the full C6 run exit 0, and `platform-browser` exit 1 on 196 contrast findings in its first phase (see the next section).
 - `pnpm test` (the full suite) and the C6 journeys: not run on the owner host, by rule.
 - The new test file is not listed in `package.json`'s `test` script (it needs the installed storefront dependencies, like the quote panel test, which the guarded runner runs). Wiring it into the runner is Opus's.
 - No screen reader, no real phone, no 400% zoom, no Safari or Firefox.

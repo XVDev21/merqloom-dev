@@ -112,7 +112,26 @@ async page => {
           await settle()
           const result = await page.evaluate(() => {
             const parse = value => (value.match(/[\d.]+/g) ?? []).slice(0, 4).map(Number)
-            const backdrop = element => { for (let node = element; node; node = node.parentElement) { const bg = parse(getComputedStyle(node).backgroundColor); if (bg.length === 3 || bg[3] > 0.99) return bg.slice(0, 3) } return [255, 255, 255] }
+            const opaque = node => { const bg = parse(getComputedStyle(node).backgroundColor); return bg.length === 3 || bg[3] > 0.99 ? bg.slice(0, 3) : null }
+            // What is painted behind the text: the first opaque background under its centre, topmost first. Ancestors alone are wrong for an
+            // overlay (the header is not inside the hero band it lies over, so its ancestors read the page canvas), and right for everything else.
+            // The element's own descendants are skipped because they are its text; its own background counts. The ancestor walk is the fallback.
+            const backdrop = element => {
+              element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+              const box = element.getBoundingClientRect()
+              const stack = document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+              // Only when the element is itself painted at that point. A clipped element (the skip link before it takes focus) is not, and
+              // the stack would then show whatever lies under it, so it falls back to its own and its ancestors' backgrounds.
+              if (stack.some(node => element.contains(node))) {
+                for (const node of stack) {
+                  if (node !== element && element.contains(node)) continue
+                  const bg = opaque(node)
+                  if (bg) return bg
+                }
+              }
+              for (let node = element; node; node = node.parentElement) { const bg = opaque(node); if (bg) return bg }
+              return [255, 255, 255]
+            }
             const rows = []
             for (const element of document.querySelectorAll('h1,h2,h3,p,li,a,button,label,small,summary,dt,dd,legend,figcaption')) {
               const box = element.getBoundingClientRect()
@@ -123,6 +142,7 @@ async page => {
               if (!element.textContent.trim() || element.matches('button:disabled')) continue
               rows.push({ tag: element.tagName.toLowerCase(), text: element.textContent.trim().slice(0, 40), color: parse(style.color).slice(0, 3), bg: backdrop(element), size: parseFloat(style.fontSize), weight: parseInt(style.fontWeight, 10) })
             }
+            window.scrollTo({ top: 0, behavior: 'instant' })
             const targets = [...document.querySelectorAll('button:not(:disabled),summary,select,input:not([type=hidden]):not([type=checkbox]),textarea,a.button')]
               .filter(element => { const box = element.getBoundingClientRect(); return box.width && box.height })
               .map(element => ({ text: (element.textContent || element.name || '').trim().slice(0, 30), height: Math.round(element.getBoundingClientRect().height) })).filter(row => row.height < 44)
