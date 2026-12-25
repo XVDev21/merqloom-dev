@@ -317,7 +317,6 @@ async page => {
       }
     },
   }
-  check(phases[phase], `unknown phase ${phase}`)
   // DX-O. A new buyer signs in: the menu offers Orders and the history says there is nothing yet.
   const signInAs = async (context, surface, identity, target) => {
     context.identity = identity
@@ -426,6 +425,7 @@ async page => {
       }
     }
   }
+  check(phases[phase], `unknown phase ${phase}`)
   try { await phases[phase]() } catch (error) {
     throw new Error(`${error.message.split('\n')[0]} at ${stopped}`)
   }
