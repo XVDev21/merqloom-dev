@@ -25,7 +25,7 @@ function settings() {
 }
 export const ownershipEnabled = () => Boolean(settings())
 
-async function call(config: NonNullable<ReturnType<typeof settings>>, route: 'session' | 'transfer', claims: object) {
+async function call(config: NonNullable<ReturnType<typeof settings>>, route: 'session' | 'transfer' | 'orders', claims: object) {
   const payload = 'v1.' + Buffer.from(JSON.stringify({ iss: config.issuer, aud: 'merqloom:buyer', store: config.store,
     channel: config.channel, nonce: newToken(), exp: Math.floor(Date.now() / 1000) + 45, ...claims })).toString('base64url')
   const mac = createHmac('sha256', Buffer.from(config.secret, 'hex')).update(payload).digest('hex')
@@ -42,6 +42,23 @@ async function resolve(config: NonNullable<ReturnType<typeof settings>>, buyer: 
     const body = response.ok ? await response.json() as { customerId?: unknown } : null
     return typeof body?.customerId === 'string' ? body.customerId : null
   } catch { return null }
+}
+
+export type OrderQuery = { purpose: 'orders'; offset: number } | { purpose: 'order'; order: string }
+
+// The signed-in shopper's own orders. The backend finds the customer from the signed subject alone.
+export async function shopperOrders(buyer: Pick<VerifiedBuyer, 'sub' | 'sid'>, query: OrderQuery):
+  Promise<{ status: 'ok'; body: unknown } | { status: 'denied' | 'unavailable' | 'signed-out' }> {
+  const config = settings()
+  if (!config) return { status: 'denied' }
+  try {
+    if (await buyerRevoked(buyer.sid)) return { status: 'signed-out' }
+    const response = await call(config, 'orders', { sub: buyer.sub, ...query })
+    if (response.ok) return { status: 'ok', body: await response.json() }
+    return { status: response.status === 404 ? 'denied' : 'unavailable' }
+  } catch {
+    return { status: 'unavailable' }
+  }
 }
 
 function disconnect(session: Session) {

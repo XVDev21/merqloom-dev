@@ -8,7 +8,7 @@ import styles from "./account-menu.module.css"
 
 const auth = "/store/account/auth/"
 
-export default function AccountMenuPanel({ email, merchant }: { email: string | null; merchant: boolean }) {
+export default function AccountMenuPanel({ email, merchant, orders }: { email: string | null; merchant: boolean; orders: boolean }) {
   const menu = useRef<HTMLDetailsElement>(null)
   const path = usePathname()
   const query = useSearchParams().toString()
@@ -36,6 +36,7 @@ export default function AccountMenuPanel({ email, merchant }: { email: string | 
         <a href={auth + "login?" + new URLSearchParams({ mode: "signup", returnTo })}>Create account</a>
       </>}
       <Link href="/store/account" prefetch={false} onClick={close}>Your account</Link>
+      {email && orders && <Link href="/store/account/orders" prefetch={false} onClick={close}>Orders</Link>}
       {/* A full navigation: the sign-out route is answered before any page, so it must never be prefetched. */}
       {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
       {email && <a href={auth + "logout"}>Sign out</a>}

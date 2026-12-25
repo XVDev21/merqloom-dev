@@ -1,0 +1,9 @@
+.list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--edge-line); }
+.list li { border-bottom: 1px solid var(--edge-line); }
+.list a { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); gap: .25rem 1rem; align-items: center; min-height: 44px; padding: .9rem .25rem; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.list a:hover { background: var(--brand-mist); }
+.number { font-weight: 700; text-decoration: underline; }
+.total { font-variant-numeric: tabular-nums; }
+.history .note { margin-top: .75rem; color: var(--muted-text); }
+.pages { display: flex; flex-wrap: wrap; gap: 1.25rem; margin-top: 1rem; }
+.pages a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
