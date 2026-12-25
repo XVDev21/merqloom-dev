@@ -10,7 +10,7 @@ import { isStoreCurrency, StoreFailure } from '../cart-native'
 import styles from '../store.module.css'
 
 export const dynamic = 'force-dynamic'
-export const metadata = { title: 'Order confirmation | Merqloom Store' }
+export const metadata = { title: 'Order confirmation | Merqloom Store', robots: { index: false, follow: false } }
 export default async function Confirmation() {
   let current: Awaited<ReturnType<typeof readSession>>
   try { current = await readSession() } catch { return <div className={styles.message}><h1>Confirmation temporarily unavailable</h1><p>Please try again.</p><a href="/store/confirmation">Retry confirmation</a></div> }

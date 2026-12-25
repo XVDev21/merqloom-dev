@@ -115,8 +115,20 @@ function attachDiagnostic(req: MedusaRequest, res: MedusaResponse) {
 
 const nativeErrorHandler = errorHandler()
 
+// MQ-401-1 (G-W3-4, G-W3-5): answers that depend on who is asking are private to that caller.
+// Medusa's own handlers set no Cache-Control (only the two SSE subscribe routes, which write their own head and are left alone),
+// so one header before the handler is enough. The framework registers its own body parser, CORS and /admin auth ahead of this
+// list (router.js:155), so an anonymous /admin 401 (authenticate-middleware.js:80) is answered before this runs.
+const nativePrivatePath = /^\/(?:auth|admin)(?:\/|$)|^\/store\/(?:carts|customers\/me|payment-collections)(?:\/|$)/i
+function privateNoStore(_req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
+  res.setHeader('Cache-Control', 'private, no-store')
+  next()
+}
+
 export default defineMiddlewares({
   routes: [
+    ...['/auth{/*rest}', '/store/carts{/*rest}', '/store/customers/me{/*rest}', '/store/payment-collections{/*rest}', '/admin{/*rest}']
+      .map(matcher => ({ matcher, middlewares: [privateNoStore] })),
     { matcher: '/internal/buyer/transfer', method:['POST'], bodyParser:{sizeLimit:'1kb'} },
     ...(transferProofRequested() ? [
       { matcher: '/store/carts/:id/line-items/:line_id', method:['DELETE' as const],
@@ -136,9 +148,10 @@ export default defineMiddlewares({
     { matcher: '/internal/buyer/session', method:['POST'], bodyParser:{sizeLimit:'1kb'} },
     { matcher: '/auth/:actor/:provider{/*rest}', middlewares:[allowAuthMethod] },
     { matcher: '/merchant/applicant', method:['POST'], middlewares:[
+      privateNoStore,
       authenticate('merchant_applicant', ['bearer'], { allowUnregistered:true }),
     ] },
-    { matcher: '/merchant/applicant', method:['GET'], middlewares:[authenticate('merchant_applicant', ['bearer'])] },
+    { matcher: '/merchant/applicant', method:['GET'], middlewares:[privateNoStore, authenticate('merchant_applicant', ['bearer'])] },
     { matcher: '/merchant/applicant/activation', method:['GET','HEAD','POST'], bodyParser:{sizeLimit:'2kb'}, middlewares:[
       (_req,res,next) => { res.setHeader('Cache-Control','private, no-store'); next() },
       authenticate('merchant_applicant', ['bearer']),
@@ -248,6 +261,8 @@ export default defineMiddlewares({
       res.status(503).json({code:'UNAVAILABLE'})
       return
     }
+    // A native failure on a private path (for example a missing publishable key) is as private as its success.
+    if (nativePrivatePath.test(req.path) && !res.getHeader('Cache-Control')) res.setHeader('Cache-Control', 'private, no-store')
     if (req.originalUrl.startsWith('/store/')) attachDiagnostic(req, res)
     if (publicPresentationPath.test(req.path)) {
       // Native Store rules answer an invalid publishable key; any other failure is an empty 503, never a body.

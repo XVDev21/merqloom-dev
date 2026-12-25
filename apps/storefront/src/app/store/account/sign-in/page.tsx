@@ -7,7 +7,7 @@ import { supplierProofKey } from '../../supplier-config'
 import view from '../../transaction.module.css'
 
 export const dynamic = 'force-dynamic'
-export const metadata = {title:'Sign in | Merqloom Store'}
+export const metadata = {title:'Sign in | Merqloom Store', robots:{index:false, follow:false}}
 
 export default async function SignInPage({searchParams}: {searchParams:Promise<{next?:string; error?:string}>}) {
   if (!supplierProofKey()) notFound()

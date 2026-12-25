@@ -7,7 +7,7 @@ import { supplierProofKey } from '../../../supplier-config'
 import view from '../../../transaction.module.css'
 
 export const dynamic = 'force-dynamic'
-export const metadata = {title:'Order status | Merqloom Store'}
+export const metadata = {title:'Order status | Merqloom Store', robots:{index:false, follow:false}}
 
 type State = {key:string; label:string; next:string; expected_by:string | null; refunded:string | null; refund_pending:boolean}
 type Status = {display_id:number; total:string; currency_code:string; status:string; state:State}

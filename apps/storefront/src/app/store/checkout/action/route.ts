@@ -1,8 +1,9 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
+import { readCappedForm } from '../../body-limit'
 import { getProduct, isSupplierProofProduct } from '../../catalog'
 import { buyerForCart, getSessionCart, signInPath } from '../../buyer-session'
 import { checkoutCurrency, completeCart, prepareCart, StoreFailure, supplierAvailable, type Address, type BuyerAccess, type Cart } from '../../cart-native'
-import { redirectForm, sameOrigin } from '../../form-security'
+import { privateResponse, redirectForm, sameOrigin } from '../../form-security'
 import { browserSessionActive, readSession, saveSession, withSessionLock, type StoreCurrency } from '../../session'
 import { isSimulationCheckout } from '../../checkout-mode'
 import { checkoutInput, invalidFields } from '../validation'
@@ -27,11 +28,12 @@ function paymentMatches(cart: Cart, currency: StoreCurrency) {
 }
 
 export async function POST(request: NextRequest) {
-  if (!sameOrigin(request)) return new NextResponse('Forbidden', { status: 403 })
+  if (!sameOrigin(request)) return privateResponse(403, 'Forbidden')
   if (!isSimulationCheckout()) return redirectForm(request, '/store/account')
   const redirect = (path: string) => redirectForm(request, path)
   try {
-    const form = await request.formData()
+    const form = await readCappedForm(request)
+    if (!form) return privateResponse(413, 'Payload Too Large')
     const action = form.get('action')
     const current = await readSession()
     if (!current.token || !current.session?.cartId) return redirect('/store/cart?error=expired')
