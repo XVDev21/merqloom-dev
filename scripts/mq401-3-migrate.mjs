@@ -285,7 +285,10 @@ async function proof() {
     await docker(['run', ...common, '--name', control, '--env-file', envFile, '-e', 'DATABASE_URL=' + emptyUrl, '--memory', '1g', runtimeImage])
     const empty = await health(control, 45)
     const afterEmpty = await snapshot('mq401_3_empty')
-    report.no_auto_migrate = { health_status:empty.status, still_running:empty.running, tables_after_start:total(afterEmpty) }
+    const emptyState = JSON.parse((await docker(['inspect', '-f', '{{json .State}}', control])).stdout)
+    const emptyLog = (await docker(['logs', '--tail', '200', control], { allowFail:true }))
+    report.no_auto_migrate = { health_status:empty.status, still_running:empty.running, exit_code:emptyState.ExitCode, tables_after_start:total(afterEmpty),
+      log_lines_that_name_a_problem:(emptyLog.stdout + '\n' + emptyLog.stderr).split('\n').filter(line => /error|relation|does not exist|migrat/i.test(line)).slice(0, 6).map(line => line.slice(0, 240)) }
     await docker(['rm', '-f', '-v', control])
     must(total(afterEmpty) === 0, `backend-runtime created ${total(afterEmpty)} tables on start: it migrates`)
 
