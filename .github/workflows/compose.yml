@@ -23,6 +23,7 @@ jobs:
         run: |
           docker build --target backend-runtime -t merqloom-ci-backend:local .
           docker build --target storefront-runtime -t merqloom-ci-storefront:local .
+          docker build --target backend-migrate -t merqloom-ci-migrate:local .
       - name: Start disposable full stack
         run: docker compose up -d --build --wait --wait-timeout 360
       - name: Verify readiness and simulated checkout
