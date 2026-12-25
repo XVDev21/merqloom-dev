@@ -4,6 +4,6 @@
 .list a:hover { background: var(--brand-mist); }
 .number { font-weight: 700; text-decoration: underline; }
 .total { font-variant-numeric: tabular-nums; }
-.note { margin-top: .75rem; color: var(--muted-text); }
+.history .note { margin-top: .75rem; color: var(--muted-text); }
 .pages { display: flex; flex-wrap: wrap; gap: 1.25rem; margin-top: 1rem; }
 .pages a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
