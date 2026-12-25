@@ -101,7 +101,7 @@ Owner Astra. Dependency MQ-302. Status ACCEPTED for the original simulated MVP a
 
 ## MQ-401: Predeployment engineering acceptance
 
-Implementation: Sol. Release reviewer: Astra. Gate: before public deployment. Dependencies: M3 accepted, a staging environment and an approved deployment plan. Status: PLANNED. Git: NOT_COMMITTED. Branch/SHA/PR/CI: none. Schedule this separately from the December 7 demo. Astra closes each predeployment criterion below on evidence and records any optimization ruled out by that evidence. Completion of this task is an engineering gate for a separate deployment decision.
+Implementation: Sol. Release reviewer: Astra. Gate: before public deployment. Dependencies: M3 accepted, a staging environment and an approved deployment plan. Status: IN_PROGRESS. MQ-401-0 (pre-staging evidence, isolated) ACCEPTED 25 December 2026 by Opus as acting lead: contract #138, audit #139, runner #146; [evidence and gap register](../verification/MQ-401-0.md). The remaining criteria wait for staging and C7. Schedule this separately from the December 7 demo. Astra closes each predeployment criterion below on evidence and records any optimization ruled out by that evidence. Completion of this task is an engineering gate for a separate deployment decision.
 
 Collect evidence throughout C1–C6. At C7 verify the staged image digests, single migration runner, recovery of interrupted payments and supplier operations, rollback compatibility and incident owner. Attach open defects and the authorized decision separately.
 
