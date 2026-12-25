@@ -429,6 +429,14 @@ async page => {
             }).length)
             if (out) findings.push(`the list at 200% text, ${width}px: ${out} parts off screen`)
             await surface.screenshot({ path:`/work/out/orders-text200-${width}.png`, fullPage:true, animations:'disabled' })
+            // The shared store header already overflows narrow screens at this size; the history must add nothing.
+            const sideways = () => surface.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+            const here = await sideways()
+            await surface.goto(store + '/store')
+            await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+            const there = await sideways()
+            note(`200% text ${width}px, sideways scroll on history and store`, [here, there])
+            if (here > there) findings.push(`the history at 200% text, ${width}px: scrolls ${here}px, the store ${there}px`)
           }
         } finally { await close({ context, surface }) }
       }

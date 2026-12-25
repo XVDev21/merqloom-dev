@@ -68,6 +68,6 @@ export default async function OrderHistory({searchParams}:{searchParams:Promise<
       {page > 1 && <Link href={pageHref(page - 1)} prefetch={false}>Newer orders</Link>}
       {older && <Link href={pageHref(page + 1)} prefetch={false}>Older orders</Link>}
     </nav>}
-    <p><Link href="/store">Back to store</Link></p>
+    <Link className={journey.returnLink} href="/store">Back to store</Link>
   </section>
 }
