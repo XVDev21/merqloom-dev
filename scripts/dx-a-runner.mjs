@@ -3,6 +3,7 @@
 // published ports. tmpfs PostgreSQL, synthetic buyer issuer and synthetic accounts only. Screenshots go to the handoff folder.
 //   node scripts/dx-a-runner.mjs                  build the committed HEAD and run the assertions
 //   node scripts/dx-a-runner.mjs --before <ref>   build <ref> and only record what a shopper and a merchant see there
+//   node scripts/dx-a-runner.mjs --orders         DX-O: the order history at HEAD, its access rules and its journeys
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -121,6 +122,14 @@ case "$1" in
     node scripts/c6-fixtures.mjs public
     export -p >/tmp/dxa-env.sh
     ;;
+  seed) # DX-O: orders for the browser's signed-in buyer, and one for somebody else
+    . /tmp/dxa-env.sh
+    node scripts/dx-o-orders.api.test.mjs seed "$2" "$3"
+    ;;
+  api) # DX-O: who may read which order, against the real backend and database
+    . /tmp/dxa-env.sh
+    node --test --test-reporter=spec scripts/dx-o-orders.api.test.mjs
+    ;;
   assign) # the operator gives the first applicant this deployment's shop
     . /tmp/dxa-env.sh
     node --input-type=module -e '
@@ -158,7 +167,8 @@ esac
 async function main() {
   const args = process.argv.slice(2)
   const before = args.length === 2 && args[0] === '--before'
-  if (args.length && !before) throw new Error('Usage: node scripts/dx-a-runner.mjs [--before <ref>]')
+  const orders = args.length === 1 && args[0] === '--orders'
+  if (args.length && !before && !orders) throw new Error('Usage: node scripts/dx-a-runner.mjs [--before <ref> | --orders]')
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only commits.')
   const head = git('rev-parse', 'HEAD')
   const built = before ? git('rev-parse', '--verify', args[1] + '^{commit}') : head
@@ -215,9 +225,9 @@ async function main() {
     await step('build')
     await step('stack')
     const cli = (...rest) => stream(['exec', '-w', '/work', worker, 'playwright-cli', ...rest], { timeout:900_000 })
-    const phase = async name => {
+    const phase = async (name, more = {}) => {
       writeFileSync(join(scratch, 'phase.js'),
-        `async page => {\n  globalThis.DXA = ${JSON.stringify({ phase:name, before })}\n  return await (${spec})(page)\n}\n`)
+        `async page => {\n  globalThis.DXA = ${JSON.stringify({ phase:name, before, ...more })}\n  return await (${spec})(page)\n}\n`)
       docker(['cp', join(scratch, 'phase.js'), worker + ':/work/phase.js'])
       console.log(`\n== browser: ${name}`)
       const output = await cli('run-code', '--filename=phase.js')
@@ -225,21 +235,29 @@ async function main() {
     }
     await step('storefront', 'shop')
     await cli('open', 'http://127.0.0.1:8000/store')
-    await phase('shopper')
-    await phase('matrix')
-    await step('storefront', 'merchant')
-    await phase('merchant')
-    await step('assign')
-    // The assigned workspace is read on the plain stack: the setup proofs need a backend this run does not start.
-    await step('storefront', 'shop')
-    await phase('assigned')
-    console.log(before ? '\nBEFORE observations recorded.' : '\nPASS DX-A browser journeys.')
+    if (orders) {
+      await phase('orders-empty')
+      const seeded = JSON.parse(/^SEEDED (.*)$/m.exec(await step('seed', 'dxa-history@example.test', '11'))[1])
+      await step('api')
+      await phase('orders', { seeded })
+      console.log('\nPASS DX-O order history: access rules and browser journeys.')
+    } else {
+      await phase('shopper')
+      await phase('matrix')
+      await step('storefront', 'merchant')
+      await phase('merchant')
+      await step('assign')
+      // The assigned workspace is read on the plain stack: the setup proofs need a backend this run does not start.
+      await step('storefront', 'shop')
+      await phase('assigned')
+      console.log(before ? '\nBEFORE observations recorded.' : '\nPASS DX-A browser journeys.')
+    }
   } catch (error) {
     console.error(error.message)
     process.exitCode = 1
   } finally {
     if (scratch) {
-      const shots = join(handoffs, `dx-a-shots-${before ? 'before' : 'after'}-${id}`)
+      const shots = join(handoffs, orders ? `dx-o-shots-${id}` : `dx-a-shots-${before ? 'before' : 'after'}-${id}`)
       mkdirSync(shots)
       const copied = spawnSync('docker', ['cp', worker + ':/work/out/.', shots], { encoding:'utf8', timeout:120_000 })
       console.log(copied.status === 0 ? `Screenshots copied to ${shots}` : 'No screenshots to copy')

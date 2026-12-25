@@ -1,8 +1,8 @@
-// DX-A browser journeys. scripts/dx-a-runner.mjs sets globalThis.DXA to { phase, before } and runs one phase at a time with
+// DX-A and DX-O browser journeys. scripts/dx-a-runner.mjs sets globalThis.DXA to { phase, before } and runs one phase at a time with
 // playwright-cli run-code. With `before`, nothing is asserted: the phases record and photograph what the old build shows.
 // Disposable stack only: the storefront is on 127.0.0.1:8000 and both sign-ins are synthetic.
 async page => {
-  const { phase, before } = globalThis.DXA
+  const { phase, before, seeded } = globalThis.DXA
   const store = 'http://127.0.0.1:8000'
   const browser = page.context().browser()
   const findings = [], seen = {}
@@ -318,6 +318,114 @@ async page => {
     },
   }
   check(phases[phase], `unknown phase ${phase}`)
+  // DX-O. A new buyer signs in: the menu offers Orders and the history says there is nothing yet.
+  const signInAs = async (context, surface, identity, target) => {
+    context.identity = identity
+    await surface.goto(store + '/store/account/auth/login?returnTo=' + encodeURIComponent(target))
+    await surface.waitForURL(url => url.pathname + url.search === target)
+  }
+  const history = '/store/account/orders'
+  phases['orders-empty'] = async () => {
+    const { context, surface } = await open()
+    try {
+      // Signed out, the address leads to sign-in and back.
+      context.identity = 'history'
+      await surface.goto(store + history)
+      await surface.waitForURL(url => url.pathname === history)
+      await surface.getByRole('heading', { level:1, name:'Order history' }).waitFor()
+      await surface.getByText('You have no orders yet.').waitFor()
+      await shoot(surface, 'orders-empty-390', true)
+    } finally { await close({ context, surface }) }
+  }
+  phases.orders = async () => {
+    const { context, surface } = await open()
+    try {
+      await signInAs(context, surface, 'history', '/store/desk-tray')
+      await choose(surface, 'Orders')
+      await surface.waitForURL(url => url.pathname === history)
+      const rows = surface.locator('main li a')
+      await rows.first().waitFor()
+      check(await rows.count() === 10, 'expected ten orders on the first page, got ' + await rows.count())
+      check(await surface.getByRole('link', { name:'Newer orders' }).count() === 0, 'the first page offers newer orders')
+      await surface.getByRole('link', { name:'Older orders' }).click()
+      await surface.waitForURL(url => url.search === '?page=2')
+      await surface.waitForFunction(() => document.querySelectorAll('main li a').length === 1)
+      await surface.getByRole('link', { name:'Newer orders' }).click()
+      await surface.waitForURL(url => url.pathname === history && !url.search)
+
+      // Keyboard: the first order opens with Enter, shows its status and leads back.
+      await surface.locator(`main li a[href="${history}/${seeded.newest}"]`).focus()
+      await surface.keyboard.press('Enter')
+      await surface.locator('[data-order-state]').waitFor()
+      check(path(surface) === `${history}/${seeded.newest}`, 'the order link led to ' + path(surface))
+      await shoot(surface, 'order-status-390', true)
+      await surface.getByRole('link', { name:'Back to order history' }).click()
+      await surface.waitForURL(url => url.pathname === history)
+
+      // Another buyer's order says nothing about it.
+      await surface.goto(`${store}${history}/${seeded.other}`)
+      await surface.getByRole('heading', { level:1, name:'Order unavailable' }).waitFor()
+      check(await surface.locator('[data-order-state]').count() === 0 && !(await surface.locator('main').innerText()).includes('PHP'),
+        "another buyer's order shows something")
+
+      // After sign-out the history asks for sign-in again, and Back does not bring the list back.
+      await surface.goto(store + history)
+      await choose(surface, 'Sign out')
+      await surface.waitForURL(url => url.pathname === '/store/account')
+      await surface.goBack()
+      await surface.reload()
+      await surface.waitForURL(url => url.pathname !== '/store/account')
+      check(await surface.locator('main li a').count() === 0, 'the list is still there after sign-out')
+    } finally { await close({ context, surface }) }
+
+    const plain = await open({ javaScriptEnabled:false })
+    try {
+      await signInAs(plain.context, plain.surface, 'history', history)
+      check(await plain.surface.locator('main li a').count() === 10, 'no list without JavaScript')
+      await plain.surface.locator(`main li a[href="${history}/${seeded.newest}"]`).click()
+      await plain.surface.locator('[data-order-state]').waitFor()
+    } finally { await close(plain) }
+
+    // Every width and theme: the menu entry and the list.
+    for (const width of [320, 390, 768, 1280, 1440]) {
+      for (const [theme, options] of [['light', { appearance:'light', colorScheme:'dark' }], ['dark', { appearance:'dark', colorScheme:'light' }],
+        ['system', { colorScheme:'dark' }]]) {
+        const { context, surface } = await open({ width, ...options })
+        try {
+          const name = `${width}-${theme}`
+          await signInAs(context, surface, 'history', '/store')
+          await openMenu(surface)
+          await menu(surface).getByRole('link', { name:'Orders', exact:true }).waitFor()
+          await shoot(surface, `orders-menu-${name}`)
+          await surface.goto(store + history)
+          await surface.locator('main li a').first().waitFor()
+          await shoot(surface, `orders-list-${name}`, true)
+          const measured = await surface.evaluate(() => {
+            const parse = value => { const parts = value.match(/[\d.]+/g).map(Number); return value.startsWith('color(') ? parts.slice(0, 3).map(n => n * 255).concat(parts[3] ?? 1) : parts.concat(1).slice(0, 4) }
+            const light = rgb => { const [r, g, b] = rgb.slice(0, 3).map(n => { const c = n / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+            const behind = node => { for (let at = node; at; at = at.parentElement) { const colour = parse(getComputedStyle(at).backgroundColor); if (colour[3] > 0.99) return colour } return parse(getComputedStyle(document.body).backgroundColor) }
+            const low = [...document.querySelectorAll('main h1, main li span, main p, main nav a')].map(node => {
+              const front = light(parse(getComputedStyle(node).color)), back = light(behind(node))
+              return { text:node.textContent.slice(0, 30), ratio:(Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05) }
+            }).filter(item => item.ratio < 4.5)
+            const small = [...document.querySelectorAll('main li a, main nav a')].filter(node => Math.round(node.getBoundingClientRect().height) < 44).length
+            return { low, small }
+          })
+          for (const item of measured.low) findings.push(`orders-list-${name}: contrast ${item.ratio.toFixed(2)} on "${item.text}"`)
+          if (measured.small) findings.push(`orders-list-${name}: ${measured.small} targets under 44px`)
+          if (theme === 'light') {
+            await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+            const out = await surface.locator('main li a, main li span, main nav a').evaluateAll(nodes => nodes.filter(node => {
+              const rect = node.getBoundingClientRect()
+              return rect.left < 0 || rect.right > document.documentElement.clientWidth + 1
+            }).length)
+            if (out) findings.push(`the list at 200% text, ${width}px: ${out} parts off screen`)
+            await surface.screenshot({ path:`/work/out/orders-text200-${width}.png`, fullPage:true, animations:'disabled' })
+          }
+        } finally { await close({ context, surface }) }
+      }
+    }
+  }
   try { await phases[phase]() } catch (error) {
     throw new Error(`${error.message.split('\n')[0]} at ${stopped}`)
   }
