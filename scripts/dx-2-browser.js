@@ -123,8 +123,11 @@ async page => {
             await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
             const out = await surface.evaluate(() => {
               const root = document.documentElement
-              const wide = [...document.querySelectorAll('body *')].filter(node => getComputedStyle(node).position !== 'fixed' && node.getBoundingClientRect().right > root.clientWidth + 1)
-                .slice(0, 3).map(node => node.tagName.toLowerCase() + '.' + String(node.className).split(' ')[0] + ' ' + Math.round(node.getBoundingClientRect().right) + 'px')
+              const past = node => getComputedStyle(node).position !== 'fixed' && node.getBoundingClientRect().right > root.clientWidth + 1
+              const sticking = [...document.querySelectorAll('body *')].filter(past)
+              // The deepest elements that stick out: an ancestor that only wraps one of them is not the cause.
+              const wide = sticking.filter(node => ![...node.children].some(past)).slice(0, 6)
+                .map(node => `${node.parentElement.tagName.toLowerCase()}>${node.tagName.toLowerCase()}.${String(node.className).split(' ')[0]} "${(node.textContent || '').trim().slice(0, 24)}" ${Math.round(node.getBoundingClientRect().right)}px`)
               return { over:root.scrollWidth - root.clientWidth, wide }
             })
             wide[`${path} @${width}`] = out.over > 0 ? `${out.over}px: ${out.wide.join(' | ')}` : 'none'

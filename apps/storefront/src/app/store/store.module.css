@@ -24,7 +24,7 @@
   margin-bottom: 0;
   padding: 1rem 0;
 }
-.brand { display: inline-flex; align-items: center; gap: .35rem; }
+.brand { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 .35rem; max-width: 100%; }
 .store .brand { min-height: 44px; text-decoration: none; color: var(--ink); }
 .brandSuffix { font: 700 .9rem var(--font); }
 .header nav { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; font-size: .9rem; font-weight: 700; }
@@ -69,8 +69,8 @@
 .productCard { position:relative; min-width:0; height:100%; border-radius:var(--radius-l); padding:clamp(.45rem,1vw,.8rem); background:var(--surface); }
 .store .productLink { display: block; color: var(--ink); text-decoration: none; }
 .productLink:hover h2 { text-decoration: underline; text-underline-offset: .2em; }
-.cardInfo { padding:0 .35rem .45rem; display: flex; justify-content: space-between; align-items: baseline; gap: .5rem 1rem; margin-top: .85rem; }
-.store .cardInfo h2 { margin: 0; font-size: clamp(1.05rem, 2vw, 1.5rem); }
+.cardInfo { padding:0 .35rem .45rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .5rem 1rem; margin-top: .85rem; }
+.store .cardInfo h2 { margin: 0; font-size: clamp(1.05rem, 2vw, 1.5rem); overflow-wrap: anywhere; }
 .cardPrice { font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .store .cardSource { margin-top: .3rem; color: var(--muted); font-size: .875rem; }
 .productLink .navigationPending:not(:empty) { position: absolute; top: .75rem; left: .75rem; margin: 0; padding: .35rem .6rem; border-radius: var(--radius-s); background: var(--canvas); color: var(--ink); }
@@ -112,8 +112,9 @@
 .productDetails p { color: var(--muted); }
 .productDetails p::first-letter { text-transform: uppercase; }
 .facts { display: grid; gap: .55rem; margin-block: 1rem; }
-.facts div { display: grid; grid-template-columns: minmax(6rem, .45fr) 1fr; gap: .5rem; }
+.facts div { display: grid; grid-template-columns: minmax(min(6rem, 100%), .45fr) minmax(0, 1fr); gap: .5rem; }
 .facts dt { font-weight: 700; }
+.facts :is(dt, dd) { margin: 0; overflow-wrap: anywhere; }
 .message { padding-block: clamp(2rem, 5vw, 4rem); }
 .empty { margin-top: 1rem; background: var(--paper); padding: 1.25rem; }
 .browse .empty { margin-top: 0; border-radius: var(--radius-l); background: var(--wash-1); }
@@ -134,8 +135,10 @@
   .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; gap: .7rem; }
   .filters button { grid-column: 1 / -1; }
   .filters a { grid-column: 1 / -1; }
+  /* Two cards across while two fit; at 200% text the rem-based minimum no longer fits twice, so the grid drops to one column. */
+  .grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr)); }
   .cardInfo { display: grid; gap: .15rem; margin-top: .55rem; }
-  .cardPrice { font-size: .9rem; }
+  .cardPrice { font-size: .9rem; white-space: normal; }
   .detail { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
   .browse .breadcrumb { margin-block: 1rem; }
 }

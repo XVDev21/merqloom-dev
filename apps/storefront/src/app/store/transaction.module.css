@@ -57,9 +57,9 @@
 .receiptLines strong,.receiptLines small { display:block; }
 .receiptLines small { color:var(--tone); font-size:.88rem; }
 .receiptLines b { font-size:.93rem; font-variant-numeric:tabular-nums; }
-.receiptLayout { display:grid; grid-template-columns:1fr 1fr; gap:clamp(24px,5vw,76px); align-items:start; }
+.receiptLayout { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap:clamp(24px,5vw,76px); align-items:start; }
 .confirmed { border-radius:var(--radius-l); background:var(--hero-bg), var(--hero-stop-2); color:var(--hero-ink); padding:clamp(26px,4vw,64px); }
-.confirmed h1 { font-size:clamp(2.6rem,4.7vw,4.7rem); }
+.confirmed h1 { font-size:clamp(2.6rem,4.7vw,4.7rem); overflow-wrap:anywhere; }
 .journey .confirmed p { color:var(--hero-ink); max-width:40ch; }
 .confirmed a.statusLink { min-height:44px; display:inline-flex; align-items:center; color:var(--hero-action); }
 .confirmed :focus-visible { outline-color:var(--hero-action); }
