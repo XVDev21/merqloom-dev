@@ -29,8 +29,8 @@
 .paper h2 { font:700 clamp(1.6rem,2.2vw,2.2rem)/1.1 var(--font); letter-spacing:-.04em; }
 .paper .action { width:100%; }
 .totals { margin:1.65rem 0; }
-.totals div { display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:5px 0; }
-.totals dd { margin:0; text-align:right; }
+.totals div { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:0 12px; padding:5px 0; }
+.totals dd { margin:0 0 0 auto; text-align:right; overflow-wrap:anywhere; }
 .totals div:last-child { border-top:1px solid var(--line); margin-top:clamp(16px,2vw,24px); padding-top:clamp(16px,2vw,24px); font-size:1.25rem; font-weight:800; }
 .back { display:inline-flex; align-items:center; min-height:44px; margin-top:18px; font-weight:700; color:var(--accent); }
 @media(max-width:760px){

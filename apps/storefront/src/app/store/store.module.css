@@ -164,11 +164,12 @@
 .store .error { margin-block: 1rem; padding: .75rem 1rem; border-left: 4px solid var(--danger); border-radius: var(--radius-s); background: var(--alert-surface); }
 .store .notice { margin-top: 1rem; }
 /* The product purchase controls adopt the shared tokens without changing cart forms. */
-.browse .addToCart { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: .75rem; align-items: end; }
-.browse .addToCart label { font-size: .875rem; }
+/* Quantity beside the button while both fit; at 200% text the button takes its own line. */
+.browse .addToCart { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
+.browse .addToCart label { flex: 0 0 5rem; font-size: .875rem; }
 .browse .addToCart input { width: 100%; border: 1px solid var(--control-border); border-radius: var(--radius-m); background: var(--canvas); }
-.browse .addToCart :is(button, .supplierSignIn) { width: 100%; font-family: var(--font); font-weight: 750; }
-.browse .supplierSignIn { grid-column: 1 / -1; justify-self: start; max-width: 20rem; }
+.browse .addToCart :is(button, .supplierSignIn) { flex: 1 1 10rem; min-width: 0; font-family: var(--font); font-weight: 750; overflow-wrap: anywhere; }
+.browse .addToCart .supplierSignIn { flex: 0 1 20rem; }
 
 .filterBar { margin-block: 18px 12px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .filterBar p { margin: 0; }

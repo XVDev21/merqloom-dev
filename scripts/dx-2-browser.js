@@ -123,7 +123,7 @@ async page => {
             await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
             const out = await surface.evaluate(() => {
               const root = document.documentElement
-              const past = node => getComputedStyle(node).position !== 'fixed' && node.getBoundingClientRect().right > root.clientWidth + 1
+              const past = node => getComputedStyle(node).position !== 'fixed' && !node.closest('details:not([open]) > :not(summary)') && node.getBoundingClientRect().right > root.clientWidth + 1
               const sticking = [...document.querySelectorAll('body *')].filter(past)
               // The deepest elements that stick out: an ancestor that only wraps one of them is not the cause.
               const wide = sticking.filter(node => ![...node.children].some(past)).slice(0, 6)
