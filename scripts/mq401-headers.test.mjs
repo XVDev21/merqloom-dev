@@ -42,6 +42,10 @@ const rows = [
   ['A15', 'GET', '/store/account/auth/login', 'none', private_(503)],
   ['A16', 'GET', '/merchant-auth', 'none', { status:404, private:true, noStore:true, noindex:true }],
   ['A17', 'GET', '/sign-in', 'none', page(200)],
+  // The merchant and supplier entry pages (DX-1) are public and indexable like the landing page.
+  ['A20', 'GET', '/start', 'none', open(200)],
+  ['A21', 'GET', '/start/merchant', 'none', open(200)],
+  ['A22', 'GET', '/start/supplier', 'none', open(200)],
   // A18 (the applicant pages inside their profile) is not exercised: these are the closed-profile answers, row A19.
   ['A19 onboarding', 'GET', '/onboarding', 'none', page(307)],
   ['A19 preview', 'GET', '/onboarding/preview', 'none', page(404)],
