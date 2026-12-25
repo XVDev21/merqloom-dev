@@ -72,6 +72,12 @@ async page => {
     await look(surface, `${tag}-catalog`, { notice:true })
     await surface.goto(store + '/store/desk-tray')
     await look(surface, `${tag}-product`, { notice:true })
+    // The notice must not sit on the heading above it (a global `.store p { margin: 0 }` once cancelled its margin).
+    const gap = await surface.evaluate(() => {
+      const notice = document.querySelector('main [data-simulation-notice]'), title = document.querySelector('main h1')
+      return notice && title ? Math.round(notice.getBoundingClientRect().top - title.getBoundingClientRect().bottom) : null
+    })
+    if (!before && !(gap >= 12)) findings.push(`${tag}-product: the test-mode notice is ${gap}px under the title, expected 12 or more`)
     await surface.getByRole('button', { name:/^Add .* to cart$/ }).click()
     await surface.waitForURL(url => url.pathname === '/store/cart')
     await look(surface, `${tag}-cart`)

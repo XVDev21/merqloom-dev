@@ -207,4 +207,4 @@
 @media(min-width:1000px) { .grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 
 /* The shared test-mode notice: shown only on a disposable stack that simulates checkout (store/test-mode-notice.tsx). */
-.testMode { margin-block: 1.1rem .9rem; padding: .6rem .9rem; border: 1px solid var(--edge); border-radius: var(--radius-m); background: var(--wash-2); font-size: .92rem; }
+.store .testMode { margin-block: 1.1rem .9rem; padding: .6rem .9rem; border: 1px solid var(--edge); border-radius: var(--radius-m); background: var(--wash-2); font-size: .92rem; }
