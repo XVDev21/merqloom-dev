@@ -130,7 +130,7 @@ async page => {
         const reach = [...fields, ...document.querySelectorAll('[class*=applied] a')].filter(shown)
         for (const field of reach) {
           field.scrollIntoView({ block:'center', inline:'nearest', behavior:'instant' })
-          const box = field.getBoundingClientRect()
+          const box = field.getClientRects()[0] ?? field.getBoundingClientRect()
           const points = [[.5, .5], [.15, .3], [.85, .3], [.15, .7], [.85, .7]]
           const covered = points.filter(([x, y]) => { const top = document.elementFromPoint(box.left + box.width * x, box.top + box.height * y); return !(top && (top === field || field.contains(top))) })
           if (covered.length) out.push(`the click target "${label(field)}" is covered at ${covered.length} of 5 points`)
@@ -380,8 +380,12 @@ async page => {
       const script = await open({ width:768, appearance:'light', javaScriptEnabled:false })
       try {
         const tag = 'f2-filters-no-script'
-        let go = await step(tag, 'open the catalog', () => script.surface.goto(store + '/store'))
-        go = go && await step(tag, 'enlarge the text', () => script.surface.addStyleTag({ content:'html{font-size:200%}' }))
+        await script.context.route('**/*', async route => {
+          if (route.request().resourceType() !== 'document') return route.continue()
+          const response = await route.fetch()
+          await route.fulfill({ response, body:(await response.text()).replace('</head>', '<style>html{font-size:200%}</style></head>') })
+        })
+        let go = await step(tag, 'open the catalog at 200% text', () => script.surface.goto(store + '/store'))
         go = go && await step(tag, 'open the filters', async () => { const summary = script.surface.getByText('Filter products'); if (await summary.isVisible()) await summary.click({ timeout:5000 }) })
         const field = script.surface.locator('form[role=search] input[name=q]')
         go = go && await step(tag, 'type a search', () => field.fill('tray', { timeout:5000 }))
