@@ -86,6 +86,7 @@ async page => {
     await surface.waitForURL(url => url.pathname === '/store/account')
     await surface.locator('main h1').first().waitFor()
   }
+  const signInCookie = name => /^merqloom_store_account((__|\.)\d+)?$/.test(name)
   const same = (a, b) => a.length > 0 && JSON.stringify(a) === JSON.stringify(b)
 
   const phases = {
@@ -224,7 +225,47 @@ async page => {
         const after = await cartLines(guest.surface)
         return [after.join('; '), same(before, after)]
       })
+      await step(guest.surface, 'Keep · Guest follows the sign-out link', 'as a guest, open the sign-out address', 'the guest cart is kept', async () => {
+        const before = await cartLines(guest.surface)
+        await go(guest.surface, '/store/account/auth/logout')
+        await go(guest.surface, '/store/cart')
+        const after = await cartLines(guest.surface)
+        return [after.join('; ') || 'empty', same(before, after)]
+      })
       await guest.context.close()
+
+      // AUTH-02's documented limit: without a current sign-in session, sign-out cannot be told from a guest.
+      const lapsed = await open()
+      await step(lapsed.surface, 'Keep · Sign out after the sign-in session ended (documented limit)', 'sign in, drop the sign-in cookie, press the Sign out already on screen', 'no address afterwards; the record says the cart stays', async () => {
+        await add(lapsed.surface, 'Walnut', 2)
+        await signIn(lapsed.context, lapsed.surface, 'lapsed')
+        const dropped = (await lapsed.context.cookies()).filter(cookie => signInCookie(cookie.name))
+        for (const cookie of dropped) await lapsed.context.clearCookies({ name:cookie.name })
+        await lapsed.surface.getByRole('link', { name:'Sign out', exact:true }).first().click()
+        await lapsed.surface.waitForURL(url => url.pathname === '/store/account')
+        await go(lapsed.surface, '/store/cart')
+        const kept = await cartLines(lapsed.surface)
+        const address = (await lapsed.surface.evaluate(() => document.body.textContent)).includes('dxa-lapsed@')
+        return [`sign-in cookies dropped: ${dropped.length}; cart afterwards: ${kept.join('; ') || 'empty'}; address shown: ${address}`, dropped.length > 0 && !address]
+      })
+      await lapsed.context.close()
+
+      // The SDK cannot read a sign-in cookie that is still sent. Whether that is a read error or "no session" is the SDK's
+      // choice, so the outcome is recorded; only a shown address fails.
+      const garbled = await open()
+      await step(garbled.surface, 'Keep · Sign out with an unreadable sign-in cookie', 'sign in, overwrite the sign-in cookie value, press Sign out', 'no address afterwards; the cart outcome is recorded', async () => {
+        await add(garbled.surface, 'Walnut', 2)
+        await signIn(garbled.context, garbled.surface, 'garbled')
+        const parts = (await garbled.context.cookies()).filter(cookie => signInCookie(cookie.name))
+        await garbled.context.addCookies(parts.map(cookie => ({ ...cookie, value:'unreadable' })))
+        await garbled.surface.getByRole('link', { name:'Sign out', exact:true }).first().click()
+        await garbled.surface.waitForURL(url => url.pathname === '/store/account')
+        await go(garbled.surface, '/store/cart')
+        const kept = await cartLines(garbled.surface)
+        const address = (await garbled.surface.evaluate(() => document.body.textContent)).includes('dxa-garbled@')
+        return [`sign-in cookies overwritten: ${parts.length}; cart afterwards: ${kept.join('; ') || 'empty'}; address shown: ${address}`, parts.length > 0 && !address]
+      })
+      await garbled.context.close()
 
       const plain = await open({ javaScriptEnabled:false })
       await step(plain.surface, 'F1 · Without JavaScript', 'add, sign in, sign out, Back, open the cart', 'nothing of that shopper on either page', async () => {
