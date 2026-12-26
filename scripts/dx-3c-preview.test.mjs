@@ -102,6 +102,16 @@ test('controls: 44px targets, the focus role; the placeholder and empty card use
   assert.match(catalog, /\.note \{[^}]*var\(--muted\)/)
 })
 
+test('globals: the global header and li rules (black rules, wide margins) do not leak into the preview', () => {
+  const shell = css('preview-shell.module.css'), catalog = css('onboarding/preview/preview.module.css')
+  assert.match(shell, /\.toolbar \{[^}]*margin-bottom: ?0/, 'the toolbar takes no global header margin')
+  assert.match(catalog, /\.hero \{[^}]*border: ?0/, 'the hero takes no global header rule')
+  assert.match(catalog, /\.hero \{[^}]*padding: ?0/)
+  assert.match(catalog, /\.card \{[^}]*border: ?0/, 'a product card takes no global li rule')
+  assert.match(catalog, /\.card \{[^}]*padding: ?0/)
+  assert.match(catalog, /\.variants li \{[^}]*border-top: ?1px solid var\(--line\)/, 'variant rows are divided by the soft line role')
+})
+
 test('motion: nothing moves in the preview', () => {
   for (const name of sheets) assert.doesNotMatch(css(name), /transition|animation|@keyframes/, name + ': motion')
 })

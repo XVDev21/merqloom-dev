@@ -22,7 +22,13 @@ async page => {
   const bannedCopy = /\bdemo\b|simulat|fictional|lorem ipsum|coming soon|not yet available|\bplatform\b/i
   const preview = '/onboarding/preview'
   const applicant = { email:'merchant@c2.example.test', password:'c2-synthetic-merchant-pass' }
-  const control = name => page.request.post('http://127.0.0.1:19101/mode?name=' + name)
+  // The proxy's control port is in the worker's network namespace, which the browser shares. The answer names the mode it now holds.
+  const control = async name => {
+    const answer = await page.request.post('http://127.0.0.1:19101/mode?name=' + name)
+    const held = (await answer.json().catch(() => null))?.mode
+    seen['proxy mode ' + name] = `${answer.status()} ${held}`
+    if (held !== name) record(`the proxy did not take the mode ${name} (${answer.status()} ${held})`)
+  }
   const settle = () => page.waitForLoadState('networkidle').catch(() => {})
   let state = await page.context().storageState()
   const browser = page.context().browser()
@@ -43,7 +49,7 @@ async page => {
       const front = light(parse(getComputedStyle(node).color)), back = light(behind(node))
       return { text:node.textContent.trim().slice(0, 30), ratio:(Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05) }
     }).filter(item => item.ratio < 4.5)
-    const small = [...document.querySelectorAll('main button, main input:not([type=hidden]):not([type=checkbox]), main summary, main a[class], header a, header button, header summary')]
+    const small = [...document.querySelectorAll('main button, main input:not([type=hidden]):not([type=checkbox]), main summary, main a[class], header[class*=toolbar] a, header button, header summary')]
       .filter(node => shown(node) && Math.round(node.getBoundingClientRect().height) < 44).map(node => node.textContent.trim().slice(0, 24) || node.tagName)
     const title = document.querySelector('main h1')?.textContent.trim() ?? ''
     const text = document.querySelector('main')?.innerText ?? ''
@@ -75,15 +81,21 @@ async page => {
           const { context, surface } = await open({ width, ...options })
           try {
             if (options.mode) await control(options.mode)
-            const response = await surface.goto(base + path)
             if (options.status) {
-              // A page that must be closed: the answer's status is the thing measured, and its picture is kept.
-              seen[name + ' status'] = response.status()
-              if (response.status() !== options.status) record(`${name}: answered ${response.status()}, expected ${options.status}`)
-              await surface.screenshot({ path:`/work/out/${name}.png`, fullPage:true, animations:'disabled' })
+              // A page that must be closed answers an empty status; the browser shows its own error page, so the answer is measured without a picture.
+              const answer = await surface.request.get(base + path, { maxRedirects:0 })
+              seen[name + ' status'] = answer.status()
+              if (answer.status() !== options.status) record(`${name}: answered ${answer.status()}, expected ${options.status}`)
               continue
             }
+            await surface.goto(base + path)
             await surface.locator('main h1, main h2').first().waitFor()
+            if (options.expect) {
+              // Expected and actual: the page title this state must show.
+              const title = (await surface.locator('main h1').first().textContent())?.trim() ?? ''
+              seen[name + ' title'] = title
+              if (!new RegExp(options.expect).test(title)) record(`${name}: title "${title}" does not match /${options.expect}/`)
+            }
             if (act) { await act(surface); await surface.waitForTimeout(700) }
             await surface.screenshot({ path:`/work/out/${name}.png`, fullPage:true, animations:'disabled' })
             const measured = await measure(surface)
@@ -142,8 +154,8 @@ async page => {
     'preview-nostock': () => capture([view('all-out')]),
     async 'preview-failures'() {
       await capture([
-        view('failure-503', { mode:'preview503' }), view('failure-unreadable', { mode:'previewMalformed' }),
-        view('failure-unavailable', { mode:'previewUnavailable' }), view('failure-waiting', { mode:'previewWaiting' }),
+        view('failure-503', { mode:'preview503', expect:'temporarily unavailable' }), view('failure-unreadable', { mode:'previewMalformed', expect:'temporarily unavailable' }),
+        view('failure-unavailable', { mode:'previewUnavailable', expect:'Shop access is unavailable' }), view('failure-waiting', { mode:'previewWaiting', expect:'Shop access is unavailable' }),
         view('retry', { mode:'previewMalformed', act: async surface => {
           await control('pass')
           await surface.getByRole('link', { name:'Try again' }).click()
