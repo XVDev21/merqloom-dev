@@ -159,8 +159,14 @@ test('only the store page options its route reads cross, each validated; everyth
     ['?q=' + 'a'.repeat(101), ''], ['?q=' + 'a'.repeat(100), '?q=' + 'a'.repeat(100)], ['?q=%0d%0aLocation:evil', ''], ['?q=', ''],
     ['?collection=a/b', ''], ['?collection=' + 'c'.repeat(129), ''], ['?q=desk&q=tray&page=2', '?page=2'],
   ]) assert.equal(await at('/store' + query), T + '/store' + kept, query)
-  assert.equal(await at('/store/desk-tray?variant=v/1'), T + '/store/desk-tray')
-  assert.equal(await at('/store/desk-tray?variant=a&variant=b'), T + '/store/desk-tray')
+  // A product link that names its variant twice or badly stays at the alias, where the page shows a choice is needed; dropping
+  // the variant would select the first one.
+  for (const query of ['?variant=v/1', '?variant=a&variant=b', '?variant=', '?variant=' + 'v'.repeat(129), '?variant=variant_01ABC&variant=variant_01ABC', '?q=desk&variant=%00']) {
+    assert.equal(await answer('/store/desk-tray' + query), null, query)
+  }
+  assert.equal(await at('/store/desk-tray?variant=variant_01WALNUT&code=x'), T + '/store/desk-tray?variant=variant_01WALNUT')
+  // On the catalog a variant is not an option of the page, so it is simply dropped.
+  assert.equal(await at('/store?variant=a&variant=b'), T + '/store')
   // Kept text is re-encoded, so it cannot change the target, and the host always comes from the configured address.
   assert.equal(await at("/store?q=desk%20tray's%26page%3D9"), T + '/store?q=desk+tray%27s%26page%3D9')
   assert.equal(new URL(await at('/store?q=%2F%2Fevil.test')).host, 'localhost:18000')

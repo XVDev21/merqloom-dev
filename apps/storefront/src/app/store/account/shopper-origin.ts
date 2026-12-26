@@ -14,7 +14,7 @@ const storePage = /^\/store(?:\/[A-Za-z0-9._~%-]{1,128}){0,4}\/?$/
 // The store's own page options that may cross to the configured address, by route, each checked as its page reads it
 // (catalog.ts readFilters, [handle]/page.tsx): the catalog's search, collection and page, and on a product page also its
 // variant. Every other name is dropped, so nothing unknown, a code or token included, ever crosses. A name given twice is
-// dropped too.
+// dropped too, except a product's variant (below). null: do not move.
 const reservedStore = new Set(['account', 'cart', 'checkout', 'confirmation', 'support'])
 const catalogOptions: Record<string, RegExp> = {
   q: /^[^\u0000-\u001f\u007f]{1,100}$/u,
@@ -26,6 +26,12 @@ function pageQuery(path: string, asked: URLSearchParams) {
   const segments = path.split('/').filter(Boolean)
   const allowed = segments.length === 1 ? catalogOptions
     : segments.length === 2 && !reservedStore.has(segments[1].toLowerCase()) ? productOptions : null
+  // A product link that names its variant twice or badly is not moved: dropping the variant would let the page pick the first
+  // one, where it otherwise shows that a choice is needed ([handle]/page.tsx). The page answers at the alias instead.
+  if (allowed === productOptions && asked.has('variant')) {
+    const variants = asked.getAll('variant')
+    if (variants.length !== 1 || !productOptions.variant.test(variants[0])) return null
+  }
   const kept = new URLSearchParams()
   if (allowed) for (const [name, shape] of Object.entries(allowed)) {
     const values = asked.getAll(name)
@@ -70,7 +76,8 @@ export function freshEntry(request: NextRequest, base: URL | null) {
   const login = path === loginPath
   if (!login && (!storePage.test(path) || path.startsWith('/store/account/auth/') || /\/action\/?$/.test(path))) return null
   if (shopperState.some(name => request.cookies.has(name))) return null
-  return path + (login ? loginQuery(request.nextUrl.searchParams) : pageQuery(path, request.nextUrl.searchParams))
+  const query = login ? loginQuery(request.nextUrl.searchParams) : pageQuery(path, request.nextUrl.searchParams)
+  return query === null ? null : path + query
 }
 
 // Option B (addendum D). The proxy runs again for its own rewrite target, exactly as for a direct request, and Next returns the

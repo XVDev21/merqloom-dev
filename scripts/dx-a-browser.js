@@ -266,6 +266,30 @@ async page => {
           note('raw alias move', hops)
         } finally { await close({ context, surface }) }
 
+        // Astra's review of 612be1f: a product link that names its variant twice or badly is not moved, and the page shows that
+        // a choice is needed, with no Add; the valid last variant (Walnut in the synthetic data) moves and is the one chosen.
+        for (const [name, query] of [['duplicate', '?variant=' + encodeURIComponent(variant) + '&variant=' + encodeURIComponent(variant)],
+          ['malformed', '?variant=v%2F1'], ['empty', '?variant=']]) {
+          ;({ context, surface } = await open())
+          try {
+            const hops = await hopsOf(await surface.goto(alias + '/store/desk-tray' + query))
+            check(hops.length === 1 && hops[0] === `200 ${alias}/store/desk-tray${query}`, `the ${name} variant link moved: ${hops.join(' > ')}`)
+            await surface.getByText('This finish is unavailable. Choose a listed finish to see its price and stock.').waitFor()
+            check(await surface.getByRole('button', { name:/^Add .* to cart$/ }).count() === 0, `the ${name} variant link offers Add`)
+            check(await surface.locator('main [aria-current="true"]').count() === 0, `the ${name} variant link shows a finish as chosen`)
+            note(`${name} variant link at the alias`, [hops[0], 'choice needed, no Add'])
+            await shoot(surface, `auth01-variant-${name}`)
+          } finally { await close({ context, surface }) }
+        }
+        ;({ context, surface } = await open())
+        try {
+          await surface.goto(alias + '/store/desk-tray?variant=' + encodeURIComponent(variant))
+          const chosen = await surface.locator('main [aria-current="true"]').getAttribute('aria-label')
+          check(await surface.getByRole('button', { name:/^Add .* to cart$/ }).count() === 1, 'the valid variant link offers no Add')
+          note('valid variant link moves and is chosen', [surface.url().replace(variant, '<variant>'), chosen])
+          await shoot(surface, 'auth01-variant-valid')
+        } finally { await close({ context, surface }) }
+
         // A fresh deep link keeps its page and variant, and the cart made there carries to the account on sign-in.
         ;({ context, surface } = await open())
         try {

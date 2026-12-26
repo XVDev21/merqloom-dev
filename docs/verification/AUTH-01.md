@@ -22,6 +22,8 @@ The path is kept as it is. Only the store's own page options cross, by route, ea
 - the catalog (`/store`): `q` (1 to 100 characters, no control characters), `collection` (`[A-Za-z0-9._~-]`, up to 128) and `page` (2 to 10000);
 - a product page (`/store/<handle>`): the same, plus `variant` (`[A-Za-z0-9_-]`, up to 128).
 
+A product link that names its `variant` twice, empty or badly is not moved at all: dropping the variant would let the page pick the first one, where it otherwise shows that a finish must be chosen. The page answers at the alias with that choice and no Add (Astra's review of `612be1f`).
+
 Every other name is dropped, codes and tokens included, as are a name given twice and any option on the cart, checkout, account, support or deeper pages. A fresh shopper has no cart or account there, so their messages do not apply. (Astra's review of `e97610f`.) For login, only `mode=signup`, `provider=google|apple` and `returnTo` are kept. `returnTo` is validated by `shopperReturn` and falls back to `/store`, as the sign-in route itself does.
 
 **Why a route handler answers (addendum B).** Next 16.5.3 rewrites any Location a proxy answers into a relative one when its host is the server's own listen host. It does this in `server/web/adapter.js` and again in `server/lib/router-utils/resolve-routes.js`. The first after run at `801579d`, where APP_BASE_URL was the listen host, looped with `ERR_TOO_MANY_REDIRECTS`. So a route handler, `app/shopper-redirect/route.ts`, answers the move: a route handler's Location is sent as given.
@@ -67,6 +69,7 @@ See "Runs" below for results at the submitted head.
 - `node scripts/dx-a-runner.mjs --auth01`: the real stack, reached at `localhost:8000` while `APP_BASE_URL` is `http://127.0.0.1:8000`, which is also the listen host. It covers:
   - the raw answers: one absolute 303 for GET and HEAD, the target answering 200, and the browser's redirect chain being exactly one hop;
   - no pass-like value in any move's headers;
+  - duplicate, malformed and empty variant links stay at the alias showing the choice and no Add; the valid variant moves and is the one chosen (screenshots `auth01-variant-*`);
   - direct handler requests refused at both addresses, GET and HEAD, with a valid page, a guessed pass or none;
   - Next's trailing-slash answer for `/shopper-redirect/` recorded;
   - a write at the alias not moved;
