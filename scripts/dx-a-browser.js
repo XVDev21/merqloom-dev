@@ -281,6 +281,19 @@ async page => {
             await shoot(surface, `auth01-variant-${name}`)
           } finally { await close({ context, surface }) }
         }
+        // Astra's decision on fd0afa8: a single over-long search or a refused collection on the catalog is not moved either, so the
+        // page keeps its own reading (the search cut to 100 characters, the collection unavailable) instead of showing every product.
+        for (const [name, query, shows] of [['long-search', '?q=' + 'desk'.repeat(26), null], ['bad-collection', '?collection=a%2Fb', 'Collection unavailable']]) {
+          ;({ context, surface } = await open())
+          try {
+            const hops = await hopsOf(await surface.goto(alias + '/store' + query))
+            check(hops.length === 1 && hops[0] === `200 ${alias}/store${query}`, `the ${name} catalog link moved: ${hops.join(' > ')}`)
+            if (shows) await surface.getByRole('heading', { name:shows }).waitFor()
+            else check((await surface.locator('input[name=q]').inputValue()).length === 100, `the ${name} catalog link lost its search`)
+            note(`${name} catalog link at the alias`, [hops[0].replace(/q=(desk)+/, 'q=<104 characters>'), shows ?? 'search kept, cut to 100'])
+            await shoot(surface, `auth01-catalog-${name}`)
+          } finally { await close({ context, surface }) }
+        }
         ;({ context, surface } = await open())
         try {
           await surface.goto(alias + '/store/desk-tray?variant=' + encodeURIComponent(variant))

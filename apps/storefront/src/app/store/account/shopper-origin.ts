@@ -32,6 +32,13 @@ function pageQuery(path: string, asked: URLSearchParams) {
     const variants = asked.getAll('variant')
     if (variants.length !== 1 || !productOptions.variant.test(variants[0])) return null
   }
+  // Likewise a single search or collection the allowlist refuses: the page would cut the search or show the collection as
+  // unavailable (catalog.ts readFilters), where dropping it would show every product. A repeated one is read as none there too,
+  // so it is simply dropped.
+  if (allowed) for (const name of ['q', 'collection']) {
+    const values = asked.getAll(name)
+    if (values.length === 1 && values[0] !== '' && !allowed[name].test(values[0])) return null
+  }
   const kept = new URLSearchParams()
   if (allowed) for (const [name, shape] of Object.entries(allowed)) {
     const values = asked.getAll(name)

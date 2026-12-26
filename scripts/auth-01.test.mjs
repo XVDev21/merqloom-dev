@@ -156,9 +156,16 @@ test('only the store page options its route reads cross, each validated; everyth
   // Values are checked as the page reads them; a bad one, or a name given twice, is dropped alone.
   for (const [query, kept] of [
     ['?page=1', ''], ['?page=0', ''], ['?page=10001', ''], ['?page=2.5', ''], ['?page=02', ''], ['?page=10000', '?page=10000'],
-    ['?q=' + 'a'.repeat(101), ''], ['?q=' + 'a'.repeat(100), '?q=' + 'a'.repeat(100)], ['?q=%0d%0aLocation:evil', ''], ['?q=', ''],
-    ['?collection=a/b', ''], ['?collection=' + 'c'.repeat(129), ''], ['?q=desk&q=tray&page=2', '?page=2'],
+    ['?q=' + 'a'.repeat(100), '?q=' + 'a'.repeat(100)], ['?q=', ''], ['?collection=', ''], ['?q=desk&q=tray&page=2', '?page=2'],
+    ['?collection=a&collection=b&q=desk', '?q=desk'], ['?collection=no-such-collection', '?collection=no-such-collection'],
   ]) assert.equal(await at('/store' + query), T + '/store' + kept, query)
+  // A single search or collection the allowlist refuses is not moved: the page cuts the search or shows the collection as
+  // unavailable, where dropping it would show every product. Also with valid options beside it, and on a product page.
+  for (const path of ['/store?q=' + 'a'.repeat(101), '/store?q=%0d%0aLocation:evil', '/store?collection=a/b', '/store?collection=' + 'c'.repeat(129),
+    '/store?page=2&collection=a%2Fb&code=x', '/store?q=' + 'a'.repeat(101) + '&collection=office', '/store/desk-tray?variant=variant_01ABC&q=' + 'a'.repeat(101),
+    '/store/desk-tray?collection=a/b']) {
+    assert.equal(await answer(path), null, path)
+  }
   // A product link that names its variant twice or badly stays at the alias, where the page shows a choice is needed; dropping
   // the variant would select the first one.
   for (const query of ['?variant=v/1', '?variant=a&variant=b', '?variant=', '?variant=' + 'v'.repeat(129), '?variant=variant_01ABC&variant=variant_01ABC', '?q=desk&variant=%00']) {

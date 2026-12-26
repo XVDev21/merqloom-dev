@@ -22,7 +22,7 @@ The path is kept as it is. Only the store's own page options cross, by route, ea
 - the catalog (`/store`): `q` (1 to 100 characters, no control characters), `collection` (`[A-Za-z0-9._~-]`, up to 128) and `page` (2 to 10000);
 - a product page (`/store/<handle>`): the same, plus `variant` (`[A-Za-z0-9_-]`, up to 128).
 
-A product link that names its `variant` twice, empty or badly is not moved at all: dropping the variant would let the page pick the first one, where it otherwise shows that a finish must be chosen. The page answers at the alias with that choice and no Add (Astra's review of `612be1f`).
+A product link that names its `variant` twice, empty or badly is not moved at all: dropping the variant would let the page pick the first one, where it otherwise shows that a finish must be chosen. The page answers at the alias with that choice and no Add (Astra's review of `612be1f`). In the same way, a single over-long or control-character search, or a single collection name outside the allowlist, is not moved: the catalog would cut the search or show the collection as unavailable, where dropping it would show every product (Astra's decision on `fd0afa8`). A well-formed unknown collection moves and shows the normal unavailable state. The proxy fetches nothing.
 
 Every other name is dropped, codes and tokens included, as are a name given twice and any option on the cart, checkout, account, support or deeper pages. A fresh shopper has no cart or account there, so their messages do not apply. (Astra's review of `e97610f`.) For login, only `mode=signup`, `provider=google|apple` and `returnTo` are kept. `returnTo` is validated by `shopperReturn` and falls back to `/store`, as the sign-in route itself does.
 
@@ -70,6 +70,7 @@ See "Runs" below for results at the submitted head.
   - the raw answers: one absolute 303 for GET and HEAD, the target answering 200, and the browser's redirect chain being exactly one hop;
   - no pass-like value in any move's headers;
   - duplicate, malformed and empty variant links stay at the alias showing the choice and no Add; the valid variant moves and is the one chosen (screenshots `auth01-variant-*`);
+  - an over-long search and a refused collection on the catalog stay at the alias, the search cut to 100 characters and the collection unavailable (screenshots `auth01-catalog-*`);
   - direct handler requests refused at both addresses, GET and HEAD, with a valid page, a guessed pass or none;
   - Next's trailing-slash answer for `/shopper-redirect/` recorded;
   - a write at the alias not moved;
