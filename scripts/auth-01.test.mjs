@@ -136,15 +136,37 @@ test('the shopper sign-in keeps only its known options and a validated return pa
   for (const [path, expected] of cases) assert.equal(target(await answer(path)), 'http://localhost:18000' + expected, path)
 })
 
-test('a page query is kept only when it is plain, and the target never comes from the request host', async () => {
-  assert.equal(target(await answer('/store?q=desk&page=2')), 'http://localhost:18000/store?q=desk&page=2')
-  for (const query of ['?next=http://evil.test', '?a=b/c', '?a=b:c', '?a=b;c', '?' + 'a'.repeat(300), '?x=%0d%0aLocation:evil']) {
-    assert.equal(target(await answer('/store' + query)), 'http://localhost:18000/store', query)
+test('only the store page options its route reads cross, each validated; everything else is dropped', async () => {
+  const at = async path => target(await answer(path))
+  const T = 'http://localhost:18000'
+  // Catalog controls and the product variant are kept, in the page's own order.
+  assert.equal(await at('/store?q=desk&page=2'), T + '/store?q=desk&page=2')
+  assert.equal(await at('/store?page=3&collection=office-trays&q=desk+tray'), T + '/store?q=desk+tray&collection=office-trays&page=3')
+  assert.equal(await at('/store/desk-tray?variant=variant_01ABC&q=desk&collection=office&page=2'), T + '/store/desk-tray?q=desk&collection=office&page=2&variant=variant_01ABC')
+  assert.equal(await at('/store/desk-tray?variant=variant_01ABC'), T + '/store/desk-tray?variant=variant_01ABC')
+  // Mixed with unknown names, synthetic codes and tokens included: only the known options survive.
+  assert.equal(await at('/store?q=desk&code=abc123&token=t0k&state=s&next=http://evil.test&page=2&utm_source=x'), T + '/store?q=desk&page=2')
+  assert.equal(await at('/store/desk-tray?variant=variant_01ABC&code=abc123&access_token=t&id_token=t&session=s'), T + '/store/desk-tray?variant=variant_01ABC')
+  // A variant only on a product page; no options on cart, checkout, account, support or deeper pages.
+  assert.equal(await at('/store?variant=variant_01ABC&q=desk'), T + '/store?q=desk')
+  for (const path of ['/store/cart?error=x&notice=y&q=desk', '/store/checkout?invalid=1&edit=1', '/store/account?error=auth', '/store/support?q=x',
+    '/store/Cart?q=desk', '/store/confirmation?code=x', '/store/account/orders?page=2', '/store/account/sign-in?next=%2Fstore%2Fcart', '/store/a/b?q=desk']) {
+    assert.equal(await at(path), T + path.split('?')[0], path)
   }
-  // A percent-encoded value stays encoded, so it cannot change the target.
-  assert.equal(target(await answer("/store?q=desk%20tray&a='b'")), "http://localhost:18000/store?q=desk%20tray&a=%27b%27")
-  const response = await answer('/store/cart', { host:'127.0.0.1:18000' })
-  assert.equal(new URL(target(response)).host, 'localhost:18000')
+  // Values are checked as the page reads them; a bad one, or a name given twice, is dropped alone.
+  for (const [query, kept] of [
+    ['?page=1', ''], ['?page=0', ''], ['?page=10001', ''], ['?page=2.5', ''], ['?page=02', ''], ['?page=10000', '?page=10000'],
+    ['?q=' + 'a'.repeat(101), ''], ['?q=' + 'a'.repeat(100), '?q=' + 'a'.repeat(100)], ['?q=%0d%0aLocation:evil', ''], ['?q=', ''],
+    ['?collection=a/b', ''], ['?collection=' + 'c'.repeat(129), ''], ['?q=desk&q=tray&page=2', '?page=2'],
+  ]) assert.equal(await at('/store' + query), T + '/store' + kept, query)
+  assert.equal(await at('/store/desk-tray?variant=v/1'), T + '/store/desk-tray')
+  assert.equal(await at('/store/desk-tray?variant=a&variant=b'), T + '/store/desk-tray')
+  // Kept text is re-encoded, so it cannot change the target, and the host always comes from the configured address.
+  assert.equal(await at("/store?q=desk%20tray's%26page%3D9"), T + '/store?q=desk+tray%27s%26page%3D9')
+  assert.equal(new URL(await at('/store?q=%2F%2Fevil.test')).host, 'localhost:18000')
+  assert.equal(new URL(target(await answer('/store/cart', { host:'127.0.0.1:18000' }))).host, 'localhost:18000')
+  // The sign-in link keeps its own options, the cart return path among them.
+  assert.equal(await at('/store/account/auth/login?returnTo=%2Fstore%2Fcart&code=x&token=y'), T + '/store/account/auth/login?returnTo=%2Fstore%2Fcart')
 })
 
 test('a browser that already has a cart or a sign-in at the alias is left where it is', async () => {

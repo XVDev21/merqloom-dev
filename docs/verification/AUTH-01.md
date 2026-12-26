@@ -18,7 +18,11 @@ The guard is right and stays as it is. What was missing was a way to bring a fre
 - The path is a store page (`/store` and plain segments below it, not `…/action`), or the shopper login route. The callback and logout routes are not moved, and the callback is not widened.
 - The browser holds no shopper state at the alias: no `merqloom_session`, `merqloom_buyer` or `merqloom_store_account` cookie. A test holds this list equal to the three cookie names in the source.
 
-The path is kept as it is. A page query is kept when it is plain (`[A-Za-z0-9_=&%+.*-]`, at most 256 characters); otherwise it is dropped. For login, only `mode=signup`, `provider=google|apple` and `returnTo` are kept. `returnTo` is validated by `shopperReturn` and falls back to `/store`, as the sign-in route itself does.
+The path is kept as it is. Only the store's own page options cross, by route, each checked as its page reads it, and re-encoded:
+- the catalog (`/store`): `q` (1 to 100 characters, no control characters), `collection` (`[A-Za-z0-9._~-]`, up to 128) and `page` (2 to 10000);
+- a product page (`/store/<handle>`): the same, plus `variant` (`[A-Za-z0-9_-]`, up to 128).
+
+Every other name is dropped, codes and tokens included, as are a name given twice and any option on the cart, checkout, account, support or deeper pages. A fresh shopper has no cart or account there, so their messages do not apply. (Astra's review of `e97610f`.) For login, only `mode=signup`, `provider=google|apple` and `returnTo` are kept. `returnTo` is validated by `shopperReturn` and falls back to `/store`, as the sign-in route itself does.
 
 **Why a route handler answers (addendum B).** Next 16.5.3 rewrites any Location a proxy answers into a relative one when its host is the server's own listen host. It does this in `server/web/adapter.js` and again in `server/lib/router-utils/resolve-routes.js`. The first after run at `801579d`, where APP_BASE_URL was the listen host, looped with `ERR_TOO_MANY_REDIRECTS`. So a route handler, `app/shopper-redirect/route.ts`, answers the move: a route handler's Location is sent as given.
 
@@ -58,7 +62,7 @@ Rejected before approval: moving the cart through a one-time URL token (session 
 
 See "Runs" below for results at the submitted head.
 
-- `scripts/auth-01.test.mjs` (offline, real `next/server`, the real `appOrigin`): fresh pages and the deep variant link, exact aliases and ports, the login options and return validation, plain queries, the target independent of the request host, alias state left in place, writes, callback, logout and other pages untouched, production and unusable configurations unchanged, proxy wiring and the cookie list.
+- `scripts/auth-01.test.mjs` (offline, real `next/server`, the real `appOrigin`): fresh pages and the deep variant link, exact aliases and ports, the login options and return validation, the per-route page options mixed with unknown names, codes and tokens, the target independent of the request host, alias state left in place, writes, callback, logout and other pages untouched, production and unusable configurations unchanged, proxy wiring and the cookie list.
 - `scripts/mq401-headers.test.mjs`: new rows `A15 recovery` (GET `/store/account/recovery` with a cookie at the configured address, private 307 to `/store/account`) and `A15 origin` (direct GET `/shopper-redirect`, private 404). The inventory test runs in CI; the live rows run in `mq401-runner --group headers`.
 - `node scripts/dx-a-runner.mjs --auth01`: the real stack, reached at `localhost:8000` while `APP_BASE_URL` is `http://127.0.0.1:8000`, which is also the listen host. It covers:
   - the raw answers: one absolute 303 for GET and HEAD, the target answering 200, and the browser's redirect chain being exactly one hop;

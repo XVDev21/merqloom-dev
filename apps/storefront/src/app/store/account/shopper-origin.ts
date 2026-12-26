@@ -11,7 +11,28 @@ const loopback = ['localhost', '127.0.0.1', '[::1]']
 export const loginPath = '/store/account/auth/login'
 // Store pages: plain segments only, so no empty, dot or encoded-slash trick reaches the target.
 const storePage = /^\/store(?:\/[A-Za-z0-9._~%-]{1,128}){0,4}\/?$/
-const plainQuery = /^\?[A-Za-z0-9_=&%+.*-]{1,256}$/
+// The store's own page options that may cross to the configured address, by route, each checked as its page reads it
+// (catalog.ts readFilters, [handle]/page.tsx): the catalog's search, collection and page, and on a product page also its
+// variant. Every other name is dropped, so nothing unknown, a code or token included, ever crosses. A name given twice is
+// dropped too.
+const reservedStore = new Set(['account', 'cart', 'checkout', 'confirmation', 'support'])
+const catalogOptions: Record<string, RegExp> = {
+  q: /^[^\u0000-\u001f\u007f]{1,100}$/u,
+  collection: /^[A-Za-z0-9._~-]{1,128}$/,
+  page: /^(?:[2-9]|[1-9][0-9]{1,3}|10000)$/,
+}
+const productOptions: Record<string, RegExp> = { ...catalogOptions, variant: /^[A-Za-z0-9_-]{1,128}$/ }
+function pageQuery(path: string, asked: URLSearchParams) {
+  const segments = path.split('/').filter(Boolean)
+  const allowed = segments.length === 1 ? catalogOptions
+    : segments.length === 2 && !reservedStore.has(segments[1].toLowerCase()) ? productOptions : null
+  const kept = new URLSearchParams()
+  if (allowed) for (const [name, shape] of Object.entries(allowed)) {
+    const values = asked.getAll(name)
+    if (values.length === 1 && shape.test(values[0])) kept.set(name, values[0])
+  }
+  return kept.size ? '?' + kept.toString() : ''
+}
 // Any of these means the browser already holds a cart or a sign-in at this address. It is left there (see AUTH-01.md).
 // They are session.ts sessionCookie, buyer-session.ts and the Auth0 session cookie in auth0.ts; scripts/auth-01.test.mjs holds them equal.
 export const shopperState = ['merqloom_session', 'merqloom_buyer', 'merqloom_store_account']
@@ -49,8 +70,7 @@ export function freshEntry(request: NextRequest, base: URL | null) {
   const login = path === loginPath
   if (!login && (!storePage.test(path) || path.startsWith('/store/account/auth/') || /\/action\/?$/.test(path))) return null
   if (shopperState.some(name => request.cookies.has(name))) return null
-  const search = request.nextUrl.search
-  return path + (login ? loginQuery(request.nextUrl.searchParams) : plainQuery.test(search) ? search : '')
+  return path + (login ? loginQuery(request.nextUrl.searchParams) : pageQuery(path, request.nextUrl.searchParams))
 }
 
 // Option B (addendum D). The proxy runs again for its own rewrite target, exactly as for a direct request, and Next returns the
