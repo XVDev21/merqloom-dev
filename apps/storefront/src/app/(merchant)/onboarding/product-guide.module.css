@@ -1,7 +1,7 @@
 /* The setup panel styles bare paragraphs, so each rule is doubled (.x.x) to win without !important. */
 .guide { display:grid; gap:.5rem; margin:1rem 0; max-width:38rem; min-width:0; }
-.lead.lead { margin:0; color:var(--muted-text); font-size:.95rem; }
+.lead.lead { margin:0; color:var(--muted); font-size:.95rem; }
 /* One click or tap selects the whole request. It stays real text: no input, no generated content. */
-.request.request { margin:0; padding:.85rem 1rem; border-radius:6px; background:var(--brand-mist); color:var(--ink); line-height:1.5;
+.request.request { margin:0; padding:.85rem 1rem; border-radius:var(--radius-s); background:var(--wash-1); color:var(--ink); line-height:1.5;
   overflow-wrap:anywhere; cursor:text; -webkit-user-select:all; user-select:all; }
 .request.request::selection { background:var(--action); color:var(--surface); }

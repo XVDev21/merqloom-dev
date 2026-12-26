@@ -1,14 +1,14 @@
 /* The quote request lives inside the merchant panel, which styles bare form, label, input and button selectors, so each rule here is
-   scoped one level deeper to win without !important. Tokens only: the merchant palette, never a literal colour. */
+   scoped one level deeper to win without !important. Tokens only: the site palette, never a literal colour. */
 .quote { display:grid; gap:1rem; min-width:0; }
 .quote h1, .quote h2, .quote p, .quote dl, .quote dd { margin:0; overflow-wrap:anywhere; }
-.quote h2 { font:700 1.35rem/1.25 var(--font-brand); }
+.quote h2 { font:700 1.35rem/1.25 var(--font); }
 .lead { font-weight:700; }
 .email { overflow-wrap:anywhere; }
-.notice, .error { margin:0; padding:.8rem 1rem; border-radius:6px; overflow-wrap:anywhere; }
-.notice { background:var(--brand-mist); color:var(--ink); }
+.notice, .error { margin:0; padding:.8rem 1rem; border-radius:var(--radius-s); overflow-wrap:anywhere; }
+.notice { background:var(--wash-1); color:var(--ink); }
 .error { background:var(--alert-surface); color:var(--danger); }
-.summaryBox { background:var(--alert-surface); color:var(--danger); padding:.8rem 1rem; border-radius:6px; display:grid; gap:.4rem; }
+.summaryBox { background:var(--alert-surface); color:var(--danger); padding:.8rem 1rem; border-radius:var(--radius-s); display:grid; gap:.4rem; }
 .summaryBox p, .summaryBox ul { margin:0; }
 .summaryBox ul { padding-inline-start:1.2rem; }
 .summaryBox li { border:0; padding:0; }
@@ -18,33 +18,33 @@
 .form p { margin:0; overflow-wrap:anywhere; }
 .field { display:grid; gap:.35rem; min-width:0; width:100%; }
 .form .field label { font-weight:700; }
-.form .field input, .form .field select, .form .field textarea { box-sizing:border-box; width:100%; min-width:0; color:var(--ink); background:var(--surface); border:1px solid var(--edge-line); padding:.65rem; border-radius:6px; min-height:46px; font:inherit; }
+.form .field input, .form .field select, .form .field textarea { box-sizing:border-box; width:100%; min-width:0; color:var(--ink); background:var(--surface); border:1px solid var(--edge); padding:.65rem; border-radius:var(--radius-s); min-height:46px; font:inherit; }
 .form .field textarea { resize:vertical; min-height:7rem; line-height:1.5; }
 .form .field [aria-invalid=true] { border-color:var(--danger); }
-.field small { color:var(--muted-text); font-size:.9rem; margin:0; overflow-wrap:anywhere; }
+.field small { color:var(--muted); font-size:.9rem; margin:0; overflow-wrap:anywhere; }
 .check { display:grid; grid-template-columns:auto minmax(0,1fr); gap:.2rem .75rem; align-items:start; }
-.form .check input { width:1.5rem; height:1.5rem; min-height:0; margin:.35rem 0 0; padding:0; accent-color:var(--brand-forest); }
+.form .check input { width:1.5rem; height:1.5rem; min-height:0; margin:.35rem 0 0; padding:0; accent-color:var(--action); }
 .form .check label { font-weight:500; min-height:46px; display:flex; align-items:center; }
 .summary { display:grid; gap:.6rem; }
 .summary > div { display:grid; gap:.1rem; min-width:0; }
-.summary dt { font-weight:700; color:var(--muted-text); font-size:.9rem; }
+.summary dt { font-weight:700; color:var(--muted); font-size:.9rem; }
 .summary dd { white-space:pre-line; }
 .actions { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem 1rem; min-width:0; }
-.form .primary.primary { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; min-height:46px; max-width:100%; border-radius:6px; padding:.65rem 1.1rem; font:inherit; font-weight:750; background:var(--brand-forest); color:var(--surface); border:1px solid var(--brand-forest); }
-.form .primary.primary:not(:disabled):hover { background:var(--brand-emerald); border-color:var(--brand-emerald); }
-.form .primary.primary:not(:disabled):active { background:var(--ink); border-color:var(--ink); }
+.form .primary.primary { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; min-height:46px; max-width:100%; border-radius:var(--radius-pill); padding:.65rem 1.1rem; font:inherit; font-weight:750; background:var(--action); color:var(--on-action); border:1px solid var(--action); }
+.form .primary.primary:not(:disabled):hover { filter:brightness(1.08); }
+.form .primary.primary:not(:disabled):active { filter:brightness(.92); }
 .form .primary.primary:disabled { cursor:wait; opacity:.75; }
 .stack { display:grid; }
 .stack > * { grid-area:1 / 1; min-width:0; }
 .stack > [aria-hidden=true] { visibility:hidden; }
 .link { display:inline-flex; align-items:center; min-height:44px; color:var(--action); text-underline-offset:.2em; }
-.withdraw { border-top:1px solid var(--edge-line); padding-top:.5rem; }
+.withdraw { border-top:1px solid var(--edge); padding-top:.5rem; }
 .withdraw summary { display:flex; align-items:center; min-height:46px; cursor:pointer; font-weight:700; }
 .withdraw .form.form { margin-top:.5rem; }
 .card { display:grid; gap:.5rem; min-width:0; }
 .card h2, .card p { margin:0; overflow-wrap:anywhere; }
-.quote :focus-visible, .card :focus-visible, .form :focus-visible, .withdraw :focus-visible { outline:3px solid var(--action); outline-offset:3px; }
+.quote :focus-visible, .card :focus-visible, .form :focus-visible, .withdraw :focus-visible { outline:3px solid var(--focus-color); outline-offset:3px; }
 @media (prefers-reduced-motion: no-preference) {
-  .form .primary.primary { transition:background-color var(--motion-quick,120ms) var(--motion-ease,ease), border-color var(--motion-quick,120ms) var(--motion-ease,ease); }
+  .form .primary.primary { transition:background-color 120ms ease, border-color 120ms ease; }
 }
 @media (max-width:30rem) { .actions > .primary.primary { flex:1 1 100%; } }
