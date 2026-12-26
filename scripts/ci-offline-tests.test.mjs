@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { excluded, only, plan, runFile } from './ci-offline-tests.mjs'
+import { excluded, only, plan, runFile, stages } from './ci-offline-tests.mjs'
 
 const here = new URL('./', import.meta.url)
 const files = readdirSync(here).filter(name => name.endsWith('.test.mjs')).sort()
@@ -17,7 +17,7 @@ test('every test file is accounted for exactly once', () => {
 
 test('a new test file runs without being listed anywhere', () => {
   const added = plan([...files, 'brand-new.test.mjs'], scripts).run.find(item => item.file === 'brand-new.test.mjs')
-  assert.deepEqual(added, { file:'brand-new.test.mjs', args:[] })
+  assert.deepEqual(added, { file:'brand-new.test.mjs', args:[], extra:{} })
 })
 
 test('files the root scripts already run are not run twice', () => {
@@ -28,7 +28,7 @@ test('files the root scripts already run are not run twice', () => {
 
 test('every exclusion has a reason, and a stale or doubled entry is refused', () => {
   for (const reason of Object.values(excluded)) assert.ok(reason.length > 20, reason)
-  for (const name of [...Object.keys(excluded), ...Object.keys(only)]) {
+  for (const name of [...Object.keys(excluded), ...Object.keys(only), ...Object.keys(stages)]) {
     assert.throws(() => plan(files.filter(file => file !== name), scripts), new RegExp(name.replaceAll('.', '\\.')))
     assert.throws(() => plan(files, { test:`node --test scripts/${name}` }), new RegExp(name.replaceAll('.', '\\.')))
   }
@@ -44,6 +44,23 @@ test('a failing test fails its file, and skips are counted', () => {
     const skipped = runFile(write('skip.test.mjs', "test('a', () => {}); test('b', { skip:'no database' }, () => {})"))
     assert.deepEqual([skipped.ok, skipped.pass, skipped.skipped], [true, 1, 1])
   } finally { rmSync(folder, { recursive:true, force:true }) }
+})
+
+test('a file that ran nothing fails, as does a named test that was renamed away', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'merqloom-cit-'))
+  try {
+    const write = (name, body) => { const path = join(folder, name); writeFileSync(path, `import test from 'node:test'\n${body}\n`); return path }
+    assert.equal(runFile(write('none.test.mjs', '')).ok, false)
+    const named = write('named.test.mjs', "test('renamed since', () => {}); test('another', { skip:'no stack' }, () => {})")
+    assert.equal(runFile(named, ['--test-name-pattern=^the old name$']).ok, false)
+    assert.equal(runFile(named, ['--test-name-pattern=^renamed since$']).ok, true)
+    assert.equal(runFile(named, ['--test-name-pattern=^another$']).ok, false, 'a skipped named test checked nothing')
+  } finally { rmSync(folder, { recursive:true, force:true }) }
+})
+
+test('a file with an offline stage runs in that stage', () => {
+  const item = plan(files, scripts).run.find(entry => entry.file === 'merchant-google-api.test.mjs')
+  assert.deepEqual(item.extra, { MG_API_STAGE:'pure' })
 })
 
 test('the child gets no database address or proof switch', () => {
