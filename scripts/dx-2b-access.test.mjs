@@ -118,6 +118,8 @@ test('entry styles: the entry sets its own page, heading and control styles beca
   const css = stripComments(read('(merchant)/entry.module.css'))
   assert.match(css, /\.entry\s+h1/); assert.match(css, /\.entry\s+(?:form\s+)?(?:input|label)/); assert.match(css, /\.entry[^{]*button/)
   assert.match(css, /:focus-visible/); assert.match(css, /prefers-reduced-motion/)
+  // globals.css sets Georgia on every h1, so the entry title must name the page font itself.
+  assert.match(css, /\.entry h1 \{[^}]*font-family:\s*var\(--font\)/)
 })
 
 // ---- Shopper account pages ----
