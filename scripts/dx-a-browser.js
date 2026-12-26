@@ -72,9 +72,9 @@ async page => {
   const directRefused = async (context, origins) => {
     for (const origin of origins) {
       for (const path of ['/shopper-redirect?page=%2Fstore%2Fcart', '/shopper-redirect?page=%2Fstore%2Fdesk-tray%3Fq%3Dtray', '/shopper-redirect',
-        '/shopper-redirect?page=%2F%2Fevil.test', '/shopper-redirect?page=%2Fstore&page=%2Fstore%2Fcart', '/shopper-redirect/x', '/shopper%2Dredirect?page=%2Fstore']) {
-        for (const method of ['get', 'head']) {
-          const answer = await context.request[method](origin + path, { maxRedirects:0 })
+        '/shopper-redirect?page=%2F%2Fevil.test', '/shopper-redirect?page=%2Fstore&page=%2Fstore%2Fcart']) {
+        for (const [method, headers] of [['get', {}], ['head', {}], ['get', { 'x-merqloom-origin-pass':'a'.repeat(64) }]]) {
+          const answer = await context.request[method](origin + path, { maxRedirects:0, headers })
           const cache = answer.headers()['cache-control'] ?? ''
           check(answer.status() === 404 && !answer.headers().location && /private/.test(cache) && /no-store/.test(cache),
             `direct ${method} ${origin}${path} answered ${answer.status()} ${answer.headers().location ?? ''} ${cache}`)
@@ -246,6 +246,8 @@ async page => {
             const hop = await context.request[method](alias + deep, { maxRedirects:0 })
             check(hop.status() === 303 && hop.headers().location === store + deep, `${method} at the alias answered ${hop.status()} ${hop.headers().location}`)
             check(/private/.test(hop.headers()['cache-control']) && /no-store/.test(hop.headers()['cache-control']), `${method} move is not private, no-store`)
+            // The one-use pass travels only inside the server: nothing that looks like one comes back to the browser.
+            check(!/[a-f0-9]{64}/.test(JSON.stringify(hop.headers())), `${method} move shows a pass-like value: ${JSON.stringify(hop.headers())}`)
             const there = await context.request[method](store + deep, { maxRedirects:0 })
             check(there.status() === 200, `${method} at the configured address answered ${there.status()}`)
           }

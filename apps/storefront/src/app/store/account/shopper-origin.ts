@@ -1,4 +1,6 @@
+import { randomBytes } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
+import { sessionRedis } from '../session'
 import { shopperReturn } from './return-path'
 
 // AUTH-01 · shopper sign-in is bound to one address: APP_BASE_URL. A local preview is also reachable at the other loopback
@@ -51,35 +53,57 @@ export function freshEntry(request: NextRequest, base: URL | null) {
   return path + (login ? loginQuery(request.nextUrl.searchParams) : plainQuery.test(search) ? search : '')
 }
 
-// In the proxy: a qualifying request is rewritten to the handler, carrying only the validated page.
-export function shopperOriginRewrite(request: NextRequest, base: URL | null) {
+// Option B (addendum D). The proxy runs again for its own rewrite target, exactly as for a direct request, and Next returns the
+// rewrite URL to the browser in x-middleware-rewrite. So the move is authorised by an opaque one-use pass that never leaves the
+// server: 32 random bytes, stored with the validated host, page and method for 10 seconds, handed to the handler only as an
+// overridden request header, and consumed there with GETDEL. Nothing a caller sends is trusted; without a stored pass the handler
+// answers a private 404.
+export const passHeader = 'x-merqloom-origin-pass'
+const passSeconds = 10
+const passShape = /^[a-f0-9]{64}$/
+const passKey = (pass: string) => `merqloom:origin:pass:${pass}`
+// A Redis call that does not answer in time counts as unavailable, so an outage never holds a page.
+function bounded<T>(work: Promise<T>) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Origin pass store did not answer')), 500) })
+  return Promise.race([work, late]).finally(() => clearTimeout(timer))
+}
+
+// In the proxy: a qualifying request is rewritten to the handler with its validated page in the URL and its pass in a request
+// header. When the pass cannot be stored the request is left alone: the alias page answers itself, with no move and no loop.
+export async function shopperOriginRewrite(request: NextRequest, base: URL | null) {
   const page = freshEntry(request, base)
   if (!page) return null
+  const pass = randomBytes(32).toString('hex')
+  const record = JSON.stringify({ host: request.headers.get('host'), page, method: request.method })
+  const stored = await bounded(sessionRedis().set(passKey(pass), record, 'EX', passSeconds, 'NX')).catch(() => null)
+  if (stored !== 'OK') return null
   const target = new URL(originRoute, request.url)
   target.search = new URLSearchParams({ page }).toString()
-  return NextResponse.rewrite(target)
+  const headers = new Headers(request.headers)
+  headers.set(passHeader, pass)
+  return NextResponse.rewrite(target, { request: { headers } })
 }
 
-// In the proxy, before anything else: the handler path asked for from outside. Next runs the proxy once, on the path the browser
-// asked for, so its own rewrite to the handler never comes here; anything that names the handler path directly does, and is a
-// private 404 with no Location, whatever it carries. Encoded spellings of the path are refused too.
-export function directOriginRequest(request: NextRequest) {
-  const path = request.nextUrl.pathname
-  let decoded = path
-  try { decoded = decodeURIComponent(path) } catch {}
-  const named = [path, decoded].some(value => { const lower = value.toLowerCase(); return lower === originRoute || lower.startsWith(originRoute + '/') })
-  return named ? new NextResponse(null, { status: 404, headers: privateHeaders }) : null
-}
-
-// In the handler: everything is checked again, as if the page itself had been asked for with this request's method, host and
-// cookies. Anything else is a private 404. Direct requests never get here (directOriginRequest).
-export function shopperOriginAnswer(request: NextRequest, base: URL | null) {
+// In the handler: the pass is consumed first, so it works once whatever follows. The recorded host must be an alias of the
+// configured address (Next gives the handler the rewrite target's host, so the host is read from the record, never from a
+// header), the page and method must match, and the page must still be a fresh entry for that host with this browser's cookies.
+// Anything else is a private 404 with no Location.
+export async function shopperOriginAnswer(request: NextRequest, base: URL | null) {
   const refused = new NextResponse(null, { status: 404, headers: privateHeaders })
   const asked = request.nextUrl.searchParams
   const page = asked.get('page')
-  if (!base || request.nextUrl.pathname !== originRoute || [...asked.keys()].length !== 1 || asked.getAll('page').length !== 1) return refused
-  if (!page || !page.startsWith('/') || page.startsWith('//') || page.includes('\\')) return refused
-  const original = new NextRequest(new URL(page, request.url), { method: request.method, headers: request.headers })
+  const pass = request.headers.get(passHeader) ?? ''
+  if (!base || request.nextUrl.pathname !== originRoute || [...asked.keys()].join() !== 'page' || !page || !passShape.test(pass)) return refused
+  const saved = await bounded(sessionRedis().getdel(passKey(pass))).catch(() => null)
+  if (!saved) return refused
+  let record: { host?: unknown; page?: unknown; method?: unknown }
+  try { record = JSON.parse(saved) } catch { return refused }
+  if (typeof record.host !== 'string' || !aliasOf(base, record.host) || record.page !== page || record.method !== request.method) return refused
+  const headers = new Headers(request.headers)
+  headers.set('host', record.host)
+  headers.delete(passHeader)
+  const original = new NextRequest(new URL(page, request.url), { method: request.method, headers })
   if (freshEntry(original, base) !== page) return refused
   return new NextResponse(null, { status: 303, headers: { ...privateHeaders, Location: base.origin + page } })
 }

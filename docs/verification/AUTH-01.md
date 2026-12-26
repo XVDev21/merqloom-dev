@@ -20,16 +20,22 @@ The guard is right and stays as it is. What was missing was a way to bring a fre
 
 The path is kept as it is. A page query is kept when it is plain (`[A-Za-z0-9_=&%+.*-]`, at most 256 characters); otherwise it is dropped. For login, only `mode=signup`, `provider=google|apple` and `returnTo` are kept. `returnTo` is validated by `shopperReturn` and falls back to `/store`, as the sign-in route itself does.
 
-**Why a route handler answers (addendum B).** Next 16.5.3 rewrites any Location a proxy answers into a relative one when its host is the server's own listen host. It does this in `server/web/adapter.js` and again in `server/lib/router-utils/resolve-routes.js`. The first after run at `801579d`, where APP_BASE_URL was the listen host, looped with `ERR_TOO_MANY_REDIRECTS`.
+**Why a route handler answers (addendum B).** Next 16.5.3 rewrites any Location a proxy answers into a relative one when its host is the server's own listen host. It does this in `server/web/adapter.js` and again in `server/lib/router-utils/resolve-routes.js`. The first after run at `801579d`, where APP_BASE_URL was the listen host, looped with `ERR_TOO_MANY_REDIRECTS`. So a route handler, `app/shopper-redirect/route.ts`, answers the move: a route handler's Location is sent as given.
 
-So `proxy.ts` now rewrites a qualifying request (`shopperOriginRewrite`) to the fixed internal path `/shopper-redirect`, carrying only `page=<validated path and query>`. `app/shopper-redirect/route.ts` (`shopperOriginAnswer`) trusts nothing from the proxy:
-- It rebuilds the request for that page with its own method, host and cookies, and answers only if `freshEntry` gives exactly the same page.
-- The answer is an absolute `private, no-store` 303 to `APP_BASE_URL` + page. A route handler's Location is sent as given.
-- Anything else gets a private 404.
-- A request that names `/shopper-redirect` itself never reaches the handler. The proxy matches exactly `/shopper-redirect` and `/shopper-redirect/:path*` and refuses them first (`directOriginRequest`): a private 404 with no Location, whatever page it carries, at either address, for GET and HEAD, including encoded and mixed-case spellings. Next runs the proxy once, on the path the browser asked for, so its own internal rewrite is not refused. No caller-set marker is used.
-- POST and other writes are not exported.
+**Why a one-use pass (addenda C and D).** a4824c7 refused the handler path in the proxy. That failed live: Next runs the proxy again for its own rewrite target, with the same headers as a direct request. Next also returns the rewrite URL to the browser in `x-middleware-rewrite`. Both were shown in an isolated Next 16.5.3 app; see `.git/merqloom-handoffs/auth-01-optB-proof-20261226/EVIDENCE.md`.
 
-No Next configuration changed. Nothing moves a session through a URL.
+So, on a qualifying request (`shopperOriginRewrite`), the proxy:
+- creates 32 random bytes;
+- stores `{host, page, method}` under them in the existing session Redis (`sessionRedis()`), `NX EX 10`;
+- rewrites to `/shopper-redirect?page=<validated page>`, passing the pass only as an overridden request header (`x-merqloom-origin-pass`). The pass is never in a URL, Location, cookie or log.
+
+The handler (`shopperOriginAnswer`):
+- consumes the pass first with `GETDEL`, so it works once;
+- checks the recorded host is an alias of the configured address. Next gives the handler the rewrite target's host, so the host is read from the record, never from `Host` or `x-forwarded-host`;
+- checks the page and method match, and that the page is still a fresh entry for that host with this browser's cookies;
+- then answers an absolute `private, no-store` 303 to `APP_BASE_URL` + page.
+
+Everything else gets a private 404 with no Location: a direct request with a valid page, a guessed, replayed, expired or mismatched pass, or extra query keys. If Redis does not answer within 500 ms, or is down, nobody is moved and the alias page answers itself, with no loop. The proxy matches `/shopper-redirect` exactly and lets it straight through. POST and other writes are not exported. No Next configuration changed. Nothing moves a session or cart.
 
 `proxy.ts` now also matches `/store` and `/store/:path*` so that fresh entries reach the check. A request that is not moved and is not one of the paths the proxy handled before passes straight through (`routed()`).
 
@@ -56,7 +62,8 @@ See "Runs" below for results at the submitted head.
 - `scripts/mq401-headers.test.mjs`: new rows `A15 recovery` (GET `/store/account/recovery` with a cookie at the configured address, private 307 to `/store/account`) and `A15 origin` (direct GET `/shopper-redirect`, private 404). The inventory test runs in CI; the live rows run in `mq401-runner --group headers`.
 - `node scripts/dx-a-runner.mjs --auth01`: the real stack, reached at `localhost:8000` while `APP_BASE_URL` is `http://127.0.0.1:8000`, which is also the listen host. It covers:
   - the raw answers: one absolute 303 for GET and HEAD, the target answering 200, and the browser's redirect chain being exactly one hop;
-  - direct handler requests refused at both addresses, GET and HEAD, valid page or none;
+  - no pass-like value in any move's headers;
+  - direct handler requests refused at both addresses, GET and HEAD, with a valid page, a guessed pass or none;
   - Next's trailing-slash answer for `/shopper-redirect/` recorded;
   - a write at the alias not moved;
   - a deep product link with a variant;

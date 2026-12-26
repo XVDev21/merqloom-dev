@@ -33,7 +33,22 @@ const auth0 = () => load(app('store/account/auth0.ts'), {
   'server-only':{}, '@auth0/nextjs-auth0/server':{ Auth0Client:class {} }, 'node:async_hooks':storefront('node:async_hooks'),
   'next/server':{ NextRequest, NextResponse }, '../session':{ sessionCookie:'merqloom_session' }, './ownership':{}, './return-path':returnPath(),
 })
-const origin = () => load(app('store/account/shopper-origin.ts'), { 'next/server':{ NextRequest, NextResponse }, './return-path':returnPath() })
+// The session Redis as the pass store: SET NX EX and GETDEL, a clock, an outage and a store that never answers.
+const passes = { map:new Map(), now:0, down:false, hang:false }
+const resetPasses = () => Object.assign(passes, { map:new Map(), now:0, down:false, hang:false })
+const answerOrFail = work => passes.hang ? new Promise(() => {}) : passes.down ? Promise.reject(new Error('down')) : Promise.resolve(work())
+const fakeRedis = {
+  set:(key, value, ex, seconds, nx) => answerOrFail(() => {
+    assert.deepEqual([ex, nx], ['EX', 'NX']); assert.ok(seconds <= 10)
+    const held = passes.map.get(key)
+    if (held && held.until > passes.now) return null
+    passes.map.set(key, { value, until:passes.now + seconds * 1000 })
+    return 'OK'
+  }),
+  getdel:key => answerOrFail(() => { const held = passes.map.get(key); passes.map.delete(key); return held && held.until > passes.now ? held.value : null }),
+}
+const origin = () => load(app('store/account/shopper-origin.ts'), { 'next/server':{ NextRequest, NextResponse }, './return-path':returnPath(),
+  '../session':{ sessionRedis:() => fakeRedis }, 'node:crypto':storefront('node:crypto') })
 const recovery = () => load(app('store/account/shopper-recovery.ts'), { 'next/server':{ NextRequest, NextResponse }, './shopper-origin':origin() })
 
 async function environment(values, run) {
@@ -53,31 +68,35 @@ function visit(path, { host = '127.0.0.1:18000', method = 'GET', cookies = {} } 
   // The URL is the server's own; only the Host header carries what the address bar said.
   return new NextRequest('http://127.0.0.1:18000' + path, { method, headers })
 }
-// The whole chain as Next runs it: the proxy's rewrite, then the handler at the fixed internal path with the same request.
+// The whole chain as Next runs it: the proxy's rewrite (with its overridden request header), then the handler at the fixed
+// internal path. last.pass and last.rewrite keep what the browser could and could not see.
 const handler = () => load(app('shopper-redirect/route.ts'), { 'next/server':{ NextRequest, NextResponse }, '../store/account/auth0':auth0(),
   '../store/account/shopper-origin':origin() })
+const last = {}
 async function answer(path, options = {}, env = local) {
-  return environment(env, () => {
+  return environment(env, async () => {
     const request = visit(path, options)
-    const rewritten = origin().shopperOriginRewrite(request, auth0().appOrigin())
+    const rewritten = await origin().shopperOriginRewrite(request, auth0().appOrigin())
     if (!rewritten) return null
     const inside = new URL(rewritten.headers.get('x-middleware-rewrite'))
-    // Internal: the server's own origin as NextRequest spells it, at the fixed path.
+    // Internal: the server's own origin as NextRequest spells it, at the fixed path, with only the page in the URL.
     assert.equal(inside.origin + inside.pathname, new URL(request.url).origin + '/shopper-redirect', 'the rewrite left the fixed internal path')
     assert.deepEqual([...inside.searchParams.keys()], ['page'])
-    return handler()[request.method](new NextRequest(inside, { method:request.method, headers:request.headers }))
+    const pass = rewritten.headers.get('x-middleware-request-x-merqloom-origin-pass')
+    assert.match(pass, /^[a-f0-9]{64}$/)
+    Object.assign(last, { pass, rewrite:inside.href, path:inside.pathname + inside.search, method:request.method })
+    const headers = new Headers(request.headers)
+    headers.set('x-merqloom-origin-pass', pass)
+    return handler()[request.method](new NextRequest(inside, { method:request.method, headers }))
   })
 }
-// A request that names the handler path itself, as anyone can send: it meets the proxy's refusal first, as in proxy.ts.
+// A request that names the handler path itself, as anyone can send, with or without a pass of its own choosing.
 async function direct(query, options = {}, env = local, path = '/shopper-redirect') {
   return environment(env, () => {
     const request = visit(path + query, options)
-    return origin().directOriginRequest(request) ?? handler()[options.method ?? 'GET'](request)
+    if (options.pass) request.headers.set('x-merqloom-origin-pass', options.pass)
+    return handler()[options.method ?? 'GET'](request)
   })
-}
-// The handler alone, as only the proxy's internal rewrite reaches it.
-async function internal(query, options = {}, env = local) {
-  return environment(env, () => handler()[options.method ?? 'GET'](visit('/shopper-redirect' + query, options)))
 }
 const target = response => response.headers.get('location')
 
@@ -168,7 +187,7 @@ test('nothing changes off loopback HTTP or with an unusable configured address',
 test('the proxy asks for the origin first, and the sign-in guard reads the same configured address', () => {
   const proxy = readFileSync(new URL('src/proxy.ts', storefrontRoot), 'utf8')
   const body = proxy.slice(proxy.indexOf('export async function proxy'))
-  assert.match(body.split('\n').slice(0, 9).join('\n'), /const base = appOrigin\(\)[\s\S]*shopperOriginRewrite\(request, base\) \?\? recoveryRedirect\(request, base\)/)
+  assert.match(body.split('\n').slice(0, 12).join('\n'), /const base = appOrigin\(\)[\s\S]*shopperOriginRewrite\(request, base\) \?\? recoveryRedirect\(request, base\)/)
   assert.match(proxy, /if \(request\.nextUrl\.pathname === recoveryPath\) \{\n\s+const response = NextResponse\.next\(\)\n\s+response\.headers\.set\("Cache-Control", "private, no-store"\)/)
   assert.match(proxy, /matcher:\s*\[[^\]]*"\/store"[^\]]*"\/store\/:path\*"/)
   for (const file of ['store/account/shopper-origin.ts', 'store/account/shopper-recovery.ts']) {
@@ -266,59 +285,115 @@ test('a fresh browser opening the recovery page at the alias is moved like any s
 })
 
 // Addendum B: the move is answered by a route handler, whose Location Next sends as given.
-test('a direct request for the handler is a private 404 everywhere; behind the rewrite it answers only a fresh entry', async () => {
-  // Direct with a page a fresh shopper could have asked for, at either address and in either direction: still a private 404.
-  const reverse = { APP_BASE_URL:'http://127.0.0.1:18000', MERQLOOM_LOOPBACK_HTTP:'true' }
+const refusedPrivately = (response, where) => {
+  assert.equal(response.status, 404, where)
+  assert.equal(response.headers.get('location'), null, where)
+  assert.equal(response.headers.get('cache-control'), 'private, no-store', where)
+}
+const reverse = { APP_BASE_URL:'http://127.0.0.1:18000', MERQLOOM_LOOPBACK_HTTP:'true' }
+
+test('a direct request for the handler is a private 404 at either address, with a valid page, a guessed pass or none', async () => {
+  resetPasses()
   for (const [options, env] of [[{}, local], [{ method:'HEAD' }, local], [{ host:'localhost:18000' }, local],
     [{ host:'localhost:18000' }, reverse], [{ host:'localhost:18000', method:'HEAD' }, reverse], [{}, reverse]]) {
-    for (const [path, query] of [['/shopper-redirect', '?page=%2Fstore%2Fcart'], ['/shopper-redirect', ''], ['/shopper-redirect/', '?page=%2Fstore'],
-      ['/shopper-redirect/x', ''], ['/Shopper-Redirect', '?page=%2Fstore'], ['/shopper%2Dredirect', '?page=%2Fstore']]) {
-      const response = await direct(query, options, env, path)
-      const where = path + query + ' ' + JSON.stringify(options) + ' ' + env.APP_BASE_URL
-      assert.equal(response.status, 404, where)
-      assert.equal(response.headers.get('location'), null, where)
-      assert.equal(response.headers.get('cache-control'), 'private, no-store', where)
+    for (const query of ['?page=%2Fstore%2Fcart', '?page=%2Fstore%2Fdesk-tray%3Fvariant%3Dvariant_01ABC', '', '?page=%2F%2Fevil.test']) {
+      for (const pass of [undefined, 'a'.repeat(64), 'not-a-pass']) {
+        refusedPrivately(await direct(query, { ...options, pass }, env), query + ' ' + JSON.stringify({ ...options, pass }) + ' ' + env.APP_BASE_URL)
+      }
     }
-  }
-  // The handler behind the rewrite still answers only a fresh entry and checks it all again.
-  assert.equal(target(await internal('?page=%2Fstore%2Fcart')), 'http://localhost:18000/store/cart')
-  assert.equal((await internal('?page=%2Fstore%2Fcart', { method:'HEAD' })).status, 303)
-  for (const [query, options] of [
-    ['', {}], ['?page=', {}], ['?page=%2Fstore&page=%2Fstore%2Fcart', {}], ['?page=%2Fstore&next=x', {}],
-    ['?page=%2F%2Fevil.test', {}], ['?page=https%3A%2F%2Fevil.test%2Fstore', {}], ['?page=%2Fadmin', {}], ['?page=%2Fsign-in', {}],
-    ['?page=%2Fstore%2Fcart%2Faction', {}], ['?page=%2Fstore%2Faccount%2Fauth%2Fcallback%3Fcode%3Dx', {}],
-    ['?page=%2Fstore%3Fa%3Db%3Ac', {}], ['?page=%2Fstore%2Faccount%2Fauth%2Flogin%3Fconnection%3Dx', {}], ['?page=%5Cevil.test', {}],
-    ['?page=%2Fstore%2Fcart', { host:'localhost:18000' }], ['?page=%2Fstore%2Fcart', { host:'shop.example.test' }],
-    ['?page=%2Fstore%2Fcart', { host:'127.0.0.1:18001' }], ['?page=%2Fstore%2Fcart', { cookies:{ merqloom_session:'x'.repeat(64) } }],
-  ]) {
-    const response = await internal(query, options)
-    assert.equal(response.status, 404, query + ' ' + JSON.stringify(options))
-    assert.equal(response.headers.get('location'), null)
-    assert.equal(response.headers.get('cache-control'), 'private, no-store')
-  }
-  for (const env of [{ APP_BASE_URL:'https://shop.example.test', MERQLOOM_LOOPBACK_HTTP:'true' }, { APP_BASE_URL:'http://localhost:18000', MERQLOOM_LOOPBACK_HTTP:null }]) {
-    assert.equal((await internal('?page=%2Fstore%2Fcart', {}, env)).status, 404, JSON.stringify(env))
   }
   assert.equal(handler().POST, undefined)
 })
 
-test('the move is one absolute hop, also when the configured address is the listen host or the names are reversed', async () => {
-  const response = await answer('/store/desk-tray?variant=variant_01ABC')
-  assert.match(target(response), /^http:\/\/localhost:18000\/store\/desk-tray\?variant=variant_01ABC$/)
-  const reverse = { APP_BASE_URL:'http://127.0.0.1:18000', MERQLOOM_LOOPBACK_HTTP:'true' }
-  assert.equal(target(await answer('/store/cart', { host:'localhost:18000' }, reverse)), 'http://127.0.0.1:18000/store/cart')
+test('the move is one absolute private hop, both ways round, and the pass never shows in what the browser gets', async () => {
+  resetPasses()
+  for (const [path, options, env, expected] of [
+    ['/store/desk-tray?variant=variant_01ABC', {}, local, 'http://localhost:18000/store/desk-tray?variant=variant_01ABC'],
+    ['/store/desk-tray?variant=variant_01ABC', { method:'HEAD' }, local, 'http://localhost:18000/store/desk-tray?variant=variant_01ABC'],
+    ['/store/cart', { host:'localhost:18000' }, reverse, 'http://127.0.0.1:18000/store/cart'],
+    ['/store/cart', { host:'localhost:18000', method:'HEAD' }, reverse, 'http://127.0.0.1:18000/store/cart'],
+  ]) {
+    const response = await answer(path, options, env)
+    assert.equal(response.status, 303, path)
+    assert.equal(target(response), expected)
+    assert.equal(response.headers.get('cache-control'), 'private, no-store')
+    assert.equal(response.headers.get('set-cookie'), null)
+    for (const visible of [last.rewrite, target(response), JSON.stringify([...response.headers])]) assert.ok(!visible.includes(last.pass), visible)
+    assert.equal(passes.map.size, 0, 'the pass was not consumed')
+  }
   // The target itself is never moved again.
   assert.equal(await answer('/store/cart', { host:'127.0.0.1:18000' }, reverse), null)
   assert.equal(await answer('/store/cart', { host:'localhost:18000' }), null)
+  // The stored record holds the validated host, page and method only.
+  await environment(local, () => origin().shopperOriginRewrite(visit('/store/cart', { cookies:{ merqloom_appearance:'dark' } }), auth0().appOrigin()))
+  assert.deepEqual([...passes.map.values()].map(({ value }) => JSON.parse(value)), [{ host:'127.0.0.1:18000', page:'/store/cart', method:'GET' }])
 })
 
-test('the proxy refuses the handler path first, by its exact matcher entries, and it has its private header row', () => {
+test('a pass works once, for ten seconds, for its own host, page and method only', async () => {
+  resetPasses()
+  const use = (pass, path, options = {}, env = local) => environment(env, () => handler()[options.method ?? 'GET'](
+    new NextRequest('http://127.0.0.1:18000' + path, { method:options.method ?? 'GET', headers:{ host:options.host ?? '127.0.0.1:18000', 'x-merqloom-origin-pass':pass } })))
+  const issue = async (path = '/store/cart', options = {}) => {
+    await environment(local, () => origin().shopperOriginRewrite(visit(path, options), auth0().appOrigin()))
+    const [key] = [...passes.map.keys()].slice(-1)
+    return key.split(':').at(-1)
+  }
+  // Replay.
+  let pass = await issue()
+  assert.equal((await use(pass, '/shopper-redirect?page=%2Fstore%2Fcart')).status, 303)
+  refusedPrivately(await use(pass, '/shopper-redirect?page=%2Fstore%2Fcart'), 'replay')
+  // Expiry.
+  pass = await issue(); passes.now += 10_001
+  refusedPrivately(await use(pass, '/shopper-redirect?page=%2Fstore%2Fcart'), 'expired')
+  // Another page, another method: refused, and the pass is spent.
+  pass = await issue()
+  refusedPrivately(await use(pass, '/shopper-redirect?page=%2Fstore'), 'other page')
+  refusedPrivately(await use(pass, '/shopper-redirect?page=%2Fstore%2Fcart'), 'spent after a mismatch')
+  pass = await issue()
+  refusedPrivately(await use(pass, '/shopper-redirect?page=%2Fstore%2Fcart', { method:'HEAD' }), 'other method')
+  // A record whose host is not an alias (planted, as no request could make one), or that is not a fresh entry any more.
+  for (const [record, options] of [[{ host:'localhost:18000', page:'/store/cart', method:'GET' }, {}], [{ host:'shop.example.test', page:'/store/cart', method:'GET' }, {}],
+    [{ host:'127.0.0.1:18000', page:'/store/cart/action', method:'GET' }, {}], [{ host:'127.0.0.1:18000', page:'/store/cart', method:'GET' }, { cookie:'merqloom_session=' + 'x'.repeat(64) }]]) {
+    const planted = 'c'.repeat(64)
+    passes.map.set('merqloom:origin:pass:' + planted, { value:JSON.stringify(record), until:passes.now + 10_000 })
+    const response = await environment(local, () => handler().GET(new NextRequest('http://127.0.0.1:18000/shopper-redirect?page=' + encodeURIComponent(record.page),
+      { headers:{ host:'localhost:18000', 'x-merqloom-origin-pass':planted, ...options } })))
+    refusedPrivately(response, JSON.stringify(record) + JSON.stringify(options))
+  }
+  // Extra query keys never reach the store.
+  pass = await issue()
+  refusedPrivately(await use(pass, '/shopper-redirect?page=%2Fstore%2Fcart&next=x'), 'extra key')
+  // Next gives the handler the rewrite target's host and keeps the original only in x-forwarded-host: neither is read.
+  pass = await issue()
+  const spoofed = await environment(local, () => handler().GET(new NextRequest('http://127.0.0.1:18000/shopper-redirect?page=%2Fstore%2Fcart',
+    { headers:{ host:'evil.example.test', 'x-forwarded-host':'evil.example.test', 'x-merqloom-origin-pass':pass } })))
+  assert.equal(target(spoofed), 'http://localhost:18000/store/cart')
+})
+
+test('when the pass store is down or does not answer, nobody is moved and nothing loops', async () => {
+  for (const state of ['down', 'hang']) {
+    resetPasses(); passes[state] = true
+    const started = Date.now()
+    assert.equal(await answer('/store/desk-tray'), null, state)
+    assert.ok(Date.now() - started < 1500, `${state} held the page ${Date.now() - started} ms`)
+    refusedPrivately(await direct('?page=%2Fstore%2Fcart', { pass:'a'.repeat(64) }), state + ' handler')
+  }
+  resetPasses()
+})
+
+test('the proxy lets the handler path through first, by its exact matcher entry, and it has its private header row', () => {
   const proxy = readFileSync(new URL('src/proxy.ts', storefrontRoot), 'utf8')
   const matcher = JSON.parse(proxy.match(/matcher:\s*(\[[^\]]*\])/)[1])
-  assert.deepEqual(matcher.filter(entry => entry.includes('shopper-redirect')), ['/shopper-redirect', '/shopper-redirect/:path*'])
+  assert.deepEqual(matcher.filter(entry => entry.includes('shopper-redirect')), ['/shopper-redirect'])
   assert.ok(!matcher.some(entry => ['/:path*', '/(.*)', '/'].includes(entry)))
   const body = proxy.slice(proxy.indexOf('export async function proxy'))
-  assert.match(body.split('\n').slice(1, 3).join('\n'), /^  const direct = directOriginRequest\(request\)\n  if \(direct\) return direct$/)
+  assert.match(body.split('\n').slice(1, 4).join('\n'), /if \(request\.nextUrl\.pathname === originRoute\) return NextResponse\.next\(\)$/)
+  assert.doesNotMatch(proxy, /directOriginRequest/)
+  const origin_ = readFileSync(app('store/account/shopper-origin.ts'), 'utf8')
+  assert.match(origin_, /randomBytes\(32\)/)
+  assert.match(origin_, /'EX', passSeconds, 'NX'/)
+  assert.match(origin_, /getdel\(passKey\(pass\)\)/)
+  assert.doesNotMatch(origin_, /x-forwarded|console\./)
   const route = readFileSync(app('shopper-redirect/route.ts'), 'utf8')
   assert.match(route, /export const HEAD = GET/)
   assert.doesNotMatch(route, /export (async )?function (POST|PUT|PATCH|DELETE)/)
