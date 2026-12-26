@@ -245,10 +245,28 @@ test('F2: the narrow featured block can shrink, bounds its padding and lets a wo
   assert.ok(length(padding, 320, 32) <= 24.01, 'padding at 320px with 200% text leaves the column its room')
 })
 
+// F2 R2 (#187): at 768px with 200% text the three filter columns left the search column about 150px and its field ran under the collection select.
+// The layout now follows the room the filters have, measured in rem so that larger text reflows earlier: three columns while they fit, two below 34rem
+// (the layout a phone already has), one below 17rem. At normal text none of this changes anything above 650px, and the phone layout is the same.
+test('F2 R2: the filters reflow by the room they have, in rem, and a field shrinks with its label', () => {
+  const css = stripComments(read('store/store.module.css'))
+  assert.match(rule(css, '.filterFields'), /container:\s*filters\s*\/\s*inline-size/, 'the filter area is a container')
+  const queries = [...css.matchAll(/@container\s+filters\s*\(max-width:\s*([\d.]+)(\w+)\)\s*\{([\s\S]*?)\n\}/g)]
+  assert.deepEqual(queries.map(query => query.slice(1, 3).join('')), ['34rem', '17rem'], 'the two steps are in rem, not px')
+  assert.match(queries[0][3], /\.filters\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/, 'below 34rem two columns')
+  assert.match(queries[0][3], /\.filters button,\s*\.filters a\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/, 'Apply and the links take the full row')
+  assert.match(queries[1][3], /\.filters\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*;/, 'below 17rem one column')
+  assert.match(rule(css, '.filters label'), /grid-template-columns:\s*minmax\(0,\s*1fr\)/, 'the field shrinks with its label instead of running under the next control')
+  // The three-column layout and the phone layout themselves are untouched.
+  assert.match(rule(css, '.filters'), /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(12rem,\s*\.45fr\)\s+auto/)
+  assert.match(css, /@media\s*\(max-width:\s*650px\)\s*\{[\s\S]*?\.filters\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);\s*grid-auto-flow:\s*row;\s*gap:\s*\.7rem;\s*\}/)
+})
+
 test('F2: the browser spec has a phase that measures cut-off text, the keyboard path and the catalog without script', () => {
   const spec = readFileSync(new URL('dx-2-browser.js', import.meta.url), 'utf8')
   const phase = spec.slice(spec.indexOf('async f2()'), spec.indexOf('async checks()'))
   assert.ok(phase.length > 500)
-  for (const part of ['text cut off at the edge', 'a word breaks inside itself', 'text200', 'keyboard', 'javaScriptEnabled:false']) assert.ok(phase.includes(part), part)
+  for (const part of ['text cut off at the edge', 'a word breaks inside itself', 'text200', 'keyboard', 'javaScriptEnabled:false', 'async f2filters()', 'Clear filters', 'Apply filters']) assert.ok(phase.includes(part), part)
+  for (const part of ['overlaps control', 'overlaps label text', 'is covered at']) assert.ok(spec.includes(part), part)
   assert.doesNotMatch(phase, /https?:\/\/(?!127\.0\.0\.1)/)
 })

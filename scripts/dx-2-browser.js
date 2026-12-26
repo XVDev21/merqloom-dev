@@ -105,9 +105,9 @@ async page => {
 
     // R2 (#187): the filters must not overlap. Intersecting label text, sibling controls and click targets hidden under another box are findings.
     const controls = async (surface, name) => {
-      const problems = await surface.evaluate(() => {
+      const { problems, boxes } = await surface.evaluate(() => {
         const form = document.querySelector('form[role=search]')
-        if (!form) return ['no search form on the page']
+        if (!form) return { problems:['no search form on the page'], boxes:[] }
         const shown = node => { const box = node.getBoundingClientRect(), style = getComputedStyle(node); return box.width > 1 && box.height > 1 && style.visibility !== 'hidden' && style.display !== 'none' }
         const fields = [...form.querySelectorAll('input,select,button')].filter(shown)
         const labels = [...form.querySelectorAll('label')].filter(shown)
@@ -136,9 +136,10 @@ async page => {
           if (box.right > document.documentElement.clientWidth + 1 || box.left < -1) out.push(`the control "${label(field)}" sticks out of the screen`)
         }
         window.scrollTo({ top:0, behavior:'instant' })
-        return [...new Set(out)].slice(0, 8)
+        const round = rect => `${Math.round(rect.left)},${Math.round(rect.top)} ${Math.round(rect.width)}x${Math.round(rect.height)}`
+        return { problems:[...new Set(out)].slice(0, 8), boxes:texts.map(text => `${text.name}: ${text.rects.map(round).join(' / ') || 'no boxes'}`) }
       })
-      seen[`${name} filters`] = problems.length ? problems.join(' | ') : 'no overlap, every control reachable'
+      seen[`${name} filters`] = `${problems.length ? problems.join(' | ') : 'no overlap, every control reachable'}; label text boxes: ${boxes.join(' ; ')}`
       for (const problem of problems) findings.push(`${name}: ${problem}`)
     }
   const phases = {
