@@ -170,8 +170,18 @@ export async function buyerSignedIn(request: NextRequest, response: NextResponse
 
 // Logout revokes this sign-in and disconnects the browser's cart and receipt. Nothing is deleted in the store.
 export async function buyerSignedOut(request: NextRequest, sid: string | undefined) {
-  if (!settings()) return
   const token = request.cookies.get(sessionCookie)?.value
+  if (!settings()) {
+    // AUTH-02. The default account mode never ties the cart to the account, so the browser's cart is the signed-in shopper's:
+    // an explicit sign-out disconnects it for this browser, and the next person here starts with nothing. The marker also
+    // stops a late write from reconnecting it. Nothing is deleted in the store. Without a sign-in session (a guest following a
+    // link to this route) the guest cart is kept. sid is '' for a current session whose ID token named none, or for no
+    // readable session while the sign-in cookie is still sent (a cleanup signal only); undefined for neither. When the session
+    // store fails, true still drops the cart cookie, but no marker guards a late write.
+    if (sid === undefined || !validSessionToken(token)) return
+    await disconnectSession(token).catch(() => {})
+    return true
+  }
   const session = await stored(token)
   if (sid) await buyerRevoke(sid)
   // A browser that never signed in keeps its guest cart, so a link to this route cannot discard it.

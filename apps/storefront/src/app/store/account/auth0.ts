@@ -14,6 +14,12 @@ export const buyerRoutes = {
   logout: authPath + '/logout',
 }
 const privateHeaders = { 'Cache-Control': 'private, no-store' }
+// The SDK session cookie configured in buyerAuth (scripts/auth-02.test.mjs checks the two names match).
+const accountCookie = 'merqloom_store_account'
+// The SDK splits a large session cookie into numbered parts (name__0, name__1; older releases name.0).
+const accountCookiePart = /^merqloom_store_account(?:__|\.)\d+$/
+const hasAccountCookie = (request: NextRequest) =>
+  request.cookies.getAll().some(({ name }) => name === accountCookie || accountCookiePart.test(name))
 let client: Auth0Client | undefined
 // Carries the SDK's verified callback result back to the request that holds the browser's cookies.
 const callback = new AsyncLocalStorage<{ buyer?: VerifiedBuyer; cancelled?: boolean }>()
@@ -106,8 +112,13 @@ export async function handleBuyerAuth(request:NextRequest) {
   }
   try {
     if (path === buyerRoutes.logout) {
+      // AUTH-02. A current session passes its sid, or '' when its ID token named none (the SDK stores an empty sid). With
+      // no readable session (none, damaged, expired or a read error) the sign-in cookie still being sent only asks for the
+      // browser's cart to be disconnected: '' revokes nothing, proves no identity and claims no provider sign-out. Only a
+      // browser without that cookie is a guest: undefined.
       const session = await auth.getSession(request).catch(() => null)
-      disconnected = Boolean(await buyerSignedOut(request, session?.internal.sid))
+      const sid = session ? session.internal?.sid ?? '' : hasAccountCookie(request) ? '' : undefined
+      disconnected = Boolean(await buyerSignedOut(request, sid))
     }
     const result: { buyer?: VerifiedBuyer; cancelled?: boolean } = {}
     const response = await callback.run(result, () => auth.middleware(new NextRequest(url, {headers:request.headers})))
