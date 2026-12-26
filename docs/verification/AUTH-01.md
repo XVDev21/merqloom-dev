@@ -22,13 +22,20 @@ The path is kept as it is. A page query is kept when it is plain (`[A-Za-z0-9_=&
 
 `proxy.ts` now also matches `/store` and `/store/:path*` so that fresh entries reach the check. A request that is not redirected and is not one of the paths the proxy handled before passes straight through (`routed()`).
 
-## Existing alias carts (held, decision with Xyrel through Astra)
+## Existing alias carts (addendum A, approved by Xyrel)
 
-A browser that already has a cart or sign-in at the alias is not redirected, so its cart is never silently abandoned. Browsing and the cart keep working there, and only its sign-in still shows today's 503 text with "Return to cart". The proposal, recorded before any UI change:
+A browser that already has a cart or sign-in at the alias is not moved, so its cart is never silently abandoned. Browsing and the cart keep working there. When it starts a shopper sign-in at the alias, the proxy (`shopper-recovery.ts`, `recoveryRedirect`) answers a 303 to `/store/account/recovery` on the same address, using a relative Location and only the approved login options. It applies only on the login route, to GET, on a supported alias, and only with one of the three store cookies.
 
-- **A (recommended):** a store-styled page on the alias sign-in routes, "Sign in at the store's address". It says that the cart on this address stays here and does not move with the sign-in, and offers Continue to sign in (the configured login with the validated return) and Return to cart. This is a visible change, so it needs screenshot approval.
-- **B (rejected):** move the cart through a one-time token in the URL. That is session transfer via URL.
-- **C (rejected):** redirect regardless. That loses the alias cart without saying so.
+The page (`store/account/recovery/page.tsx`) reuses the account page's existing styles. Nothing new is styled.
+- It is titled "Sign in at the store's address" and names both addresses.
+- It says: "Any cart you started at <alias> stays at this address. It does not move to <configured> when you sign in there." It never claims a cart exists.
+- It has two plain links:
+  - **Continue to sign in:** `APP_BASE_URL` + the login route + the validated options;
+  - **Return to cart:** `/store/cart`, relative, so it keeps the current address.
+
+The page has no form and no script. It is `private, no-store` and not indexed. Shown to anyone else (no store state, the configured address, another host or production), it redirects to `/store/account`. Nothing moves a cart or session between addresses, and no identifier goes in a URL.
+
+Rejected before approval: moving the cart through a one-time URL token (session transfer via URL), and redirecting regardless (silent loss of the alias cart).
 
 ## Checks
 
@@ -45,8 +52,16 @@ See "Runs" below for results at the submitted head.
   - refused return targets;
   - callback and logout still 503;
   - merchant pages not moved;
-  - an existing alias cart kept with its sign-in held;
-  - the moved pages at 320, 390, 768, 1280 and 1440 in light, dark and system.
+  - a populated synthetic cart (last variant, quantity 2, subtotal) kept at the alias;
+- the header sign-in reaching the recovery page with its return page;
+- keyboard order and focus;
+- Return to cart keeping the same cart;
+- Back;
+- cancel and complete at the configured address, with nothing crossing either way and the alias cookies unchanged;
+- a fresh browser refused the page;
+- no script;
+- 200% text at 320, 390 and 768;
+  - the moved product page and the alias sign-in with a cart held, at 320, 390, 768, 1280 and 1440 in light, dark and system.
 - `node scripts/dx-a-runner.mjs --auth01 --before 6c114c4`: records what the base build does at the alias (red).
 
 ## Limits
@@ -56,6 +71,6 @@ See "Runs" below for results at the submitted head.
 
 ## Rollback
 
-Revert this PR. Only `proxy.ts`, the one `export` in `auth0.ts`, the new `shopper-origin.ts`, the tests and this record change.
+Revert this PR. Only `proxy.ts`, the one `export` in `auth0.ts`, the new `shopper-origin.ts`, `shopper-recovery.ts` and `recovery/page.tsx`, the tests, the browser spec and runner mode, and this record change.
 
 ## Runs

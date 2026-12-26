@@ -10,15 +10,18 @@ const storefrontRoot = new URL('../apps/storefront/', import.meta.url)
 const storefront = createRequire(new URL('package.json', storefrontRoot))
 const ts = storefront('typescript')
 const { NextRequest, NextResponse } = storefront('next/server')
+const { renderToStaticMarkup } = storefront('react-dom/server')
 
 function load(file, modules) {
   assert.ok(existsSync(file), file.pathname + ' does not exist')
   const compiled = ts.transpileModule(readFileSync(file, 'utf8'), {
-    compilerOptions:{ module:ts.ModuleKind.CommonJS, target:ts.ScriptTarget.ES2022, esModuleInterop:true },
+    compilerOptions:{ module:ts.ModuleKind.CommonJS, target:ts.ScriptTarget.ES2022, jsx:ts.JsxEmit.ReactJSX, esModuleInterop:true },
   })
   const exports = {}
   new Function('exports', 'require', 'module', compiled.outputText)(exports, name => {
     if (Object.hasOwn(modules, name)) return modules[name]
+    if (name === 'react/jsx-runtime') return storefront('react/jsx-runtime')
+    if (name.endsWith('.css')) return { __esModule:true, default:new Proxy({}, { get:(_, key) => String(key) }) }
     assert.fail('unexpected import ' + name + ' in ' + file.pathname)
   }, { exports })
   return exports
@@ -30,9 +33,8 @@ const auth0 = () => load(app('store/account/auth0.ts'), {
   'server-only':{}, '@auth0/nextjs-auth0/server':{ Auth0Client:class {} }, 'node:async_hooks':storefront('node:async_hooks'),
   'next/server':{ NextRequest, NextResponse }, '../session':{ sessionCookie:'merqloom_session' }, './ownership':{}, './return-path':returnPath(),
 })
-const origin = () => load(app('store/account/shopper-origin.ts'), {
-  'next/server':{ NextRequest, NextResponse }, './auth0':auth0(), './return-path':returnPath(),
-})
+const origin = () => load(app('store/account/shopper-origin.ts'), { 'next/server':{ NextRequest, NextResponse }, './return-path':returnPath() })
+const recovery = () => load(app('store/account/shopper-recovery.ts'), { 'next/server':{ NextRequest, NextResponse }, './shopper-origin':origin() })
 
 async function environment(values, run) {
   const saved = Object.fromEntries(Object.keys(values).map(name => [name, process.env[name]]))
@@ -52,7 +54,7 @@ function visit(path, { host = '127.0.0.1:18000', method = 'GET', cookies = {} } 
   return new NextRequest('http://127.0.0.1:18000' + path, { method, headers })
 }
 async function answer(path, options = {}, env = local) {
-  return environment(env, () => origin().shopperOriginRedirect(visit(path, options)))
+  return environment(env, () => origin().shopperOriginRedirect(visit(path, options), auth0().appOrigin()))
 }
 const target = response => response.headers.get('location')
 
@@ -143,11 +145,15 @@ test('nothing changes off loopback HTTP or with an unusable configured address',
 test('the proxy asks for the origin first, and the sign-in guard reads the same configured address', () => {
   const proxy = readFileSync(new URL('src/proxy.ts', storefrontRoot), 'utf8')
   const body = proxy.slice(proxy.indexOf('export async function proxy'))
-  assert.match(body.split('\n').slice(0, 3).join('\n'), /shopperOriginRedirect\(request\)/)
+  assert.match(body.split('\n').slice(0, 6).join('\n'), /const base = appOrigin\(\)[\s\S]*shopperOriginRedirect\(request, base\) \?\? recoveryRedirect\(request, base\)/)
+  assert.match(proxy, /if \(request\.nextUrl\.pathname === recoveryPath\) \{\n\s+const response = NextResponse\.next\(\)\n\s+response\.headers\.set\("Cache-Control", "private, no-store"\)/)
   assert.match(proxy, /matcher:\s*\[[^\]]*"\/store"[^\]]*"\/store\/:path\*"/)
-  const source = readFileSync(app('store/account/shopper-origin.ts'), 'utf8')
-  assert.match(source, /import \{ appOrigin \} from '\.\/auth0'/)
-  assert.doesNotMatch(source, /process\.env|headers\.get\('x-forwarded/)
+  for (const file of ['store/account/shopper-origin.ts', 'store/account/shopper-recovery.ts']) {
+    const source = readFileSync(app(file), 'utf8')
+    assert.doesNotMatch(source, /from '\.\/auth0'|process\.env|x-forwarded/, file)
+  }
+  // The sign-in handler itself is unchanged apart from sharing its address check.
+  assert.match(readFileSync(app('store/account/auth0.ts'), 'utf8'), /export function appOrigin\(\)/)
 })
 
 test('the shopper state cookies are exactly the cart, buyer and account cookies of the store', () => {
@@ -159,4 +165,79 @@ test('the shopper state cookies are exactly the cart, buyer and account cookies 
   ]
   const listed = read('store/account/shopper-origin.ts').match(/const shopperState = \[([^\]]+)\]/)[1].match(/'[^']+'/g).map(name => name.slice(1, -1))
   assert.deepEqual(listed.sort(), named.sort())
+})
+
+// Addendum A: a browser that already holds store state at the alias is told where sign-in works.
+const holding = { merqloom_session:'x'.repeat(64) }
+async function recover(path, options = {}, env = local) {
+  return environment(env, () => recovery().recoveryRedirect(visit(path, options), auth0().appOrigin()))
+}
+
+test('a sign-in at the alias with store state goes to the recovery page on the same address, with only the login options', async () => {
+  for (const cookie of ['merqloom_session', 'merqloom_buyer', 'merqloom_store_account']) {
+    const response = await recover('/store/account/auth/login?returnTo=%2Fstore%2Fcart', { cookies:{ [cookie]:'x'.repeat(64) } })
+    assert.equal(response.status, 303, cookie)
+    assert.equal(target(response), '/store/account/recovery?returnTo=%2Fstore%2Fcart', cookie)
+    assert.equal(response.headers.get('cache-control'), 'private, no-store')
+    assert.equal(response.headers.get('set-cookie'), null)
+  }
+  assert.equal(target(await recover('/store/account/auth/login?mode=signup&provider=google&returnTo=https%3A%2F%2Fevil.test&state=x&code=y', { cookies:holding })),
+    '/store/account/recovery?mode=signup&provider=google&returnTo=%2Fstore')
+  assert.equal(target(await recover('/store/account/auth/login', { cookies:holding })), '/store/account/recovery')
+  assert.doesNotMatch(target(await recover('/store/account/auth/login', { cookies:holding })), /x{16}|merqloom_/)
+})
+
+test('the recovery redirect leaves fresh browsers, the configured address, other hosts, callbacks, writes and production alone', async () => {
+  assert.equal(await recover('/store/account/auth/login'), null)
+  assert.equal(await recover('/store/account/auth/login', { cookies:{ merqloom_appearance:'dark' } }), null)
+  for (const host of ['localhost:18000', '127.0.0.1:18001', 'shop.example.test', '127.0.0.2:18000']) {
+    assert.equal(await recover('/store/account/auth/login', { host, cookies:holding }), null, host)
+  }
+  for (const path of ['/store/account/auth/callback?code=x&state=y', '/store/account/auth/logout', '/store/cart', '/store/account', '/store/account/recovery']) {
+    assert.equal(await recover(path, { cookies:holding }), null, path)
+  }
+  for (const method of ['POST', 'HEAD', 'PUT']) assert.equal(await recover('/store/account/auth/login', { method, cookies:holding }), null, method)
+  for (const env of [{ APP_BASE_URL:'https://shop.example.test', MERQLOOM_LOOPBACK_HTTP:'true' }, { APP_BASE_URL:'http://localhost:18000', MERQLOOM_LOOPBACK_HTTP:null },
+    { APP_BASE_URL:null, MERQLOOM_LOOPBACK_HTTP:'true' }]) {
+    assert.equal(await recover('/store/account/auth/login', { cookies:holding }, env), null, JSON.stringify(env))
+  }
+})
+
+async function recoveryPage({ host = '127.0.0.1:18000', cookies = holding, query = {}, env = local } = {}) {
+  const redirected = new Error('redirected')
+  const { default:Page } = load(app('store/account/recovery/page.tsx'), {
+    'next/headers':{ cookies:async () => ({ has:name => Object.hasOwn(cookies, name) }), headers:async () => new Headers({ host }) },
+    'next/navigation':{ redirect:to => { redirected.to = to; throw redirected } },
+    '../auth0':auth0(), '../shopper-recovery':recovery(),
+  })
+  try { return renderToStaticMarkup(await environment(env, () => Page({ searchParams:Promise.resolve(query) }))) }
+  catch (error) { if (error === redirected) return { redirect:error.to }; throw error }
+}
+
+test('the recovery page names both addresses, claims no cart, and offers exactly its two plain links', async () => {
+  const markup = await recoveryPage({ query:{ returnTo:'/store/desk-tray', mode:'signup', state:'x' } })
+  assert.match(markup, /<h1>Sign in at the store’s address<\/h1>/)
+  assert.match(markup, /You are using this store at 127\.0\.0\.1:18000\. Sign-in works only at localhost:18000\./)
+  assert.match(markup, /Any cart you started at 127\.0\.0\.1:18000 stays at this address\. It does not move to localhost:18000 when you sign in there\./)
+  assert.doesNotMatch(markup, /your cart (is|has)|items? in your cart|saved|moved to your account|<script|<form/i)
+  const links = [...markup.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map(([, href, label]) => [label, href.replaceAll('&amp;', '&')])
+  assert.deepEqual(links, [['Continue to sign in', 'http://localhost:18000/store/account/auth/login?mode=signup&returnTo=%2Fstore%2Fdesk-tray'], ['Return to cart', '/store/cart']])
+  assert.match(markup, /Continue to sign in/)
+  const unsafe = await recoveryPage({ query:{ returnTo:'//evil.test', provider:'evil' } })
+  assert.match(unsafe, /href="http:\/\/localhost:18000\/store\/account\/auth\/login\?returnTo=%2Fstore"/)
+})
+
+test('the recovery page is only for an alias that holds store state; anyone else goes to the account page', async () => {
+  for (const options of [{ cookies:{} }, { host:'localhost:18000' }, { host:'shop.example.test' }, { host:'127.0.0.1:18001' },
+    { env:{ APP_BASE_URL:'https://shop.example.test', MERQLOOM_LOOPBACK_HTTP:'true' } }, { env:{ APP_BASE_URL:null, MERQLOOM_LOOPBACK_HTTP:'true' } }]) {
+    assert.deepEqual(await recoveryPage(options), { redirect:'/store/account' }, JSON.stringify(options))
+  }
+})
+
+test('a fresh browser opening the recovery page at the alias is moved like any store page, and it is never indexed', async () => {
+  assert.equal(target(await answer('/store/account/recovery')), 'http://localhost:18000/store/account/recovery')
+  assert.equal(await answer('/store/account/recovery', { cookies:holding }), null)
+  const page = readFileSync(app('store/account/recovery/page.tsx'), 'utf8')
+  assert.match(page, /robots:\{ index:false, follow:false \}/)
+  assert.match(page, /export const dynamic = 'force-dynamic'/)
 })
