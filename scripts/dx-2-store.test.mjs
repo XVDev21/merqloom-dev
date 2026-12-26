@@ -197,10 +197,11 @@ test('F2: the narrow featured block can shrink and its text may wrap as a last r
   assert.doesNotMatch(text, /overflow-wrap:\s*anywhere/)
 })
 
-test('F2: the featured heading and the catalog heading are capped by the screen width, with their usual sizes inside the cap', () => {
+test('F2: the featured heading and the catalog heading are capped by the screen width plus the text size, so enlarged text still enlarges them (WCAG 1.4.4), with their usual sizes inside the cap', () => {
   const css = stripComments(read('store/store.module.css'))
-  assert.match(css, /\.store\s+\.shopFeature\s+h2\s*\{[^}]*font-size:\s*min\(clamp\(2\.4rem,\s*5vw,\s*4\.8rem\),\s*13vw\)/)
-  assert.match(css, /\.store\s+\.catalogIntro\s+h1\s*\{[^}]*font-size:\s*min\(clamp\(2\.6rem,\s*5vw,\s*4\.6rem\),\s*13vw\)/)
+  assert.match(css, /\.store\s+\.shopFeature\s+h2\s*\{[^}]*font-size:\s*min\(clamp\(2\.4rem,\s*5vw,\s*4\.8rem\),\s*calc\(7vw\s*\+\s*1\.2rem\)\)/)
+  assert.doesNotMatch(css, /font-size:\s*min\([^;]*,\s*\d+vw\)/, 'a cap made only of viewport units stops text resize')
+  assert.match(css, /\.store\s+\.catalogIntro\s+h1\s*\{[^}]*font-size:\s*min\(clamp\(2\.6rem,\s*5vw,\s*4\.6rem\),\s*calc\(7vw\s*\+\s*1\.2rem\)\)/)
 })
 
 test('F2: the browser spec has a phase that measures cut-off text, the keyboard path and the catalog without script', () => {
