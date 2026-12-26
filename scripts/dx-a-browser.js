@@ -11,6 +11,8 @@ async page => {
   const note = (name, value) => { seen[name] = value }
   const sizes = { 320:700, 390:844, 768:1024, 1280:800, 1440:900 }
   const path = surface => { const url = new URL(surface.url()); return url.pathname + url.search }
+  // An address for diagnostics: origin and path only, never a query or hash.
+  const bare = address => { try { const url = new URL(address); return /^https?:$/.test(url.protocol) ? url.origin + url.pathname : url.protocol + url.pathname } catch { return 'unparseable address' } }
 
   // The synthetic buyer issuer is not on the browser's network: the spec answers both redirects to it itself. Only the
   // configured address's sign-in route is mocked; a sign-in link at an alias gets the store's own answer, untouched.
@@ -46,12 +48,12 @@ async page => {
     surface.on('response', answer => { if (answer.request().isNavigationRequest() && answer.frame() === surface.mainFrame()) {
       const url = new URL(answer.url()); context.chain.push(`${answer.status()} ${url.origin}${url.pathname}`) } })
     surface.setDefaultTimeout(30000)
-    surface.on('pageerror', error => findings.push(`page error at ${surface.url()}: ${error.message}`))
+    surface.on('pageerror', error => findings.push(`page error at ${bare(surface.url())}: ${error.message}`))
     return { context, surface }
   }
   // Remembers what was on screen before the context goes, so a failure can say where it stopped.
   const close = async ({ context, surface }) => {
-    stopped = `${surface.url()} showing: ${(await surface.locator('main').innerText({ timeout:2000 }).catch(() => '')).slice(0, 300)}`
+    stopped = `${bare(surface.url())} showing: ${(await surface.locator('main').innerText({ timeout:2000 }).catch(() => '')).slice(0, 300)}`
     await context.close()
   }
   const shoot = async (surface, name, fullPage = false) => {
@@ -404,7 +406,11 @@ async page => {
           context.chain.length = 0
           await surface.goBack()
           try { await surface.waitForURL(url => url.origin === store && url.pathname === '/store/desk-tray') }
-          catch (error) { throw new Error(`Back did not return to the product page (${surface.url()}); document chain: ${context.chain.join(' > ') || 'none'}`) }
+          catch (error) { throw new Error(`Back did not return to the product page (${bare(surface.url())}); document chain: ${context.chain.join(' > ') || 'none'}`) }
+          // The page Back restored, before any reload: its account menu is signed out (a reload alone could hide a stale identity).
+          const restored = await menuText(surface)
+          check(restored.includes('Sign in') && !restored.includes('Sign out') && !restored.includes('dxa-alias@'),
+            `the page Back restored still shows the signed-in menu (${bare(surface.url())}): ${restored.replace(/dxa-[a-z0-9-]+@example\.test/g, '<synthetic identity>').replace(/\s+/g, ' ')}`)
           await surface.reload()
           check(!(await surface.locator('header').first().textContent()).includes('dxa-alias@'), 'Back shows the signed-out shopper again')
           await context.clearCookies()
