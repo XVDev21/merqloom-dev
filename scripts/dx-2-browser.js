@@ -103,6 +103,44 @@ async page => {
     await look(surface, `${tag}-support`)
   }
 
+    // R2 (#187): the filters must not overlap. Intersecting label text, sibling controls and click targets hidden under another box are findings.
+    const controls = async (surface, name) => {
+      const problems = await surface.evaluate(() => {
+        const form = document.querySelector('form[role=search]')
+        if (!form) return ['no search form on the page']
+        const shown = node => { const box = node.getBoundingClientRect(), style = getComputedStyle(node); return box.width > 1 && box.height > 1 && style.visibility !== 'hidden' && style.display !== 'none' }
+        const fields = [...form.querySelectorAll('input,select,button')].filter(shown)
+        const labels = [...form.querySelectorAll('label')].filter(shown)
+        const out = []
+        const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
+        const label = node => (node.getAttribute('name') || node.textContent || node.tagName).trim().slice(0, 24)
+        const texts = labels.map(item => {
+          const rects = []
+          for (const child of item.childNodes) if (child.nodeType === 3 && child.textContent.trim()) { const range = document.createRange(); range.selectNodeContents(child); rects.push(...range.getClientRects()) }
+          return { name:item.firstChild?.textContent.trim().slice(0, 24) ?? 'label', rects:rects.filter(rect => rect.width > 1), owner:item }
+        })
+        for (let a = 0; a < texts.length; a += 1) for (let b = a + 1; b < texts.length; b += 1) {
+          if (texts[a].rects.some(one => texts[b].rects.some(two => hit(one, two)))) out.push(`label text "${texts[a].name}" overlaps label text "${texts[b].name}"`)
+        }
+        for (const text of texts) for (const field of fields) if (text.rects.some(rect => hit(rect, field.getBoundingClientRect()))) out.push(`label text "${text.name}" overlaps the control "${label(field)}"`)
+        for (let a = 0; a < fields.length; a += 1) for (let b = a + 1; b < fields.length; b += 1) {
+          if (hit(fields[a].getBoundingClientRect(), fields[b].getBoundingClientRect())) out.push(`control "${label(fields[a])}" overlaps control "${label(fields[b])}"`)
+        }
+        const reach = [...fields, ...document.querySelectorAll('[class*=applied] a')].filter(shown)
+        for (const field of reach) {
+          field.scrollIntoView({ block:'center', inline:'nearest', behavior:'instant' })
+          const box = field.getBoundingClientRect()
+          const points = [[.5, .5], [.15, .3], [.85, .3], [.15, .7], [.85, .7]]
+          const covered = points.filter(([x, y]) => { const top = document.elementFromPoint(box.left + box.width * x, box.top + box.height * y); return !(top && (top === field || field.contains(top))) })
+          if (covered.length) out.push(`the click target "${label(field)}" is covered at ${covered.length} of 5 points`)
+          if (box.right > document.documentElement.clientWidth + 1 || box.left < -1) out.push(`the control "${label(field)}" sticks out of the screen`)
+        }
+        window.scrollTo({ top:0, behavior:'instant' })
+        return [...new Set(out)].slice(0, 8)
+      })
+      seen[`${name} filters`] = problems.length ? problems.join(' | ') : 'no overlap, every control reachable'
+      for (const problem of problems) findings.push(`${name}: ${problem}`)
+    }
   const phases = {
     async store() {
       for (const width of widths) for (const [theme, options] of themes) {
@@ -213,44 +251,6 @@ async page => {
         if (unavoidable.length) seen[`${name} unavoidable heading wraps`] = unavoidable.map(word => word.slice(8)).join(', ')
         if (broken) for (const word of words.filter(word => !unavoidable.includes(word))) findings.push(`${name}: a word breaks inside itself "${word.replace(/^(heading|text):/, '')}"`)
       }
-      // R2 (#187): the filters must not overlap. Intersecting label text, sibling controls and click targets hidden under another box are findings.
-      const controls = async (surface, name) => {
-        const problems = await surface.evaluate(() => {
-          const form = document.querySelector('form[role=search]')
-          if (!form) return ['no search form on the page']
-          const shown = node => { const box = node.getBoundingClientRect(), style = getComputedStyle(node); return box.width > 1 && box.height > 1 && style.visibility !== 'hidden' && style.display !== 'none' }
-          const fields = [...form.querySelectorAll('input,select,button')].filter(shown)
-          const labels = [...form.querySelectorAll('label')].filter(shown)
-          const out = []
-          const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
-          const label = node => (node.getAttribute('name') || node.textContent || node.tagName).trim().slice(0, 24)
-          const texts = labels.map(item => {
-            const rects = []
-            for (const child of item.childNodes) if (child.nodeType === 3 && child.textContent.trim()) { const range = document.createRange(); range.selectNodeContents(child); rects.push(...range.getClientRects()) }
-            return { name:item.firstChild?.textContent.trim().slice(0, 24) ?? 'label', rects:rects.filter(rect => rect.width > 1), owner:item }
-          })
-          for (let a = 0; a < texts.length; a += 1) for (let b = a + 1; b < texts.length; b += 1) {
-            if (texts[a].rects.some(one => texts[b].rects.some(two => hit(one, two)))) out.push(`label text "${texts[a].name}" overlaps label text "${texts[b].name}"`)
-          }
-          for (const text of texts) for (const field of fields) if (text.rects.some(rect => hit(rect, field.getBoundingClientRect()))) out.push(`label text "${text.name}" overlaps the control "${label(field)}"`)
-          for (let a = 0; a < fields.length; a += 1) for (let b = a + 1; b < fields.length; b += 1) {
-            if (hit(fields[a].getBoundingClientRect(), fields[b].getBoundingClientRect())) out.push(`control "${label(fields[a])}" overlaps control "${label(fields[b])}"`)
-          }
-          const reach = [...fields, ...document.querySelectorAll('[class*=applied] a')].filter(shown)
-          for (const field of reach) {
-            field.scrollIntoView({ block:'center', inline:'nearest', behavior:'instant' })
-            const box = field.getBoundingClientRect()
-            const points = [[.5, .5], [.15, .3], [.85, .3], [.15, .7], [.85, .7]]
-            const covered = points.filter(([x, y]) => { const top = document.elementFromPoint(box.left + box.width * x, box.top + box.height * y); return !(top && (top === field || field.contains(top))) })
-            if (covered.length) out.push(`the click target "${label(field)}" is covered at ${covered.length} of 5 points`)
-            if (box.right > document.documentElement.clientWidth + 1 || box.left < -1) out.push(`the control "${label(field)}" sticks out of the screen`)
-          }
-          window.scrollTo({ top:0, behavior:'instant' })
-          return [...new Set(out)].slice(0, 8)
-        })
-        seen[`${name} filters`] = problems.length ? problems.join(' | ') : 'no overlap, every control reachable'
-        for (const problem of problems) findings.push(`${name}: ${problem}`)
-      }
       for (const width of widths) for (const [theme, options] of themes) {
         const session = await open({ width, ...options })
         try {
@@ -275,6 +275,37 @@ async page => {
           }
         } finally { await close(session) }
       }
+      const keys = await open({ width:1280, appearance:'light' })
+      try {
+        await keys.surface.goto(store + '/store')
+        const path = []
+        for (let step = 0; step < 10; step += 1) {
+          await keys.surface.keyboard.press('Tab')
+          const focus = await keys.surface.evaluate(() => {
+            const node = document.activeElement
+            if (!node || node === document.body) return null
+            const style = getComputedStyle(node), box = node.getBoundingClientRect()
+            return { name:(node.getAttribute('aria-label') || node.textContent || node.tagName).trim().slice(0, 28), ring:style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2, inside:box.right <= document.documentElement.clientWidth + 1 }
+          })
+          if (!focus) break
+          path.push(focus.name)
+          if (!focus.ring) findings.push(`catalog keyboard: no visible focus ring on "${focus.name}"`)
+          if (!focus.inside) findings.push(`catalog keyboard: "${focus.name}" is focused outside the screen`)
+        }
+        seen['catalog keyboard'] = path.join(' > ')
+        if (!path.length) findings.push('catalog keyboard: Tab reaches nothing')
+      } finally { await close(keys) }
+      const plain = await open({ width:390, javaScriptEnabled:false })
+      try {
+        await plain.surface.goto(store + '/store')
+        const heading = await plain.surface.locator('main h1').first().innerText()
+        const form = await plain.surface.locator('form[role=search]').count()
+        seen['catalog without script'] = `${heading}; search form ${form ? 'present' : 'missing'}`
+        if (heading !== 'Desk accessories' || !form) findings.push('catalog without script: the heading or the search form is missing')
+      } finally { await close(plain) }
+    },
+    async f2filters() {
+      // R2 (#187): the filters in use. Own phase so that it has its own browser time budget.
       // R2 (#187): the filters at the widths either side of 650px and at the usual five, with normal and double text, then used for real.
       const filterPath = async (surface, tag, double) => {
         await surface.goto(store + '/store')
@@ -351,34 +382,6 @@ async page => {
       } catch (error) {
         findings.push(`f2-filters-no-script: ${error.message.split('\n').filter(Boolean).slice(0, 3).join(' ').slice(0, 300)}`)
       } finally { await close(script) }
-      const keys = await open({ width:1280, appearance:'light' })
-      try {
-        await keys.surface.goto(store + '/store')
-        const path = []
-        for (let step = 0; step < 10; step += 1) {
-          await keys.surface.keyboard.press('Tab')
-          const focus = await keys.surface.evaluate(() => {
-            const node = document.activeElement
-            if (!node || node === document.body) return null
-            const style = getComputedStyle(node), box = node.getBoundingClientRect()
-            return { name:(node.getAttribute('aria-label') || node.textContent || node.tagName).trim().slice(0, 28), ring:style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2, inside:box.right <= document.documentElement.clientWidth + 1 }
-          })
-          if (!focus) break
-          path.push(focus.name)
-          if (!focus.ring) findings.push(`catalog keyboard: no visible focus ring on "${focus.name}"`)
-          if (!focus.inside) findings.push(`catalog keyboard: "${focus.name}" is focused outside the screen`)
-        }
-        seen['catalog keyboard'] = path.join(' > ')
-        if (!path.length) findings.push('catalog keyboard: Tab reaches nothing')
-      } finally { await close(keys) }
-      const plain = await open({ width:390, javaScriptEnabled:false })
-      try {
-        await plain.surface.goto(store + '/store')
-        const heading = await plain.surface.locator('main h1').first().innerText()
-        const form = await plain.surface.locator('form[role=search]').count()
-        seen['catalog without script'] = `${heading}; search form ${form ? 'present' : 'missing'}`
-        if (heading !== 'Desk accessories' || !form) findings.push('catalog without script: the heading or the search form is missing')
-      } finally { await close(plain) }
     },
     async checks() {
       // 200% text: the store has always scrolled sideways here. Record how far and what sticks out, on every page, for every narrow width.
