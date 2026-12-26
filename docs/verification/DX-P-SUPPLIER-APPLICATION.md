@@ -38,7 +38,19 @@ Contract: `docs/handoffs/DX-0-DESIGN-AND-ACCOUNTS.md`, lane DX-P. Base: main `18
 - Restyling is Sonnet's D2 work.
 - There is no retention, export or deletion tool. That belongs with the privacy terms.
 
-## Checks
+## Checks · R1 (receipt, refusals, wording, gallery)
+
+Run on 26 December 2026 at `dbd6dd5` (Opus receipt and tests merged with Sonnet's form; the commit after it changes only this record). Same disposable setup as below.
+
+| Check | Result |
+|---|---|
+| `node --test scripts/dx-p-supplier.test.mjs` | 36 of 36. Red first: 11 failing before receipt.ts and the new route; then the page cases before the form stub. |
+| Storefront `tsc --noEmit`, `eslint src/app/start/supplier` | exit 0 |
+| Neighbouring offline tests (DX-1, DX-2, DX-2b, DX-3a, DX-A, quote panel) | pass; `public-copy.test.mjs` needs a running app (8 fetch failures in a networkless container) and runs in Foundation CI |
+| `node scripts/dx-a-runner.mjs --supplier` | PASS, cleanup verified: migration refusals, upgrade and fresh, off state, route and handler (receipt cookie attributes, one receipt per send, JSON success and refusal, rows), operator command, browser journeys (validation, the four refusals keeping entries, key rotation, a bare `?sent=1` showing the form, real confirmations at 5 widths × 3 themes, refresh not confirming again, no script). Shots `dx-p-shots-76805ceb79a1`; before `dx-p-shots-fe645a8e623f` (448188b). |
+| `node scripts/c6-runner.mjs` at `d44efd9` (app code unchanged since but for two messages) | PASS (captures `c6-captures-82f91fea766cb3ec`) |
+
+## Checks · first submission
 
 Run on 26 December 2026 at `52cf104`; the commit after it changes only this record. Node 22.23.4 and pnpm 10.11.1 in disposable containers on internal networks, no published ports, synthetic data only.
 
