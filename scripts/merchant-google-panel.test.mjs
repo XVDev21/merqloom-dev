@@ -190,7 +190,8 @@ test('password errors return to the page in the mode the user submitted from; su
 })
 
 test('no internal link still points to /start', () => {
-  for (const path of ['page.tsx', 'help/chapters.ts', '(merchant)/actions.ts', '(merchant)/access-form.tsx', '(merchant)/entry-switch.tsx']) {
+  // The landing page links to the public /start page (D1); this guards the merchant sign-in flows and help against the old merchant /start entry.
+  for (const path of ['help/chapters.ts', '(merchant)/actions.ts', '(merchant)/access-form.tsx', '(merchant)/entry-switch.tsx']) {
     assert.doesNotMatch(read(path), /["'`]\/start["'`?]/, path)
   }
 })
