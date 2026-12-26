@@ -78,7 +78,29 @@ test('the storefront handler carries a form into one stored row, a resend includ
   assert.equal(response.status, 303)
   assert.match(response.headers.get('location'), /\/start\/supplier\/apply\?sent=1$/)
   private_(response)
-  assert.match((await send(store)).headers.get('location'), /\?sent=1$/, 'the same form sent twice is confirmed')
+  const receipt = response.headers.get('set-cookie') ?? ''
+  assert.match(receipt, /^merqloom_supplier_receipt=[a-f0-9]{64}; /)
+  assert.match(receipt, /Path=\/start\/supplier\/apply/)
+  assert.match(receipt, /HttpOnly/)
+  assert.match(receipt, /SameSite=strict/i)
+  assert.ok(!receipt.includes('dxp-form'), 'the receipt carries nothing submitted')
+  const again = await send(store)
+  assert.match(again.headers.get('location'), /\?sent=1$/, 'the same form sent twice is confirmed')
+  assert.notEqual(again.headers.get('set-cookie'), receipt, 'each confirmation has its own receipt')
+  const script = await fetch(store + '/start/supplier/apply/action', { method:'POST', redirect:'manual',
+    headers:{ origin:store, accept:'application/json', 'content-type':'application/x-www-form-urlencoded' },
+    body:new URLSearchParams({ ...form, requestKey:randomUUID(), contactEmail:'dxp-form-script@example.test' }).toString() })
+  assert.equal(script.status, 200)
+  private_(script)
+  assert.deepEqual(await script.json(), { ok:true, next:'/start/supplier/apply?sent=1' })
+  assert.match(script.headers.get('set-cookie') ?? '', /^merqloom_supplier_receipt=[a-f0-9]{64}; /)
+  const refused = await fetch(store + '/start/supplier/apply/action', { method:'POST', redirect:'manual',
+    headers:{ origin:store, accept:'application/json', 'content-type':'application/x-www-form-urlencoded' },
+    body:new URLSearchParams({ ...form, requestKey:randomUUID(), contactEmail:'not-an-address' }).toString() })
+  assert.equal(refused.status, 400)
+  assert.deepEqual(await refused.json(), { ok:false, code:'fields', retryable:true, fieldErrors:{ contactEmail:'invalid' } })
+  assert.equal(refused.headers.get('set-cookie'), null)
+  assert.equal((await rows('dxp-form-script@example.test')).length, 1)
   const stored = await rows('dxp-form@example.test')
   assert.equal(stored.length, 1)
   const [row] = stored
