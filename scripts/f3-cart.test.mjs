@@ -119,3 +119,11 @@ test('proof profile: an adopted cart and a line that is not there keep their own
     assert.equal((await post({ action:'remove', line_id:'item_9' })).to, '/store/cart?error=invalid')
   })
 })
+
+test('browser proof: any failed step fails the run, and a run without F3 steps does not pass', async () => {
+  const { verdict } = await import('./f3-runner.mjs')
+  const step = (title, pass) => ({ title, pass })
+  assert.deepEqual(verdict([step('F3 · a', true), step('Keep · b', true)]), [])
+  assert.deepEqual(verdict([step('F3 · a', false), step('Keep · b', false)]), ['F3 · a', 'Keep · b'])
+  assert.throws(() => verdict([step('Keep · b', true)]), /no F3 step/)
+})
