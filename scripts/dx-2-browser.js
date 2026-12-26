@@ -3,6 +3,8 @@
 // Disposable stack only: the storefront is on 127.0.0.1:8000, checkout is simulated and every detail is fictional.
 //   store   a guest shopper at 5 widths x light, dark, system: catalog, product, cart, checkout, review, confirmation, support, empty cart
 //   checks  200% text on every store page, the switch against the OS, keyboard focus, no script
+//   access  DX-2b: /start, /start/merchant, /start/supplier, /sign-in (both modes) and the shopper account page at 5 widths x light, dark, system,
+//           and at 200% text: sideways scroll and words broken inside a heading
 async page => {
   const { phase, before } = globalThis.DX2
   const store = 'http://127.0.0.1:8000'
@@ -105,6 +107,54 @@ async page => {
         const session = await open({ width, ...options })
         try { await guestOrder(session.surface, `${width}-${theme}`) } finally { await close(session) }
       }
+    },
+    async access() {
+      const pages = [['start', '/start'], ['start-merchant', '/start/merchant'], ['start-supplier', '/start/supplier'], ['sign-in', '/sign-in'],
+        ['create-account', '/sign-in?mode=create'], ['shopper-account', '/store/account']]
+      // A word split over two lines inside a heading. Hidden mode-swap text is skipped.
+      const broken = surface => surface.evaluate(() => {
+        const found = []
+        for (const heading of document.querySelectorAll('main h1, main h2, main h3')) {
+          if (!heading.getBoundingClientRect().width || heading.closest('[aria-hidden="true"]') || getComputedStyle(heading).visibility === 'hidden') continue
+          const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT)
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (node.parentElement.closest('[aria-hidden="true"]')) continue
+            for (const match of node.textContent.matchAll(/\S+/g)) {
+              const range = document.createRange(); range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
+              if (new Set([...range.getClientRects()].map(rect => Math.round(rect.top / 8))).size > 1) found.push(`${heading.tagName.toLowerCase()} "${match[0]}"`)
+            }
+          }
+        }
+        return [...new Set(found)].slice(0, 6)
+      })
+      for (const width of widths) for (const [theme, options] of themes) {
+        const session = await open({ width, ...options })
+        try {
+          for (const [tag, path] of pages) {
+            await session.surface.goto(store + path)
+            await look(session.surface, `access-${tag}-${width}-${theme}`)
+            if (theme === 'light') for (const word of await broken(session.surface)) findings.push(`${tag} at ${width}px: a heading breaks inside a word: ${word}`)
+          }
+        } finally { await close(session) }
+      }
+      const wide = {}
+      for (const width of [320, 390, 768]) {
+        const session = await open({ width, appearance:'light' })
+        try {
+          for (const [tag, path] of pages) {
+            await session.surface.goto(store + path)
+            await session.surface.locator('main h1, main h2').first().waitFor()
+            await session.surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+            const over = await session.surface.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+            const words = await broken(session.surface)
+            wide[`${tag} @${width}`] = `${over > 0 ? over + 'px sideways' : 'fits'}${words.length ? '; broken: ' + words.join(', ') : ''}`
+            if (over > 0) findings.push(`${tag} at ${width}px and 200% text: scrolls sideways by ${over}px`)
+            for (const word of words) findings.push(`${tag} at ${width}px and 200% text: a heading breaks inside a word: ${word}`)
+            await session.surface.screenshot({ path:`/work/out/access-${tag}-text200-${width}.png`, fullPage:true, animations:'disabled' })
+          }
+        } finally { await close(session) }
+      }
+      seen['200% text'] = wide
     },
     async checks() {
       // 200% text: the store has always scrolled sideways here. Record how far and what sticks out, on every page, for every narrow width.
