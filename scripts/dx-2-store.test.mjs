@@ -180,3 +180,33 @@ test('header: the store header links to Merqloom, not "Studio", and keeps the ac
   assert.match(markup, /class="site store"/, 'the shared palette scope wraps the store')
   assert.doesNotMatch(markup, /sage/)
 })
+
+// F2 (QA-01 finding): at 320px with 200% text the featured block and the catalog heading were cut off at the right edge.
+// The single narrow column could not shrink below its widest word, so the block's own clipping hid the rest, and the two big headings
+// outgrew the screen. The fix lets the column shrink and caps those two sizes by the screen width; the sizes at 100% do not change.
+test('F2: the narrow featured block can shrink and its text may wrap as a last resort', () => {
+  const css = stripComments(read('store/store.module.css'))
+  // The narrow-screen block that holds the featured rule (several blocks share the 650px breakpoint).
+  const blocks = css.split(/@media\s*\(max-width:\s*650px\)/).slice(1).map(part => part.match(/^\s*\{([\s\S]*?)\n\}/)?.[1] ?? '')
+  const narrow = blocks.map(block => block.match(/\.shopFeature\s*\{([^}]*)\}/)?.[1]).find(Boolean) ?? ''
+  assert.match(narrow, /grid-template-columns:\s*minmax\(0,\s*1fr\)/, 'the narrow column may shrink')
+  const text = css.match(/\.shopFeature\s*>\s*div\s*\{([^}]*)\}/)?.[1] ?? ''
+  assert.match(text, /min-width:\s*0/)
+  // break-word, not anywhere: anywhere also shrinks the minimum width of the action link, which then broke "Explore" inside itself at 320px (F2 after run).
+  assert.match(text, /overflow-wrap:\s*break-word/)
+  assert.doesNotMatch(text, /overflow-wrap:\s*anywhere/)
+})
+
+test('F2: the featured heading and the catalog heading are capped by the screen width, with their usual sizes inside the cap', () => {
+  const css = stripComments(read('store/store.module.css'))
+  assert.match(css, /\.store\s+\.shopFeature\s+h2\s*\{[^}]*font-size:\s*min\(clamp\(2\.4rem,\s*5vw,\s*4\.8rem\),\s*13vw\)/)
+  assert.match(css, /\.store\s+\.catalogIntro\s+h1\s*\{[^}]*font-size:\s*min\(clamp\(2\.6rem,\s*5vw,\s*4\.6rem\),\s*13vw\)/)
+})
+
+test('F2: the browser spec has a phase that measures cut-off text, the keyboard path and the catalog without script', () => {
+  const spec = readFileSync(new URL('dx-2-browser.js', import.meta.url), 'utf8')
+  const phase = spec.slice(spec.indexOf('async f2()'), spec.indexOf('async checks()'))
+  assert.ok(phase.length > 500)
+  for (const part of ['text cut off at the edge', 'a word breaks inside itself', 'text200', 'keyboard', 'javaScriptEnabled:false']) assert.ok(phase.includes(part), part)
+  assert.doesNotMatch(phase, /https?:\/\/(?!127\.0\.0\.1)/)
+})
