@@ -182,26 +182,67 @@ test('header: the store header links to Merqloom, not "Studio", and keeps the ac
 })
 
 // F2 (QA-01 finding): at 320px with 200% text the featured block and the catalog heading were cut off at the right edge.
-// The single narrow column could not shrink below its widest word, so the block's own clipping hid the rest, and the two big headings
-// outgrew the screen. The fix lets the column shrink and caps those two sizes by the screen width; the sizes at 100% do not change.
-test('F2: the narrow featured block can shrink and its text may wrap as a last resort', () => {
+// The single narrow column could not shrink below its widest word and the block's own clipping hid the rest. The fix lets the column shrink,
+// bounds the padding, and lets a word that cannot fit wrap as a last resort. The two headings keep their own sizes at every text size:
+// enlarged text must enlarge them in full (WCAG 1.4.4), so no viewport-unit or other cap is allowed on them (R1 on #187).
+
+// Evaluates a CSS length made of clamp(), min(), max(), calc() and rem/vw/px numbers, for a viewport width and a root font size in px.
+function length(value, width, root) {
+  const tokens = value.replace(/\s+/g, ' ').trim().match(/[a-z]+\(|[\d.]+(?:rem|vw|px)?|[()+*/,-]/g)
+  let at = 0
+  const unit = token => { const [, n, u] = token.match(/^([\d.]+)(rem|vw|px)?$/); return Number(n) * (u === 'rem' ? root : u === 'vw' ? width / 100 : 1) }
+  const args = () => { const list = [sum()]; while (tokens[at] === ',') { at += 1; list.push(sum()) } at += 1; return list }
+  const atom = () => {
+    const token = tokens[at]; at += 1
+    if (token === '(') { const inner = sum(); at += 1; return inner }
+    if (token.endsWith('(')) {
+      const list = args()
+      if (token === 'clamp(') return Math.max(list[0], Math.min(list[1], list[2]))
+      if (token === 'min(') return Math.min(...list)
+      if (token === 'max(') return Math.max(...list)
+      if (token === 'calc(') return list[0]
+      throw new Error('unsupported function ' + token)
+    }
+    return unit(token)
+  }
+  const product = () => { let total = atom(); while (tokens[at] === '*' || tokens[at] === '/') { const op = tokens[at]; at += 1; const next = atom(); total = op === '*' ? total * next : total / next } return total }
+  const sum = () => { let total = product(); while (tokens[at] === '+' || tokens[at] === '-') { const op = tokens[at]; at += 1; const next = product(); total = op === '+' ? total + next : total - next } return total }
+  return sum()
+}
+const rule = (css, selector) => css.match(new RegExp(selector.replace(/[.>]/g, '\\$&').replace(/\s+/g, '\\s*') + '\\s*\\{([^}]*)\\}'))?.[1] ?? ''
+const declared = (body, property) => body.match(new RegExp('(?:^|[;\\s])' + property + ':\\s*([^;]+)'))?.[1].trim() ?? ''
+
+test('F2: the featured block and the catalog heading are measured: sizes at 100% are unchanged and enlarged text enlarges them in full', () => {
   const css = stripComments(read('store/store.module.css'))
-  // The narrow-screen block that holds the featured rule (several blocks share the 650px breakpoint).
+  const h1 = declared(rule(css, '.store .catalogIntro h1'), 'font-size'), h2 = declared(rule(css, '.store .shopFeature h2'), 'font-size')
+  assert.ok(h1 && h2, 'both heading sizes are declared')
+  // The sizes the stylesheet always had: clamp(2.6rem, 5vw, 4.6rem) and clamp(2.4rem, 5vw, 4.8rem).
+  const was = { h1:(w, r) => Math.min(Math.max(2.6 * r, w * 0.05), 4.6 * r), h2:(w, r) => Math.min(Math.max(2.4 * r, w * 0.05), 4.8 * r) }
+  for (const width of [320, 390, 768, 1280, 1440]) for (const root of [16, 32]) {
+    for (const [name, value] of [['h1', h1], ['h2', h2]]) {
+      const got = length(value, width, root), want = was[name](width, root)
+      assert.ok(Math.abs(got - want) < 0.01, `${name} at ${width}px with a ${root}px root is ${got.toFixed(1)}px, expected ${want.toFixed(1)}px`)
+    }
+  }
+  // Doubling the text doubles both headings wherever the rem minimum rules (320, 390, 768).
+  for (const width of [320, 390, 768]) for (const value of [h1, h2]) assert.ok(Math.abs(length(value, width, 32) / length(value, width, 16) - 2) < 0.02, `${width}px: double the text, double the heading`)
+})
+
+test('F2: the narrow featured block can shrink, bounds its padding and lets a word wrap as a last resort', () => {
+  const css = stripComments(read('store/store.module.css'))
   const blocks = css.split(/@media\s*\(max-width:\s*650px\)/).slice(1).map(part => part.match(/^\s*\{([\s\S]*?)\n\}/)?.[1] ?? '')
   const narrow = blocks.map(block => block.match(/\.shopFeature\s*\{([^}]*)\}/)?.[1]).find(Boolean) ?? ''
   assert.match(narrow, /grid-template-columns:\s*minmax\(0,\s*1fr\)/, 'the narrow column may shrink')
-  const text = css.match(/\.shopFeature\s*>\s*div\s*\{([^}]*)\}/)?.[1] ?? ''
+  const text = rule(css, '.shopFeature > div')
   assert.match(text, /min-width:\s*0/)
-  // break-word, not anywhere: anywhere also shrinks the minimum width of the action link, which then broke "Explore" inside itself at 320px (F2 after run).
+  // break-word, not anywhere: anywhere also shrinks the minimum width of the action link, which then broke "Explore" inside itself at 320px.
   assert.match(text, /overflow-wrap:\s*break-word/)
   assert.doesNotMatch(text, /overflow-wrap:\s*anywhere/)
-})
-
-test('F2: the featured heading and the catalog heading are capped by the screen width plus the text size, so enlarged text still enlarges them (WCAG 1.4.4), with their usual sizes inside the cap', () => {
-  const css = stripComments(read('store/store.module.css'))
-  assert.match(css, /\.store\s+\.shopFeature\s+h2\s*\{[^}]*font-size:\s*min\(clamp\(2\.4rem,\s*5vw,\s*4\.8rem\),\s*calc\(7vw\s*\+\s*1\.2rem\)\)/)
-  assert.doesNotMatch(css, /font-size:\s*min\([^;]*,\s*\d+vw\)/, 'a cap made only of viewport units stops text resize')
-  assert.match(css, /\.store\s+\.catalogIntro\s+h1\s*\{[^}]*font-size:\s*min\(clamp\(2\.6rem,\s*5vw,\s*4\.6rem\),\s*calc\(10vw\s*\+\s*0\.6rem\)\)/)
+  assert.match(rule(css, '.store .catalogIntro h1'), /overflow-wrap:\s*break-word/, 'the catalog heading wraps a word that cannot fit instead of being clipped')
+  // The padding keeps its size at 100% and stops growing with the text, so the column keeps room (320: 20px at 100%, at most 24px at 200%).
+  const padding = declared(text, 'padding')
+  for (const width of [320, 390, 768, 1280, 1440]) assert.ok(Math.abs(length(padding, width, 16) - Math.min(Math.max(20, width * 0.04), 64)) < 0.01, `padding at ${width}px with normal text is unchanged`)
+  assert.ok(length(padding, 320, 32) <= 24.01, 'padding at 320px with 200% text leaves the column its room')
 })
 
 test('F2: the browser spec has a phase that measures cut-off text, the keyboard path and the catalog without script', () => {

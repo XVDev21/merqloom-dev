@@ -186,10 +186,10 @@ async page => {
           for (const match of node.textContent.matchAll(/[^\s\u2010-\u2015-]+/g)) {
             if (match[0].length > 24) continue
             const range = document.createRange(); range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
-            if (new Set([...range.getClientRects()].map(rect => Math.round(rect.top / 8))).size > 1) found.push(match[0])
+            if (new Set([...range.getClientRects()].map(rect => Math.round(rect.top / 8))).size > 1) found.push((node.parentElement.closest('h1,h2') ? 'heading:' : 'text:') + match[0])
           }
         }
-        return [...new Set(found)].slice(0, 6)
+        return [...new Set(found)].slice(0, 12)
       })
       const views = [
         ['catalog', '/store'],
@@ -197,13 +197,21 @@ async page => {
         ['product', '/store/desk-tray'],
       ]
       // The product page's own words broken inside facts at 200% text are reported, not decided here (F2 is the catalog's cut-off text).
+      // The two headings are measured as computed: they must enlarge in full with the text (no cap), so double the text gives double the size at 320, 390 and 768.
+      const sizes = surface => surface.evaluate(() => {
+        const size = selector => { const node = document.querySelector(selector); return node ? parseFloat(getComputedStyle(node).fontSize) : null }
+        return { h1:size('main h1'), h2:size('[aria-label="Featured desk tray"] h2'), body:size('main p') }
+      })
       const measure = async (surface, name, { broken = true } = {}) => {
         const over = await surface.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
         const lost = await cut(surface), words = await split(surface)
         seen[name] = `${over > 0 ? over + 'px sideways' : 'fits'}${lost.length ? '; cut off: ' + lost.join(' | ') : ''}${words.length ? '; broken: ' + words.join(', ') : ''}`
         if (over > 0) findings.push(`${name}: scrolls ${over}px sideways`)
         for (const text of lost) findings.push(`${name}: text cut off at the edge: "${text}"`)
-        if (broken) for (const word of words) findings.push(`${name}: a word breaks inside itself "${word}"`)
+        // A heading word that cannot fit a 280px column at double size wraps as a last resort (reported, never clipped); any other word, or a heading at normal size, is a finding.
+        const unavoidable = name.includes('text200') ? words.filter(word => word.startsWith('heading:')) : []
+        if (unavoidable.length) seen[`${name} unavoidable heading wraps`] = unavoidable.map(word => word.slice(8)).join(', ')
+        if (broken) for (const word of words.filter(word => !unavoidable.includes(word))) findings.push(`${name}: a word breaks inside itself "${word.replace(/^(heading|text):/, '')}"`)
       }
       for (const width of widths) for (const [theme, options] of themes) {
         const session = await open({ width, ...options })
@@ -214,7 +222,13 @@ async page => {
             await look(session.surface, `f2-${tag}-${width}-${theme}`)
             await measure(session.surface, `f2-${tag}-${width}-${theme}`, { broken:tag !== 'product' })
             if (theme === 'light' && width <= 768) {
+              const normal = tag === 'catalog' ? await sizes(session.surface) : null
               await session.surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+              if (normal) {
+                const large = await sizes(session.surface)
+                seen[`f2-catalog-sizes-${width}`] = `h1 ${normal.h1} to ${large.h1}px, featured h2 ${normal.h2} to ${large.h2}px, body ${normal.body} to ${large.body}px`
+                for (const key of ['h1', 'h2']) if (!normal[key] || Math.abs(large[key] / normal[key] - 2) > 0.03) findings.push(`f2-catalog-text200-${width}: the ${key} grew ${(large[key] / normal[key]).toFixed(2)}x with double text, expected 2x`)
+              }
               await measure(session.surface, `f2-${tag}-text200-${width}`, { broken:tag !== 'product' })
               await session.surface.screenshot({ path:`/work/out/f2-${tag}-${width}-light-text200.png`, fullPage:true, animations:'disabled' })
             }
