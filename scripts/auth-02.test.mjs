@@ -5,14 +5,14 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
-import { stripTypeScriptTypes } from 'node:module'
+import { createRequire, stripTypeScriptTypes } from 'node:module'
 
 const proofSettings = {
   MERQLOOM_C1_CART_TRANSFER_PROOF:'yes', MERQLOOM_C1_BINDING_SECRET:'b'.repeat(64), MERQLOOM_C1_BINDING_ISSUER:'https://buyer.example.test/',
   MERQLOOM_C1_BINDING_STORE:'store_fixture', MERQLOOM_C1_BINDING_CHANNEL:'sc_fixture', MEDUSA_BACKEND_URL:'http://unused.example.test',
   AUTH0_DOMAIN:'buyer.example.test',
 }
-const proofNames = Object.keys(proofSettings)
+const proofNames = [...Object.keys(proofSettings), 'APP_BASE_URL', 'AUTH0_CLIENT_ID', 'AUTH0_CLIENT_SECRET', 'AUTH0_SECRET']
 
 async function withEnv(values, run) {
   const saved = Object.fromEntries(proofNames.map(name => [name, process.env[name]]))
@@ -142,13 +142,123 @@ test('proof mode is unchanged: the sign-in is revoked and only an account sessio
   })
 })
 
-test('the sign-out handler passes the current sign-in and deletes the cart cookie when told to', async () => {
+// The real sign-out handler (auth0.ts) over the real ownership.ts and session.ts, with a stand-in Auth0 SDK.
+const storefront = createRequire(new URL('../apps/storefront/package.json', import.meta.url))
+const auth0Settings = { APP_BASE_URL:'https://shop.example.test', AUTH0_DOMAIN:'buyer.example.test', AUTH0_CLIENT_ID:'c',
+  AUTH0_CLIENT_SECRET:'s', AUTH0_SECRET:'a'.repeat(64) }
+
+async function signOut({ read, sdkCookies = [], cart = 'a'.repeat(64), sdk = 'ok', proof = false }) {
+  return await withEnv({ ...(proof ? proofSettings : {}), ...auth0Settings }, async () => {
+    const parts = await fixture()
+    await parts.store.saveSession(parts.token, { ...cartFixture, ...(proof && cart === 'account' && {
+      account:{ subject:'s', expiresAt:Date.now() / 1000 + 600, state:'linked' } }) })
+    const cartToken = cart === 'account' ? parts.token : cart === 'absent' ? undefined : cart
+    const seen = { middleware:0, deleted:[] }
+    class NextResponse {
+      constructor(_body, init = {}) {
+        this.status = init.status ?? 200
+        this.headers = new Headers(init.headers)
+        this.cookies = { getAll:() => [], set() {}, delete:name => seen.deleted.push(name) }
+      }
+    }
+    class NextRequest { constructor(url, init) { this.nextUrl = new URL(url); this.headers = init?.headers } }
+    class Auth0Client {
+      async getSession() {
+        if (read === 'error') throw new Error('unreadable session cookie')
+        return read === 'none' ? null : { user:{ sub:'fixture' }, internal:{ sid:read, createdAt:1 } }
+      }
+      async middleware() {
+        seen.middleware++
+        if (sdk === 'throws') throw new Error('provider unreachable')
+        return new NextResponse(null, { status:sdk === 'fails' ? 500 : 302, headers:{ location:'https://buyer.example.test/v2/logout' } })
+      }
+    }
+    const ts = storefront('typescript')
+    const source = await readFile(new URL('../apps/storefront/src/app/store/account/auth0.ts', import.meta.url), 'utf8')
+    const compiled = ts.transpileModule(source, { compilerOptions:{ module:ts.ModuleKind.CommonJS, target:ts.ScriptTarget.ES2022 } })
+    const modules = { 'server-only':{}, '@auth0/nextjs-auth0/server':{ Auth0Client }, 'node:async_hooks':storefront('node:async_hooks'),
+      'next/server':{ NextRequest, NextResponse }, '../session':parts.store, './ownership':parts.ownership,
+      './return-path':{ shopperReturn:value => value } }
+    const exports = {}
+    new Function('exports', 'require', 'module', compiled.outputText)(exports, name => {
+      assert.ok(Object.hasOwn(modules, name), 'unexpected import ' + name)
+      return modules[name]
+    }, { exports })
+    const jar = new Map([...sdkCookies.map(name => [name, 'sdk']), ...(cartToken === undefined ? [] : [['merqloom_session', cartToken]])])
+    const url = new URL('/store/account/auth/logout', auth0Settings.APP_BASE_URL)
+    const response = await exports.handleBuyerAuth({ nextUrl:url, method:'GET', headers:new Headers({ host:url.host }),
+      cookies:{ get:name => jar.has(name) ? { name, value:jar.get(name) } : undefined,
+        getAll:() => [...jar].map(([name, value]) => ({ name, value })) } })
+    parts.cookie.token = cartToken === 'a'.repeat(64) || cart === 'account' ? parts.token : undefined
+    const after = await parts.store.readSession()
+    const revoked = [...parts.values.keys()].some(key => key.startsWith('merqloom:buyer:revoked:'))
+    return { response, seen, after, revoked, kept:after.session?.cartId === cartFixture.cartId }
+  })
+}
+const cartFixture = cart
+
+test('handler: a current sign-in, with or without a sid, disconnects the cart and drops the cart cookie', async () => {
+  for (const read of ['sid-current', '']) {
+    const { response, seen, after } = await signOut({ read, sdkCookies:['merqloom_store_account'] })
+    assert.deepEqual(seen.deleted, ['merqloom_session'], read)
+    assert.equal(after.detached, true, read)
+    assert.equal(seen.middleware, 1, 'the SDK still signs the identity out')
+    assert.equal(response.status, 302)
+  }
+})
+
+test('handler: an unreadable sign-in session with the sign-in cookie still disconnects the cart, without claiming more', async () => {
+  for (const sdkCookies of [['merqloom_store_account'], ['merqloom_store_account__0', 'merqloom_store_account__1'], ['merqloom_store_account.0']]) {
+    const { response, seen, after } = await signOut({ read:'error', sdkCookies })
+    assert.deepEqual(seen.deleted, ['merqloom_session'], sdkCookies.join())
+    assert.equal(after.detached, true, sdkCookies.join())
+    // The handler answers whatever the SDK's own sign-out answered; it reports no identity result of its own.
+    assert.equal(seen.middleware, 1)
+    assert.equal(response.status, 302)
+  }
+})
+
+test('handler: a genuine guest keeps the cart, whether the session is absent or unreadable without the sign-in cookie', async () => {
+  for (const [read, sdkCookies] of [['none', []], ['none', ['merqloom_store_account']], ['error', []], ['error', ['merqloom_store_accounts', 'other__0']]]) {
+    const { seen, after, kept } = await signOut({ read, sdkCookies })
+    assert.deepEqual(seen.deleted, [], read + ' ' + sdkCookies.join())
+    assert.equal(kept, true, read + ' ' + sdkCookies.join())
+    assert.notEqual(after.detached, true)
+  }
+})
+
+test('handler: when the SDK sign-out fails or throws, the cart is still disconnected and the shopper is sent to recovery', async () => {
+  for (const sdk of ['fails', 'throws']) {
+    for (const read of ['sid-current', 'error']) {
+      const { response, seen, after } = await signOut({ read, sdk, sdkCookies:['merqloom_store_account'] })
+      assert.deepEqual(seen.deleted, ['merqloom_session'], sdk + ' ' + read)
+      assert.equal(after.detached, true)
+      assert.equal(response.status, 303)
+      assert.equal(new URL(response.headers.get('location')).pathname + new URL(response.headers.get('location')).search, '/store/account?error=auth')
+    }
+  }
+})
+
+test('handler: the sign-in cookie it looks for is the one the SDK is configured to write', async () => {
   const source = await readFile(new URL('../apps/storefront/src/app/store/account/auth0.ts', import.meta.url), 'utf8')
-  // A current session passes its sid, '' when it has none; no session passes undefined.
-  assert.match(source, /if \(path === buyerRoutes\.logout\) \{\n\s+const session = await auth\.getSession\(request\)\.catch\(\(\) => null\)\n(?:\s+\/\/[^\n]*\n)*\s+disconnected = Boolean\(await buyerSignedOut\(request, session \? session\.internal\?\.sid \?\? '' : undefined\)\)/)
-  assert.match(source, /if \(disconnected\) response\.cookies\.delete\(sessionCookie\)/)
-  // Every way out of the handler goes through the cleanup, including a failed sign-out.
-  const body = source.slice(source.indexOf('export async function handleBuyerAuth'))
-  const exits = body.slice(body.indexOf('try {')).match(/return [^\n]+/g)
-  assert.ok(exits.every(line => line.startsWith('return cleanup(')), exits.join(' | '))
+  assert.equal(source.match(/const accountCookie = '([^']+)'/)[1], source.match(/cookie:\{name:'([^']+)'/)[1])
+  assert.ok(source.includes('accountCookiePart = /^' + source.match(/const accountCookie = '([^']+)'/)[1] + '(?:__|\\.)\\d+$/'))
+})
+
+test('handler: a missing or malformed cart cookie is left alone', async () => {
+  for (const cart of ['absent', 'not-a-token']) {
+    const { seen } = await signOut({ read:'sid-current', sdkCookies:['merqloom_store_account'], cart })
+    assert.deepEqual(seen.deleted, [], String(cart))
+  }
+})
+
+test('handler, proof mode unchanged: an unreadable session revokes nothing, and a guest cart is kept', async () => {
+  const unreadable = await signOut({ read:'error', sdkCookies:['merqloom_store_account'], proof:true })
+  assert.equal(unreadable.revoked, false)
+  assert.equal(unreadable.kept, true)
+  assert.deepEqual(unreadable.seen.deleted, [])
+  const current = await signOut({ read:'sid-current', sdkCookies:['merqloom_store_account'], proof:true, cart:'account' })
+  assert.equal(current.revoked, true)
+  assert.deepEqual(current.seen.deleted, ['merqloom_session'])
+  assert.equal(current.after.detached, true)
 })

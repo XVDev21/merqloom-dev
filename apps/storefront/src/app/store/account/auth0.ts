@@ -14,6 +14,12 @@ export const buyerRoutes = {
   logout: authPath + '/logout',
 }
 const privateHeaders = { 'Cache-Control': 'private, no-store' }
+// The SDK session cookie configured in buyerAuth (scripts/auth-02.test.mjs checks the two names match).
+const accountCookie = 'merqloom_store_account'
+// The SDK splits a large session cookie into numbered parts (name__0, name__1; older releases name.0).
+const accountCookiePart = /^merqloom_store_account(?:__|\.)\d+$/
+const hasAccountCookie = (request: NextRequest) =>
+  request.cookies.getAll().some(({ name }) => name === accountCookie || accountCookiePart.test(name))
 let client: Auth0Client | undefined
 // Carries the SDK's verified callback result back to the request that holds the browser's cookies.
 const callback = new AsyncLocalStorage<{ buyer?: VerifiedBuyer; cancelled?: boolean }>()
@@ -106,10 +112,14 @@ export async function handleBuyerAuth(request:NextRequest) {
   }
   try {
     if (path === buyerRoutes.logout) {
-      const session = await auth.getSession(request).catch(() => null)
-      // AUTH-02: the SDK stores an empty sid when the ID token has none, so a current session passes '' and only no session
-      // at all passes undefined (a guest).
-      disconnected = Boolean(await buyerSignedOut(request, session ? session.internal?.sid ?? '' : undefined))
+      // AUTH-02. A current session passes its sid, or '' when its ID token named none (the SDK stores an empty sid). When
+      // the session cannot be read, the browser still sending the sign-in cookie counts as signed in, with no sid to revoke.
+      // Only a browser without a session, or without the cookie after a read failure, is a guest: undefined.
+      const sid = await auth.getSession(request).then(
+        session => session ? session.internal?.sid ?? '' : undefined,
+        () => hasAccountCookie(request) ? '' : undefined,
+      )
+      disconnected = Boolean(await buyerSignedOut(request, sid))
     }
     const result: { buyer?: VerifiedBuyer; cancelled?: boolean } = {}
     const response = await callback.run(result, () => auth.middleware(new NextRequest(url, {headers:request.headers})))
