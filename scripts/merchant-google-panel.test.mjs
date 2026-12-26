@@ -13,7 +13,7 @@ const h = React.createElement
 const read = path => readFileSync(new URL('src/app/' + path, storefront), 'utf8')
 const source = read('(merchant)/access-form.tsx')
 const entrySource = existsSync(new URL('src/app/(merchant)/entry-switch.tsx', storefront)) ? read('(merchant)/entry-switch.tsx') : ''
-const css = read('(merchant)/merchant.module.css')
+const css = read('(merchant)/entry.module.css')
 
 class Redirected extends Error { constructor(to, permanent = false) { super(to); this.to = to; this.permanent = permanent } }
 function compile(path, stubs) {
@@ -25,13 +25,13 @@ function compile(path, stubs) {
   }, loaded, loaded.exports)
   return loaded.exports
 }
-const returnPath = () => compile('(merchant)/sign-in/return-path.ts', {})
+const returnPath = () => compile('(access)/sign-in/return-path.ts', {})
 const navigation = { redirect: to => { throw new Redirected(to) }, permanentRedirect: to => { throw new Redirected(to, true) } }
 const common = { 'react/jsx-runtime': load('react/jsx-runtime'), 'next/navigation': navigation }
 const styleStub = { __esModule: true, default: new Proxy({}, { get: (_, name) => String(name) }) }
 const pendingStub = { __esModule: true, default: ({ children }) => h('button', { type: 'submit' }, children) }
 const entry = () => compile('(merchant)/entry-switch.tsx', { 'react/jsx-runtime': load('react/jsx-runtime'), react: React,
-  '../store/pending-button': pendingStub, './merchant.module.css': styleStub })
+  '../store/pending-button': pendingStub, './entry.module.css': styleStub, '../components/site.module.css': styleStub })
 function accessForm({ google = true, applicant = null } = {}) {
   return compile('(merchant)/access-form.tsx', { ...common, './entry-switch': entry(),
     // next/link is marked so a test can tell it from a native anchor.
@@ -39,7 +39,7 @@ function accessForm({ google = true, applicant = null } = {}) {
     './session': { readApplicant: async () => applicant },
     './actions': { submitApplicant: Object.assign(async () => {}, { bind: (_, register) => register ? '/stub-create' : '/stub-signin' }) },
     './google-config': { merchantGoogleEnabled: () => google },
-    './merchant.module.css': styleStub,
+    './entry.module.css': styleStub,
     '../store/pending-button': pendingStub,
   }).AccessForm
 }
@@ -152,7 +152,7 @@ test('markup carries no secret, provider diagnostics or email', async () => {
 })
 
 test('/sign-in passes only the exact mode create; anything else is sign-in', async () => {
-  const entryPage = compile('(merchant)/sign-in/page.tsx', { ...common, './return-path': returnPath(), '../access-form': { AccessForm: () => null } }).default
+  const entryPage = compile('(access)/sign-in/page.tsx', { ...common, './return-path': returnPath(), '../../(merchant)/access-form': { AccessForm: () => null } }).default
   const props = async query => (await entryPage({ searchParams: Promise.resolve(query) })).props
   for (const [query, create] of [[{ mode: 'create' }, true], [{}, false], [{ mode: 'CREATE' }, false], [{ mode: ['create', 'x'] }, false], [{ mode: 'x', error: 'google' }, false]]) {
     assert.equal((await props(query)).register, create, JSON.stringify(query))
@@ -166,7 +166,7 @@ test('/start is gone: no page, no redirect, no folder (the route answers 404)', 
 })
 
 test('the tab title follows the mode', async () => {
-  const entryPage = compile('(merchant)/sign-in/page.tsx', { ...common, './return-path': returnPath(), '../access-form': { AccessForm: () => null } })
+  const entryPage = compile('(access)/sign-in/page.tsx', { ...common, './return-path': returnPath(), '../../(merchant)/access-form': { AccessForm: () => null } })
   const title = async query => (await entryPage.generateMetadata({ searchParams: Promise.resolve(query) })).title
   assert.equal(await title({}), 'Merchant sign-in | Merqloom')
   assert.equal(await title({ mode: 'create' }), 'Create merchant account | Merqloom')
@@ -174,7 +174,7 @@ test('the tab title follows the mode', async () => {
 })
 
 test('password errors return to the page in the mode the user submitted from; success opens onboarding', async () => {
-  const stubs = { ...common, 'next/cache': { revalidatePath: () => {} }, './onboarding/presentation/view': {}, './sign-in/return-path': returnPath(), './session': { enterApplicant: async (email) => {
+  const stubs = { ...common, 'next/cache': { revalidatePath: () => {} }, './onboarding/presentation/view': {}, '../(access)/sign-in/return-path': returnPath(), './session': { enterApplicant: async (email) => {
     if (email === 'down@c2.example.test') throw new Error('service'); return email === 'ok@c2.example.test' } } }
   const { submitApplicant } = compile('(merchant)/actions.ts', stubs)
   const form = (email, password) => { const data = new FormData(); data.set('email', email); data.set('password', password); return data }
@@ -190,7 +190,8 @@ test('password errors return to the page in the mode the user submitted from; su
 })
 
 test('no internal link still points to /start', () => {
-  for (const path of ['page.tsx', 'help/chapters.ts', '(merchant)/actions.ts', '(merchant)/access-form.tsx', '(merchant)/entry-switch.tsx']) {
+  // The landing page links to the public /start page (D1); this guards the merchant sign-in flows and help against the old merchant /start entry.
+  for (const path of ['help/chapters.ts', '(merchant)/actions.ts', '(merchant)/access-form.tsx', '(merchant)/entry-switch.tsx']) {
     assert.doesNotMatch(read(path), /["'`]\/start["'`?]/, path)
   }
 })
@@ -210,7 +211,7 @@ test('styles: motion is optional, short, transform and opacity only; targets, to
 test('styles: every entry track can shrink and long words wrap, so 320px at 200% text reflows', () => {
   assert.match(css, /\.modes \{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/)
   assert.match(css, /\.social \{[^}]*grid-template-columns:minmax\(0,1fr\)/)
-  assert.match(css, /\.merchant \.social a \{[^}]*flex-wrap:wrap[^}]*min-width:0/)
+  assert.match(css, /\.entry \.social a \{[^}]*flex-wrap:wrap[^}]*min-width:0/)
   assert.match(css, /\.entry form \{[^}]*grid-template-columns:minmax\(0,1fr\)/)
   assert.match(css, /\.entry input \{[^}]*width:100%[^}]*min-width:0/)
   assert.match(css, /\.entry h1 \{[^}]*overflow-wrap:anywhere/)
@@ -218,10 +219,10 @@ test('styles: every entry track can shrink and long words wrap, so 320px at 200%
 
 test('styles: the heading fits a phone line and sits clear of the switch; the divider is a labelled text row, not an hr', () => {
   assert.match(css, /\.entry h1 \{[^}]*text-wrap:balance/)
-  assert.match(css, /\.entry h1 \{[^}]*font-size:clamp\(/)
+  assert.match(css, /\.entry h1 \{[^}]*font-size:min\(clamp\(/)
   assert.match(css, /\.entry h1 \{[^}]*margin-bottom:(1\.[5-9]\d*|[2-9])/)
   assert.match(css, /\.divider \{[^}]*max-width:none[^}]*display:flex/, 'a paragraph max-width must not shorten the rules')
-  assert.match(css, /\.divider::before, \.divider::after \{[^}]*content:""[^}]*border-top:1px solid var\(--edge-line\)/)
+  assert.match(css, /\.divider::before, \.divider::after \{[^}]*content:""[^}]*border-top:1px solid var\(--line\)/)
 })
 
 test('the server file stays server-side and credential-free', () => {

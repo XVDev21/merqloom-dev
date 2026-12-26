@@ -4,6 +4,7 @@
 // Derived from scripts/dx-2-runner.mjs (same stack); this one runs the store: catalog, product, cart, checkout, confirmation, support.
 //   node scripts/dx-2-runner.mjs                  build the committed HEAD and run the assertions
 //   node scripts/dx-2-runner.mjs --before <ref>   build <ref> and only record what a shopper sees there
+//   DX2_PHASES=access node scripts/dx-2-runner.mjs   only the named phases: store, checks, access (default all three)
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -193,9 +194,9 @@ async function main() {
     }
     await step('storefront')
     await cli('open', 'http://127.0.0.1:8000/store')
-    await phase('store')
-    await phase('checks')
-    console.log(before ? '\nBEFORE observations recorded.' : '\nPASS DX-2 store browser journeys.')
+    // DX2_PHASES=access runs only the named phases (a before run of one phase is enough to photograph the old pages).
+    for (const name of (process.env.DX2_PHASES || 'store,checks,access').split(',')) await phase(name)
+    console.log(before ? '\nBEFORE observations recorded.' : '\nPASS DX-2 browser journeys.')
   } catch (error) {
     console.error(error.message)
     process.exitCode = 1

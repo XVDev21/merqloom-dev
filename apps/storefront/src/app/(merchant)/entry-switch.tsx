@@ -1,8 +1,9 @@
 'use client'
 
 import { useState, type MouseEvent, type ReactNode } from 'react'
+import site from '../components/site.module.css'
 import PendingButton from '../store/pending-button'
-import styles from './merchant.module.css'
+import styles from './entry.module.css'
 
 // The single merchant entry page, with its "Sign in / Create account" switch. Without JavaScript the two links reload the
 // page in the other mode (server render). With it, a plain click changes the mode in place: no navigation, no server round
@@ -50,13 +51,17 @@ export function EntryPanel({ initial, message, signIn, create, social, back }: {
   }
 
   return <div className={styles.entry} data-mode={mode} data-switched={switched ? 'yes' : undefined}>
-    <h1 className={styles.swap}>{both(mode, 'Merchant sign-in', 'Start your shop.')}</h1>
+    {/* The title sits in a band, because the site header lies over the first band of a page. */}
+    <div className={`${site.band} ${styles.hero}`}><div className={site.wrap}>
+      <h1 className={styles.swap}>{both(mode, 'Merchant sign-in', 'Start your shop.')}</h1>
+      <p className={styles.swap}>{both(mode, 'Sign in to check your shop setup.', 'Create an account to start assisted shop setup.')}</p>
+    </div></div>
+    <div className={site.wrap}><div className={styles.panel}>
     <nav className={styles.modes} aria-label="Account access">
       <span className={styles.indicator} aria-hidden="true"></span>
       <a href={entryUrl('sign-in', back)} aria-current={register ? undefined : 'page'} onClick={go('sign-in')}>Sign in</a>
       <a href={entryUrl('create', back)} aria-current={register ? 'page' : undefined} onClick={go('create')}>Create account</a>
     </nav>
-    <p className={styles.swap}>{both(mode, 'Sign in to check your shop setup.', 'Create an account to start assisted shop setup.')}</p>
     {shown && <p role="alert">{shown}</p>}
     {social}
     {social && <p className={styles.divider}>Or use your email</p>}
@@ -69,5 +74,6 @@ export function EntryPanel({ initial, message, signIn, create, social, back }: {
     </form>
     {/* One shared note slot after the button: nothing above the submit button depends on the mode. */}
     <p className={`${styles.methodNote} ${styles.swap}`}>{both(mode, 'Registered with a password? Keep signing in with your email and password.', 'An operator connects your store before you can manage it.')}</p>
+    </div></div>
   </div>
 }

@@ -3,7 +3,7 @@ import { readApplicant } from './session'
 import { submitApplicant } from './actions'
 import { EntryPanel } from './entry-switch'
 import { merchantGoogleEnabled } from './google-config'
-import styles from './merchant.module.css'
+import styles from './entry.module.css'
 
 // Google's own four-colour mark (branding guidelines): decorative, so the control's name stays "Continue with Google".
 function GoogleMark() {

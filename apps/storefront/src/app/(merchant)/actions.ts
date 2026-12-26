@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { enterApplicant, leaveApplicant, saveActivation } from './session'
-import { merchantReturn } from './sign-in/return-path'
+import { merchantReturn } from '../(access)/sign-in/return-path'
 
 function leavePrivateView(destination:string):never {
   // HTTP no-store alone does not evict Next's in-memory history after an action redirect.

@@ -2,7 +2,7 @@
 .hero { padding: clamp(7rem, 11vw, 9.5rem) 0 clamp(3.5rem, 7vw, 6.5rem); overflow: hidden; }
 .heroGrid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: clamp(1.5rem, 4vw, 4.5rem); align-items: center; }
 .pitch { display: grid; gap: 1.5rem; justify-items: start; min-width: 0; }
-.pitch h1 { font: 700 var(--step-4)/.98 var(--font); letter-spacing: -.05em; max-width: 12ch; }
+.pitch h1 { font: 700 min(var(--step-4), 13vw)/.98 var(--font); letter-spacing: -.05em; max-width: 12ch; }
 .lead { font-size: clamp(1.1rem, 1.5vw, 1.35rem); max-width: 38ch; color: var(--hero-muted); }
 .aside, .quiet { font-size: .95rem; color: var(--hero-muted); }
 .heroArt { min-width: 0; }

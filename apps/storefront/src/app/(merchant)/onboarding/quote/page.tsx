@@ -5,7 +5,7 @@ import PendingButton from '../../../store/pending-button'
 import QuoteStatus, { QuoteProblem } from './quote-status'
 import { copy, quoteTitle } from './view'
 import styles from '../../merchant.module.css'
-import { signInFor } from '../../sign-in/return-path'
+import { signInFor } from '../../../(access)/sign-in/return-path'
 
 export const dynamic = 'force-dynamic'
 export const metadata = {title:quoteTitle,robots:{index:false,follow:false}}

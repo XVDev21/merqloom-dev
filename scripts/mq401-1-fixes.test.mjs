@@ -127,7 +127,7 @@ for (const page of pages) {
   })
 }
 test('G-W3-2: the merchant /sign-in page is noindex in both modes', () => {
-  const text = source('(merchant)/sign-in/page.tsx')
+  const text = source('(access)/sign-in/page.tsx')
   assert.match(text, /robots\s*:\s*\{\s*index\s*:\s*false\s*,\s*follow\s*:\s*false\s*\}/)
   assert.ok(/title\s*:/.test(text), 'the title must stay')
 })

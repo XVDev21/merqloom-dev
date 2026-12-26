@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation'
 import { readPresentation } from '../../session'
 import { signOutApplicant, submitPresentation } from '../../actions'
-import { signInFor } from '../../sign-in/return-path'
+import { signInFor } from '../../../(access)/sign-in/return-path'
 import PresentationForm from './presentation-form'
 import styles from '../../merchant.module.css'
 

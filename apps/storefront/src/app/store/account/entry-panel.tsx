@@ -54,7 +54,7 @@ export default function EntryPanel({ view, email, notice, signedIn: hasSession, 
     {state !== 'conflict' && <Link href="/store/cart" className={layout.returnLink}>← Back to cart</Link>}
     <div className={styles.panel}>
       <div className={styles.intro}>
-        <p>Buyer account</p>
+        <p>Shopper account</p>
         <h1>{title}</h1>
         {intro && <p>{intro}</p>}
       </div>
