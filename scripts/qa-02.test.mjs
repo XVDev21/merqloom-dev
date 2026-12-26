@@ -46,3 +46,12 @@ test('the spec never talks to a real host and marks every step', () => {
   assert.ok(titles.length > 20)
   for (const title of titles) assert.match(title, /^(F[1-4]|Keep|\$\{\w+\}) · /, title)
 })
+
+test('signing out with an unreadable sign-in cookie is a mandatory privacy step, whole and in chunks', () => {
+  const spec = readFileSync(new URL('qa-02-browser.js', import.meta.url), 'utf8')
+  assert.match(spec, /`F1 · Sign out with an unreadable \$\{shape\} sign-in cookie`/)
+  assert.match(spec, /\['whole', 'chunked'\]/)
+  assert.match(spec, /Your cart is empty/)
+  assert.match(spec, /F1 · Next shopper after an unreadable/)
+  assert.match(spec, /Keep · Sign out after the sign-in cookie is gone/)
+})

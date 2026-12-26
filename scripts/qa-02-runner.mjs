@@ -30,7 +30,7 @@ export function review(made, { candidate, failed }) {
     outcome:failed.length ? `${failed.length} privacy or preserved-behaviour step(s) fail.` : 'Every privacy and preserved-behaviour step passes.',
     decision:failed.length ? `${failed.length} step(s) fail: not acceptable for AUTH-02. See the steps marked FINDING.` : 'None from these steps.',
     limits:['Synthetic sign-in only.', 'F2, F3 and F4 are reported separately and do not decide the result.',
-      'Session expiry and the kept database rows are not checked here.'] }
+      'Expiry by waiting out the hour and the kept database rows are not checked here.'] }
 }
 
 function main() {
