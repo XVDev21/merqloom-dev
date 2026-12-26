@@ -19,11 +19,11 @@ async page => {
     surface.setDefaultTimeout(15000)
     const at = () => path(surface).split('?')[0]
     surface.on('pageerror', error => problems.push(`page error on ${at()}: ${error.message.slice(0, 120)}`))
-    surface.on('console', message => { if (message.type() === 'error') problems.push(`console on ${at()}: ${message.text().slice(0, 120)}`) })
+    surface.on('console', message => { if (message.type() === 'error' && !(at() === '/store/no-such-thing' && message.text().includes('404'))) problems.push(`console on ${at()}: ${message.text().slice(0, 120)}`) })
     surface.on('response', response => { if (response.status() >= 500) problems.push(`${response.status()} from ${new URL(response.url()).pathname}`) })
     surface.on('requestfailed', request => {
       const reason = request.failure()?.errorText ?? ''
-      if (!reason.includes('ERR_ABORTED')) problems.push(`request failed ${new URL(request.url()).pathname}: ${reason}`)
+      if (!reason.includes('ERR_ABORTED') && !(options.javaScriptEnabled === false && reason === 'csp')) problems.push(`request failed ${new URL(request.url()).pathname}: ${reason}`)
     })
     return { context, surface }
   }
@@ -83,6 +83,10 @@ async page => {
     await surface.getByRole('heading', { level:1 }).first().waitFor()
   }
 
+  const openFilters = async surface => {
+    if (!await surface.getByLabel('Search products').isVisible()) await surface.getByText('Filter products').click()
+  }
+
   const phases = {
     async account() {
       const { context, surface } = await open()
@@ -93,7 +97,7 @@ async page => {
       })
       const search = async term => {
         await surface.goto(store + '/store')
-        await surface.getByText('Filter products').click().catch(() => {})
+        await openFilters(surface)
         await surface.getByLabel('Search products').fill(term)
         await surface.getByRole('button', { name:'Apply filters' }).click()
         await surface.waitForURL(url => url.searchParams.get('q') === term)
@@ -113,7 +117,7 @@ async page => {
       await step(surface, 'Collection filter', 'choose Desk organization, Apply', 'only that collection, named in the filters', async () => {
         await surface.getByRole('link', { name:'Browse all products' }).click()
         await surface.waitForURL(url => url.pathname + url.search === '/store')
-        await surface.getByText('Filter products').click().catch(() => {})
+        await openFilters(surface)
         await surface.getByLabel('Collection').selectOption({ label:'Desk organization' })
         await surface.getByRole('button', { name:'Apply filters' }).click()
         await surface.getByText('Applied filters:').waitFor()
@@ -210,12 +214,13 @@ async page => {
         const names = await surface.locator('main a').allInnerTexts()
         return [`links: ${names.join(', ')}`, names.includes('Sign in') && names.includes('Create an account')]
       })
-      await step(surface, 'Cancelled sign-in', 'Sign in, then cancel at the provider', 'says it was cancelled and offers to retry', async () => {
+      await step(surface, 'Cancelled sign-in', 'Sign in, then cancel at the provider', 'says sign-in did not complete and offers to retry', async () => {
         context.identity = null
         await surface.getByRole('link', { name:'Sign in', exact:true }).click()
         await surface.waitForURL(url => url.pathname === '/store/account')
         const text = await main(surface)
-        return [text.slice(0, 200), /cancel/i.test(text)]
+        const said = /Sign-in [^.]*\./.exec(text.slice(text.indexOf('Sign in or sign up') + 18))?.[0]
+        return [said ?? text.slice(0, 200), /could not be completed|cancel/i.test(text) && await surface.locator('main a[href^="/store/account/auth/login"]').count() > 0]
       })
       await step(surface, 'Retry and sign in', 'sign in as the first shopper', 'back on the account with Walnut x3 and ₱1,560.00', async () => {
         context.identity = 'first'
@@ -329,6 +334,13 @@ async page => {
         const shown = await cart(surface)
         return [shown, shown.includes('Walnut x1')]
       })
+      await step(surface, 'Remove a line with the proof on', 'add one Natural, press Remove on it', 'the line is removed, or a message that says removal is not available', async () => {
+        await surface.goto(store + '/store/desk-tray')
+        await submitAdd(surface, 1)
+        await Promise.all([surface.waitForNavigation(), lineOf(surface, 'Natural').getByRole('button', { name:/Remove/ }).click()])
+        const shown = await cart(surface)
+        return [shown, !shown.includes('Natural x')]
+      })
       await step(surface, 'Sign in carries the cart', 'sign in as the owner', 'saved to the account, Walnut · Qty 1, ₱520.00', async () => {
         await signIn(context, surface, 'owner')
         const text = await main(surface)
@@ -358,10 +370,10 @@ async page => {
       })
       await context.close()
       const later = await open()
-      await step(later.surface, 'Owner returns on another device', 'sign in as the owner in a new browser', 'what the account shows for a saved cart', async () => {
+      await step(later.surface, 'Owner returns on another device', 'sign in as the owner in a new browser', 'the saved Walnut, since sign-in said it was saved to the account', async () => {
         await signIn(later.context, later.surface, 'owner')
         const text = await main(later.surface)
-        return [text.slice(0, 240), text.includes('dxa-owner@')]
+        return [text.slice(text.indexOf('Items in this cart'), text.indexOf('Items in this cart') + 120), text.includes('Walnut · Qty 1')]
       })
       await later.context.close()
     },

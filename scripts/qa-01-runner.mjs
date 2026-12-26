@@ -19,7 +19,7 @@ function between(name, start, end) {
   return text.slice(from, to)
 }
 
-// ${OWNER} stands for the shell array expansion, which a template literal cannot hold.
+// ${OWNER} and ${PLAIN} stand for shell array expansions, which a template literal cannot hold.
 const extraCases = String.raw`  qa-storefront) # account | ownership: account mode as accepted, with or without the proof-only cart ownership
     halt storefront
     owner=()
@@ -31,6 +31,15 @@ const extraCases = String.raw`  qa-storefront) # account | ownership: account mo
       node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 8000
     ready http://127.0.0.1:8000/store storefront
     ;;
+  qa-backend) # plain | proof: a default install has no cart transfer proof, and the proof changes what the backend allows
+    . /tmp/dxa-env.sh
+    halt backend
+    plain=()
+    if [ "$2" = plain ]; then plain=(-u MERQLOOM_C1_CART_TRANSFER_PROOF -u MERQLOOM_C1_BINDING_PROOF -u MERQLOOM_C1_BINDING_DATABASE_URL
+      -u MERQLOOM_C1_BINDING_ISSUER -u MERQLOOM_C1_BINDING_SECRET -u MERQLOOM_C1_BINDING_STORE -u MERQLOOM_C1_BINDING_CHANNEL); fi
+    launch backend apps/backend/.medusa/server env "` + '${PLAIN}' + String.raw`" NODE_ENV=production node ../../node_modules/@medusajs/cli/cli.js start --host 127.0.0.1 --port 19001
+    ready http://127.0.0.1:19001/health backend
+    ;;
   qa-counts) # orders, payment collections, payment sessions, payments, reservations
     . /tmp/dxa-env.sh
     sql c1_buyer_binding_fresh 'select concat_ws($$,$$, (select count(*) from "order"), (select count(*) from payment_collection),
@@ -41,7 +50,7 @@ export function stackScript() {
   const script = between('dx-a-runner.mjs', 'const workerScript = String.raw`\n', '\n`\n').slice('const workerScript = String.raw`\n'.length)
   const at = script.lastIndexOf('\nesac')
   if (at < 0) throw new Error('dx-a-runner.mjs changed: its stack script has no case statement')
-  return script.slice(0, at + 1) + extraCases.replace('"${OWNER}"', () => '"${owner[@]}"') + script.slice(at + 1) + '\n'
+  return script.slice(0, at + 1) + extraCases.replace('"${OWNER}"', () => '"${owner[@]}"').replace('"${PLAIN}"', () => '"${plain[@]}"') + script.slice(at + 1) + '\n'
 }
 
 export function browserSpec(phase) {
@@ -138,6 +147,7 @@ async function main() {
     const cli = (...rest) => stream(['exec', '-w', '/work', worker, 'playwright-cli', ...rest])
     const steps = [], problems = []
     for (const mode of ['account', 'ownership']) {
+      await step('qa-backend', mode === 'account' ? 'plain' : 'proof')
       await step('qa-storefront', mode)
       if (mode === 'account') await cli('open', 'http://127.0.0.1:8000/store')
       writeFileSync(join(scratch, 'phase.js'), browserSpec(mode))

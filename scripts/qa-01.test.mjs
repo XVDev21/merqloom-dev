@@ -6,7 +6,7 @@ import { browserSpec, manifest, stackScript } from './qa-01-runner.mjs'
 
 test('the stack script is the account runner own script with two cases added', () => {
   const script = stackScript()
-  for (const part of ['case "$1" in', '  build)', '  stack)', 'launch backend', '  qa-storefront)', '  qa-counts)']) assert.ok(script.includes(part), part)
+  for (const part of ['case "$1" in', '  build)', '  stack)', 'launch backend', '  qa-storefront)', '  qa-backend)', '  qa-counts)']) assert.ok(script.includes(part), part)
   assert.ok(script.trimEnd().endsWith('esac'))
   assert.equal(script.match(/^esac$/gm).length, 1)
 })
