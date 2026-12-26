@@ -1,9 +1,9 @@
-/* Merchant readiness. Colour, radius and motion come from the sage palette and global tokens. */
+/* Merchant readiness. Colour, radius and motion come from the shared site palette (palette B) and the shared tokens. */
 .setup { display: grid; gap: clamp(1.5rem, 4vw, 2.5rem); min-width: 0; overflow-wrap: anywhere; }
-.setup h2 { font: 500 clamp(1.5rem, 3vw, 2rem)/1.15 Georgia, serif; letter-spacing: -.02em; margin: 0 0 .6rem; }
+.setup h2 { font: 700 clamp(1.5rem, 3vw, 2rem)/1.15 var(--font); letter-spacing: -.02em; margin: 0 0 .6rem; }
 .setup h3 { font-size: 1rem; font-weight: 750; margin: 0; }
 .setup p { margin: 0 0 .5rem; max-width: 46rem; }
-.next { background: var(--brand-mist); border-radius: var(--radius-frame); padding: clamp(min(1.1rem, 4vw), 4vw, 2rem); }
+.next { background: var(--wash-1); border-radius: var(--radius-l); padding: clamp(min(1.1rem, 4vw), 4vw, 2rem); }
 .setup .action {
   display: inline-flex;
   align-items: center;
@@ -13,30 +13,29 @@
   min-height: 46px;
   margin-block: .5rem;
   padding: .65rem min(1rem, 3vw);
-  border-radius: var(--radius-control);
-  background: var(--brand-forest);
-  color: var(--surface);
+  border-radius: var(--radius-pill);
+  background:var(--action); color:var(--on-action);
   font-weight: 750;
   text-decoration: none;
 }
-.setup .action:hover { background: var(--brand-emerald); }
-.setup .action:active { background: var(--ink); }
-.setup .note { color: var(--muted-text); font-size: .9rem; }
+.setup .action:hover { filter:brightness(1.08); }
+.setup .action:active { filter:brightness(.92); }
+.setup .note { color: var(--muted); font-size: .9rem; }
 .next h3 { margin-block-start: 1.25rem; }
-.next:has(> h3) { background: var(--surface); border: 1px solid var(--edge-line); border-inline-start: 3px solid var(--action); }
+.next:has(> h3) { background: var(--surface); border: 1px solid var(--edge); border-inline-start: 3px solid var(--action); }
 /* Without :has() support the card cannot tell that it holds an operator request, so every next-step card takes the same surface. The request
    keeps its own mist background, so the two stay distinct. Browsers that cannot evaluate selector() also skip this rule, and are far older. */
 @supports not selector(:has(*)) {
-  .next { background: var(--surface); border: 1px solid var(--edge-line); border-inline-start: 3px solid var(--action); }
+  .next { background: var(--surface); border: 1px solid var(--edge); border-inline-start: 3px solid var(--action); }
 }
 .counts { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: 1rem 0; }
 .counts div { display: grid; }
-.counts dt { color: var(--muted-text); font-size: .875rem; }
-.counts dd { margin: 0; font: 500 1.75rem/1.2 Georgia, serif; }
+.counts dt { color: var(--muted); font-size: .875rem; }
+.counts dd { margin: 0; font: 700 1.75rem/1.2 var(--font); }
 .list { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
-.list .row { background: var(--ivory); border: 0; border-radius: var(--radius-control); padding: .85rem min(1rem, 3vw); }
+.list .row { background: var(--canvas); border: 0; border-radius: var(--radius-m); padding: .85rem min(1rem, 3vw); }
 .rowHead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .25rem 1rem; }
-.setup .row p { margin: .25rem 0 0; color: var(--muted-text); }
+.setup .row p { margin: .25rem 0 0; color: var(--muted); }
 .status { font-size: .875rem; font-weight: 750; }
 .complete { margin-top: .75rem; }
 .complete summary { min-height: 46px; display: flex; align-items: center; cursor: pointer; font-weight: 750; gap: .5rem; }
@@ -46,9 +45,9 @@
 .complete summary::-webkit-details-marker { display: none; }
 .complete .list { margin-top: .5rem; }
 .setup .refresh { margin: 0; justify-items: start; }
-.setup :focus-visible { outline: 3px solid var(--action); outline-offset: 3px; }
+.setup :focus-visible { outline:3px solid var(--focus-color); outline-offset: 3px; }
 @media (prefers-reduced-motion: no-preference) {
-  .setup .action { transition: background-color var(--motion-quick) var(--motion-ease); }
+  .setup .action { transition: background-color 120ms ease; }
 }
 /* Refresh stays secondary to the one next action, inside the workspace panel's button styles too. */
 .setup .refresh button, .setup .refresh button:not(:disabled):hover, .setup .refresh button:not(:disabled):active {
