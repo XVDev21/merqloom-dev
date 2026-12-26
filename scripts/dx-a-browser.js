@@ -19,7 +19,14 @@ async page => {
       const response = await route.fetch({ maxRedirects:0 })
       const location = response.headers().location
       const authorize = new URL(location, store)
-      if (authorize.origin !== 'https://buyer.example.test') return route.fulfill({ response })
+      if (authorize.origin !== 'https://buyer.example.test') {
+        // Any other redirect (the AUTH-01 recovery answer is a relative 303) is handed back resolved against the request, as a
+        // browser resolves it; a fulfilled relative Location is not followed. The raw relative answer is checked offline.
+        if (location && response.status() >= 300 && response.status() < 400) {
+          return route.fulfill({ response, headers:{ ...response.headers(), location:new URL(location, route.request().url()).href } })
+        }
+        return route.fulfill({ response })
+      }
       context.asked = authorize
       const back = new URL(authorize.searchParams.get('redirect_uri'))
       back.searchParams.set('state', authorize.searchParams.get('state'))
