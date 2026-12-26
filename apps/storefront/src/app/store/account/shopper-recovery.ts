@@ -8,12 +8,19 @@ const privateHeaders = { 'Cache-Control': 'private, no-store' }
 
 const holdsState = (has: (name: string) => boolean) => shopperState.some(has)
 
-// Called by the proxy before the sign-in handler. From the shopper sign-in route only, on a supported alias with store state. The Location is relative, so the browser stays on
-// the address it is on; it carries only the approved login options.
+// Called by the proxy before the sign-in handler. From the shopper sign-in route only, on a supported alias with store state, to
+// the recovery page at that same alias; it carries only the approved login options. The Location is absolute (addendum E): Next
+// 16.5.3 parses a proxy's Location with no base (server/web/adapter.js), so a relative one throws and the sign-in answered 500.
+// The host is the request's own Host only once aliasOf has accepted it exactly, name and port; the protocol is the configured
+// one. Next sends it on as a relative Location when it names the server's own host, which keeps the browser on its address.
+export function recoveryLocation(base: URL, host: string, asked: URLSearchParams) {
+  return `${base.protocol}//${host}${recoveryPath}${loginQuery(asked)}`
+}
 export function recoveryRedirect(request: NextRequest, base: URL | null) {
   if (!base || request.method !== 'GET' || request.nextUrl.pathname !== loginPath) return null
-  if (!aliasOf(base, request.headers.get('host')) || !holdsState(name => request.cookies.has(name))) return null
-  return new NextResponse(null, { status: 303, headers: { ...privateHeaders, Location: recoveryPath + loginQuery(request.nextUrl.searchParams) } })
+  const host = request.headers.get('host')
+  if (!host || !aliasOf(base, host) || !holdsState(name => request.cookies.has(name))) return null
+  return new NextResponse(null, { status: 303, headers: { ...privateHeaders, Location: recoveryLocation(base, host, request.nextUrl.searchParams) } })
 }
 
 // What the page shows, or null when this browser is not in that situation. Both links are built from the configured address or

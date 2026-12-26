@@ -254,20 +254,36 @@ test('a sign-in at the alias with store state goes to the recovery page on the s
   for (const cookie of ['merqloom_session', 'merqloom_buyer', 'merqloom_store_account']) {
     const response = await recover('/store/account/auth/login?returnTo=%2Fstore%2Fcart', { cookies:{ [cookie]:'x'.repeat(64) } })
     assert.equal(response.status, 303, cookie)
-    assert.equal(target(response), '/store/account/recovery?returnTo=%2Fstore%2Fcart', cookie)
+    assert.equal(target(response), 'http://127.0.0.1:18000/store/account/recovery?returnTo=%2Fstore%2Fcart', cookie)
     assert.equal(response.headers.get('cache-control'), 'private, no-store')
     assert.equal(response.headers.get('set-cookie'), null)
   }
   assert.equal(target(await recover('/store/account/auth/login?mode=signup&provider=google&returnTo=https%3A%2F%2Fevil.test&state=x&code=y', { cookies:holding })),
-    '/store/account/recovery?mode=signup&provider=google&returnTo=%2Fstore')
-  assert.equal(target(await recover('/store/account/auth/login', { cookies:holding })), '/store/account/recovery')
+    'http://127.0.0.1:18000/store/account/recovery?mode=signup&provider=google&returnTo=%2Fstore')
+  assert.equal(target(await recover('/store/account/auth/login', { cookies:holding })), 'http://127.0.0.1:18000/store/account/recovery')
+  // Reversed: the configured address is 127.0.0.1, the alias localhost; the answer names the alias it came from.
+  const reversed = { APP_BASE_URL:'http://127.0.0.1:18000', MERQLOOM_LOOPBACK_HTTP:'true' }
+  assert.equal(target(await recover('/store/account/auth/login?returnTo=%2Fstore%2Fcart', { host:'localhost:18000', cookies:holding }, reversed)),
+    'http://localhost:18000/store/account/recovery?returnTo=%2Fstore%2Fcart')
+  // Addendum E: Next parses a proxy's Location with no base. The answer parses there, and keeps the alias it came from.
+  const { NextURL } = storefront('next/dist/server/web/next-url.js')
+  assert.throws(() => new NextURL('/store/account/recovery', { forceLocale:false, headers:{} }), { code:'ERR_INVALID_URL' })
+  for (const [options, env, host] of [[{ cookies:holding }, local, '127.0.0.1'], [{ host:'localhost:18000', cookies:holding }, reversed, 'localhost']]) {
+    const parsed = new URL(target(await recover('/store/account/auth/login?returnTo=%2Fstore%2Fcart', options, env)))
+    assert.equal(new NextURL(parsed.href, { forceLocale:false, headers:{} }).pathname, '/store/account/recovery')
+    assert.equal(parsed.hostname, host)
+  }
+  // The helper never names a host aliasOf has not accepted: every refused host gets no answer at all.
+  assert.equal(recovery().recoveryLocation(new URL('http://localhost:18000'), '127.0.0.1:18000', new URLSearchParams('returnTo=%2Fstore&code=x')),
+    'http://127.0.0.1:18000/store/account/recovery?returnTo=%2Fstore')
   assert.doesNotMatch(target(await recover('/store/account/auth/login', { cookies:holding })), /x{16}|merqloom_/)
 })
 
 test('the recovery redirect leaves fresh browsers, the configured address, other hosts, callbacks, writes and production alone', async () => {
   assert.equal(await recover('/store/account/auth/login'), null)
   assert.equal(await recover('/store/account/auth/login', { cookies:{ merqloom_appearance:'dark' } }), null)
-  for (const host of ['localhost:18000', '127.0.0.1:18001', 'shop.example.test', '127.0.0.2:18000']) {
+  for (const host of ['localhost:18000', '127.0.0.1:18001', 'shop.example.test', '127.0.0.2:18000', '127.0.0.1:18000@evil.test', '127.0.0.1:18000/x',
+    'evil.test#127.0.0.1:18000', '127.0.0.1', 'LOCALHOST:18000', '[::1]:18001', '']) {
     assert.equal(await recover('/store/account/auth/login', { host, cookies:holding }), null, host)
   }
   for (const path of ['/store/account/auth/callback?code=x&state=y', '/store/account/auth/logout', '/store/cart', '/store/account', '/store/account/recovery']) {
