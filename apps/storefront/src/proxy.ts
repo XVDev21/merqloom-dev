@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { chapters } from "./app/help/chapters"
-import { accountPath, handleBuyerAuth } from "./app/store/account/auth0"
+import { accountPath, appOrigin, handleBuyerAuth } from "./app/store/account/auth0"
+import { originRoute, shopperOriginRewrite } from "./app/store/account/shopper-origin"
+import { recoveryPath, recoveryRedirect } from "./app/store/account/shopper-recovery"
 import { handleMerchantAuth, merchantAuthPath, refuseDisabledGoogleSession } from "./app/(merchant)/google-auth"
 import { restoreAppearance } from "./appearance"
 import { hasPublishedProduct } from "./app/store/catalog"
@@ -48,6 +50,20 @@ function missingPage(request: NextRequest, area: string, { title, message, href,
 }
 
 export async function proxy(request: NextRequest) {
+  // The move's handler decides for itself (a one-use pass it consumes); the proxy only lets it through. Next runs the proxy
+  // again for its own rewrite to this path.
+  if (request.nextUrl.pathname === originRoute) return NextResponse.next()
+  const base = appOrigin()
+  // AUTH-01: a fresh shopper at a loopback alias is handed to app/shopper-redirect, which moves it to the configured address; one that holds store state there is told why
+  // its sign-in cannot work at the alias instead.
+  const moved = await shopperOriginRewrite(request, base) ?? recoveryRedirect(request, base)
+  if (moved) return moved
+  if (request.nextUrl.pathname === recoveryPath) {
+    const response = NextResponse.next()
+    response.headers.set("Cache-Control", "private, no-store")
+    return response
+  }
+  if (!routed(request.nextUrl.pathname)) return NextResponse.next()
   if (request.nextUrl.pathname.startsWith("/onboarding")) {
     const enabled = process.env.MERQLOOM_BOOTSTRAP_PROFILE === "commercial"
       && process.env.MERQLOOM_C2_SETUP_PROOF === "yes" && process.env.MERQLOOM_C2_PRESENTATION_PROOF === "yes"
@@ -99,4 +115,10 @@ function tryDecode(handle: string) {
   try { return decodeURIComponent(handle) } catch { return undefined }
 }
 
-export const config = { matcher: ["/onboarding/:path*", "/store/:handle", "/help/:path*", "/store/account/auth/:path*", "/merchant-auth", "/merchant-auth/:path*"] }
+// The paths this proxy handled before AUTH-01. "/store" and "/store/:path*" are matched only so a fresh shopper at a loopback
+// alias reaches the configured address (shopper-origin.ts), and "/shopper-redirect" as proven for the handler's pass (it passes
+// straight through); any other new path passes through untouched.
+const routes = [/^\/onboarding(?:\/|$)/, /^\/store\/[^/]+$/, /^\/help(?:\/|$)/, /^\/store\/account\/auth\//, /^\/merchant-auth(?:\/|$)/]
+const routed = (path: string) => routes.some(route => route.test(path))
+
+export const config = { matcher: ["/shopper-redirect", "/onboarding/:path*", "/store", "/store/:path*", "/help/:path*", "/merchant-auth", "/merchant-auth/:path*"] }

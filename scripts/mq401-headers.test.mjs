@@ -40,6 +40,8 @@ const rows = [
   ['A14', 'GET', '/store/confirmation', 'cookie', page(200)],
   // Buyer sign-in is not configured in this profile, so the Auth0 redirect itself is not exercised.
   ['A15', 'GET', '/store/account/auth/login', 'none', private_(503)],
+  ['A15 recovery', 'GET', '/store/account/recovery', 'cookie', private_(307)],
+  ['A15 origin', 'GET', '/shopper-redirect', 'none', private_(404)],
   ['A16', 'GET', '/merchant-auth', 'none', { status:404, private:true, noStore:true, noindex:true }],
   ['A17', 'GET', '/sign-in', 'none', page(200)],
   // The merchant and supplier entry pages (DX-1) are public and indexable like the landing page.
