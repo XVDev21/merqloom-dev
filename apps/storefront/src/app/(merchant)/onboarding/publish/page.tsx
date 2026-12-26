@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
 import { signOutApplicant, submitPublication } from '../../actions'
-import { signInFor } from '../../sign-in/return-path'
+import { signInFor } from '../../../(access)/sign-in/return-path'
 import { publicationPage } from '../../session'
 import styles from '../../merchant.module.css'
 import PublishReview from './publish-review'

@@ -12,44 +12,10 @@
 .merchant input { color:var(--ink); background:var(--surface); border:1px solid var(--edge-line); padding:.65rem; border-radius:6px; min-height:46px; }
 .merchant button { min-height:46px; border-radius:6px; background:var(--brand-forest); color:var(--surface); padding:.7rem 1rem; font-weight:750; }
 .merchant :focus-visible { outline:3px solid var(--action); outline-offset:3px; }
-.modes { position:relative; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.25rem; padding:.25rem; margin:.25rem 0 1.25rem; background:var(--brand-mist); border-radius:8px; }
-.merchant .modes a { position:relative; min-width:0; overflow-wrap:anywhere; display:flex; align-items:center; justify-content:center; min-height:46px; box-sizing:border-box; padding:.5rem .75rem; border:1px solid transparent; border-radius:6px; color:var(--ink); font-weight:600; text-decoration:none; text-align:center; }
-.merchant .modes a[aria-current=page] { font-weight:750; }
-/* The active segment is one indicator that slides (transform only). It is positioned from the root's data-mode, so it is right without JavaScript. */
-.indicator { position:absolute; top:.25rem; bottom:.25rem; left:.25rem; width:calc((100% - .75rem) / 2); background:var(--surface); border:1px solid var(--edge-line); border-radius:6px; box-sizing:border-box; pointer-events:none; }
-[data-mode=create] .indicator { transform:translateX(calc(100% + .25rem)); }
-/* Both modes of a text slot share one grid cell: the cell keeps the taller height, so a switch moves nothing. */
-.swap { display:grid; }
-.swap > * { grid-area:1 / 1; min-width:0; }
-.swap > [aria-hidden=true] { opacity:0; visibility:hidden; transform:translateY(6px); }
-.social { display:grid; grid-template-columns:minmax(0,1fr); gap:.75rem; margin:1.5rem 0 .75rem; }
-.merchant .social a { display:flex; flex-wrap:wrap; min-width:0; overflow-wrap:anywhere; align-items:center; justify-content:center; gap:.2em .6em; min-height:46px; box-sizing:border-box; padding:.7rem 1rem; border:1px solid var(--edge-line); border-radius:6px; background:var(--surface); color:var(--ink); font-weight:750; text-decoration:none; text-align:center; }
-.merchant .social a svg { flex:none; }
-.methodNote, .divider { margin:0 0 .25rem; color:var(--muted-text); font-size:.9rem; }
-.divider { max-width:none; display:flex; align-items:center; gap:.75rem; margin-top:1.25rem; font-weight:700; }
-.divider::before, .divider::after { content:""; flex:1; border-top:1px solid var(--edge-line); }
 .merchant form button:disabled { opacity:.7; cursor:wait; }
-/* One entry column that always fits: tracks may shrink below their content and long words wrap, so 320px at 200% text reflows. */
-.entry { min-width:0; }
-.entry h1 { font-size:clamp(2.2rem,8.5vw,4.5rem); margin-bottom:1.75rem; text-wrap:balance; hyphens:manual; overflow-wrap:anywhere; }
-.entry form { grid-template-columns:minmax(0,1fr); }
-.entry label, .entry form > * { min-width:0; }
-.entry input { width:100%; min-width:0; box-sizing:border-box; }
-.entry form button { box-sizing:border-box; overflow-wrap:anywhere; }
 @media (prefers-reduced-motion: no-preference) {
-  /* Short, optional, transform and opacity only: the page and the alert settle in, and pressed controls give. */
-  @keyframes settle { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
-  @keyframes notice { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
-  .entry > :not([role=alert]) { animation:settle 160ms ease-out both; }
-  .entry > form { animation-delay:40ms; }
-  /* Mode switch: the indicator slides and the changing text crossfades with a few pixels of travel. Nothing else moves. */
-  .indicator { transition:transform 180ms cubic-bezier(.2,.8,.2,1); }
-  .swap > * { transition:opacity 160ms ease-out, transform 160ms ease-out, visibility 0s linear 0s; }
-  .swap > [aria-hidden=true] { transition:opacity 160ms ease-out, transform 160ms ease-out, visibility 0s linear 160ms; }
-  .entry[data-switched] form button span { animation:settle 160ms ease-out both; }
-  .entry > [role=alert] { animation:notice 180ms ease-out both; }
-  .merchant .modes a, .merchant .social a, .merchant form button { transition:transform 90ms ease-out; }
-  .merchant .modes a:active, .merchant .social a:active, .merchant form button:not(:disabled):active { transform:scale(.98); }
+  .merchant form button { transition:transform 90ms ease-out; }
+  .merchant form button:not(:disabled):active { transform:scale(.98); }
 }
 .merchant [role=alert] { background:var(--alert-surface); color:var(--danger); padding:1rem; }
 .identity { display:flex; align-items:center; flex-wrap:wrap; gap:.35rem 1rem; }

@@ -10,7 +10,7 @@ import styles from './account.module.css'
 import EntryPanel, { entryView, type EntryState } from './entry-panel'
 
 export const dynamic = 'force-dynamic'
-export const metadata = { title:'Buyer account | Merqloom Store', robots:{index:false, follow:false} }
+export const metadata = { title:'Shopper account | Merqloom Store', robots:{index:false, follow:false} }
 
 async function readCartSummary() {
     const {session, expired} = await readSession()

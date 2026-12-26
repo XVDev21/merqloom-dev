@@ -69,7 +69,7 @@ test('a shopper returns only to a shopper page on this site', () => {
 })
 
 test('a merchant returns only to a protected merchant page', () => {
-  const { merchantReturn, signInFor } = load('app/(merchant)/sign-in/return-path.ts')
+  const { merchantReturn, signInFor } = load('app/(access)/sign-in/return-path.ts')
   for (const path of ['/onboarding', '/onboarding?edit=1', '/onboarding/presentation', '/onboarding/preview', '/onboarding/quote',
     '/onboarding/publish', '/onboarding/publish/versions', '/onboarding/publish/versions/12']) {
     assert.equal(merchantReturn(path), path, path)
@@ -187,6 +187,7 @@ test('signed out, the menu signs a shopper in and brings them back to this page'
     'Create account':'/store/account/auth/login?mode=signup&returnTo=%2Fstore%2Fcart',
     'Your account':'/store/account',
     'Become a merchant':'/sign-in?mode=create',
+    'Become a supplier':'/start/supplier',
   })
   assert.doesNotMatch(html, /Sign out|Signed in/)
   assert.match(html, /<summary[^>]*>Account<\/summary>/)
@@ -199,7 +200,7 @@ test('signed out, the menu signs a shopper in and brings them back to this page'
 test('signed in, the menu says who it is and offers sign out', () => {
   const { links, html } = menu({ email:'b@example.test', merchant:false })
   assert.match(html, /Signed in as b@example\.test/)
-  assert.deepEqual(links, { 'Your account':'/store/account', 'Sign out':'/store/account/auth/logout', 'Become a merchant':'/sign-in?mode=create' })
+  assert.deepEqual(links, { 'Your account':'/store/account', 'Sign out':'/store/account/auth/logout', 'Become a merchant':'/sign-in?mode=create', 'Become a supplier':'/start/supplier' })
 })
 
 test('a signed-in merchant is offered their shop instead of becoming a merchant', () => {
@@ -252,7 +253,7 @@ const merchantStubs = (path, depth) => {
     quotePage:async () => signedOut, setupProofEnabled:() => true, presentationEnabled:() => true, publicationEnabled:() => true, quoteEnabled:() => true }
   return load(path, {
     'next/navigation':navigation(), 'next/link':link, [depth + 'session']:session,
-    [depth + 'sign-in/return-path']:load('app/(merchant)/sign-in/return-path.ts'),
+    [depth + '../(access)/sign-in/return-path']:load('app/(access)/sign-in/return-path.ts'),
   }, { loose:true }).default
 }
 
@@ -274,7 +275,7 @@ test('every protected merchant page sends a signed-out visitor to sign-in with i
   }
   const preview = load('app/(preview)/onboarding/preview/page.tsx', {
     'next/navigation':navigation(), '../../../(merchant)/session':{ presentationEnabled:() => true, readPresentation:async () => signedOut, publicationEnabled:() => false },
-    '../../../(merchant)/sign-in/return-path':load('app/(merchant)/sign-in/return-path.ts'),
+    '../../../(access)/sign-in/return-path':load('app/(access)/sign-in/return-path.ts'),
   }, { loose:true }).default
   assert.equal(await redirected(() => preview({ searchParams:none })), '/sign-in?return=%2Fonboarding%2Fpreview')
 })
@@ -285,7 +286,7 @@ function actions(accept) {
     'next/cache':{ revalidatePath() {} }, 'next/navigation':navigation(),
     './session':{ enterApplicant:async (...args) => { calls.push(args); return accept }, leaveApplicant:async () => {}, saveActivation:async () => ({}),
       postPresentation:async () => null, presentationEnabled:() => true, readPresentation:async () => null },
-    './sign-in/return-path':load('app/(merchant)/sign-in/return-path.ts'),
+    '../(access)/sign-in/return-path':load('app/(access)/sign-in/return-path.ts'),
   }, { loose:true })
   const submit = (fields, register = false) => {
     const form = new FormData()
@@ -316,8 +317,8 @@ test('the sign-in links keep the return page across the Sign in / Create account
 })
 
 test('the sign-in page and form carry only a protected merchant page', async () => {
-  const returnPath = load('app/(merchant)/sign-in/return-path.ts')
-  const { default:SignIn } = load('app/(merchant)/sign-in/page.tsx', { '../access-form':{ AccessForm:() => null }, './return-path':returnPath })
+  const returnPath = load('app/(access)/sign-in/return-path.ts')
+  const { default:SignIn } = load('app/(access)/sign-in/page.tsx', { '../../(merchant)/access-form':{ AccessForm:() => null }, './return-path':returnPath })
   const back = async value => (await SignIn({ searchParams:Promise.resolve({ return:value }) })).props.back
   assert.equal(await back('/onboarding/quote'), '/onboarding/quote')
   assert.equal(await back('//evil.test'), undefined)
@@ -345,7 +346,7 @@ test('an assigned merchant is told the operator signs in separately, with no way
     'next/navigation':navigation(), 'next/link':link,
     '../session':{ readActivation:async () => ({ status:'assigned', name:'Shop', storeName:'Store', email:'m@example.test', revision:1 }),
       presentationEnabled:() => false, setupProofEnabled:() => true, quoteSummaryView:async () => null },
-    '../sign-in/return-path':load('app/(merchant)/sign-in/return-path.ts'),
+    '../../(access)/sign-in/return-path':load('app/(access)/sign-in/return-path.ts'),
   }, { loose:true })
   const html = renderToStaticMarkup(await Onboarding({ searchParams:Promise.resolve({}) }))
   assert.match(html, /Your operator manages your products with a separate operator sign-in\./)

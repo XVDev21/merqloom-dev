@@ -1,0 +1,51 @@
+/* The merchant sign-in and account creation page, on the site frame (components/site.module.css) in palette B (components/palette.module.css).
+   Moved out of merchant.module.css: the page no longer sits inside the merchant console, so nothing here depends on its wrapper. */
+.entry { min-width:0; }
+/* The header lies over the first band, so the title sits in a band, as on the start-selling pages. */
+.hero { padding:clamp(7rem,11vw,9.5rem) 0 clamp(2.5rem,5vw,4rem); }
+/* One entry column that always fits: tracks may shrink below their content and long words wrap, so 320px at 200% text reflows.
+   The title is capped by the viewport as well, so a rem minimum doubled by 200% text never gets wider than one word of it. */
+.entry h1 { font-family:var(--font); font-size:min(clamp(2.2rem,8.5vw,4.5rem),13vw); font-weight:700; line-height:1; letter-spacing:-.045em; margin:0; margin-bottom:1.75rem; text-wrap:balance; hyphens:manual; overflow-wrap:anywhere; }
+.hero p { max-width:40ch; margin:0; font-size:clamp(1.05rem,1.5vw,1.25rem); color:var(--hero-muted); overflow-wrap:anywhere; }
+.panel { box-sizing:border-box; width:min(100%,34rem); min-width:0; margin-block:clamp(1.5rem,4vw,3rem) clamp(3rem,7vw,6rem); padding:clamp(1.1rem,4vw,2rem); background:var(--surface); border-radius:var(--radius-l); }
+.panel p { max-width:none; margin:0; }
+.entry form { display:grid; grid-template-columns:minmax(0,1fr); gap:1rem; margin:1.5rem 0; }
+.entry label, .entry form > * { min-width:0; }
+.entry label { display:grid; gap:.35rem; font-weight:700; }
+.entry input { width:100%; min-width:0; box-sizing:border-box; min-height:46px; padding:.65rem .8rem; color:var(--ink); background:var(--canvas); border:1px solid var(--edge); border-radius:var(--radius-s); font:inherit; }
+.entry small { color:var(--muted); }
+.entry form button { box-sizing:border-box; min-height:46px; padding:.7rem 1.2rem; border:0; border-radius:var(--radius-pill); background:var(--action); color:var(--on-action); font:inherit; font-weight:750; overflow-wrap:anywhere; cursor:pointer; }
+.entry form button:not(:disabled):hover { filter:brightness(1.06); }
+.entry form button:disabled { opacity:.7; cursor:wait; }
+.entry :focus-visible { outline:var(--focus-width) solid var(--focus-color); outline-offset:3px; }
+.modes { position:relative; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.25rem; padding:.25rem; margin:0 0 1.25rem; background:var(--wash-1); border-radius:var(--radius-pill); }
+.entry .modes a { position:relative; min-width:0; overflow-wrap:anywhere; display:flex; align-items:center; justify-content:center; min-height:46px; box-sizing:border-box; padding:.5rem .75rem; border:1px solid transparent; border-radius:var(--radius-pill); color:var(--ink); font-weight:600; text-decoration:none; text-align:center; }
+.entry .modes a[aria-current=page] { font-weight:750; }
+/* The active segment is one indicator that slides (transform only). It is positioned from the root's data-mode, so it is right without JavaScript. */
+.indicator { position:absolute; top:.25rem; bottom:.25rem; left:.25rem; width:calc((100% - .75rem) / 2); background:var(--canvas); border:1px solid var(--edge); border-radius:var(--radius-pill); box-sizing:border-box; pointer-events:none; }
+[data-mode=create] .indicator { transform:translateX(calc(100% + .25rem)); }
+/* Both modes of a text slot share one grid cell: the cell keeps the taller height, so a switch moves nothing. */
+.swap { display:grid; }
+.swap > * { grid-area:1 / 1; min-width:0; }
+.swap > [aria-hidden=true] { opacity:0; visibility:hidden; transform:translateY(6px); }
+.social { display:grid; grid-template-columns:minmax(0,1fr); gap:.75rem; margin:1.5rem 0 .75rem; }
+.entry .social a { display:flex; flex-wrap:wrap; min-width:0; overflow-wrap:anywhere; align-items:center; justify-content:center; gap:.2em .6em; min-height:46px; box-sizing:border-box; padding:.7rem 1rem; border:1px solid var(--edge); border-radius:var(--radius-pill); background:var(--canvas); color:var(--ink); font-weight:750; text-decoration:none; text-align:center; }
+.entry .social a svg { flex:none; }
+.methodNote, .divider { margin:0 0 .25rem; color:var(--muted); font-size:.9rem; }
+.divider { max-width:none; display:flex; align-items:center; gap:.75rem; margin-top:1.25rem; font-weight:700; }
+.divider::before, .divider::after { content:""; flex:1; border-top:1px solid var(--line); }
+.entry [role=alert] { margin:0 0 1rem; padding:1rem; border-radius:var(--radius-s); background:var(--alert-surface); color:var(--danger); }
+@media (prefers-reduced-motion: no-preference) {
+  /* Short, optional, transform and opacity only: the page and the alert settle in, and pressed controls give. */
+  @keyframes settle { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+  @keyframes notice { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
+  .entry .panel { animation:settle 160ms ease-out both; }
+  /* Mode switch: the indicator slides and the changing text crossfades with a few pixels of travel. Nothing else moves. */
+  .indicator { transition:transform 180ms cubic-bezier(.2,.8,.2,1); }
+  .swap > * { transition:opacity 160ms ease-out, transform 160ms ease-out, visibility 0s linear 0s; }
+  .swap > [aria-hidden=true] { transition:opacity 160ms ease-out, transform 160ms ease-out, visibility 0s linear 160ms; }
+  .entry[data-switched] form button span { animation:settle 160ms ease-out both; }
+  .entry [role=alert] { animation:notice 180ms ease-out both; }
+  .entry .modes a, .entry .social a, .entry form button { transition:transform 90ms ease-out; }
+  .entry .modes a:active, .entry .social a:active, .entry form button:not(:disabled):active { transform:scale(.98); }
+}

@@ -40,7 +40,7 @@
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1.6rem; }
 
 .section { padding-block: clamp(3.5rem, 7vw, 7.5rem); }
-.page h2 { font: 700 var(--step-3)/1.04 var(--font); letter-spacing: -.045em; }
+.page h2 { font: 700 min(var(--step-3), 11vw)/1.04 var(--font); letter-spacing: -.045em; }
 .page h3 { font: 700 var(--step-2)/1.25 var(--font); letter-spacing: -.02em; }
 
 .footer { background: radial-gradient(circle, var(--line) 1px, transparent 1.4px) 0 0 / 22px 22px, var(--surface); padding-block: clamp(2.5rem, 5vw, 4.5rem); }

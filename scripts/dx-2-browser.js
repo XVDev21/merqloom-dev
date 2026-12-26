@@ -3,6 +3,10 @@
 // Disposable stack only: the storefront is on 127.0.0.1:8000, checkout is simulated and every detail is fictional.
 //   store   a guest shopper at 5 widths x light, dark, system: catalog, product, cart, checkout, review, confirmation, support, empty cart
 //   checks  200% text on every store page, the switch against the OS, keyboard focus, no script
+//   access  DX-2b: /start, /start/merchant, /start/supplier, /sign-in (both modes) and the shopper account page at 5 widths x light, dark, system,
+//           and at 200% text: sideways scroll and words broken inside a heading
+//   help    DX-3a: the Help Center chapters at 5 widths x light, dark, system, and at 200% text (sideways scroll, words broken inside a heading)
+//   faq     DX-3a: the landing FAQ opens and closes with a short height-and-fade animation, instantly under reduced motion, and works without script
 async page => {
   const { phase, before } = globalThis.DX2
   const store = 'http://127.0.0.1:8000'
@@ -28,7 +32,7 @@ async page => {
 
   // Contrast against what is painted behind the text (the same reading as scripts/platform-browser.js), and the copy a shopper reads.
   const bannedCopy = /simulat|fictional|\bdemo\b|\bsynthetic\b|not (?:yet )?available|\bnot yet\b|coming soon|\bStudio\b/i
-  const audit = surface => surface.evaluate(banned => {
+  const audit = (surface, banned = bannedCopy.source) => surface.evaluate(banned => {
     const parse = value => { const parts = value.match(/[\d.]+/g).map(Number); return value.startsWith('color(') ? parts.slice(0, 3).map(n => n * 255).concat(parts[3] ?? 1) : parts.concat(1).slice(0, 4) }
     const opaque = node => { const bg = parse(getComputedStyle(node).backgroundColor); return bg[3] > 0.99 ? bg.slice(0, 3) : null }
     const light = rgb => { const [r, g, b] = rgb.map(n => { const c = n / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
@@ -54,11 +58,11 @@ async page => {
     }
     window.scrollTo({ top:0, behavior:'instant' })
     return { low:[...new Set(low)].slice(0, 6), copy:[...new Set(copy)].slice(0, 6), over:document.documentElement.scrollWidth - document.documentElement.clientWidth }
-  }, bannedCopy.source)
+  }, banned)
   // One look at a page: wait for it, photograph it, and record overflow, low contrast and banned copy.
-  const look = async (surface, name, { notice = false } = {}) => {
+  const look = async (surface, name, { notice = false, copy = true } = {}) => {
     await surface.locator('main h1, main h2').first().waitFor()
-    const result = await audit(surface)
+    const result = await audit(surface, copy ? bannedCopy.source : null)
     if (result.over > 0) findings.push(`${name}: horizontal overflow of ${result.over}px`)
     for (const row of result.low) findings.push(`${name}: contrast ${row}`)
     for (const row of result.copy) findings.push(`${name}: banned copy "${row}"`)
@@ -105,6 +109,54 @@ async page => {
         const session = await open({ width, ...options })
         try { await guestOrder(session.surface, `${width}-${theme}`) } finally { await close(session) }
       }
+    },
+    async access() {
+      const pages = [['start', '/start'], ['start-merchant', '/start/merchant'], ['start-supplier', '/start/supplier'], ['sign-in', '/sign-in'],
+        ['create-account', '/sign-in?mode=create'], ['shopper-account', '/store/account']]
+      // A word split over two lines inside a heading. Hidden mode-swap text is skipped.
+      const broken = surface => surface.evaluate(() => {
+        const found = []
+        for (const heading of document.querySelectorAll('main h1, main h2, main h3')) {
+          if (!heading.getBoundingClientRect().width || heading.closest('[aria-hidden="true"]') || getComputedStyle(heading).visibility === 'hidden') continue
+          const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT)
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (node.parentElement.closest('[aria-hidden="true"]')) continue
+            for (const match of node.textContent.matchAll(/\S+/g)) {
+              const range = document.createRange(); range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
+              if (new Set([...range.getClientRects()].map(rect => Math.round(rect.top / 8))).size > 1) found.push(`${heading.tagName.toLowerCase()} "${match[0]}"`)
+            }
+          }
+        }
+        return [...new Set(found)].slice(0, 6)
+      })
+      for (const width of widths) for (const [theme, options] of themes) {
+        const session = await open({ width, ...options })
+        try {
+          for (const [tag, path] of pages) {
+            await session.surface.goto(store + path)
+            await look(session.surface, `access-${tag}-${width}-${theme}`)
+            if (theme === 'light') for (const word of await broken(session.surface)) findings.push(`${tag} at ${width}px: a heading breaks inside a word: ${word}`)
+          }
+        } finally { await close(session) }
+      }
+      const wide = {}
+      for (const width of [320, 390, 768]) {
+        const session = await open({ width, appearance:'light' })
+        try {
+          for (const [tag, path] of pages) {
+            await session.surface.goto(store + path)
+            await session.surface.locator('main h1, main h2').first().waitFor()
+            await session.surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+            const over = await session.surface.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+            const words = await broken(session.surface)
+            wide[`${tag} @${width}`] = `${over > 0 ? over + 'px sideways' : 'fits'}${words.length ? '; broken: ' + words.join(', ') : ''}`
+            if (over > 0) findings.push(`${tag} at ${width}px and 200% text: scrolls sideways by ${over}px`)
+            for (const word of words) findings.push(`${tag} at ${width}px and 200% text: a heading breaks inside a word: ${word}`)
+            await session.surface.screenshot({ path:`/work/out/access-${tag}-text200-${width}.png`, fullPage:true, animations:'disabled' })
+          }
+        } finally { await close(session) }
+      }
+      seen['200% text'] = wide
     },
     async checks() {
       // 200% text: the store has always scrolled sideways here. Record how far and what sticks out, on every page, for every narrow width.
@@ -194,6 +246,117 @@ async page => {
         seen['no script, product has a form'] = await plain.surface.locator('main form button').count()
         if (!before) check(await plain.surface.locator('main form button').count(), 'without script the product page has no add-to-cart button')
       } finally { await close(plain) }
+    },
+    async help() {
+      const chapters = ['/help', '/help/stock-and-orders', '/help/shopping', '/help/checkout']
+      const broken = surface => surface.evaluate(() => {
+        const found = []
+        for (const heading of document.querySelectorAll('main h1, main h2, main h3')) {
+          if (!heading.getBoundingClientRect().width) continue
+          const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT)
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.textContent.matchAll(/\S+/g)) {
+            const range = document.createRange(); range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
+            if (new Set([...range.getClientRects()].map(rect => Math.round(rect.top / 8))).size > 1) found.push(`${heading.tagName.toLowerCase()} "${match[0]}"`)
+          }
+        }
+        return [...new Set(found)].slice(0, 6)
+      })
+      // The wording sheet applies to the chapters: the rendered text is audited for banned copy like every store page.
+      for (const width of widths) for (const [theme, options] of themes) {
+        const session = await open({ width, ...options })
+        try {
+          for (const path of chapters) {
+            await session.surface.goto(store + path)
+            await look(session.surface, `help-${path.split('/')[2] ?? 'start'}-${width}-${theme}`)
+          }
+        } finally { await close(session) }
+      }
+      const wide = {}
+      for (const width of [320, 390, 768]) {
+        const session = await open({ width, appearance:'light' })
+        try {
+          for (const path of chapters) {
+            await session.surface.goto(store + path)
+            await session.surface.locator('main h1').waitFor()
+            await session.surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+            const over = await session.surface.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+            const words = await broken(session.surface)
+            wide[`${path} @${width}`] = `${over > 0 ? over + 'px sideways' : 'fits'}${words.length ? '; broken: ' + words.join(', ') : ''}`
+            if (over > 0) findings.push(`${path} at ${width}px and 200% text: scrolls sideways by ${over}px`)
+            for (const word of words) findings.push(`${path} at ${width}px and 200% text: a heading breaks inside a word: ${word}`)
+            await session.surface.screenshot({ path:`/work/out/help-${path.split('/')[2] ?? 'start'}-text200-${width}.png`, fullPage:true, animations:'disabled' })
+          }
+        } finally { await close(session) }
+      }
+      seen['200% text'] = wide
+    },
+
+    async faq() {
+      seen.browser = browser.version()
+      const first = surface => surface.locator('#questions details').first()
+      const heights = async (surface, waits) => {
+        const read = () => first(surface).evaluate(node => Math.round(node.getBoundingClientRect().height))
+        const out = [await read()]
+        let last = 0
+        for (const wait of waits) { await surface.waitForTimeout(wait - last); last = wait; out.push(await read()) }
+        return out
+      }
+      // With motion allowed, an answer grows and shrinks over about 220ms: partway at 90ms, whole at 600ms.
+      const moving = await open({ width:1280, reducedMotion:'no-preference' })
+      try {
+        await moving.surface.goto(store + '/')
+        await moving.surface.locator('#questions').scrollIntoViewIfNeeded()
+        await moving.surface.evaluate(() => { document.querySelector('#questions details').scrollIntoView({ block:'center' }) })
+        const summary = first(moving.surface).locator('summary')
+        const closed = (await heights(moving.surface, []))[0]
+        await summary.click()
+        const opening = await heights(moving.surface, [90, 600])
+        await summary.click()
+        const closing = await heights(moving.surface, [90, 600])
+        seen['motion allowed: heights closed, opening at 0, 90 and 600ms, closing at 0, 90 and 600ms'] = [closed, ...opening, ...closing]
+        const [o0, o90, o600] = opening, [c0, c90, c600] = closing
+        if (!(o600 > closed + 20)) findings.push(`the answer does not open: ${closed} to ${o600}`)
+        if (!(o90 > o0 + 2 && o90 < o600 - 2)) findings.push(`opening is not animated: ${o0}, ${o90}, ${o600}`)
+        if (!(c0 > c600 + 20 && c90 < c0 - 2 && c90 > c600 + 2)) findings.push(`closing is not animated: ${c0}, ${c90}, ${c600}`)
+        if (c600 !== closed) findings.push(`the answer closes to ${c600}, not ${closed}`)
+      } finally { await close(moving) }
+      // Reduced motion: the change is complete at once.
+      const still = await open({ width:1280, reducedMotion:'reduce' })
+      try {
+        await still.surface.goto(store + '/')
+        await still.surface.evaluate(() => { document.querySelector('#questions details').scrollIntoView({ block:'center' }) })
+        const closed = (await heights(still.surface, []))[0]
+        await first(still.surface).locator('summary').click()
+        const [now, later] = await heights(still.surface, [400]).then(list => list.slice(0, 2))
+        seen['reduced motion: closed, just after opening, after 400ms'] = [closed, now, later]
+        if (!(now === later && now > closed + 20)) findings.push(`reduced motion still animates: ${closed}, ${now}, ${later}`)
+      } finally { await close(still) }
+      // No script: the native element opens and closes.
+      const plain = await open({ width:1280, javaScriptEnabled:false })
+      try {
+        await plain.surface.goto(store + '/')
+        const summary = first(plain.surface).locator('summary')
+        await summary.click()
+        const opened = await first(plain.surface).evaluate(node => node.open)
+        await summary.click()
+        const reopened = await first(plain.surface).evaluate(node => node.open)
+        seen['no script: open after one click, after two'] = [opened, reopened]
+        if (!(opened === true && reopened === false)) findings.push(`without script the answer does not toggle: ${opened}, ${reopened}`)
+      } finally { await close(plain) }
+      // Keyboard: Enter on a summary toggles it, and its focus ring shows.
+      const keys = await open({ width:1280, reducedMotion:'no-preference' })
+      try {
+        await keys.surface.goto(store + '/')
+        const summary = first(keys.surface).locator('summary')
+        await summary.focus()
+        const ring = await summary.evaluate(node => { const style = getComputedStyle(node); return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2 })
+        await keys.surface.keyboard.press('Enter')
+        await keys.surface.waitForTimeout(500)
+        const opened = await first(keys.surface).evaluate(node => node.open)
+        seen['keyboard: focus ring, opened by Enter'] = [ring, opened]
+        if (!ring) findings.push('the question has no visible focus ring')
+        if (!opened) findings.push('Enter does not open the answer')
+      } finally { await close(keys) }
     },
   }
   check(phases[phase], `unknown phase ${phase}`)
