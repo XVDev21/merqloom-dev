@@ -441,13 +441,20 @@ test('without the flag the handler answers 404 and issues nothing', async () => 
 
 // ---------------------------------------------------------------- the form page
 
-async function page(query = {}, on = 'yes') {
+async function page(query = {}, on = 'yes', { receipt = false } = {}) {
   const Frame = ({ children }) => React.createElement('main', null, children)
   const Link = ({ href, children, ...rest }) => React.createElement('a', { href, ...rest }, children)
+  const form = load(app('start/supplier/apply/application-form.tsx'), {
+    react:React, 'next/navigation':{ useRouter:() => ({ push:() => {} }) },
+    '../../../components/site.module.css':{ __esModule:true, default:{} },
+  })
+  const asked = []
   const component = load(app('start/supplier/apply/page.tsx'), {
     'node:crypto':crypto,
     'next/navigation':{ notFound:() => { throw new Error('NOT_FOUND') } },
     './enabled':gate(),
+    './application-form':form,
+    './receipt':{ confirmReceipt:async () => { asked.push(true); return receipt } },
     'next/link':{ __esModule:true, default:Link },
     '../../../(merchant)/session':{ readApplicant:async () => null },
     '../../../components/site-content':{ siteAction:() => ({ destination:'/sign-in?mode=create', action:'Start your shop' }) },
@@ -455,7 +462,9 @@ async function page(query = {}, on = 'yes') {
     '../../../components/site.module.css':{ __esModule:true, default:{} },
     '../../../offer':{ quoteActionEnabled:() => false },
   }).default
-  return renderToStaticMarkup(await environment({ [flag]:on }, () => component({ searchParams:Promise.resolve(query) })))
+  const markup = renderToStaticMarkup(await environment({ [flag]:on }, () => component({ searchParams:Promise.resolve(query) })))
+  page.asked = asked.length
+  return markup
 }
 const tag = (markup, name) => markup.match(new RegExp(`<(?:input|textarea)\\b[^>]*name="${name}"[^>]*>`))?.[0]
 
@@ -486,16 +495,27 @@ test('every render carries a new request key', async () => {
   assert.notEqual(first, second)
 })
 
-test('the confirmation claims only receipt and review', async () => {
-  const markup = await page({ sent:'1' })
+test('the confirmation claims only receipt and review, and only for this browser\'s receipt', async () => {
+  const markup = await page({ sent:'1' }, 'yes', { receipt:true })
+  assert.equal(page.asked, 1)
   assert.doesNotMatch(markup, /<form/)
   assert.match(markup, /role="status"/)
   assert.match(markup, /We’ve received your application\. An operator will review it\./)
   assert.doesNotMatch(markup, /we(’|')?(ve| have)? (sent|emailed)|check your (email|inbox)|confirmation email|approved/i)
 })
 
+test('a bare ?sent=1 without a valid receipt shows the form, never the confirmation', async () => {
+  for (const query of [{ sent:'1' }, { sent:'1', error:'service' }]) {
+    const markup = await page(query)
+    assert.equal(page.asked, 1)
+    assert.match(markup, /<form/)
+    assert.doesNotMatch(markup, /We’ve received your application/)
+  }
+  for (const query of [{}, { sent:'0' }, { sent:['1', '1'] }, { error:'full' }]) { await page(query); assert.equal(page.asked, 0, JSON.stringify(query)) }
+})
+
 test('a refusal is announced above the form and an unknown one is ignored', async () => {
-  for (const [error, words] of [['fields', /Nothing was saved/], ['resent', /already sent/], ['full', /try again later/], ['service', /can’t confirm/]]) {
+  for (const [error, words] of [['fields', /fill in the form again/], ['resent', /already sent/], ['full', /This application wasn’t saved/], ['service', /can’t confirm/]]) {
     const markup = await page({ error })
     const alert = markup.match(/<p[^>]*role="alert"[^>]*>([\s\S]*?)<\/p>/)?.[1]
     assert.match(alert ?? '', words, error)
