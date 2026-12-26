@@ -18,8 +18,8 @@ const action = '/start/supplier/apply/action'
 const received = '/start/supplier/apply?sent=1'
 const messages = {
   fields: 'Check the highlighted entries.',
-  resent: 'That form was already sent. Your entries are still here: sending again makes a new application.',
-  full: 'We can’t take more applications right now. This application wasn’t saved.',
+  resent: 'That form was already sent. Review your changes before sending again.',
+  full: 'We can’t take more applications right now. Please try again later.',
   service: 'We can’t confirm your application was received. You can send it again.',
 }
 type Code = keyof typeof messages

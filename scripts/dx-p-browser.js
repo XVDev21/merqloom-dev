@@ -133,8 +133,8 @@ async page => {
       // after a refusal that saved nothing and stays after an unknown one.
       const answers = [
         ['fields', 400, 'Check the highlighted entries.', true, { contactEmail:'invalid' }],
-        ['resent', 409, 'That form was already sent. Your entries are still here: sending again makes a new application.', true],
-        ['full', 429, 'We can’t take more applications right now. This application wasn’t saved.', false],
+        ['resent', 409, 'That form was already sent. Review your changes before sending again.', true],
+        ['full', 429, 'We can’t take more applications right now. Please try again later.', false],
         ['service', 502, 'We can’t confirm your application was received. You can send it again.', false],
       ]
       for (const [code, status, wording, , fieldErrors] of answers) {
@@ -168,6 +168,15 @@ async page => {
           await shoot(refusal.surface, `supplier-refusal-${code}-390`)
         } finally { await refusal.context.close() }
       }
+      // The same neutral wording on the no-JavaScript path, where the refusal arrives as a redirect.
+      const plainWords = { full:'We can’t take more applications right now. Please try again later.', resent:'That form was already sent. Review your changes before sending again.' }
+      const redirected = await open({ width:390, javaScriptEnabled:false })
+      try {
+        for (const [code, wording] of Object.entries(plainWords)) {
+          await redirected.surface.goto(store + apply + `?error=${code}`)
+          check(await redirected.surface.locator('#apply-error').innerText() === wording, `no script, ${code}: wording was "${await redirected.surface.locator('#apply-error').innerText()}"`)
+        }
+      } finally { await redirected.context.close() }
       // While a send is waiting the button says so and cannot be pressed twice.
       const slow = await open({ width:390 })
       try {
@@ -236,9 +245,10 @@ async page => {
         }
       }
 
-      // The confirmation, for real: a synthetic application is sent and the one-time receipt confirms it. A bare ?sent=1 never does.
-      for (const [width, theme, options] of [[320, 'light', { appearance:'light', colorScheme:'dark' }], [390, 'light', { appearance:'light', colorScheme:'dark' }],
-        [768, 'light', { appearance:'light', colorScheme:'dark' }], [1280, 'dark', { appearance:'dark', colorScheme:'light' }], [1440, 'system', { colorScheme:'dark' }]]) {
+      // The confirmation, for real, at every width and theme (15 views): a synthetic application is sent and the one-time receipt confirms it.
+      // One fixture per width, repeated across the three themes. A bare ?sent=1 never confirms and a refresh never confirms again.
+      const themes = [['light', { appearance:'light', colorScheme:'dark' }], ['dark', { appearance:'dark', colorScheme:'light' }], ['system', { colorScheme:'dark' }]]
+      for (const [width, theme, options] of [320, 390, 768, 1280, 1440].flatMap(width => themes.map(([theme, options]) => [width, theme, options]))) {
         const { context, surface } = await open({ width, reducedMotion:'reduce', ...options })
         try {
           const name = `supplier-sent-${width}-${theme}`

@@ -21,8 +21,8 @@ export const metadata: Metadata = {
 // input and says what happened itself (application-form.tsx).
 const errors: Record<string, string> = {
   fields: "One of the entries was not accepted. Please fill in the form again.",
-  resent: "That form was already sent. Sending it again makes a new application, so fill it in again only if you want one.",
-  full: "We can’t take more applications right now. This application wasn’t saved.",
+  resent: "That form was already sent. Review your changes before sending again.",
+  full: "We can’t take more applications right now. Please try again later.",
   service: "We can’t confirm your application was received. Please try again later.",
 }
 
