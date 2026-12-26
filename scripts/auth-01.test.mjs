@@ -53,8 +53,24 @@ function visit(path, { host = '127.0.0.1:18000', method = 'GET', cookies = {} } 
   // The URL is the server's own; only the Host header carries what the address bar said.
   return new NextRequest('http://127.0.0.1:18000' + path, { method, headers })
 }
+// The whole chain as Next runs it: the proxy's rewrite, then the handler at the fixed internal path with the same request.
+const handler = () => load(app('shopper-redirect/route.ts'), { 'next/server':{ NextRequest, NextResponse }, '../store/account/auth0':auth0(),
+  '../store/account/shopper-origin':origin() })
 async function answer(path, options = {}, env = local) {
-  return environment(env, () => origin().shopperOriginRedirect(visit(path, options), auth0().appOrigin()))
+  return environment(env, () => {
+    const request = visit(path, options)
+    const rewritten = origin().shopperOriginRewrite(request, auth0().appOrigin())
+    if (!rewritten) return null
+    const inside = new URL(rewritten.headers.get('x-middleware-rewrite'))
+    // Internal: the server's own origin as NextRequest spells it, at the fixed path.
+    assert.equal(inside.origin + inside.pathname, new URL(request.url).origin + '/shopper-redirect', 'the rewrite left the fixed internal path')
+    assert.deepEqual([...inside.searchParams.keys()], ['page'])
+    return handler()[request.method](new NextRequest(inside, { method:request.method, headers:request.headers }))
+  })
+}
+// A request sent straight to the handler, as anyone can.
+async function direct(query, options = {}, env = local) {
+  return environment(env, () => handler()[options.method ?? 'GET'](visit('/shopper-redirect' + query, options)))
 }
 const target = response => response.headers.get('location')
 
@@ -145,7 +161,7 @@ test('nothing changes off loopback HTTP or with an unusable configured address',
 test('the proxy asks for the origin first, and the sign-in guard reads the same configured address', () => {
   const proxy = readFileSync(new URL('src/proxy.ts', storefrontRoot), 'utf8')
   const body = proxy.slice(proxy.indexOf('export async function proxy'))
-  assert.match(body.split('\n').slice(0, 6).join('\n'), /const base = appOrigin\(\)[\s\S]*shopperOriginRedirect\(request, base\) \?\? recoveryRedirect\(request, base\)/)
+  assert.match(body.split('\n').slice(0, 7).join('\n'), /const base = appOrigin\(\)[\s\S]*shopperOriginRewrite\(request, base\) \?\? recoveryRedirect\(request, base\)/)
   assert.match(proxy, /if \(request\.nextUrl\.pathname === recoveryPath\) \{\n\s+const response = NextResponse\.next\(\)\n\s+response\.headers\.set\("Cache-Control", "private, no-store"\)/)
   assert.match(proxy, /matcher:\s*\[[^\]]*"\/store"[^\]]*"\/store\/:path\*"/)
   for (const file of ['store/account/shopper-origin.ts', 'store/account/shopper-recovery.ts']) {
@@ -240,4 +256,50 @@ test('a fresh browser opening the recovery page at the alias is moved like any s
   const page = readFileSync(app('store/account/recovery/page.tsx'), 'utf8')
   assert.match(page, /robots:\{ index:false, follow:false \}/)
   assert.match(page, /export const dynamic = 'force-dynamic'/)
+})
+
+// Addendum B: the move is answered by a route handler, whose Location Next sends as given.
+test('the handler answers only what the proxy would have sent it, and a direct request moves nobody elsewhere', async () => {
+  // Direct and equal to a fresh entry: the same answer the store page itself gets at the alias.
+  assert.equal(target(await direct('?page=%2Fstore%2Fcart')), 'http://localhost:18000/store/cart')
+  assert.equal((await direct('?page=%2Fstore%2Fcart', { method:'HEAD' })).status, 303)
+  for (const [query, options] of [
+    ['', {}], ['?page=', {}], ['?page=%2Fstore&page=%2Fstore%2Fcart', {}], ['?page=%2Fstore&next=x', {}],
+    ['?page=%2F%2Fevil.test', {}], ['?page=https%3A%2F%2Fevil.test%2Fstore', {}], ['?page=%2Fadmin', {}], ['?page=%2Fsign-in', {}],
+    ['?page=%2Fstore%2Fcart%2Faction', {}], ['?page=%2Fstore%2Faccount%2Fauth%2Fcallback%3Fcode%3Dx', {}],
+    ['?page=%2Fstore%3Fa%3Db%3Ac', {}], ['?page=%2Fstore%2Faccount%2Fauth%2Flogin%3Fconnection%3Dx', {}], ['?page=%5Cevil.test', {}],
+    ['?page=%2Fstore%2Fcart', { host:'localhost:18000' }], ['?page=%2Fstore%2Fcart', { host:'shop.example.test' }],
+    ['?page=%2Fstore%2Fcart', { host:'127.0.0.1:18001' }], ['?page=%2Fstore%2Fcart', { cookies:{ merqloom_session:'x'.repeat(64) } }],
+  ]) {
+    const response = await direct(query, options)
+    assert.equal(response.status, 404, query + ' ' + JSON.stringify(options))
+    assert.equal(response.headers.get('location'), null)
+    assert.equal(response.headers.get('cache-control'), 'private, no-store')
+  }
+  for (const env of [{ APP_BASE_URL:'https://shop.example.test', MERQLOOM_LOOPBACK_HTTP:'true' }, { APP_BASE_URL:'http://localhost:18000', MERQLOOM_LOOPBACK_HTTP:null }]) {
+    assert.equal((await direct('?page=%2Fstore%2Fcart', {}, env)).status, 404, JSON.stringify(env))
+  }
+  assert.equal(handler().POST, undefined)
+})
+
+test('the move is one absolute hop, also when the configured address is the listen host or the names are reversed', async () => {
+  const response = await answer('/store/desk-tray?variant=variant_01ABC')
+  assert.match(target(response), /^http:\/\/localhost:18000\/store\/desk-tray\?variant=variant_01ABC$/)
+  const reverse = { APP_BASE_URL:'http://127.0.0.1:18000', MERQLOOM_LOOPBACK_HTTP:'true' }
+  assert.equal(target(await answer('/store/cart', { host:'localhost:18000' }, reverse)), 'http://127.0.0.1:18000/store/cart')
+  // The target itself is never moved again.
+  assert.equal(await answer('/store/cart', { host:'127.0.0.1:18000' }, reverse), null)
+  assert.equal(await answer('/store/cart', { host:'localhost:18000' }), null)
+})
+
+test('the handler path is outside the proxy matcher and has its private header row', () => {
+  const proxy = readFileSync(new URL('src/proxy.ts', storefrontRoot), 'utf8')
+  const matcher = proxy.match(/matcher:\s*(\[[^\]]*\])/)[1]
+  assert.doesNotMatch(matcher, /shopper-redirect|"\/:path\*"|"\/\(\.\*\)"/)
+  const route = readFileSync(app('shopper-redirect/route.ts'), 'utf8')
+  assert.match(route, /export const HEAD = GET/)
+  assert.doesNotMatch(route, /export (async )?function (POST|PUT|PATCH|DELETE)/)
+  const headers = readFileSync(new URL('mq401-headers.test.mjs', import.meta.url), 'utf8')
+  assert.match(headers, /\['A15 origin', 'GET', '\/shopper-redirect', 'none', private_\(404\)\]/)
+  assert.match(headers, /\['A15 recovery', 'GET', '\/store\/account\/recovery', 'cookie', private_\(307\)\]/)
 })

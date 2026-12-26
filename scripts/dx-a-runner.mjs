@@ -197,13 +197,15 @@ case "$1" in
     . /tmp/dxa-env.sh
     DXP_STATE=$2 node --test --test-reporter=spec --test-concurrency=1 scripts/dx-p-supplier.api.test.mjs
     ;;
-  storefront) # shop | merchant | supplier: the merchant flags switch the commercial profile, whose currency the demo catalog does not have
+  storefront) # shop | merchant | supplier | reversed: the merchant flags switch the commercial profile, whose currency the demo catalog does not have
     halt storefront
     export MERQLOOM_C1_BINDING_STORE=$(fact storeId) MERQLOOM_C1_BINDING_CHANNEL=$(fact channelId)
     if [ "$2" = merchant ]; then export MERQLOOM_BOOTSTRAP_PROFILE=commercial MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_C2_PUBLICATION_PROOF=yes MERQLOOM_C3_QUOTE_PROOF=yes; fi
     if [ "$2" = supplier ]; then export MERQLOOM_SUPPLIER_APPLICATION_PROOF=yes; fi
+    # AUTH-01: "reversed" names localhost as the configured address while the server still listens on 127.0.0.1.
+    base=http://127.0.0.1:8000; if [ "$2" = reversed ]; then base=http://localhost:8000; fi
     launch storefront apps/storefront env NODE_ENV=production MEDUSA_BACKEND_URL=http://127.0.0.1:19001 MEDUSA_PUBLISHABLE_KEY="$(fact defaultKey)" \
-      MERQLOOM_CHECKOUT_MODE=simulation MERQLOOM_TEST_DISPOSABLE=yes NODE_EXTRA_CA_CERTS=/tmp/issuer.pem APP_BASE_URL=http://127.0.0.1:8000 \
+      MERQLOOM_CHECKOUT_MODE=simulation MERQLOOM_TEST_DISPOSABLE=yes NODE_EXTRA_CA_CERTS=/tmp/issuer.pem APP_BASE_URL=$base \
       AUTH0_DOMAIN=buyer.example.test AUTH0_CLIENT_ID=synthetic-client MERQLOOM_C1_CART_TRANSFER_PROOF=yes \
       MERQLOOM_C1_BINDING_SECRET="$C6_BINDING_SECRET" MERQLOOM_C1_BINDING_ISSUER=https://buyer.example.test/ \
       node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 8000
@@ -298,6 +300,10 @@ async function main() {
       console.log('\nPASS DX-P supplier applications: migration, gate, route, operator command and browser journeys.')
     } else if (auth01) {
       await phase('auth01')
+      if (!before) {
+        await step('storefront', 'reversed')
+        await phase('auth01-reversed')
+      }
       console.log(before ? '\nBEFORE observations recorded (AUTH-01).' : '\nPASS AUTH-01 loopback alias: fresh entry, sign-in, existing cart and pages unchanged.')
     } else if (orders) {
       await phase('orders-empty')

@@ -10,17 +10,27 @@ The guard is right and stays as it is. What was missing was a way to bring a fre
 
 ## The change
 
-`apps/storefront/src/app/store/account/shopper-origin.ts` exports `shopperOriginRedirect(request)`. `proxy.ts` calls it first. It answers a 303 to the configured address only when all of these hold:
+`apps/storefront/src/app/store/account/shopper-origin.ts` decides, in `freshEntry`, whether a request is a fresh shopper entry at an alias. All of these must hold:
 
-- `appOrigin()` from `auth0.ts` (unchanged, now exported) accepts `APP_BASE_URL` as plain HTTP on a loopback name, which needs `MERQLOOM_LOOPBACK_HTTP=true`. An HTTPS or unusable address turns the redirect off.
+- `appOrigin()` from `auth0.ts` (unchanged, now exported) accepts `APP_BASE_URL` as plain HTTP on a loopback name, which needs `MERQLOOM_LOOPBACK_HTTP=true`. An HTTPS or unusable address turns the move off.
 - The `Host` header is exactly one of the other loopback names (`localhost`, `127.0.0.1`, `[::1]`) with the same port. Any other host or port is left alone. The target is built from `APP_BASE_URL`, never from the request.
-- The method is GET or HEAD. Writes are never redirected.
+- The method is GET or HEAD. Writes are never moved.
 - The path is a store page (`/store` and plain segments below it, not `…/action`), or the shopper login route. The callback and logout routes are not moved, and the callback is not widened.
 - The browser holds no shopper state at the alias: no `merqloom_session`, `merqloom_buyer` or `merqloom_store_account` cookie. A test holds this list equal to the three cookie names in the source.
 
-The path is kept as it is. A page query is kept when it is plain (`[A-Za-z0-9_=&%+.*-]`, at most 256 characters); otherwise it is dropped. For login, only `mode=signup`, `provider=google|apple` and `returnTo` are kept, with `returnTo` validated by `shopperReturn` and falling back to `/store` as the sign-in route itself does. The answer is `private, no-store` and sets no cookie. Nothing moves a session through a URL.
+The path is kept as it is. A page query is kept when it is plain (`[A-Za-z0-9_=&%+.*-]`, at most 256 characters); otherwise it is dropped. For login, only `mode=signup`, `provider=google|apple` and `returnTo` are kept. `returnTo` is validated by `shopperReturn` and falls back to `/store`, as the sign-in route itself does.
 
-`proxy.ts` now also matches `/store` and `/store/:path*` so that fresh entries reach the check. A request that is not redirected and is not one of the paths the proxy handled before passes straight through (`routed()`).
+**Why a route handler answers (addendum B).** Next 16.5.3 rewrites any Location a proxy answers into a relative one when its host is the server's own listen host. It does this in `server/web/adapter.js` and again in `server/lib/router-utils/resolve-routes.js`. The first after run at `801579d`, where APP_BASE_URL was the listen host, looped with `ERR_TOO_MANY_REDIRECTS`.
+
+So `proxy.ts` now rewrites a qualifying request (`shopperOriginRewrite`) to the fixed internal path `/shopper-redirect`, carrying only `page=<validated path and query>`. That path is outside the proxy matcher. `app/shopper-redirect/route.ts` (`shopperOriginAnswer`) trusts nothing from the proxy:
+- It rebuilds the request for that page with its own method, host and cookies, and answers only if `freshEntry` gives exactly the same page.
+- The answer is an absolute `private, no-store` 303 to `APP_BASE_URL` + page. A route handler's Location is sent as given.
+- Anything else, including a direct request that does not match, gets a private 404. A direct request that does match gets what opening that store page at the alias gets, so it moves nobody anywhere else.
+- POST and other writes are not exported.
+
+No Next configuration changed. Nothing moves a session through a URL.
+
+`proxy.ts` now also matches `/store` and `/store/:path*` so that fresh entries reach the check. A request that is not moved and is not one of the paths the proxy handled before passes straight through (`routed()`).
 
 ## Existing alias carts (addendum A, approved by Xyrel)
 
@@ -42,7 +52,11 @@ Rejected before approval: moving the cart through a one-time URL token (session 
 See "Runs" below for results at the submitted head.
 
 - `scripts/auth-01.test.mjs` (offline, real `next/server`, the real `appOrigin`): fresh pages and the deep variant link, exact aliases and ports, the login options and return validation, plain queries, the target independent of the request host, alias state left in place, writes, callback, logout and other pages untouched, production and unusable configurations unchanged, proxy wiring and the cookie list.
-- `node scripts/dx-a-runner.mjs --auth01`: the real stack, reached at `localhost:8000` while `APP_BASE_URL` is `http://127.0.0.1:8000`. It covers:
+- `scripts/mq401-headers.test.mjs`: new rows `A15 recovery` (GET `/store/account/recovery` with a cookie at the configured address, private 307 to `/store/account`) and `A15 origin` (direct GET `/shopper-redirect`, private 404). The inventory test runs in CI; the live rows run in `mq401-runner --group headers`.
+- `node scripts/dx-a-runner.mjs --auth01`: the real stack, reached at `localhost:8000` while `APP_BASE_URL` is `http://127.0.0.1:8000`, which is also the listen host. It covers:
+  - the raw answers: one absolute 303 for GET and HEAD, the target answering 200, and the browser's redirect chain being exactly one hop;
+  - direct handler requests refused, or moved like the page;
+  - a write at the alias not moved;
   - a deep product link with a variant;
   - add to cart, quantity 2 and the subtotal;
   - the guest cart carried to the account on sign-in;
@@ -62,15 +76,19 @@ See "Runs" below for results at the submitted head.
 - no script;
 - 200% text at 320, 390 and 768;
   - the moved product page and the alias sign-in with a cart held, at 320, 390, 768, 1280 and 1440 in light, dark and system.
-- `node scripts/dx-a-runner.mjs --auth01 --before 6c114c4`: records what the base build does at the alias (red).
+- Then the same storefront restarts with `APP_BASE_URL=http://localhost:8000` (names reversed, the alternate host):
+  - one hop from 127.0.0.1;
+  - sign-in completing at localhost;
+  - a cart held at 127.0.0.1 shown the recovery page with the right addresses.
+- `node scripts/dx-a-runner.mjs --auth01 --before 6c114c4`: records what the base build does at the alias (red). The failed run at `801579d` is the red evidence for the loop.
 
 ## Limits
 
-- `[::1]` is covered by the offline test only. The proof storefront listens on IPv4.
+- `[::1]`, unknown hosts and ports, and `MERQLOOM_LOOPBACK_HTTP` off are covered by the offline tests only. The proof storefront listens on IPv4, and a browser cannot choose its Host header.
 - The preview also has to be reached at `localhost:18000` for sign-in to work. Changing the preview's own `APP_BASE_URL` is not part of this task.
 
 ## Rollback
 
-Revert this PR. Only `proxy.ts`, the one `export` in `auth0.ts`, the new `shopper-origin.ts`, `shopper-recovery.ts` and `recovery/page.tsx`, the tests, the browser spec and runner mode, and this record change.
+Revert this PR. Only `proxy.ts`, the one `export` in `auth0.ts`, the new `shopper-origin.ts`, `shopper-recovery.ts`, `recovery/page.tsx` and `app/shopper-redirect/route.ts`, the tests, the two header rows, the browser spec and runner mode, and this record change.
 
 ## Runs

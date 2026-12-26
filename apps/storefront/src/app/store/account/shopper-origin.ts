@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 import { shopperReturn } from './return-path'
 
 // AUTH-01 · shopper sign-in is bound to one address: APP_BASE_URL. A local preview is also reachable at the other loopback
@@ -32,8 +32,15 @@ export function loginQuery(asked: URLSearchParams) {
   return query ? '?' + query : ''
 }
 
-// base is appOrigin() from auth0.ts, passed in by the proxy.
-export function shopperOriginRedirect(request: NextRequest, base: URL | null) {
+// The fixed internal handler that answers the move (app/shopper-redirect/route.ts). Next 16.5.3 turns any Location a proxy answers
+// into a relative one when its host is the server's own listen host (adapter.js, then resolve-routes.js), which would loop the
+// alias back onto itself. A route handler's own Location is sent as given.
+export const originRoute = '/shopper-redirect'
+const privateHeaders = { 'Cache-Control': 'private, no-store' }
+
+// The page, path and query, that a fresh shopper at an alias should open at the configured address, or null. base is
+// appOrigin() from auth0.ts.
+export function freshEntry(request: NextRequest, base: URL | null) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return null
   if (!base || !aliasOf(base, request.headers.get('host'))) return null
   const path = request.nextUrl.pathname
@@ -41,6 +48,28 @@ export function shopperOriginRedirect(request: NextRequest, base: URL | null) {
   if (!login && (!storePage.test(path) || path.startsWith('/store/account/auth/') || /\/action\/?$/.test(path))) return null
   if (shopperState.some(name => request.cookies.has(name))) return null
   const search = request.nextUrl.search
-  const query = login ? loginQuery(request.nextUrl.searchParams) : plainQuery.test(search) ? search : ''
-  return new NextResponse(null, { status: 303, headers: { Location: base.origin + path + query, 'Cache-Control': 'private, no-store' } })
+  return path + (login ? loginQuery(request.nextUrl.searchParams) : plainQuery.test(search) ? search : '')
+}
+
+// In the proxy: a qualifying request is rewritten to the handler, carrying only the validated page.
+export function shopperOriginRewrite(request: NextRequest, base: URL | null) {
+  const page = freshEntry(request, base)
+  if (!page) return null
+  const target = new URL(originRoute, request.url)
+  target.search = new URLSearchParams({ page }).toString()
+  return NextResponse.rewrite(target)
+}
+
+// In the handler: everything is checked again, as if the page itself had been asked for with this request's method, host and
+// cookies. Anything else, a direct request included, is a private 404. A direct request that does pass gets exactly what
+// opening that store page at the alias gets, so it moves nobody anywhere else.
+export function shopperOriginAnswer(request: NextRequest, base: URL | null) {
+  const refused = new NextResponse(null, { status: 404, headers: privateHeaders })
+  const asked = request.nextUrl.searchParams
+  const page = asked.get('page')
+  if (!base || request.nextUrl.pathname !== originRoute || [...asked.keys()].length !== 1 || asked.getAll('page').length !== 1) return refused
+  if (!page || !page.startsWith('/') || page.startsWith('//') || page.includes('\\')) return refused
+  const original = new NextRequest(new URL(page, request.url), { method: request.method, headers: request.headers })
+  if (freshEntry(original, base) !== page) return refused
+  return new NextResponse(null, { status: 303, headers: { ...privateHeaders, Location: base.origin + page } })
 }

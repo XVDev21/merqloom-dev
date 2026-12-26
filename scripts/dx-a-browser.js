@@ -62,6 +62,12 @@ async page => {
   const choose = async (surface, name) => { await summary(surface).click(); await menu(surface).getByRole('link', { name, exact:true }).click() }
   const openMenu = async surface => { await summary(surface).click(); await menu(surface).getByRole('link', { name:'Your account' }).waitFor() }
   const menuText = async surface => { await openMenu(surface); const value = await menu(surface).innerText(); await summary(surface).click(); return value }
+  // The document hops of one navigation, from its redirect chain: "status url" each.
+  const hopsOf = async response => {
+    const chain = []
+    for (let request = response.request(); request; request = request.redirectedFrom()) chain.unshift(request)
+    return Promise.all(chain.map(async request => `${(await request.response())?.status()} ${request.url()}`))
+  }
   const addToCart = async surface => {
     await surface.getByRole('button', { name:/^Add .* to cart$/ }).click()
     await surface.waitForURL(url => url.pathname === '/store/cart')
@@ -218,6 +224,34 @@ async page => {
           note('fresh sign-in at the alias answers', [answer.status(), (await answer.text()).slice(0, 120)])
         } finally { await close({ context, surface }) }
       } else {
+        // Addendum B: the raw answers. One absolute hop from the alias, and the target is not moved again.
+        ;({ context, surface } = await open())
+        try {
+          const deep = '/store/desk-tray?variant=' + encodeURIComponent(variant)
+          for (const method of ['get', 'head']) {
+            const hop = await context.request[method](alias + deep, { maxRedirects:0 })
+            check(hop.status() === 303 && hop.headers().location === store + deep, `${method} at the alias answered ${hop.status()} ${hop.headers().location}`)
+            check(/private/.test(hop.headers()['cache-control']) && /no-store/.test(hop.headers()['cache-control']), `${method} move is not private, no-store`)
+            const there = await context.request[method](store + deep, { maxRedirects:0 })
+            check(there.status() === 200, `${method} at the configured address answered ${there.status()}`)
+          }
+          const login = await context.request.get(alias + '/store/account/auth/login?mode=signup&returnTo=%2Fstore%2Fcart&connection=x', { maxRedirects:0 })
+          check(login.headers().location === store + '/store/account/auth/login?mode=signup&returnTo=%2Fstore%2Fcart', `the alias login moved to ${login.headers().location}`)
+          // Direct requests to the handler: refused unless they are exactly a fresh entry, which is moved like the page itself.
+          for (const [where, query] of [[alias, ''], [alias, '?page=%2F%2Fevil.test'], [alias, '?page=%2Fadmin'], [alias, '?page=%2Fstore&page=%2Fstore%2Fcart'], [store, '?page=%2Fstore']]) {
+            const refused = await context.request.get(where + '/shopper-redirect' + query, { maxRedirects:0 })
+            check(refused.status() === 404 && !refused.headers().location && /no-store/.test(refused.headers()['cache-control'] ?? ''), `direct ${where}${query} answered ${refused.status()}`)
+          }
+          const same = await context.request.get(alias + '/shopper-redirect?page=%2Fstore%2Fcart', { maxRedirects:0 })
+          check(same.status() === 303 && same.headers().location === store + '/store/cart', 'a direct fresh entry is not moved like the page')
+          const posted = await context.request.post(alias + '/store/cart/action', { form:{ action:'probe' }, maxRedirects:0 })
+          check(!String(posted.headers().location ?? '').startsWith(store), `a write at the alias was moved: ${posted.status()} ${posted.headers().location}`)
+          // In the browser: exactly one move, then the page.
+          const hops = await hopsOf(await surface.goto(alias + deep))
+          check(hops.join(' > ') === `303 ${alias + deep} > 200 ${store + deep}`, `document hops: ${hops.join(' > ')}`)
+          note('raw alias move', hops)
+        } finally { await close({ context, surface }) }
+
         // A fresh deep link keeps its page and variant, and the cart made there carries to the account on sign-in.
         ;({ context, surface } = await open())
         try {
@@ -385,6 +419,40 @@ async page => {
           } finally { await close({ context, surface }) }
         }
       }
+    },
+    // AUTH-01 with the names reversed: APP_BASE_URL is localhost:8000 while the server listens on 127.0.0.1:8000.
+    async 'auth01-reversed'() {
+      const configured = 'http://localhost:8000'
+      let { context, surface } = await open()
+      try {
+        const hop = await context.request.get(store + '/store/desk-tray?q=tray', { maxRedirects:0 })
+        check(hop.status() === 303 && hop.headers().location === configured + '/store/desk-tray?q=tray', `reversed move answered ${hop.status()} ${hop.headers().location}`)
+        const hops = await hopsOf(await surface.goto(store + '/store/desk-tray'))
+        check(hops.join(' > ') === `303 ${store}/store/desk-tray > 200 ${configured}/store/desk-tray`, `reversed document hops: ${hops.join(' > ')}`)
+        note('reversed alias move', hops)
+        context.identity = 'reversed'
+        await surface.goto(store + '/store/account/auth/login?returnTo=%2Fstore%2Fdesk-tray')
+        await surface.waitForURL(url => url.origin === configured && url.pathname === '/store/desk-tray')
+        check((await menuText(surface)).includes('Signed in as dxa-reversed@example.test'), 'the reversed sign-in did not sign the shopper in')
+      } finally { await close({ context, surface }) }
+      // A browser holding a cart at 127.0.0.1 keeps it, and its sign-in shows the recovery page with the right addresses.
+      ;({ context, surface } = await open())
+      try {
+        await surface.goto(configured + '/store/desk-tray')
+        await addToCart(surface)
+        const line = await surface.locator('main dl').first().innerText()
+        const held = (await context.cookies(configured)).map(({ name, value }) => ({ name, value, url:store }))
+        await context.clearCookies()
+        await context.addCookies(held)
+        await surface.goto(store + '/store/cart')
+        check(new URL(surface.url()).host === '127.0.0.1:8000' && await surface.locator('main dl').first().innerText() === line, 'the held cart moved or changed')
+        await surface.goto(store + '/store/account/auth/login?returnTo=%2Fstore%2Fcart')
+        await surface.waitForURL(url => url.host === '127.0.0.1:8000' && url.pathname === '/store/account/recovery')
+        check((await surface.locator('main').innerText()).includes('Any cart you started at 127.0.0.1:8000 stays at this address. It does not move to localhost:8000 when you sign in there.'), 'the reversed recovery text is wrong')
+        check(await surface.getByRole('link', { name:'Continue to sign in' }).getAttribute('href') === configured + '/store/account/auth/login?returnTo=%2Fstore%2Fcart', 'the reversed Continue link is wrong')
+        await surface.getByRole('link', { name:'Return to cart' }).click()
+        await surface.waitForURL(url => url.host === '127.0.0.1:8000' && url.pathname === '/store/cart')
+      } finally { await close({ context, surface }) }
     },
     async matrix() {
       for (const width of [320, 390, 768, 1280, 1440]) {

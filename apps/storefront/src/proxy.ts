@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { chapters } from "./app/help/chapters"
 import { accountPath, appOrigin, handleBuyerAuth } from "./app/store/account/auth0"
-import { shopperOriginRedirect } from "./app/store/account/shopper-origin"
+import { shopperOriginRewrite } from "./app/store/account/shopper-origin"
 import { recoveryPath, recoveryRedirect } from "./app/store/account/shopper-recovery"
 import { handleMerchantAuth, merchantAuthPath, refuseDisabledGoogleSession } from "./app/(merchant)/google-auth"
 import { restoreAppearance } from "./appearance"
@@ -51,9 +51,9 @@ function missingPage(request: NextRequest, area: string, { title, message, href,
 
 export async function proxy(request: NextRequest) {
   const base = appOrigin()
-  // AUTH-01: a fresh shopper at a loopback alias goes to the configured address; one that holds store state there is told why
+  // AUTH-01: a fresh shopper at a loopback alias is handed to app/shopper-redirect, which moves it to the configured address; one that holds store state there is told why
   // its sign-in cannot work at the alias instead.
-  const moved = shopperOriginRedirect(request, base) ?? recoveryRedirect(request, base)
+  const moved = shopperOriginRewrite(request, base) ?? recoveryRedirect(request, base)
   if (moved) return moved
   if (request.nextUrl.pathname === recoveryPath) {
     const response = NextResponse.next()
