@@ -112,13 +112,12 @@ export async function handleBuyerAuth(request:NextRequest) {
   }
   try {
     if (path === buyerRoutes.logout) {
-      // AUTH-02. A current session passes its sid, or '' when its ID token named none (the SDK stores an empty sid). When
-      // the session cannot be read, the browser still sending the sign-in cookie counts as signed in, with no sid to revoke.
-      // Only a browser without a session, or without the cookie after a read failure, is a guest: undefined.
-      const sid = await auth.getSession(request).then(
-        session => session ? session.internal?.sid ?? '' : undefined,
-        () => hasAccountCookie(request) ? '' : undefined,
-      )
+      // AUTH-02. A current session passes its sid, or '' when its ID token named none (the SDK stores an empty sid). With
+      // no readable session (none, damaged, expired or a read error) the sign-in cookie still being sent only asks for the
+      // browser's cart to be disconnected: '' revokes nothing, proves no identity and claims no provider sign-out. Only a
+      // browser without that cookie is a guest: undefined.
+      const session = await auth.getSession(request).catch(() => null)
+      const sid = session ? session.internal?.sid ?? '' : hasAccountCookie(request) ? '' : undefined
       disconnected = Boolean(await buyerSignedOut(request, sid))
     }
     const result: { buyer?: VerifiedBuyer; cancelled?: boolean } = {}

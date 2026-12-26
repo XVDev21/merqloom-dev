@@ -218,8 +218,21 @@ test('handler: an unreadable sign-in session with the sign-in cookie still disco
   }
 })
 
-test('handler: a genuine guest keeps the cart, whether the session is absent or unreadable without the sign-in cookie', async () => {
-  for (const [read, sdkCookies] of [['none', []], ['none', ['merqloom_store_account']], ['error', []], ['error', ['merqloom_store_accounts', 'other__0']]]) {
+test('handler: no session read while the sign-in cookie is still sent (damaged or expired) disconnects the cart, without claiming more', async () => {
+  // Addendum A: the cookie is only a cleanup signal. No sid is revoked and the response is the SDK's own.
+  for (const sdkCookies of [['merqloom_store_account'], ['merqloom_store_account__0'], ['merqloom_store_account__0', 'merqloom_store_account__1'], ['merqloom_store_account.0']]) {
+    const { response, seen, after, revoked } = await signOut({ read:'none', sdkCookies })
+    assert.deepEqual(seen.deleted, ['merqloom_session'], sdkCookies.join())
+    assert.equal(after.detached, true, sdkCookies.join())
+    assert.equal(revoked, false)
+    assert.equal(seen.middleware, 1)
+    assert.equal(response.status, 302)
+  }
+})
+
+test('handler: a genuine guest keeps the cart: no session and no sign-in cookie, or only look-alike names', async () => {
+  const lookAlikes = ['merqloom_store_accounts', 'merqloom_store_account__', 'merqloom_store_account__x', 'merqloom_store_account_0', 'xmerqloom_store_account', 'other__0']
+  for (const [read, sdkCookies] of [['none', []], ['none', lookAlikes], ['error', []], ['error', lookAlikes]]) {
     const { seen, after, kept } = await signOut({ read, sdkCookies })
     assert.deepEqual(seen.deleted, [], read + ' ' + sdkCookies.join())
     assert.equal(kept, true, read + ' ' + sdkCookies.join())
@@ -252,11 +265,13 @@ test('handler: a missing or malformed cart cookie is left alone', async () => {
   }
 })
 
-test('handler, proof mode unchanged: an unreadable session revokes nothing, and a guest cart is kept', async () => {
-  const unreadable = await signOut({ read:'error', sdkCookies:['merqloom_store_account'], proof:true })
-  assert.equal(unreadable.revoked, false)
-  assert.equal(unreadable.kept, true)
-  assert.deepEqual(unreadable.seen.deleted, [])
+test('handler, proof mode unchanged: an unreadable or absent session revokes nothing, and a guest cart is kept', async () => {
+  for (const read of ['error', 'none']) {
+    const unreadable = await signOut({ read, sdkCookies:['merqloom_store_account'], proof:true })
+    assert.equal(unreadable.revoked, false, read)
+    assert.equal(unreadable.kept, true, read)
+    assert.deepEqual(unreadable.seen.deleted, [], read)
+  }
   const current = await signOut({ read:'sid-current', sdkCookies:['merqloom_store_account'], proof:true, cart:'account' })
   assert.equal(current.revoked, true)
   assert.deepEqual(current.seen.deleted, ['merqloom_session'])
