@@ -306,15 +306,24 @@ async page => {
       } finally { await close(plain) }
     },
     async f2filters() {
-      // R2 (#187): the filters in use. Own phase so that it has its own browser time budget.
-      // R2 (#187): the filters at the widths either side of 650px and at the usual five, with normal and double text, then used for real.
-      const filterPath = async (surface, tag, double) => {
+      // R2 (#187): the filters in use. Own phase so that it has its own browser time budget. Every step is raced against 20 seconds so that a stuck step is a
+      // finding that names itself, not a silent timeout of the whole phase.
+      const step = async (tag, label, work) => {
+        let timer
+        try {
+          await Promise.race([work(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('no answer after 20 seconds')), 20000) })])
+          return true
+        } catch (error) {
+          findings.push(`${tag}: ${label}: ${error.message.split('\n').filter(Boolean).slice(0, 2).join(' ').slice(0, 240)}`)
+          return false
+        } finally { clearTimeout(timer) }
+      }
+      const prepare = async (surface, double) => {
         await surface.goto(store + '/store')
         if (double) await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
         const summary = surface.getByText('Filter products')
         if (await summary.isVisible()) await summary.click({ timeout:5000 })
-        await surface.locator('form[role=search] input[name=q]').waitFor({ timeout:10000 })
-        if (double) await controls(surface, tag)
+        await surface.locator('form[role=search] input[name=q]').waitFor({ timeout:8000 })
       }
       for (const width of [320, 390, 650, 651, 768, 1280, 1440]) {
         const edge = await open({ width: sizes[width] ? width : 768, appearance:'light' })
@@ -322,66 +331,62 @@ async page => {
           if (!sizes[width]) await edge.surface.setViewportSize({ width, height:900 })
           for (const double of [false, true]) {
             const tag = `f2-filters-${width}-${double ? 'text200' : 'normal'}`
-            await filterPath(edge.surface, tag, double)
-            if (!double) await controls(edge.surface, tag)
-            if (width === 650 || width === 651) await edge.surface.screenshot({ path:`/work/out/${tag}.png`, fullPage:true, animations:'disabled' })
+            if (await step(tag, 'open the filters', () => prepare(edge.surface, double))) {
+              await step(tag, 'measure the filters', () => controls(edge.surface, tag))
+              if (width === 650 || width === 651) await edge.surface.screenshot({ path:`/work/out/${tag}.png`, fullPage:true, animations:'disabled' })
+            }
           }
         } finally { await close(edge) }
       }
-      for (const [width, label] of [[768, '768'], [320, '320']]) {
+      for (const width of [768, 320]) {
         const used = await open({ width, appearance:'light' })
+        const surface = used.surface, tag = `f2-filters-used-${width}`, form = surface.locator('form[role=search]')
         try {
-          const surface = used.surface, tag = `f2-filters-used-${label}`
-          await filterPath(surface, tag, true)
-          const form = surface.locator('form[role=search]')
-          await form.locator('input[name=q]').click({ timeout:5000 })
-          await surface.keyboard.type('tray')
-          const collection = await form.locator('select[name=collection] option').evaluateAll(list => list.map(option => option.value).filter(Boolean)[0] ?? '')
-          if (collection) await form.locator('select[name=collection]').selectOption(collection)
-          await surface.screenshot({ path:`/work/out/${tag}-entered.png`, fullPage:true, animations:'disabled' })
-          await form.getByRole('button', { name:'Apply filters' }).click({ timeout:5000 })
-          await surface.waitForURL(/q=tray/, { timeout:10000 })
-          await surface.locator('main h1').first().waitFor()
-          seen[`${tag} applied`] = surface.url().replace(store, '')
-          if (collection && !new URL(surface.url()).searchParams.get('collection')) findings.push(`${tag}: the collection choice was not applied`)
-          await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
-          const summary = surface.getByText('Filter products')
-          if (await summary.isVisible() && !await form.locator('input[name=q]').isVisible()) await summary.click()
-          await controls(surface, `${tag}-filtered`)
-          await surface.screenshot({ path:`/work/out/${tag}-filtered.png`, fullPage:true, animations:'disabled' })
-          const clear = surface.getByRole('link', { name:'Clear filters' })
-          if (!await clear.count()) findings.push(`${tag}: no Clear filters link after applying`)
-          else { await clear.click({ timeout:5000 }); await surface.waitForURL(url => !url.search, { timeout:10000 }); seen[`${tag} reset`] = 'cleared to /store' }
+          const ok = async (label, work) => step(tag, label, work)
+          let go = await ok('open the filters at 200% text', () => prepare(surface, true))
+          go = go && await ok('click the search box', () => form.locator('input[name=q]').click({ timeout:5000 }))
+          go = go && await ok('type a search', () => surface.keyboard.type('tray'))
+          const collection = go ? await form.locator('select[name=collection] option').evaluateAll(list => list.map(option => option.value).filter(Boolean)[0] ?? '').catch(() => '') : ''
+          go = go && await ok('choose a collection', async () => { if (collection) await form.locator('select[name=collection]').selectOption(collection, { timeout:5000 }) })
+          if (go) await surface.screenshot({ path:`/work/out/${tag}-entered.png`, fullPage:true, animations:'disabled' })
+          go = go && await ok('click Apply filters', () => form.getByRole('button', { name:'Apply filters' }).click({ timeout:5000 }))
+          go = go && await ok('wait for the filtered page', () => surface.waitForURL(/q=tray/, { timeout:10000 }))
+          if (go) {
+            seen[`${tag} applied`] = surface.url().replace(store, '')
+            if (collection && !new URL(surface.url()).searchParams.get('collection')) findings.push(`${tag}: the collection choice was not applied`)
+            await ok('measure the filtered page', async () => {
+              await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+              const summary = surface.getByText('Filter products')
+              if (await summary.isVisible() && !await form.locator('input[name=q]').isVisible()) await summary.click({ timeout:5000 })
+              await controls(surface, `${tag}-filtered`)
+              await surface.screenshot({ path:`/work/out/${tag}-filtered.png`, fullPage:true, animations:'disabled' })
+            })
+            const clear = surface.getByRole('link', { name:'Clear filters' })
+            if (!await clear.count()) findings.push(`${tag}: no Clear filters link after applying`)
+            else if (await ok('click Clear filters', () => clear.click({ timeout:5000 })) && await ok('wait for the cleared page', () => surface.waitForURL(url => !url.search, { timeout:10000 }))) seen[`${tag} reset`] = 'cleared to /store'
+          }
           // Keyboard: the search box, the collection and Apply are reached in that order and Enter applies.
-          await surface.goto(store + '/store')
-          await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
-          const open2 = surface.getByText('Filter products')
-          if (await open2.isVisible()) await open2.click()
-          await form.locator('input[name=q]').focus()
-          await surface.keyboard.type('pouch')
+          let key = await ok('open the filters again', () => prepare(surface, true))
+          key = key && await ok('focus the search box', () => form.locator('input[name=q]').focus({ timeout:5000 }))
+          key = key && await ok('type with the keyboard', () => surface.keyboard.type('pouch'))
           const order = []
-          for (let step = 0; step < 2; step += 1) { await surface.keyboard.press('Tab'); order.push(await surface.evaluate(() => document.activeElement?.getAttribute('name') || document.activeElement?.textContent.trim().slice(0, 20))) }
-          seen[`${tag} keyboard order`] = ['q', ...order].join(' > ')
-          if (order.join() !== 'collection,Apply filters') findings.push(`${tag}: Tab order after the search box is ${order.join(' > ')}`)
-          await surface.keyboard.press('Enter')
-          await surface.waitForURL(/q=pouch/, { timeout:10000 })
-        } catch (error) {
-          findings.push(`f2-filters-used-${label}: ${error.message.split('\n').filter(Boolean).slice(0, 3).join(' ').slice(0, 300)}`)
+          for (let at = 0; key && at < 2; at += 1) key = await ok('Tab to the next control', async () => { await surface.keyboard.press('Tab'); order.push(await surface.evaluate(() => document.activeElement?.getAttribute('name') || document.activeElement?.textContent.trim().slice(0, 20))) })
+          if (order.length) { seen[`${tag} keyboard order`] = ['q', ...order].join(' > '); if (order.join() !== 'collection,Apply filters') findings.push(`${tag}: Tab order after the search box is ${order.join(' > ')}`) }
+          key = key && await ok('press Enter', () => surface.keyboard.press('Enter'))
+          if (key) await ok('wait for the keyboard result', () => surface.waitForURL(/q=pouch/, { timeout:10000 }))
         } finally { await close(used) }
       }
       const script = await open({ width:768, appearance:'light', javaScriptEnabled:false })
       try {
-        await script.surface.goto(store + '/store')
-        await script.surface.addStyleTag({ content:'html{font-size:200%}' })
-        const summary = script.surface.getByText('Filter products')
-        if (await summary.isVisible()) await summary.click()
+        const tag = 'f2-filters-no-script'
+        let go = await step(tag, 'open the catalog', () => script.surface.goto(store + '/store'))
+        go = go && await step(tag, 'enlarge the text', () => script.surface.addStyleTag({ content:'html{font-size:200%}' }))
+        go = go && await step(tag, 'open the filters', async () => { const summary = script.surface.getByText('Filter products'); if (await summary.isVisible()) await summary.click({ timeout:5000 }) })
         const field = script.surface.locator('form[role=search] input[name=q]')
-        await field.fill('tray')
-        await field.press('Enter')
-        await script.surface.waitForURL(/q=tray/)
-        seen['f2-filters-no-script 768 text200'] = `applied: ${script.surface.url().replace(store, '')}`
-      } catch (error) {
-        findings.push(`f2-filters-no-script: ${error.message.split('\n').filter(Boolean).slice(0, 3).join(' ').slice(0, 300)}`)
+        go = go && await step(tag, 'type a search', () => field.fill('tray', { timeout:5000 }))
+        go = go && await step(tag, 'press Enter', () => field.press('Enter', { timeout:5000 }))
+        go = go && await step(tag, 'wait for the result', () => script.surface.waitForURL(/q=tray/, { timeout:10000 }))
+        if (go) seen['f2-filters-no-script 768 text200'] = `applied: ${script.surface.url().replace(store, '')}`
       } finally { await close(script) }
     },
     async checks() {
