@@ -280,8 +280,8 @@ async page => {
         await surface.goto(store + '/store')
         if (double) await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
         const summary = surface.getByText('Filter products')
-        if (await summary.isVisible()) await summary.click()
-        await surface.locator('form[role=search] input[name=q]').waitFor()
+        if (await summary.isVisible()) await summary.click({ timeout:5000 })
+        await surface.locator('form[role=search] input[name=q]').waitFor({ timeout:10000 })
         if (double) await controls(surface, tag)
       }
       for (const width of [320, 390, 650, 651, 768, 1280, 1440]) {
@@ -302,13 +302,13 @@ async page => {
           const surface = used.surface, tag = `f2-filters-used-${label}`
           await filterPath(surface, tag, true)
           const form = surface.locator('form[role=search]')
-          await form.locator('input[name=q]').click()
+          await form.locator('input[name=q]').click({ timeout:5000 })
           await surface.keyboard.type('tray')
           const collection = await form.locator('select[name=collection] option').evaluateAll(list => list.map(option => option.value).filter(Boolean)[0] ?? '')
           if (collection) await form.locator('select[name=collection]').selectOption(collection)
           await surface.screenshot({ path:`/work/out/${tag}-entered.png`, fullPage:true, animations:'disabled' })
-          await form.getByRole('button', { name:'Apply filters' }).click()
-          await surface.waitForURL(/q=tray/)
+          await form.getByRole('button', { name:'Apply filters' }).click({ timeout:5000 })
+          await surface.waitForURL(/q=tray/, { timeout:10000 })
           await surface.locator('main h1').first().waitFor()
           seen[`${tag} applied`] = surface.url().replace(store, '')
           if (collection && !new URL(surface.url()).searchParams.get('collection')) findings.push(`${tag}: the collection choice was not applied`)
@@ -319,7 +319,7 @@ async page => {
           await surface.screenshot({ path:`/work/out/${tag}-filtered.png`, fullPage:true, animations:'disabled' })
           const clear = surface.getByRole('link', { name:'Clear filters' })
           if (!await clear.count()) findings.push(`${tag}: no Clear filters link after applying`)
-          else { await clear.click(); await surface.waitForURL(url => !url.search); seen[`${tag} reset`] = 'cleared to /store' }
+          else { await clear.click({ timeout:5000 }); await surface.waitForURL(url => !url.search, { timeout:10000 }); seen[`${tag} reset`] = 'cleared to /store' }
           // Keyboard: the search box, the collection and Apply are reached in that order and Enter applies.
           await surface.goto(store + '/store')
           await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
@@ -332,7 +332,9 @@ async page => {
           seen[`${tag} keyboard order`] = ['q', ...order].join(' > ')
           if (order.join() !== 'collection,Apply filters') findings.push(`${tag}: Tab order after the search box is ${order.join(' > ')}`)
           await surface.keyboard.press('Enter')
-          await surface.waitForURL(/q=pouch/)
+          await surface.waitForURL(/q=pouch/, { timeout:10000 })
+        } catch (error) {
+          findings.push(`f2-filters-used-${label}: ${error.message.split('\n').filter(Boolean).slice(0, 3).join(' ').slice(0, 300)}`)
         } finally { await close(used) }
       }
       const script = await open({ width:768, appearance:'light', javaScriptEnabled:false })
@@ -346,6 +348,8 @@ async page => {
         await field.press('Enter')
         await script.surface.waitForURL(/q=tray/)
         seen['f2-filters-no-script 768 text200'] = `applied: ${script.surface.url().replace(store, '')}`
+      } catch (error) {
+        findings.push(`f2-filters-no-script: ${error.message.split('\n').filter(Boolean).slice(0, 3).join(' ').slice(0, 300)}`)
       } finally { await close(script) }
       const keys = await open({ width:1280, appearance:'light' })
       try {
