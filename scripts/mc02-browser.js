@@ -168,7 +168,7 @@ async page => {
   const workspace = (label, card, extra = {}) => [label, home, extra.act ?? null, { card, ...extra }]
   const waitName = surface => surface.getByRole('heading', { level:1, name:'Northlight Studio' }).waitFor()
   const plans = {
-    'mc2-blocked': () => capture([workspace('blocked', { title:'Next step: Products', includes:['Owner: Your operator'], excludes:['Nothing due from you', 'All caught up'] })]),
+    'mc2-blocked': async () => { await signIn(); await capture([workspace('blocked', { title:'Next step: Products', includes:['Owner: Your operator'], excludes:['Nothing due from you', 'All caught up'] })]) },
     async 'mc2-ready'() {
       await capture([workspace('ready', { title:'Next step: Nothing due from you', includes:['No shop tasks for you right now. Not published yet.'], excludes:['All caught up', 'Publication is unavailable', 'Owner:'] })])
       // No script: the server answers the card in the page itself.

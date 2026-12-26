@@ -14,7 +14,7 @@ export default {
   base: ['operator', 'applicant', 'other', 'assign'],
   phases: [
     // The first state has a name but no product: an operator task is open.
-    { name: 'mc2-blocked', steps: [['prep', 'name']] },
+    { name: 'mc2-blocked', steps: [['prep', 'name']], signIn: true },
     { name: 'mc2-ready', steps: [['prep', 'kit-clear'], ['prep', 'kit-pub-ready'], ['prep', 'kit-pub-policy-on']] },
     { name: 'mc2-live' },
     { name: 'mc2-quote' },
