@@ -249,3 +249,14 @@ function compileSummary() {
     './product-guide': compile('product-guide.tsx', { 'react/jsx-runtime': load('react/jsx-runtime') }),
   })
 }
+
+test('MC-01: every phase of the stack plan has a capture plan, and its prepare steps are known', async () => {
+  const plan = (await import(new URL('./mc01-runner.mjs', import.meta.url))).default
+  const spec = readFileSync(new URL('./mc01-browser.js', import.meta.url), 'utf8')
+  const prepare = readFileSync(new URL('./merchant-setup-integration.test.mjs', import.meta.url), 'utf8')
+  for (const phase of plan.phases) {
+    assert.ok(spec.includes(`'${phase.name}'`), phase.name + ': capture plan')
+    for (const [kind, name] of phase.steps ?? []) if (kind === 'prep') assert.ok(prepare.includes(`'${name}'`), name + ': prepare step')
+  }
+  assert.doesNotMatch(spec, /admin|api[_-]?key|secret/i, 'no Admin path or credential material in the capture spec')
+})
