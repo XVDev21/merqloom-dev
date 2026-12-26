@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { chapters } from "./app/help/chapters"
 import { accountPath, handleBuyerAuth } from "./app/store/account/auth0"
+import { shopperOriginRedirect } from "./app/store/account/shopper-origin"
 import { handleMerchantAuth, merchantAuthPath, refuseDisabledGoogleSession } from "./app/(merchant)/google-auth"
 import { restoreAppearance } from "./appearance"
 import { hasPublishedProduct } from "./app/store/catalog"
@@ -48,6 +49,9 @@ function missingPage(request: NextRequest, area: string, { title, message, href,
 }
 
 export async function proxy(request: NextRequest) {
+  const moved = shopperOriginRedirect(request)
+  if (moved) return moved
+  if (!routed(request.nextUrl.pathname)) return NextResponse.next()
   if (request.nextUrl.pathname.startsWith("/onboarding")) {
     const enabled = process.env.MERQLOOM_BOOTSTRAP_PROFILE === "commercial"
       && process.env.MERQLOOM_C2_SETUP_PROOF === "yes" && process.env.MERQLOOM_C2_PRESENTATION_PROOF === "yes"
@@ -99,4 +103,9 @@ function tryDecode(handle: string) {
   try { return decodeURIComponent(handle) } catch { return undefined }
 }
 
-export const config = { matcher: ["/onboarding/:path*", "/store/:handle", "/help/:path*", "/store/account/auth/:path*", "/merchant-auth", "/merchant-auth/:path*"] }
+// The paths this proxy handled before AUTH-01. "/store" and "/store/:path*" are matched only so a fresh shopper at a loopback
+// alias reaches the configured address (shopper-origin.ts); any other new path passes through untouched.
+const routes = [/^\/onboarding(?:\/|$)/, /^\/store\/[^/]+$/, /^\/help(?:\/|$)/, /^\/store\/account\/auth\//, /^\/merchant-auth(?:\/|$)/]
+const routed = (path: string) => routes.some(route => route.test(path))
+
+export const config = { matcher: ["/onboarding/:path*", "/store", "/store/:path*", "/help/:path*", "/merchant-auth", "/merchant-auth/:path*"] }

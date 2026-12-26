@@ -18,7 +18,7 @@ let client: Auth0Client | undefined
 // Carries the SDK's verified callback result back to the request that holds the browser's cookies.
 const callback = new AsyncLocalStorage<{ buyer?: VerifiedBuyer; cancelled?: boolean }>()
 
-function appOrigin() {
+export function appOrigin() {
   const value = process.env.APP_BASE_URL
   if (!value) return null
   const url = URL.parse(value)

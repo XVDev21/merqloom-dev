@@ -1,0 +1,162 @@
+// AUTH-01 · a fresh shopper who opens the store at a loopback alias of APP_BASE_URL is sent to the configured address before a
+// cart or sign-in exists, so the shopper sign-in works. Pure: shopper-origin.ts runs with the real next/server.
+// Needs installed dependencies (run in the disposable dependency image).
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { existsSync, readFileSync } from 'node:fs'
+
+const storefrontRoot = new URL('../apps/storefront/', import.meta.url)
+const storefront = createRequire(new URL('package.json', storefrontRoot))
+const ts = storefront('typescript')
+const { NextRequest, NextResponse } = storefront('next/server')
+
+function load(file, modules) {
+  assert.ok(existsSync(file), file.pathname + ' does not exist')
+  const compiled = ts.transpileModule(readFileSync(file, 'utf8'), {
+    compilerOptions:{ module:ts.ModuleKind.CommonJS, target:ts.ScriptTarget.ES2022, esModuleInterop:true },
+  })
+  const exports = {}
+  new Function('exports', 'require', 'module', compiled.outputText)(exports, name => {
+    if (Object.hasOwn(modules, name)) return modules[name]
+    assert.fail('unexpected import ' + name + ' in ' + file.pathname)
+  }, { exports })
+  return exports
+}
+const app = path => new URL('src/app/' + path, storefrontRoot)
+const returnPath = () => load(app('store/account/return-path.ts'), {})
+// The real auth0.ts supplies the configured address; only its SDK and stores are stubbed.
+const auth0 = () => load(app('store/account/auth0.ts'), {
+  'server-only':{}, '@auth0/nextjs-auth0/server':{ Auth0Client:class {} }, 'node:async_hooks':storefront('node:async_hooks'),
+  'next/server':{ NextRequest, NextResponse }, '../session':{ sessionCookie:'merqloom_session' }, './ownership':{}, './return-path':returnPath(),
+})
+const origin = () => load(app('store/account/shopper-origin.ts'), {
+  'next/server':{ NextRequest, NextResponse }, './auth0':auth0(), './return-path':returnPath(),
+})
+
+async function environment(values, run) {
+  const saved = Object.fromEntries(Object.keys(values).map(name => [name, process.env[name]]))
+  for (const [name, value] of Object.entries(values)) value == null ? delete process.env[name] : process.env[name] = value
+  try { return await run() } finally {
+    for (const [name, value] of Object.entries(saved)) value === undefined ? delete process.env[name] : process.env[name] = value
+  }
+}
+const local = { APP_BASE_URL:'http://localhost:18000', MERQLOOM_LOOPBACK_HTTP:'true' }
+
+// The request as the browser sends it: the address bar's host in Host, cookies in Cookie.
+function visit(path, { host = '127.0.0.1:18000', method = 'GET', cookies = {} } = {}) {
+  const headers = { host }
+  const jar = Object.entries(cookies).map(([name, value]) => `${name}=${value}`).join('; ')
+  if (jar) headers.cookie = jar
+  // The URL is the server's own; only the Host header carries what the address bar said.
+  return new NextRequest('http://127.0.0.1:18000' + path, { method, headers })
+}
+async function answer(path, options = {}, env = local) {
+  return environment(env, () => origin().shopperOriginRedirect(visit(path, options)))
+}
+const target = response => response.headers.get('location')
+
+test('a fresh visit to a store page at the alias goes to the same page at the configured address', async () => {
+  for (const path of ['/store', '/store/', '/store/desk-tray', '/store/cart', '/store/checkout', '/store/account',
+    '/store/account/orders', '/store/account/orders/order_01ABC', '/store/support', '/store/desk-tray?variant=variant_01ABC']) {
+    const response = await answer(path)
+    assert.ok(response, path)
+    assert.equal(response.status, 303, path)
+    assert.equal(target(response), 'http://localhost:18000' + path, path)
+    assert.equal(response.headers.get('cache-control'), 'private, no-store', path)
+    assert.equal(response.headers.get('set-cookie'), null, path)
+  }
+})
+
+test('every loopback alias of the configured name is recognised, on the same port only', async () => {
+  for (const host of ['127.0.0.1:18000', '[::1]:18000']) assert.equal(target(await answer('/store/cart', { host })), 'http://localhost:18000/store/cart', host)
+  const reverse = { APP_BASE_URL:'http://127.0.0.1:18000', MERQLOOM_LOOPBACK_HTTP:'true' }
+  assert.equal(target(await answer('/store', { host:'localhost:18000' }, reverse)), 'http://127.0.0.1:18000/store')
+  for (const host of ['localhost:18000', '127.0.0.1:18001', '127.0.0.1', '127.0.0.2:18000', '0.0.0.0:18000', 'shop.example.test',
+    'shop.example.test:18000', '127.0.0.1:18000.evil.test', 'LOCALHOST:18000', '127.0.0.1:018000', 'localhost.:18000', '']) {
+    assert.equal(await answer('/store/cart', { host }), null, host)
+  }
+})
+
+test('the shopper sign-in keeps only its known options and a validated return path', async () => {
+  const cases = [
+    ['/store/account/auth/login', '/store/account/auth/login'],
+    ['/store/account/auth/login?mode=signup', '/store/account/auth/login?mode=signup'],
+    ['/store/account/auth/login?provider=google&returnTo=%2Fstore%2Fdesk-tray', '/store/account/auth/login?provider=google&returnTo=%2Fstore%2Fdesk-tray'],
+    ['/store/account/auth/login?returnTo=%2Fstore%2Fcart&mode=signup', '/store/account/auth/login?mode=signup&returnTo=%2Fstore%2Fcart'],
+    ['/store/account/auth/login?returnTo=https%3A%2F%2Fevil.test%2F', '/store/account/auth/login?returnTo=%2Fstore'],
+    ['/store/account/auth/login?returnTo=%2F%2Fevil.test', '/store/account/auth/login?returnTo=%2Fstore'],
+    ['/store/account/auth/login?mode=admin&provider=evil&screen_hint=x&connection=y', '/store/account/auth/login'],
+    ['/store/account/auth/login?returnTo=%2Fstore&returnTo=%2Fstore%2Fcart', '/store/account/auth/login?returnTo=%2Fstore'],
+  ]
+  for (const [path, expected] of cases) assert.equal(target(await answer(path)), 'http://localhost:18000' + expected, path)
+})
+
+test('a page query is kept only when it is plain, and the target never comes from the request host', async () => {
+  assert.equal(target(await answer('/store?q=desk&page=2')), 'http://localhost:18000/store?q=desk&page=2')
+  for (const query of ['?next=http://evil.test', '?a=b/c', '?a=b:c', '?a=b;c', '?' + 'a'.repeat(300), '?x=%0d%0aLocation:evil']) {
+    assert.equal(target(await answer('/store' + query)), 'http://localhost:18000/store', query)
+  }
+  // A percent-encoded value stays encoded, so it cannot change the target.
+  assert.equal(target(await answer("/store?q=desk%20tray&a='b'")), "http://localhost:18000/store?q=desk%20tray&a=%27b%27")
+  const response = await answer('/store/cart', { host:'127.0.0.1:18000' })
+  assert.equal(new URL(target(response)).host, 'localhost:18000')
+})
+
+test('a browser that already has a cart or a sign-in at the alias is left where it is', async () => {
+  for (const cookie of ['merqloom_session', 'merqloom_buyer', 'merqloom_store_account']) {
+    for (const path of ['/store', '/store/cart', '/store/account/auth/login']) {
+      assert.equal(await answer(path, { cookies:{ [cookie]:'x'.repeat(64) } }), null, cookie + ' ' + path)
+    }
+  }
+  // Cookies that hold no shopper state do not count.
+  assert.ok(await answer('/store', { cookies:{ merqloom_appearance:'dark' } }))
+})
+
+test('writes, the callback, sign-out and non-store pages are never redirected', async () => {
+  for (const method of ['POST', 'PUT', 'DELETE', 'OPTIONS']) assert.equal(await answer('/store/cart', { method }), null, method)
+  assert.equal((await answer('/store/cart', { method:'HEAD' }))?.status, 303)
+  for (const path of ['/store/account/auth/callback?code=x&state=y', '/store/account/auth/logout', '/store/account/auth/other',
+    '/store/cart/action', '/store/checkout/action', '/', '/start', '/start/supplier', '/help', '/sign-in', '/onboarding',
+    '/merchant-auth', '/merchant-auth/google', '/storefront', '/store-x', '/admin', '/store//evil.test',
+    '/store/%2e%2e/admin', '/store/a/../../admin']) {
+    assert.equal(await answer(path), null, path)
+  }
+})
+
+test('nothing changes off loopback HTTP or with an unusable configured address', async () => {
+  for (const env of [
+    { APP_BASE_URL:'https://shop.example.test', MERQLOOM_LOOPBACK_HTTP:'true' },
+    { APP_BASE_URL:'http://localhost:18000', MERQLOOM_LOOPBACK_HTTP:null },
+    { APP_BASE_URL:'http://localhost:18000', MERQLOOM_LOOPBACK_HTTP:'false' },
+    { APP_BASE_URL:null, MERQLOOM_LOOPBACK_HTTP:'true' },
+    { APP_BASE_URL:'', MERQLOOM_LOOPBACK_HTTP:'true' },
+    { APP_BASE_URL:'http://localhost:18000/store', MERQLOOM_LOOPBACK_HTTP:'true' },
+    { APP_BASE_URL:'http://shop.internal:18000', MERQLOOM_LOOPBACK_HTTP:'true' },
+    { APP_BASE_URL:'not a url', MERQLOOM_LOOPBACK_HTTP:'true' },
+  ]) {
+    assert.equal(await answer('/store/cart', {}, env), null, JSON.stringify(env))
+    assert.equal(await answer('/store/cart', { host:'shop.example.test' }, env), null, JSON.stringify(env))
+  }
+})
+
+test('the proxy asks for the origin first, and the sign-in guard reads the same configured address', () => {
+  const proxy = readFileSync(new URL('src/proxy.ts', storefrontRoot), 'utf8')
+  const body = proxy.slice(proxy.indexOf('export async function proxy'))
+  assert.match(body.split('\n').slice(0, 3).join('\n'), /shopperOriginRedirect\(request\)/)
+  assert.match(proxy, /matcher:\s*\[[^\]]*"\/store"[^\]]*"\/store\/:path\*"/)
+  const source = readFileSync(app('store/account/shopper-origin.ts'), 'utf8')
+  assert.match(source, /import \{ appOrigin \} from '\.\/auth0'/)
+  assert.doesNotMatch(source, /process\.env|headers\.get\('x-forwarded/)
+})
+
+test('the shopper state cookies are exactly the cart, buyer and account cookies of the store', () => {
+  const read = path => readFileSync(app(path), 'utf8')
+  const named = [
+    read('store/session.ts').match(/export const sessionCookie = '([^']+)'/)[1],
+    read('store/buyer-session.ts').match(/const name = '([^']+)'/)[1],
+    read('store/account/auth0.ts').match(/cookie:\{name:'([^']+)'/)[1],
+  ]
+  const listed = read('store/account/shopper-origin.ts').match(/const shopperState = \[([^\]]+)\]/)[1].match(/'[^']+'/g).map(name => name.slice(1, -1))
+  assert.deepEqual(listed.sort(), named.sort())
+})
