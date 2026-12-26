@@ -399,7 +399,12 @@ async page => {
           check((await menuText(surface)).includes('Signed in as dxa-alias@example.test'), 'the alias sign-in did not sign the shopper in')
           await choose(surface, 'Sign out')
           await surface.waitForURL(url => url.pathname === '/store/account')
+          // Back lands on the product page it came from, at the configured address, before the reload; otherwise the
+          // document chain says where it went.
+          context.chain.length = 0
           await surface.goBack()
+          try { await surface.waitForURL(url => url.origin === store && url.pathname === '/store/desk-tray') }
+          catch (error) { throw new Error(`Back did not return to the product page (${surface.url()}); document chain: ${context.chain.join(' > ') || 'none'}`) }
           await surface.reload()
           check(!(await surface.locator('header').first().textContent()).includes('dxa-alias@'), 'Back shows the signed-out shopper again')
           await context.clearCookies()
