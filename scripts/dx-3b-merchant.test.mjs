@@ -90,6 +90,7 @@ test('type: no serif and no global h1 leak: every heading and figure names the s
   assert.match(css('onboarding/setup-panel.module.css'), /\.setup h2 \{[^}]*var\(--font\)/)
   assert.match(css('onboarding/setup-panel.module.css'), /\.counts dd \{[^}]*var\(--font\)/)
   assert.match(css('onboarding/quote/quote.module.css'), /\.quote h2 \{[^}]*var\(--font\)/)
+  assert.match(css('onboarding/publish/publish-review.module.css'), /\.review h2 \{[^}]*var\(--font\)/, 'the publish headings do not take the global serif h2')
 })
 
 test('controls: pill buttons, visible focus from the palette, 44px targets', () => {

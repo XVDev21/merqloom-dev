@@ -154,7 +154,15 @@ async page => {
     async 'enabled-quote'() {
       await capture([
         ['form', '/onboarding/quote'],
-        ['errors', '/onboarding/quote', async surface => { await surface.locator('main form button[type=submit]').first().click(); await surface.locator('[role=alert]').first().waitFor() }],
+        ['errors', '/onboarding/quote', async surface => {
+          // Values the browser accepts and the server refuses (too short), so the page's own error summary is shown. The rail's Sign out is a submit button too: never click the first one.
+          await surface.locator('#quote-businessName').fill('A')
+          await surface.locator('#quote-productSummary').fill('Too short')
+          for (const id of ['catalogSize', 'stockSource', 'launchWindow']) await surface.locator('#quote-' + id).selectOption({ index:1 })
+          await surface.locator('#quote-consent').check()
+          await surface.getByRole('button', { name:'Send request' }).click()
+          await surface.locator('[role=alert]').first().waitFor()
+        }],
       ])
       await page.goto(base + '/onboarding/quote')
       await page.locator('#quote-businessName').fill('Northlight Studio')
