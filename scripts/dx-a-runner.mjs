@@ -5,6 +5,7 @@
 //   node scripts/dx-a-runner.mjs --before <ref>   build <ref> and only record what a shopper and a merchant see there
 //   node scripts/dx-a-runner.mjs --orders         DX-O: the order history at HEAD, its access rules and its journeys
 //   node scripts/dx-a-runner.mjs --supplier       DX-P: supplier applications at HEAD, off and on, with the migration checks
+//   node scripts/dx-a-runner.mjs --auth01 [--before <ref>]  AUTH-01: the store reached at its loopback alias (record only with --before)
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -213,13 +214,16 @@ esac
 
 async function main() {
   const args = process.argv.slice(2)
-  const before = args.length === 2 && args[0] === '--before'
+  const auth01 = args[0] === '--auth01' && (args.length === 1 || (args.length === 3 && args[1] === '--before'))
+  const before = (args.length === 2 && args[0] === '--before') || (auth01 && args.length === 3)
   const orders = args.length === 1 && args[0] === '--orders'
   const supplier = args.length === 1 && args[0] === '--supplier'
-  if (args.length && !before && !orders && !supplier) throw new Error('Usage: node scripts/dx-a-runner.mjs [--before <ref> | --orders | --supplier]')
+  if (args.length && !before && !orders && !supplier && !auth01) {
+    throw new Error('Usage: node scripts/dx-a-runner.mjs [--before <ref> | --orders | --supplier | --auth01 [--before <ref>]]')
+  }
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only commits.')
   const head = git('rev-parse', 'HEAD')
-  const built = before ? git('rev-parse', '--verify', args[1] + '^{commit}') : head
+  const built = before ? git('rev-parse', '--verify', args.at(-1) + '^{commit}') : head
   console.log(`Inputs: build ${built}; browser spec from ${head}${before ? '; BEFORE (observations only)' : ''}`)
   const spec = git('show', `HEAD:scripts/${supplier ? 'dx-p' : 'dx-a'}-browser.js`).split('\n').filter(line => !line.startsWith('//')).join('\n').trim()
   mkdirSync(lock)
@@ -292,6 +296,9 @@ async function main() {
       await phase('on')
       await step('supplier-api', 'after')
       console.log('\nPASS DX-P supplier applications: migration, gate, route, operator command and browser journeys.')
+    } else if (auth01) {
+      await phase('auth01')
+      console.log(before ? '\nBEFORE observations recorded (AUTH-01).' : '\nPASS AUTH-01 loopback alias: fresh entry, sign-in, existing cart and pages unchanged.')
     } else if (orders) {
       await phase('orders-empty')
       const seeded = JSON.parse(/^SEEDED (.*)$/m.exec(await step('seed', 'dxa-history@example.test', '11'))[1])
@@ -314,7 +321,7 @@ async function main() {
     process.exitCode = 1
   } finally {
     if (scratch) {
-      const shots = join(handoffs, supplier ? `dx-p-shots-${id}` : orders ? `dx-o-shots-${id}` : `dx-a-shots-${before ? 'before' : 'after'}-${id}`)
+      const shots = join(handoffs, supplier ? `dx-p-shots-${id}` : auth01 ? `auth-01-shots-${before ? 'before' : 'after'}-${id}` : orders ? `dx-o-shots-${id}` : `dx-a-shots-${before ? 'before' : 'after'}-${id}`)
       mkdirSync(shots)
       const copied = spawnSync('docker', ['cp', worker + ':/work/out/.', shots], { encoding:'utf8', timeout:120_000 })
       console.log(copied.status === 0 ? `Screenshots copied to ${shots}` : 'No screenshots to copy')

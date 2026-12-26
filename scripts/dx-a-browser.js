@@ -1,4 +1,4 @@
-// DX-A and DX-O browser journeys. scripts/dx-a-runner.mjs sets globalThis.DXA to { phase, before } and runs one phase at a time with
+// DX-A, DX-O and AUTH-01 browser journeys. scripts/dx-a-runner.mjs sets globalThis.DXA to { phase, before } and runs one phase at a time with
 // playwright-cli run-code. With `before`, nothing is asserted: the phases record and photograph what the old build shows.
 // Disposable stack only: the storefront is on 127.0.0.1:8000 and both sign-ins are synthetic.
 async page => {
@@ -178,6 +178,130 @@ async page => {
     },
 
     // Header and menu at every width, in light, dark and system (the system run uses a dark device).
+    // AUTH-01: the same stack reached at its loopback alias. A fresh shopper is moved to the configured address before a cart or
+    // sign-in exists; a browser that already holds store cookies at the alias is left there, cart and all.
+    async auth01() {
+      const alias = 'http://localhost:8000'
+      const host = surface => new URL(surface.url()).host
+      // The cart's line and totals, without the parts that change with sign-in.
+      const cartLine = async surface => [await surface.getByLabel('Quantity').first().inputValue(), await surface.locator('main dl').first().innerText()].join(' | ')
+      // A deep product link with a chosen variant.
+      let { context, surface } = await open()
+      try {
+        await surface.goto(store + '/store/desk-tray')
+        const variants = await surface.locator('input[name=variant_id]').evaluateAll(nodes => nodes.map(node => node.value))
+        const links = await surface.locator('main a[href*="variant="]').evaluateAll(nodes => nodes.map(node => new URL(node.href).searchParams.get('variant')))
+        const variant = links.at(-1) ?? variants[0]
+        await context.clearCookies()
+        await surface.goto(alias + '/store/desk-tray?variant=' + encodeURIComponent(variant))
+        note('fresh deep product link at the alias lands on', surface.url())
+        if (before) {
+          const answer = await context.request.get(alias + '/store/account/auth/login?returnTo=%2Fstore%2Fdesk-tray', { maxRedirects:0 })
+          note('fresh sign-in at the alias answers', [answer.status(), (await answer.text()).slice(0, 120)])
+          return
+        }
+        check(surface.url() === store + '/store/desk-tray?variant=' + encodeURIComponent(variant), 'the deep link lost its address or variant')
+        check(await surface.locator('input[name=variant_id]').first().inputValue() === variant, 'the chosen variant is not the one offered')
+        await addToCart(surface)
+        await surface.getByLabel('Quantity').first().fill('2')
+        await surface.getByRole('button', { name:'Update' }).first().click()
+        await surface.waitForURL(url => url.pathname === '/store/cart')
+        await surface.getByLabel('Quantity').first().waitFor()
+        check(await surface.getByLabel('Quantity').first().inputValue() === '2', 'the quantity did not change')
+        const cart = await cartLine(surface)
+        note('cart at the configured address', cart.slice(0, 200))
+        // Signing in from the cart carries the guest cart to the account; nothing is lost.
+        context.identity = 'alias-cart-' + Date.now()
+        await choose(surface, 'Sign in')
+        await surface.waitForURL(url => url.pathname === '/store/account')
+        await surface.getByText('Your cart is saved to your account.').waitFor()
+        await surface.goto(store + '/store/cart')
+        check(await surface.getByLabel('Quantity').first().inputValue() === '2', 'the signed-in cart lost its quantity')
+        check(await cartLine(surface) === cart, 'the signed-in cart differs from the guest cart')
+        check(host(surface) === '127.0.0.1:8000', 'the shopper left the configured address')
+      } finally { await close({ context, surface }) }
+
+      // A fresh sign-in link at the alias: return page, sign-up, cancel, retry, sign-out and Back.
+      ;({ context, surface } = await open())
+      try {
+        context.identity = 'alias'
+        await surface.goto(alias + '/store/account/auth/login?returnTo=%2Fstore%2Fdesk-tray')
+        await surface.waitForURL(url => url.origin === store && url.pathname === '/store/desk-tray')
+        check((await menuText(surface)).includes('Signed in as dxa-alias@example.test'), 'the alias sign-in did not sign the shopper in')
+        await choose(surface, 'Sign out')
+        await surface.waitForURL(url => url.pathname === '/store/account')
+        await surface.goBack()
+        await surface.reload()
+        check(!(await surface.locator('header').first().textContent()).includes('dxa-alias@'), 'Back shows the signed-out shopper again')
+        await context.clearCookies()
+        context.identity = 'alias-new'
+        await surface.goto(alias + '/store/account/auth/login?mode=signup&returnTo=%2Fstore%3Fq%3Dtray')
+        await surface.waitForURL(url => url.origin === store && url.pathname === '/store' && url.search === '?q=tray')
+        check(context.asked.searchParams.get('screen_hint') === 'signup', 'the alias sign-up did not ask for sign-up')
+        await context.clearCookies()
+        context.identity = null
+        await surface.goto(alias + '/store/account/auth/login?returnTo=%2Fstore%2Fdesk-tray')
+        await surface.getByRole('heading', { level:2, name:'Sign-in was cancelled' }).waitFor()
+        check(host(surface) === '127.0.0.1:8000', 'the cancelled sign-in left the configured address')
+        context.identity = 'alias-retry'
+        await choose(surface, 'Sign in')
+        await surface.waitForURL(url => url.origin === store && !url.pathname.startsWith('/store/account/auth'))
+        check((await menuText(surface)).includes('Signed in as dxa-alias-retry@example.test'), 'the retry did not sign the shopper in')
+        await context.clearCookies()
+        for (const target of ['https://evil.example/', '//evil.example', '/sign-in']) {
+          context.identity = 'alias'
+          await surface.goto(alias + '/store/account/auth/login?returnTo=' + encodeURIComponent(target))
+          await surface.waitForURL(url => url.origin === store && url.pathname === '/store')
+          await context.clearCookies()
+        }
+        // The callback, sign-out and the merchant pages are not moved.
+        for (const target of ['/store/account/auth/callback?code=x&state=y', '/store/account/auth/logout']) {
+          const answer = await context.request.get(alias + target, { maxRedirects:0 })
+          check(answer.status() === 503, `${target} at the alias answered ${answer.status()}`)
+        }
+        for (const target of ['/sign-in', '/merchant-auth', '/']) {
+          const answer = await context.request.get(alias + target, { maxRedirects:0 })
+          check(!String(answer.headers().location ?? '').startsWith(store), `${target} at the alias was moved`)
+        }
+      } finally { await close({ context, surface }) }
+
+      // A browser that already has a cart at the alias keeps it there. Its sign-in still says this address cannot sign in.
+      ;({ context, surface } = await open())
+      try {
+        await surface.goto(store + '/store/desk-tray')
+        await addToCart(surface)
+        const cart = await cartLine(surface)
+        const held = (await context.cookies(store)).map(({ name, value }) => ({ name, value, url:alias }))
+        await context.clearCookies()
+        await context.addCookies(held)
+        await surface.goto(alias + '/store/cart')
+        check(host(surface) === 'localhost:8000', 'a browser with a cart at the alias was moved away from it')
+        check(await cartLine(surface) === cart, 'the cart at the alias is not the one the browser holds')
+        await surface.goto(alias + '/store/account/auth/login?returnTo=%2Fstore%2Fcart')
+        await surface.getByText('Buyer sign-in is unavailable at this address.').waitFor()
+        await shoot(surface, 'alias-held-sign-in-390-light')
+        await surface.getByRole('link', { name:'Return to cart' }).click()
+        await surface.waitForURL(url => url.host === 'localhost:8000' && url.pathname === '/store/cart')
+        check(await cartLine(surface) === cart, 'the alias cart was lost after the refused sign-in')
+      } finally { await close({ context, surface }) }
+
+      // What a fresh shopper sees after the move, at every width and theme: the same pages as before, at the configured address.
+      for (const width of [320, 390, 768, 1280, 1440]) {
+        for (const [theme, options] of [['light', { appearance:'light', colorScheme:'dark' }], ['dark', { appearance:'dark', colorScheme:'light' }],
+          ['system', { colorScheme:'dark' }]]) {
+          ;({ context, surface } = await open({ width, ...options }))
+          try {
+            await surface.goto(alias + '/store/desk-tray')
+            check(host(surface) === '127.0.0.1:8000', `the ${width}px ${theme} fresh visit stayed at the alias`)
+            await shoot(surface, `alias-product-${width}-${theme}`)
+            context.identity = 'alias-matrix'
+            await surface.goto(alias + '/store/account/auth/login?returnTo=%2Fstore%2Fdesk-tray')
+            await surface.waitForURL(url => url.origin === store && url.pathname === '/store/desk-tray')
+            await shoot(surface, `alias-signed-in-${width}-${theme}`)
+          } finally { await close({ context, surface }) }
+        }
+      }
+    },
     async matrix() {
       for (const width of [320, 390, 768, 1280, 1440]) {
         for (const [theme, options] of [['light', { appearance:'light', colorScheme:'dark' }], ['dark', { appearance:'dark', colorScheme:'light' }],
