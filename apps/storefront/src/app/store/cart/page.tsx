@@ -23,12 +23,15 @@ const messages: Record<string, string> = {
   busy: 'A cart change is already in progress. Please wait and try again.',
   service: 'Your cart is temporarily unavailable. Please try again.',
   account: 'This cart is saved to your account and cannot be changed here yet.',
+  remove: 'Items can’t be removed from this cart. Your cart has not changed.',
 }
 function Reset() {
   return <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="reset" /><PendingButton>Start a new cart</PendingButton></form>
 }
 export default async function CartPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const simulation = isSimulationCheckout()
+  // With the proof-only cart transfer on, the backend refuses every line removal, so Remove is not offered.
+  const fixedLines = process.env.MERQLOOM_C1_CART_TRANSFER_PROOF === 'yes'
   const search = await searchParams
   let current: Awaited<ReturnType<typeof readSession>>
   try { current = await readSession() } catch { return <div className={styles.message}><h1>Cart temporarily unavailable</h1><p>Please try again.</p><a href="/store/cart">Retry cart</a></div> }
@@ -67,7 +70,7 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
           <div className={view.lineBody}><div className={view.lineHeading}><div><h2>{item.title}</h2><p>{item.variant_title}</p></div><strong>{money(item.total, currency)}</strong></div>
           <div className={styles.lineActions}>
             <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="update" /><input type="hidden" name="line_id" value={item.id} /><label>Quantity <input type="number" name="quantity" min="1" step="1" defaultValue={item.quantity} required /></label><PendingButton pending="Updating…">Update</PendingButton></form>
-            <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="remove" /><input type="hidden" name="line_id" value={item.id} /><PendingButton pending="Removing…">Remove<span className={view.srOnly}> {item.title} {item.variant_title}</span></PendingButton></form>
+            {fixedLines ? <p>Items can’t be removed here. You can change quantities.</p> : <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="remove" /><input type="hidden" name="line_id" value={item.id} /><PendingButton pending="Removing…">Remove<span className={view.srOnly}> {item.title} {item.variant_title}</span></PendingButton></form>}
           </div>
           </div>
         </li>)}</ul>
