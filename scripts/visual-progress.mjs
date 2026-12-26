@@ -14,7 +14,7 @@ const sides = ['before', 'after']
 const statuses = { proposed:'Proposed', captured:'Captured', verified:'Verified', merged:'Merged', live:'Live' }
 const repository = 'https://github.com/XVDev21/merqloom-dev'
 // A last catch for text someone pasted by mistake. It cannot see what a picture shows.
-const secret = /(sk|pk|rk|whsec|ghp|gho|github_pat)_[A-Za-z0-9_]{12,}|eyJ[A-Za-z0-9_-]{16,}\.|PRIVATE KEY|(password|secret|token|cookie)\s*[=:]\s*\S|[\w.+-]+@[\w-]+\.\w|:\/\/[^/\s]*:[^/\s]*@/i
+const secret = /(sk|pk|rk|whsec|ghp|gho|github_pat)_[A-Za-z0-9_]{12,}|eyJ[A-Za-z0-9_-]{16,}\.|AKIA[0-9A-Z]{16}|xox[abposr]-[A-Za-z0-9-]{10,}|bearer\s+[A-Za-z0-9._~+\/-]{16,}|session\w*\s*[=:]\s*[A-Za-z0-9._-]{16,}|PRIVATE KEY|(password|secret|token|cookie)\s*[=:]\s*\S|[\w.+-]+@[\w-]+\.\w|:\/\/[^/\s]*:[^/\s]*@/i
 
 const fail = message => { throw new Error(message) }
 const escape = value => String(value).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c])
@@ -37,6 +37,7 @@ const list = (value, where) => Array.isArray(value) ? value : fail(`${where} mus
 const named = entry => sides.filter(side => {
   if (entry[side] === undefined) return false
   if (typeof entry[side] !== 'string' || !entry[side].trim()) fail(`${side} must be a picture path`)
+  if (secret.test(entry[side])) fail(`a ${side} path looks like a secret or personal detail; rename the file`)
   return true
 })
 

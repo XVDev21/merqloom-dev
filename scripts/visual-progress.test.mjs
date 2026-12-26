@@ -156,3 +156,16 @@ test('a symbolic link above the captures folder or the output is refused', () =>
   assert.throws(() => run(s), /symbolic link/)
   assert.ok(!existsSync(join(s.folder, 'tree/out')))
 })
+
+test('common credential shapes are refused in text and in picture paths', () => {
+  // Assembled here so that no secret scanner mistakes these invented values for real ones.
+  const fake = 'a1b2c3d4'.repeat(4)
+  for (const value of ['Authorization: Bearer ' + fake, 'key ' + 'AKIA' + 'ABCD1234EFGH5678', 'xox' + 'b-123456789012-' + fake.slice(0, 12), 'merqloom_session=' + fake]) {
+    assert.throws(() => run(setup({ outcome:value })), /looks like a secret/, value)
+  }
+  const after = `${fake}/session=${fake}/cart-{width}-{theme}.png`
+  for (const change of [{ pages:[{ id:'cart', label:'Cart', after }] }, { states:[{ label:'x', after:'merqloom_session=' + fake + '.png' }] }]) {
+    assert.throws(() => run(setup(change)), /looks like a secret/)
+  }
+  assert.equal(run(setup({ outcome:'The bearer of a receipt sees their session end; the session: signed out.' }))[0].copied, 30)
+})
