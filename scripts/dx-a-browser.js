@@ -12,21 +12,15 @@ async page => {
   const sizes = { 320:700, 390:844, 768:1024, 1280:800, 1440:900 }
   const path = surface => { const url = new URL(surface.url()); return url.pathname + url.search }
 
-  // The synthetic buyer issuer is not on the browser's network: the spec answers both redirects to it itself.
-  const wire = async context => {
+  // The synthetic buyer issuer is not on the browser's network: the spec answers both redirects to it itself. Only the
+  // configured address's sign-in route is mocked; a sign-in link at an alias gets the store's own answer, untouched.
+  const wire = async (context, configured) => {
     context.identity = null
-    await context.route(url => url.pathname === '/store/account/auth/login', async route => {
+    await context.route(url => url.origin === configured && url.pathname === '/store/account/auth/login', async route => {
       const response = await route.fetch({ maxRedirects:0 })
       const location = response.headers().location
       const authorize = new URL(location, store)
-      if (authorize.origin !== 'https://buyer.example.test') {
-        // Any other redirect (the AUTH-01 recovery answer is a relative 303) is handed back resolved against the request, as a
-        // browser resolves it; a fulfilled relative Location is not followed. The raw relative answer is checked offline.
-        if (location && response.status() >= 300 && response.status() < 400) {
-          return route.fulfill({ response, headers:{ ...response.headers(), location:new URL(location, route.request().url()).href } })
-        }
-        return route.fulfill({ response })
-      }
+      if (authorize.origin !== 'https://buyer.example.test') return route.fulfill({ response })
       context.asked = authorize
       const back = new URL(authorize.searchParams.get('redirect_uri'))
       back.searchParams.set('state', authorize.searchParams.get('state'))
@@ -42,11 +36,15 @@ async page => {
       await route.fulfill({ response, status:302, headers:{ ...response.headers(), location:back } })
     })
   }
-  const open = async ({ width = 390, appearance, ...options } = {}) => {
+  const open = async ({ width = 390, appearance, configured = store, ...options } = {}) => {
     const context = await browser.newContext({ viewport:{ width, height:sizes[width] }, ...options })
     if (appearance) await context.addInitScript(value => localStorage.setItem('merqloom-appearance', value), appearance)
-    await wire(context)
+    await wire(context, configured)
     const surface = await context.newPage()
+    // Each document answer as status and address without its query, to show where a journey stopped.
+    context.chain = []
+    surface.on('response', answer => { if (answer.request().isNavigationRequest() && answer.frame() === surface.mainFrame()) {
+      const url = new URL(answer.url()); context.chain.push(`${answer.status()} ${url.origin}${url.pathname}`) } })
     surface.setDefaultTimeout(30000)
     surface.on('pageerror', error => findings.push(`page error at ${surface.url()}: ${error.message}`))
     return { context, surface }
@@ -74,6 +72,29 @@ async page => {
     const chain = []
     for (let request = response.request(); request; request = request.redirectedFrom()) chain.unshift(request)
     return Promise.all(chain.map(async request => `${(await request.response())?.status()} ${request.url()}`))
+  }
+  // A fresh sign-in link at an alias, as a browser takes it: the store's one private 303 to the same link at the configured
+  // address (checked raw), then that address. Playwright routes only a navigation's first request, never a redirect it
+  // follows, so the synthetic issuer is answered only when the browser itself opens the configured sign-in link.
+  const viaAlias = async (context, surface, path, from, to) => {
+    const hop = await context.request.get(from + path, { maxRedirects:0 })
+    const where = hop.headers().location ?? '', cache = hop.headers()['cache-control'] ?? ''
+    check(hop.status() === 303 && where.startsWith(to + '/store/account/auth/login') && /private/.test(cache) && /no-store/.test(cache)
+      && !/[a-f0-9]{64}/.test(JSON.stringify(hop.headers())), `the alias sign-in link ${path} answered ${hop.status()} ${where} ${cache}`)
+    await surface.goto(where)
+  }
+  // A sign-in at an alias that holds store state, natively: exactly 303 to the recovery page at the same address, then 200.
+  // On failure the document chain (status and address, no query) says where it stopped.
+  const toRecovery = async (context, surface, from, act) => {
+    context.chain.length = 0
+    try {
+      const [answer] = await Promise.all([surface.waitForResponse(answer => answer.request().isNavigationRequest()
+        && answer.url().startsWith(from + '/store/account/recovery')), act()])
+      const hops = (await hopsOf(answer)).map(hop => hop.replace(/\?.*$/, ''))
+      check(hops.join(' > ') === `303 ${from}/store/account/auth/login > 200 ${from}/store/account/recovery`, `held sign-in hops: ${hops.join(' > ')}`)
+      check(answer.status() === 200, `the recovery page answered ${answer.status()}`)
+      return hops
+    } catch (error) { throw new Error(`${error.message.split('\n')[0]}; document chain: ${context.chain.join(' > ') || 'none'}`) }
   }
   // Every direct request for the move's handler, GET and HEAD, with and without a page a fresh shopper could ask for.
   const directRefused = async (context, origins) => {
@@ -214,16 +235,6 @@ async page => {
       // The cart's line and totals, without the parts that change with sign-in.
       const cartLine = async surface => [await surface.locator('main li, main tr').filter({ has:surface.getByLabel('Quantity') }).first().innerText(),
         await surface.getByLabel('Quantity').first().inputValue(), await surface.locator('main dl').first().innerText()].join(' | ')
-      // A sign-in link at the alias, as a browser takes it: the store's one private 303 to the same link at the configured
-      // address (checked raw), then that address. Playwright routes only a navigation's first request, never a redirect it
-      // follows, so the synthetic issuer is answered only when the browser itself opens the configured sign-in link.
-      const viaAlias = async (context, surface, path) => {
-        const hop = await context.request.get(alias + path, { maxRedirects:0 })
-        const to = hop.headers().location ?? '', cache = hop.headers()['cache-control'] ?? ''
-        check(hop.status() === 303 && to.startsWith(store + '/store/account/auth/login') && /private/.test(cache) && /no-store/.test(cache)
-          && !/[a-f0-9]{64}/.test(JSON.stringify(hop.headers())), `the alias sign-in link ${path} answered ${hop.status()} ${to} ${cache}`)
-        await surface.goto(to)
-      }
       // A cart's lines and item subtotal as structured fields, from the guest cart page or the account page's summary.
       const linesOf = (surface, where) => surface.evaluate(where => {
         const amount = text => { const clean = (text ?? '').replace(/\s+/g, ' ').trim(); const match = clean.match(/^([A-Z]{3}) ?([0-9.,]+)$/); return match ? { currency:match[1], amount:match[2] } : { currency:null, amount:clean } }
@@ -383,7 +394,7 @@ async page => {
         ;({ context, surface } = await open())
         try {
           context.identity = 'alias'
-          await viaAlias(context, surface, '/store/account/auth/login?returnTo=%2Fstore%2Fdesk-tray')
+          await viaAlias(context, surface, '/store/account/auth/login?returnTo=%2Fstore%2Fdesk-tray', alias, store)
           await surface.waitForURL(url => url.origin === store && url.pathname === '/store/desk-tray')
           check((await menuText(surface)).includes('Signed in as dxa-alias@example.test'), 'the alias sign-in did not sign the shopper in')
           await choose(surface, 'Sign out')
@@ -393,12 +404,12 @@ async page => {
           check(!(await surface.locator('header').first().textContent()).includes('dxa-alias@'), 'Back shows the signed-out shopper again')
           await context.clearCookies()
           context.identity = 'alias-new'
-          await viaAlias(context, surface, '/store/account/auth/login?mode=signup&returnTo=%2Fstore%3Fq%3Dtray')
+          await viaAlias(context, surface, '/store/account/auth/login?mode=signup&returnTo=%2Fstore%3Fq%3Dtray', alias, store)
           await surface.waitForURL(url => url.origin === store && url.pathname === '/store' && url.search === '?q=tray')
           check(context.asked.searchParams.get('screen_hint') === 'signup', 'the alias sign-up did not ask for sign-up')
           await context.clearCookies()
           context.identity = null
-          await viaAlias(context, surface, '/store/account/auth/login?returnTo=%2Fstore%2Fdesk-tray')
+          await viaAlias(context, surface, '/store/account/auth/login?returnTo=%2Fstore%2Fdesk-tray', alias, store)
           await surface.getByRole('heading', { level:2, name:'Sign-in was cancelled' }).waitFor()
           check(host(surface) === '127.0.0.1:8000', 'the cancelled sign-in left the configured address')
           context.identity = 'alias-retry'
@@ -408,7 +419,7 @@ async page => {
           await context.clearCookies()
           for (const target of ['https://evil.example/', '//evil.example', '/sign-in']) {
             context.identity = 'alias'
-            await viaAlias(context, surface, '/store/account/auth/login?returnTo=' + encodeURIComponent(target))
+            await viaAlias(context, surface, '/store/account/auth/login?returnTo=' + encodeURIComponent(target), alias, store)
             await surface.waitForURL(url => url.origin === store && url.pathname === '/store')
             await context.clearCookies()
           }
@@ -430,8 +441,7 @@ async page => {
           await surface.goto(alias + '/store/cart')
           check(host(surface) === 'localhost:8000', 'a browser with a cart at the alias was moved away from it')
           check(await cartLine(surface) === cart, 'the cart at the alias is not the one the browser holds')
-          await choose(surface, 'Sign in')
-          await surface.waitForURL(url => url.host === 'localhost:8000' && url.pathname === '/store/account/recovery')
+          note('held-cart menu sign-in at the alias', await toRecovery(context, surface, alias, () => choose(surface, 'Sign in')))
           check(new URL(surface.url()).searchParams.get('returnTo') === '/store/cart', 'the recovery page lost the return page')
           await surface.getByRole('heading', { level:1, name:'Sign in at the store’s address' }).waitFor()
           const text = await surface.locator('main').innerText()
@@ -485,7 +495,7 @@ async page => {
         ;({ context, surface } = await open({ javaScriptEnabled:false }))
         try {
           await context.addCookies(held)
-          await surface.goto(alias + '/store/account/auth/login?returnTo=%2Fstore%2Fcart')
+          note('held-cart sign-in link at the alias without script', await toRecovery(context, surface, alias, () => surface.goto(alias + '/store/account/auth/login?returnTo=%2Fstore%2Fcart')))
           await surface.getByRole('heading', { level:1, name:'Sign in at the store’s address' }).waitFor()
           await surface.getByRole('link', { name:'Return to cart' }).click()
           await surface.waitForURL(url => url.host === 'localhost:8000' && url.pathname === '/store/cart')
@@ -519,8 +529,11 @@ async page => {
             await shoot(surface, `alias-product-${width}-${theme}`)
             await context.clearCookies()
             await context.addCookies(held)
-            await surface.goto(alias + '/store/account/auth/login?returnTo=%2Fstore%2Fcart')
-            if (!before) await surface.getByRole('heading', { level:1, name:'Sign in at the store’s address' }).waitFor()
+            if (before) await surface.goto(alias + '/store/account/auth/login?returnTo=%2Fstore%2Fcart')
+            else {
+              await toRecovery(context, surface, alias, () => surface.goto(alias + '/store/account/auth/login?returnTo=%2Fstore%2Fcart'))
+              await surface.getByRole('heading', { level:1, name:'Sign in at the store’s address' }).waitFor()
+            }
             await shoot(surface, `alias-held-sign-in-${width}-${theme}`, true)
           } finally { await close({ context, surface }) }
         }
@@ -529,7 +542,7 @@ async page => {
     // AUTH-01 with the names reversed: APP_BASE_URL is localhost:8000 while the server listens on 127.0.0.1:8000.
     async 'auth01-reversed'() {
       const configured = 'http://localhost:8000'
-      let { context, surface } = await open()
+      let { context, surface } = await open({ configured })
       try {
         const hop = await context.request.get(store + '/store/desk-tray?q=tray', { maxRedirects:0 })
         check(hop.status() === 303 && hop.headers().location === configured + '/store/desk-tray?q=tray', `reversed move answered ${hop.status()} ${hop.headers().location}`)
@@ -538,12 +551,12 @@ async page => {
         note('reversed alias move', hops)
         await directRefused(context, [store, configured])
         context.identity = 'reversed'
-        await surface.goto(store + '/store/account/auth/login?returnTo=%2Fstore%2Fdesk-tray')
+        await viaAlias(context, surface, '/store/account/auth/login?returnTo=%2Fstore%2Fdesk-tray', store, configured)
         await surface.waitForURL(url => url.origin === configured && url.pathname === '/store/desk-tray')
         check((await menuText(surface)).includes('Signed in as dxa-reversed@example.test'), 'the reversed sign-in did not sign the shopper in')
       } finally { await close({ context, surface }) }
       // A browser holding a cart at 127.0.0.1 keeps it, and its sign-in shows the recovery page with the right addresses.
-      ;({ context, surface } = await open())
+      ;({ context, surface } = await open({ configured }))
       try {
         await surface.goto(configured + '/store/desk-tray')
         await addToCart(surface)
@@ -553,8 +566,7 @@ async page => {
         await context.addCookies(held)
         await surface.goto(store + '/store/cart')
         check(new URL(surface.url()).host === '127.0.0.1:8000' && await surface.locator('main dl').first().innerText() === line, 'the held cart moved or changed')
-        await surface.goto(store + '/store/account/auth/login?returnTo=%2Fstore%2Fcart')
-        await surface.waitForURL(url => url.host === '127.0.0.1:8000' && url.pathname === '/store/account/recovery')
+        note('reversed held-cart sign-in link', await toRecovery(context, surface, store, () => surface.goto(store + '/store/account/auth/login?returnTo=%2Fstore%2Fcart')))
         check((await surface.locator('main').innerText()).includes('Any cart you started at 127.0.0.1:8000 stays at this address. It does not move to localhost:8000 when you sign in there.'), 'the reversed recovery text is wrong')
         check(await surface.getByRole('link', { name:'Continue to sign in' }).getAttribute('href') === configured + '/store/account/auth/login?returnTo=%2Fstore%2Fcart', 'the reversed Continue link is wrong')
         await surface.getByRole('link', { name:'Return to cart' }).click()
