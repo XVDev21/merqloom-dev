@@ -31,6 +31,8 @@ export default function AccountMenuPanel({ email, merchant, orders }: { email: s
   }}>
     <summary>Account</summary>
     <div className={styles.panel}>
+      {/* A signed-in merchant also has a shopper side. The label says which account these links are for. */}
+      {merchant && <p className={styles.label}>Shopper account</p>}
       {email ? <p>Signed in as {email}</p> : <>
         <a href={auth + "login?" + new URLSearchParams({ returnTo })}>Sign in</a>
         <a href={auth + "login?" + new URLSearchParams({ mode: "signup", returnTo })}>Create account</a>
@@ -43,6 +45,7 @@ export default function AccountMenuPanel({ email, merchant, orders }: { email: s
       {merchant
         ? <Link className={styles.work} href="/onboarding" prefetch={false} onClick={close}>Shop setup</Link>
         : <Link className={styles.work} href="/sign-in?mode=create" prefetch={false} onClick={close}>Become a merchant</Link>}
+      <Link className={`${styles.work}`} href="/start/supplier" prefetch={false} onClick={close}>Become a supplier</Link>
     </div>
   </details>
 }

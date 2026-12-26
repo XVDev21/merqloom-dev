@@ -1,4 +1,4 @@
-import { AccessForm } from '../access-form'
+import { AccessForm } from '../../(merchant)/access-form'
 import { merchantReturn } from './return-path'
 type Query = { error?:string; mode?:string | string[]; return?:string | string[] }
 export async function generateMetadata({searchParams}:{searchParams:Promise<Query>}) {

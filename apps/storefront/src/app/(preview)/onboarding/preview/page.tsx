@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation'
 import { readPresentation, publicationStatus } from '../../../(merchant)/session'
 import PreviewCatalog from './preview-catalog'
 import styles from '../../preview-shell.module.css'
-import { signInFor } from '../../../(merchant)/sign-in/return-path'
+import { signInFor } from '../../../(access)/sign-in/return-path'
 
 const signIn = signInFor('/onboarding/preview')
 

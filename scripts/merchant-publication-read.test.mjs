@@ -172,6 +172,7 @@ test('Store renders one introduction before the catalog and retains the catalog 
       'react/jsx-runtime':jsx, 'next/image':'img','next/link':'a','next/form':'form',
       './catalog':{catalogHref:()=>'/store',readFilters:()=>({page:1}),getCatalog:async()=>({products:[],collections:[],count:0,pageSize:12})},
       './store.module.css':{}, './checkout-mode':{isSimulationCheckout:()=>false},
+      './test-mode-notice':{__esModule:true,default:()=>null},
       './shop-identity':{readShopIdentity:async()=>{calls++;return identity}},
       './shop-introduction':({presentation})=>jsx.jsx('section',{children:presentation.name}),
     }
