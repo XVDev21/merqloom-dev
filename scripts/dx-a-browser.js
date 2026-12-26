@@ -207,6 +207,24 @@ async page => {
       // The cart's line and totals, without the parts that change with sign-in.
       const cartLine = async surface => [await surface.locator('main li, main tr').filter({ has:surface.getByLabel('Quantity') }).first().innerText(),
         await surface.getByLabel('Quantity').first().inputValue(), await surface.locator('main dl').first().innerText()].join(' | ')
+      // A cart's lines and item subtotal as structured fields, from the guest cart page or the account page's summary.
+      const linesOf = (surface, where) => surface.evaluate(where => {
+        const amount = text => { const clean = (text ?? '').replace(/\s+/g, ' ').trim(); const match = clean.match(/^([A-Z]{3}) ?([0-9.,]+)$/); return match ? { currency:match[1], amount:match[2] } : { currency:null, amount:clean } }
+        const items = [...document.querySelectorAll('main ul li')].filter(node => where === 'cart' ? node.querySelector('input[name=quantity]') : node.querySelector('small'))
+        const lines = items.map(node => {
+          if (where === 'cart') {
+            const total = amount(node.querySelector('strong')?.textContent)
+            return { title:node.querySelector('h2')?.textContent.trim(), finish:node.querySelector('h2 + p')?.textContent.trim(),
+              quantity:Number(node.querySelector('input[name=quantity]').value), currency:total.currency, total:total.amount }
+          }
+          const [finish, quantity] = (node.querySelector('small')?.textContent ?? '').split(' · ')
+          const total = amount(node.querySelector('b')?.textContent)
+          return { title:node.querySelector('strong')?.textContent.trim(), finish:finish?.trim(), quantity:/^Qty \d+$/.test(quantity ?? '') ? Number(quantity.slice(4)) : null,
+            currency:total.currency, total:total.amount }
+        })
+        const term = [...document.querySelectorAll('main dl dt')].find(node => ['Item subtotal', 'Items'].includes(node.textContent.trim()))
+        return { lines, subtotal:term ? amount(term.nextElementSibling?.textContent) : null }
+      }, where)
       const themes = [['light', { appearance:'light', colorScheme:'dark' }], ['dark', { appearance:'dark', colorScheme:'light' }], ['system', { colorScheme:'dark' }]]
       const sideways = surface => surface.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
@@ -308,24 +326,39 @@ async page => {
         try {
           await surface.goto(alias + '/store/desk-tray?variant=' + encodeURIComponent(variant))
           check(surface.url() === store + '/store/desk-tray?variant=' + encodeURIComponent(variant), 'the deep link lost its address or variant')
+          const finish = await surface.locator('main [aria-current="true"]').getAttribute('aria-label')
           check(await surface.locator('input[name=variant_id]').first().inputValue() === variant, 'the chosen variant is not the one offered')
           await addToCart(surface)
           await surface.getByLabel('Quantity').first().fill('2')
           await surface.getByRole('button', { name:'Update' }).first().click()
           await surface.waitForURL(url => url.pathname === '/store/cart')
           await surface.getByLabel('Quantity').first().waitFor()
-          const fresh = await cartLine(surface)
+          const guest = await linesOf(surface, 'cart')
           context.identity = 'alias-cart-' + Date.now()
           await choose(surface, 'Sign in')
           await surface.waitForURL(url => url.pathname === '/store/account')
           await surface.getByText('Your cart is saved to your account.', { exact:false }).waitFor()
           // An adopted cart is shown on the account page only (C1-S2c); the cart page says where it is.
-          const saved = await surface.locator('main li').filter({ hasText:'Qty 2' }).first().innerText()
-          check(saved.includes('Qty 2'), `the account does not show the alias cart: ${saved}`)
-          note('alias guest cart, then the account after sign-in', [fresh, saved.replace(/\s+/g, ' ')])
+          // Field by field: one line, the Desk tray in the finish chosen at the alias, quantity exactly 2, and the same currency,
+          // line total and item subtotal as the guest cart in this stable synthetic fixture.
+          const owned = await linesOf(surface, 'account')
+          const expected = { title:'Desk tray', finish, quantity:2 }
+          for (const [name, read] of [['guest cart', guest], ['account', owned]]) {
+            check(read.lines.length === 1, `${name} has ${read.lines.length} lines`)
+            const [line] = read.lines
+            check(line && line.title === expected.title && line.finish === expected.finish && line.quantity === expected.quantity,
+              `${name} line ${JSON.stringify(line)} is not ${JSON.stringify(expected)}`)
+            check(/^[A-Z]{3}$/.test(line?.currency ?? '') && line.currency === read.subtotal?.currency, `${name} currency ${line?.currency} / ${read.subtotal?.currency}`)
+          }
+          check(owned.lines[0]?.currency === guest.lines[0]?.currency && owned.lines[0]?.total === guest.lines[0]?.total && owned.subtotal?.amount === guest.subtotal?.amount,
+            `the account cart ${JSON.stringify(owned)} differs from the guest cart ${JSON.stringify(guest)}`)
+          note('alias guest cart, then the account after sign-in (structured)', [guest, owned])
           await shoot(surface, 'auth01-cart-saved-to-account')
           await surface.goto(store + '/store/cart')
           await surface.getByRole('heading', { name:'Saved to your account' }).waitFor()
+          const toAccount = await surface.getByRole('link', { name:'Go to your account' }).getAttribute('href')
+          check(new URL(toAccount, store).href === store + '/store/account', `the saved cart links to ${toAccount}`)
+          check(await surface.getByLabel('Quantity').count() === 0, 'the cart page still offers the adopted cart for editing')
           check(host(surface) === '127.0.0.1:8000', 'the shopper left the configured address')
         } finally { await close({ context, surface }) }
 
