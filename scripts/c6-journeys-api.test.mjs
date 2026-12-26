@@ -306,12 +306,12 @@ test('checkoutCurrency follows the C6 storefront flag for the supplier-proof pat
   assert.match(body, /access/)
 })
 
-test('the product page shows a simulation notice keyed on metadata.synthetic, not on the checkout mode (D2.4)', () => {
+test('the product page shows the shared test-mode notice for a synthetic product whatever the checkout mode (D2.4)', () => {
   const page = storefront('[handle]/page.tsx')
-  assert.match(page, /data-simulation-notice/)
-  assert.match(page, /metadata\??\.synthetic/)
-  const notice = page.slice(page.indexOf('data-simulation-notice') - 200, page.indexOf('data-simulation-notice') + 400)
-  assert.doesNotMatch(notice, /isSimulationCheckout/)
+  assert.match(page, /<TestModeNotice also=\{product\.metadata\?\.synthetic === true\} \/>/)
+  const notice = storefront('test-mode-notice.tsx')
+  assert.match(notice, /data-simulation-notice/)
+  assert.match(notice, /isSimulationCheckout\(\) \|\| also/)
 })
 
 test('the support page is static, honest and linked from the footer (D3)', () => {

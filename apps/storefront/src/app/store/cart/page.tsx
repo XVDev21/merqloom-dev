@@ -40,12 +40,12 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
     return <div className={styles.message}><h1>Cart temporarily unavailable</h1><a href="/store/cart">Retry cart</a></div>
   }
   if (await privateCartEnded()) return unavailable
-  if (current.session?.phase === 'complete') return <div className={styles.message}><h1>Order placed</h1><p>Your simulated order is ready to view.</p><Link href="/store/confirmation">View confirmation</Link><Reset /></div>
-  if (current.session?.phase === 'completing') return <div className={styles.message}><h1>Order status pending</h1><p>Keep this cart while we check your simulated order.</p><Link href="/store/checkout">Check order status</Link></div>
+  if (current.session?.phase === 'complete') return <div className={styles.message}><h1>Order placed</h1><p>Your order is ready to view.</p><Link href="/store/confirmation">View confirmation</Link><Reset /></div>
+  if (current.session?.phase === 'completing') return <div className={styles.message}><h1>Order status pending</h1><p>Keep this cart while we check your order.</p><Link href="/store/checkout">Check order status</Link></div>
   let cart
   try { cart = current.session?.cartId ? await getSessionCart(current.session, buyer?.access) : undefined } catch (error) {
     if (await privateCartEnded()) return unavailable
-    if (error instanceof StoreFailure && error.status === 403) return <div className={styles.message}><h1>Saved to your account</h1><p>This cart is saved to your account. Checkout from your account is not available yet.</p><Link href="/store/account">Go to your account</Link></div>
+    if (error instanceof StoreFailure && error.status === 403) return <div className={styles.message}><h1>Saved to your account</h1><p>This cart is saved to your account.</p><Link href="/store/account">Go to your account</Link></div>
     if (error instanceof StoreFailure && error.status === 404) return <div className={styles.message}><h1>Cart unavailable</h1><p>This cart has expired or is no longer available.</p><Reset /></div>
     return <div className={styles.message}><h1>Cart temporarily unavailable</h1><p>Please try again.</p><a href="/store/cart">Retry cart</a></div>
   }

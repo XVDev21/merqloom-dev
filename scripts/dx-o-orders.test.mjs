@@ -323,6 +323,7 @@ async function history({ signedIn = true, enabled = true, answer, page } = {}) {
     '../ownership':{ ownershipEnabled:() => enabled, shopperOrders:async (who, claim) => { asked.push({ who, claim }); return answer } },
     '../../cart-native':{ money, isStoreCurrency:value => value === 'php' || value === 'usd' },
     '../../store.module.css':{ __esModule:true, default:{} },
+    '../../test-mode-notice':{ __esModule:true, default:() => null },
     './orders.module.css':{ __esModule:true, default:{} },
   })
   try {
@@ -396,6 +397,7 @@ async function orderPage({ shopper = session, enabled = true, supplier, answer, 
     '../../../supplier-config':{ supplierProofKey:() => supplier ? 'pk_1' : undefined },
     '../../../store.module.css':{ __esModule:true, default:{} },
     '../../../transaction.module.css':{ __esModule:true, default:{} },
+    '../../../test-mode-notice':{ __esModule:true, default:() => null },
   })
   try {
     return { html:renderToStaticMarkup(await Page({ params:Promise.resolve({ id }) })), asked }

@@ -11,6 +11,7 @@ import { browserSessionActive, readSession } from '../session'
 import styles from '../store.module.css'
 import { isSimulationCheckout } from '../checkout-mode'
 import CheckoutForm from './checkout-form'
+import TestModeNotice from '../test-mode-notice'
 import { checkoutFields, type CheckoutField } from './validation'
 
 export const dynamic = 'force-dynamic'
@@ -19,9 +20,9 @@ const errors: Record<string, string> = {
   uncertain: 'Your order may still be processing. Check its status using the same cart.',
   busy: 'An order request is already processing. Please wait, then check its status.',
   service: 'Checkout is temporarily unavailable. Please try again.',
-  payment: 'The simulated payment could not be prepared for this total. Please try again.',
+  payment: 'The payment could not be prepared for this total. Please try again.',
   declined: 'Your order could not be completed. Review your cart and details before trying again.',
-  invalid: 'Review your details before placing the simulated order.',
+  invalid: 'Review your details before placing your order.',
 }
 export default async function CheckoutPage({ searchParams }: { searchParams: Promise<{ invalid?: string; error?: string; edit?: string }> }) {
   if (!isSimulationCheckout()) redirect('/store/account')
@@ -37,7 +38,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   }
   if (current.session.phase === 'complete') redirect('/store/confirmation')
   const locked = current.session.phase === 'completing'
-  const statusPending = <div className={styles.message}><h1>Order status pending</h1><p>Keep this cart while we check whether the simulated order was placed.</p><form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Checking…" autoFocus={Boolean(buyer)}>Check simulated order status</PendingButton></form></div>
+  const statusPending = <div className={styles.message}><h1>Order status pending</h1><p>Keep this cart while we check whether your order was placed.</p><form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Checking…" autoFocus={Boolean(buyer)}>Check order status</PendingButton></form></div>
   const ended = () => current.session?.account && current.token ? browserSessionActive(current.token).then(active => !active) : false
   let cart
   try { cart = await getSessionCart(current.session, buyer?.access) } catch (error) {
@@ -61,19 +62,20 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
     <ReceiptLines currency={currency} items={items.map(item => ({
       title: item.title, variant: item.variant_title, quantity: item.quantity, total: item.total, sku: item.variant_sku,
     }))} />
-    <OrderTotals currency={currency} items={cart.item_subtotal} shippingLabel="Simulated shipping"
+    <OrderTotals currency={currency} items={cart.item_subtotal} shippingLabel="Shipping"
       shipping={cart.shipping_methods?.length ? cart.shipping_total : 'Calculated after address'} tax={cart.tax_total} total={cart.total} />
   </aside>
   return <section className={view.journey}>
     <Link className={view.returnLink} href="/store/cart">Back to cart</Link>
     <h1>Checkout</h1>
+    <TestModeNotice />
     {search.error && errors[search.error] && <p className={styles.error} role="alert">{errors[search.error]}</p>}
     <div className={view.columns}>
       {(locked || review) && summary}
       <div className={view.decision}>
         {locked ? <><h2>Check your order</h2>
-          <p>The result is not yet confirmed. Check the same cart to see whether the order was placed.</p>
-          <form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Checking…" autoFocus={Boolean(buyer)}>Check simulated order status</PendingButton></form>
+          <p>We haven’t confirmed the result yet. Check the same cart to see whether the order was placed.</p>
+          <form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Checking…" autoFocus={Boolean(buyer)}>Check order status</PendingButton></form>
         </> : review ? <>
           <h2>Review your order</h2>
           <div className={view.address}>
@@ -83,12 +85,11 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
             <p>Philippines</p>
             <Link href="/store/checkout?edit=1">Edit contact and address</Link>
           </div>
-          <p>Payment and shipping are simulated. You won’t be charged and nothing will be delivered.</p>
           <form action="/store/checkout/action" method="post" className={view.finalAction}>
             <p><span>Order total</span><strong>{money(cart.total, currency)}</strong></p>
             <input type="hidden" name="action" value="complete" /><PendingButton pending="Placing order…">Place test order</PendingButton>
           </form>
-        </> : <CheckoutForm initialInvalid={invalid} accountEmail={buyer?.customer.email}
+        </> : <CheckoutForm testMode initialInvalid={invalid} accountEmail={buyer?.customer.email}
           initialValues={{ email: cart.email ?? '', first_name: address?.first_name ?? '', last_name: address?.last_name ?? '', address_1: address?.address_1 ?? '', city: address?.city ?? '', postal_code: address?.postal_code ?? '' }} />}
       </div>
       {!locked && !review && summary}

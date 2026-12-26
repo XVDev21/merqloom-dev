@@ -1,7 +1,7 @@
-/* Palette B for the landing page, the start-selling pages and, as each page group moves over, the rest of the storefront:
+/* Palette B for the landing page, the start-selling pages, the store and, as each page group moves over, the rest of the storefront:
    deep teal and pale citron, in light and dark. One scope that sets no colour scheme of its own: the Light, Dark and System switch on <html> decides
-   which half of every light-dark() pair is used. The old global names are mapped below so the shared Appearance control follows.
-   DX-2 and DX-3 move the other page groups here and then retire the old purple values in globals.css. */
+   which half of every light-dark() pair is used. The old global names are mapped below so shared controls that still read them follow this palette.
+   DX-3 moves the last page groups here, puts this block on :root and retires the sage palette, the mapping and the old purple values in globals.css. */
 .site {
   --canvas: light-dark(#fbfaf5, #0d1917);
   --surface: light-dark(#eef1e1, #142623);
@@ -14,6 +14,9 @@
   --accent: light-dark(#0f4d46, #dcf29a);
   --action: light-dark(#0f4d46, #dcf29a);
   --on-action: light-dark(#f4faea, #14221f);
+  --danger: light-dark(#872a22, #ffbcb1);
+  --alert-surface: light-dark(#ffe7df, #452b31);
+  --focus-color: var(--accent);
 
   /* The hero band is deep teal in both appearances. Its text colours are fixed against these three stops. */
   --hero-stop-1: light-dark(#0b3a35, #07211d);
@@ -39,7 +42,10 @@
   --edge-line: var(--edge);
   --brand-mist: var(--wash-1);
   --brand-emerald: var(--accent);
-  --danger: light-dark(#872a22, #ffbcb1);
+  --brand-forest: var(--accent);
+  --font-brand: var(--font);
+  --radius-control: var(--radius-m);
+  --radius-frame: var(--radius-l);
 
   background: var(--canvas);
   color: var(--ink);

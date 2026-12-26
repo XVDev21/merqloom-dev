@@ -7,7 +7,7 @@ import ShopIntroduction from "./shop-introduction"
 import { readShopIdentity } from "./shop-identity"
 import ProductImage from "./product-image"
 import NavigationPending from "./navigation-pending"
-import { isSimulationCheckout } from './checkout-mode'
+import TestModeNotice from './test-mode-notice'
 import StoreState from "./store-state"
 import styles from "./store.module.css"
 
@@ -51,7 +51,8 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
     </section>}
     <div className={styles.catalogIntro} id="catalog">
       <h1>Desk accessories</h1>
-      <p>{isSimulationCheckout() ? 'Orders are simulated. No charges or deliveries.' : 'Choose your items, then sign in to review your cart.'}</p>
+      <p>Choose your items, then sign in to review your cart.</p>
+      <TestModeNotice />
     </div>
     <div className={styles.filterBar}>
       <p role="status">{count} {count === 1 ? "product" : "products"}</p>

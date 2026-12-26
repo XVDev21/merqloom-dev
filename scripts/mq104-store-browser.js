@@ -22,7 +22,7 @@ async page => {
   const text = await page.locator('main').innerText()
   const display = text.match(/Order #(\d+)/)?.[1]
   check(display && /Natural × 1/.test(text) && /PHP\s460\.00/.test(text), 'Expected the one-tray simulated confirmation')
-  check(/Payment and shipping are simulated/.test(text), 'Expected the simulated disclosure')
+  check(/Orders placed here are tests/.test(text), 'Expected the test-mode notice')
   await page.screenshot({path:'docs/verification/screens/mq104-store-confirmation.png', fullPage:true})
   return `Synthetic demo order #${display}: Natural × 1, total PHP 460; payment and shipping simulated.`
 }

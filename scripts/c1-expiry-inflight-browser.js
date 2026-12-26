@@ -63,7 +63,7 @@ async page => {
   }
 
   // Anything of the departed buyer's order: items, amounts, status, controls over it, receipt or identity.
-  const private_ = new RegExp('Walnut|PHP\\s|Order status pending|Check your order|Check simulated order status|Order placed|' +
+  const private_ = new RegExp('Walnut|PHP\\s|Order status pending|Check your order|Check order status|Order placed|' +
     `View confirmation|Test order confirmed|Receipt #|Order #|private@example\\.test|${run}-a@`)
   // The fresh guest's own cart has prices of its own, so only an amount is allowed there.
   const beyondAmounts = new RegExp(private_.source.replace('PHP\\s|', ''))

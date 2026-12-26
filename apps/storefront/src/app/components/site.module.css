@@ -1,4 +1,4 @@
-/* The frame shared by the landing page and the start-selling pages: header, buttons, sections, footer. Colours come from site-palette. */
+/* The frame shared by the landing page and the start-selling pages: header, buttons, sections, footer. Colours come from palette. */
 .page { position: relative; }
 .page :is(h1,h2,h3,p,figure,ol,ul,dl,dd) { margin: 0; }
 .page :is(h1,h2,h3) { text-wrap: balance; overflow-wrap: anywhere; }
