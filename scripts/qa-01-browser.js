@@ -39,6 +39,20 @@ async page => {
     steps.push({ shot, mode:phase, title, input, expected, actual:String(actual), pass:Boolean(pass) })
   }
 
+  // Text that runs past the screen edge is cut off even when the page itself does not scroll sideways.
+  const cutOff = surface => surface.evaluate(() => {
+    const limit = document.documentElement.clientWidth, found = []
+    const walker = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent.trim() || !node.parentElement.checkVisibility()) continue
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      const rects = [...range.getClientRects()]
+      // A box one pixel wide is text kept for screen readers only.
+      if (node.parentElement.getBoundingClientRect().width > 1 && rects.some(rect => rect.right > limit + 1 || rect.left < -1)) found.push(node.textContent.trim().slice(0, 30))
+    }
+    return found
+  })
   const main = async surface => (await surface.locator('main').innerText()).replace(/\s+/g, ' ')
   const heading = async surface => (await surface.locator('main h1').first().innerText()).trim()
   const addButton = surface => surface.getByRole('button', { name:/^Add .* to cart$/ })
@@ -313,10 +327,11 @@ async page => {
         await view.surface.goto(store + '/store/desk-tray')
         await submitAdd(view.surface, 1)
         for (const [name, target] of [['cart', '/store/cart'], ['product', '/store/desk-tray'], ['catalog', '/store']]) {
-          await step(view.surface, `${title}: ${name}`, `open ${target}`, 'readable, no sideways scroll', async () => {
+          await step(view.surface, `${title}: ${name}`, `open ${target}`, 'no text past the screen edge, no sideways scroll', async () => {
             await view.surface.goto(store + target)
             if (zoom) await view.surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
-            return [await heading(view.surface), true]
+            const lost = await cutOff(view.surface)
+            return [`${await heading(view.surface)}; ${lost.length ? `cut off at the edge: ${lost.slice(0, 5).map(text => `"${text}"`).join(', ')}` : 'no text cut off'}`, !lost.length]
           })
         }
         await view.context.close()
