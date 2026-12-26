@@ -76,9 +76,9 @@ async page => {
     state = await page.context().storageState()
     for (const [label, path, act, options = {}] of list) {
       for (const width of Object.keys(sizes).map(Number)) {
-        for (const [theme, options] of themes) {
+        for (const [theme, themeOptions] of themes) {
           const name = `${phase}-${label}-${width}-${theme}`
-          const { context, surface } = await open({ width, ...options })
+          const { context, surface } = await open({ width, ...themeOptions })
           try {
             if (options.mode) await control(options.mode)
             if (options.status) {

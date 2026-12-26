@@ -171,3 +171,10 @@ test('plan: every phase has a capture plan, every prepare step exists, and the r
   assert.doesNotMatch(readFileSync(new URL('dx-3c-runner.mjs', import.meta.url), 'utf8'), /docker|createServer|mkdirSync/, 'no second stack harness here')
   assert.doesNotMatch(spec, /\/admin|api[_-]?key|secret|token/i, 'no Admin path or credential material in the capture spec')
 })
+
+test('capture spec: the theme options do not shadow a view\'s own options (mode, expect, status)', () => {
+  const spec = readFileSync(new URL('dx-3c-browser.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(spec, /for \(const \[theme, options\] of themes\)/, 'the inner loop would hide the view options')
+  assert.match(spec, /for \(const \[label, path, act, options = \{\}\] of list\)/)
+  assert.match(spec, /open\(\{ width, \.\.\.themeOptions \}\)/)
+})
