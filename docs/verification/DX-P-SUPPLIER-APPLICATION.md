@@ -2,7 +2,7 @@
 
 **This is not a production feature.** On any install without the flag and the marked disposable database there is no form, no Apply button, no submit route and no table. Collecting real applicants' details needs Xyrel's approval of privacy and retention terms first (Xyrel chose proof-only, 26 December 2026).
 
-Contract: `docs/handoffs/DX-0-DESIGN-AND-ACCOUNTS.md`, lane DX-P. Base: main `3fd0ea9`.
+Contract: `docs/handoffs/DX-0-DESIGN-AND-ACCOUNTS.md`, lane DX-P. Base: main `180a934`.
 
 ## The gate
 
@@ -37,7 +37,21 @@ The storefront cannot see the database, so it follows the flag alone. A flag set
 
 ## Checks
 
-_To be completed on the final head._
+Run on 26 December 2026 at `52cf104`; the commit after it changes only this record. Node 22.23.4 and pnpm 10.11.1 in disposable containers on internal networks, no published ports, synthetic data only.
+
+| Check | Result |
+|---|---|
+| `node --test scripts/dx-p-supplier.test.mjs scripts/dx-p-supplier.db.test.mjs` (the second against an empty throwaway PostgreSQL 16, `DXP_DATABASE_SERVER`) | 36 of 36 pass. Red first: the modules were missing; later the gate, and the copy test stored 8 rows where 1 was expected. |
+| `pnpm --dir apps/backend typecheck`, `pnpm --dir apps/storefront typecheck`, `pnpm -r lint` | exit 0 (existing lint warnings only) |
+| Neighbouring storefront tests (DX-1, DX-2, DX-A, DX-O, quote panel, buyer ownership, product boundary, cart checkout) | 96 of 97. `cart-checkout.test.mjs` needs `apps/storefront/.env.local`, which the container does not have; CI provides it. |
+| `node scripts/dx-a-runner.mjs --supplier` | PASS: other database name refused; unmarked database refused; upgrade and fresh migration; off state; route, handler and operator command; browser journeys (keyboard, no script, Back and send again stores one row); 320, 390, 768, 1280 and 1440 in light, dark and system with contrast, 44px targets and no sideways scroll; 200% text in light. |
+| `node scripts/c6-runner.mjs` | PASS (captures `c6-captures-f9bb640143afa0ff`) |
+| `node scripts/mq401-runner.mjs --group limits` | PASS, group run only (`mq401-results-973d9a2c4ed40b30`) |
+| `node scripts/mq401-runner.mjs --group headers` | PASS, group run only (`mq401-results-4dddeb215a53ee62`) |
+
+The two `mq401` groups ran with the feature off, its normal state: they show the three new paths answer 404 privately, not the limit with the feature on. The 16 KB limit with the feature on is checked by the stack proof. The full `mq401` runner was not run.
+
+Screenshots: `.git/merqloom-handoffs/dx-p-shots-46f9a5b19b4d`.
 
 ## Rollback
 
