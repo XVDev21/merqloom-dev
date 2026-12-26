@@ -24,7 +24,7 @@ At 100% text the cap is never reached at any width, so nothing changes (below). 
 
 ## Checks run
 
-Offline (Docker, pinned Node 22.23.4, `--network none`): dx-2-store 14, dx-2b-access 9, dx-3b-merchant 6, visual-progress 11, 0 failures; typecheck exit 0; ESLint on `src/app/store` clean. The full suite was not run.
+Offline (Docker, pinned Node 22.23.4, `--network none`): at `56f85e0`, which has the final code: dx-2-store 14 pass, typecheck exit 0, ESLint on `src/app/store` clean. At the earlier `1b77e52` (before the `break-word` change, which touches the same stylesheet): dx-2b-access 9, dx-3b-merchant 6, visual-progress 11, 0 failures. Those three were not re-run at the final head, because the stack runner removes its images in cleanup and `mq-dxa:dependencies` was gone locally; rebuilding it needs network pulls. Commits after `56f85e0` change only this record. The full suite was not run.
 
 Disposable stack, with the existing runner: `DX2_PHASES=f2 node scripts/dx-2-runner.mjs [--before <ref>]` (new phase `f2` in `dx-2-browser.js`; takes `c5-heavy.lock`, commits only, cleanup verified). Three views (catalog, catalog with the filters open, a product page) at 320, 390, 768, 1280 and 1440 in light, dark and system with reduced motion; at 320, 390 and 768 also with 200% text. Each is measured for sideways scroll, text cut off by the page or by a clipping box, words broken inside themselves (a run over 24 characters may break), contrast and banned copy; at 1280 the keyboard path with a focus ring of at least 2px; and the catalog with JavaScript off (heading and search form).
 
