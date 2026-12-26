@@ -133,6 +133,21 @@ async page => {
               if (measured.small) findings.push(`${name}: ${measured.small} targets under 44px`)
               if (theme === 'light' && view !== 'supplier') {
                 await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+                // At 200% text no heading word may break inside itself and the page may not scroll sideways (the form's own h1 had no cap).
+                const wide = await surface.evaluate(() => {
+                  const broken = []
+                  for (const heading of document.querySelectorAll('main h1, main h2, main h3')) {
+                    if (!heading.getBoundingClientRect().width) continue
+                    const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT)
+                    for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.textContent.matchAll(/\S+/g)) {
+                      const range = document.createRange(); range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
+                      if (new Set([...range.getClientRects()].map(rect => Math.round(rect.top / 8))).size > 1) broken.push(match[0])
+                    }
+                  }
+                  return { broken:[...new Set(broken)], over:document.documentElement.scrollWidth - document.documentElement.clientWidth }
+                })
+                for (const word of wide.broken) findings.push(`${name}: at 200% text a heading breaks inside the word "${word}"`)
+                if (wide.over > 0) findings.push(`${name}: at 200% text the page scrolls sideways by ${wide.over}px`)
                 await shoot(surface, `${name}-text200`)
               }
             }
