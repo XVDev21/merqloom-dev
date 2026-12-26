@@ -8,7 +8,7 @@ Base: main `2d87202`. No production code, workflow or shared harness file change
 node scripts/qa-01-runner.mjs
 ```
 
-It needs a clean, committed checkout, Docker and the free shared heavy lock, and takes about 15 minutes. It builds `HEAD` in a disposable stack (internal network, no published ports, tmpfs PostgreSQL, synthetic issuer), runs `qa-01-browser.js`, and writes `qa-01-shots-<id>/` (screens, `results.json`, `manifest.json`) and `qa-01-gallery-<id>/index.html` to the handoff folder. It removes its containers, network and images and checks they are gone. A product finding is recorded in the gallery and does not fail the command.
+It needs a clean, committed checkout, Docker and the free shared heavy lock. It builds `HEAD` in a disposable stack (internal network, no published ports, tmpfs PostgreSQL, synthetic issuer), runs `qa-01-browser.js`, and writes `qa-01-shots-<id>/` (screens, `results.json`, `manifest.json`) and `qa-01-gallery-<id>/index.html` to the handoff folder. It removes its containers, network and images and checks they are gone. A product finding is recorded in the gallery and does not fail the command.
 
 The stack script is read from `dx-a-runner.mjs` and the synthetic sign-in wiring from `dx-a-browser.js`; neither is edited. `qa-01.test.mjs` fails if those parts move, and runs offline with the other tests.
 
