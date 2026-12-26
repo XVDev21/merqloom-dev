@@ -268,5 +268,6 @@ test('F2: the browser spec has a phase that measures cut-off text, the keyboard 
   assert.ok(phase.length > 500)
   for (const part of ['text cut off at the edge', 'a word breaks inside itself', 'text200', 'keyboard', 'javaScriptEnabled:false', 'async f2filters()', 'Clear filters', 'Apply filters']) assert.ok(phase.includes(part), part)
   for (const part of ['overlaps control', 'overlaps label text', 'is covered at']) assert.ok(spec.includes(part), part)
+  assert.doesNotMatch(spec, /querySelectorAll\('label'\)\]\.filter\(shown\)/, 'label text is measured even when the label cell has collapsed')
   assert.doesNotMatch(phase, /https?:\/\/(?!127\.0\.0\.1)/)
 })

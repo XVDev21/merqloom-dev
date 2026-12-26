@@ -110,7 +110,8 @@ async page => {
         if (!form) return { problems:['no search form on the page'], boxes:[] }
         const shown = node => { const box = node.getBoundingClientRect(), style = getComputedStyle(node); return box.width > 1 && box.height > 1 && style.visibility !== 'hidden' && style.display !== 'none' }
         const fields = [...form.querySelectorAll('input,select,button')].filter(shown)
-        const labels = [...form.querySelectorAll('label')].filter(shown)
+        // Label text is measured from its own text boxes, even when the label's grid cell has collapsed to nothing: that is where text spills onto the next control.
+        const labels = [...form.querySelectorAll('label')].filter(item => getComputedStyle(item).display !== 'none' && getComputedStyle(item).visibility !== 'hidden')
         const out = []
         const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
         const label = node => (node.getAttribute('name') || node.textContent || node.tagName).trim().slice(0, 24)
