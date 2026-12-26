@@ -30,7 +30,7 @@ export default async function Help({ params }: Props) {
     </div></div>
     <div className={`${site.wrap} ${styles.shell}`}>
       <nav className={styles.contents} aria-label="Guide contents">
-        {["Merchants", "Buyers"].map(audience => <div key={audience}><h2 className={styles.group}>For {audience.toLowerCase()}</h2>
+        {["Merchants", "Shoppers"].map(audience => <div key={audience}><h2 className={styles.group}>For {audience.toLowerCase()}</h2>
           {chapters.filter(item => item.audience === audience).map(item => <Link key={item.slug} href={chapterUrl(item.slug)} aria-current={item === chapter ? "page" : undefined}>{item.title}</Link>)}
         </div>)}
       </nav>

@@ -261,13 +261,13 @@ async page => {
         }
         return [...new Set(found)].slice(0, 6)
       })
-      // The chapters' own wording is not part of this phase (the wording sheet has not been applied to them), so banned copy is not audited here.
+      // The wording sheet applies to the chapters: the rendered text is audited for banned copy like every store page.
       for (const width of widths) for (const [theme, options] of themes) {
         const session = await open({ width, ...options })
         try {
           for (const path of chapters) {
             await session.surface.goto(store + path)
-            await look(session.surface, `help-${path.split('/')[2] ?? 'start'}-${width}-${theme}`, { copy:false })
+            await look(session.surface, `help-${path.split('/')[2] ?? 'start'}-${width}-${theme}`)
           }
         } finally { await close(session) }
       }

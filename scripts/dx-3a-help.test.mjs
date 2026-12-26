@@ -105,3 +105,17 @@ test('faq: it stays native details with no script, and animates only for people 
   assert.ok(times.length >= 2 && times.every(ms => ms > 0 && ms <= 250), 'every duration is at most 250ms: ' + times)
   assert.doesNotMatch(outside, /::details-content|transition\s*:|@keyframes|animation\s*:/, 'no motion outside the no-preference block')
 })
+
+// ---- Help wording: the wording sheet applies to the chapters too ----
+test('help wording: no demo, simulated, fictional or Platform copy, test mode said the store\'s way, shoppers not buyers', () => {
+  const { chapters } = loader()('app/help/chapters.ts')
+  const copy = chapters.flatMap(chapter => [chapter.audience, chapter.title, chapter.intro, chapter.action, ...chapter.answers.flat()]).join('\n')
+  const banned = /simulat|fictional|\bdemo\b|\bsynthetic\b|not (?:yet )?available|\bnot yet\b|coming soon|\bStudio\b|\bPlatform\b|\bbuyers?\b/i
+  assert.deepEqual(copy.split('\n').filter(line => banned.test(line)), [])
+  const stock = chapters.find(chapter => chapter.slug === 'stock-and-orders'), checkout = chapters.find(chapter => chapter.slug === 'checkout')
+  assert.equal(stock.action, 'Browse the store')
+  assert.match(stock.answers[2][1], /^A merchant records a shipment by hand, and it marks the order as shipped\. In test mode, orders placed in the store are tests: no payment is taken and nothing is delivered\.$/)
+  assert.match(checkout.answers[2][1], /^Reviewing your cart does not create an order or arrange a delivery\. In test mode, orders placed in the store are tests: no payment is taken and nothing is delivered\.$/)
+  assert.equal(checkout.answers[2][0], 'Will I be charged or receive a delivery?', 'the question public-copy.test.mjs looks for is kept')
+  assert.deepEqual([...new Set(chapters.map(chapter => chapter.audience))], ['Merchants', 'Shoppers'])
+})
