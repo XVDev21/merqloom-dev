@@ -188,5 +188,6 @@ test('capture spec: the theme options do not shadow a view\'s own options (mode,
 test('capture spec: a deliberately unbreakable run is allowed to break, and the page still may not scroll sideways', () => {
   const spec = readFileSync(new URL('dx-3c-browser.js', import.meta.url), 'utf8')
   assert.match(spec, /match\[0\]\.length > 24\) continue/)
+  assert.match(spec, /match\[0\]\.includes\('@'\)\) continue/, 'an address may wrap')
   assert.match(spec, /at 200% text scrolls \$\{wide\}px sideways/)
 })
