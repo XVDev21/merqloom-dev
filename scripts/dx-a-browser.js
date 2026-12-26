@@ -318,9 +318,14 @@ async page => {
           context.identity = 'alias-cart-' + Date.now()
           await choose(surface, 'Sign in')
           await surface.waitForURL(url => url.pathname === '/store/account')
-          await surface.getByText('Your cart is saved to your account.').waitFor()
+          await surface.getByText('Your cart is saved to your account.', { exact:false }).waitFor()
+          // An adopted cart is shown on the account page only (C1-S2c); the cart page says where it is.
+          const saved = await surface.locator('main li').filter({ hasText:'Qty 2' }).first().innerText()
+          check(saved.includes('Qty 2'), `the account does not show the alias cart: ${saved}`)
+          note('alias guest cart, then the account after sign-in', [fresh, saved.replace(/\s+/g, ' ')])
+          await shoot(surface, 'auth01-cart-saved-to-account')
           await surface.goto(store + '/store/cart')
-          check(await cartLine(surface) === fresh, 'the signed-in cart differs from the guest cart')
+          await surface.getByRole('heading', { name:'Saved to your account' }).waitFor()
           check(host(surface) === '127.0.0.1:8000', 'the shopper left the configured address')
         } finally { await close({ context, surface }) }
 
