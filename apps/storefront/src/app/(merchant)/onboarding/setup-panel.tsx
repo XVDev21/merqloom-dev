@@ -77,17 +77,19 @@ export function summarize(steps: SetupStep[], suffix = '') {
 }
 
 // The decoder enforces prerequisite order. Waiting rows never create a second request.
-function nextStep(view: Assigned) {
+function nextStep(view: Assigned, publication?: string) {
   for (const step of view.steps) {
     const item = guidance(step)
     if (item.who === 'merchant') return { title: titles[step.id], text: item.text, name: true, owner: 'You' }
     if (item.who === 'operator') return { title: titles[step.id], text: item.text, reason: step.reason, owner: 'Your operator' }
   }
-  return { title: 'All caught up', text: 'No shop tasks for you right now. Publication is unavailable.' }
+  // Nothing is due from the merchant. That is not "ready" or "live": the sentence repeats the publication state already read for this page,
+  // or says plainly that publishing is not available from here.
+  return { title: 'Nothing due from you', text: `No shop tasks for you right now. ${publication ?? 'Publishing from here is not available.'}` }
 }
 
 export default function SetupPanel({ view, presentation, publication }: { publication?: string; presentation?: boolean; view: Assigned }) {
-  const next = nextStep(view)
+  const next = nextStep(view, publication)
   const row = (step: SetupStep) => {
     const item = guidance(step)
     if (publication && step.id === 'publish') return <li key={step.id} className={styles.row}>
