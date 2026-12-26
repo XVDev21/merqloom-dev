@@ -48,7 +48,7 @@
 .store .catalogIntro h1 { font-size: clamp(2.6rem, 5vw, 4.6rem); line-height: 1; overflow-wrap: break-word; }
 .catalogIntro p { margin-top: .5rem; color: var(--muted); }
 .filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(12rem, .45fr) auto; grid-auto-flow: column; grid-auto-columns: auto; align-items: end; gap: .75rem; }
-.filters label { display: grid; gap: .35rem; min-width: 0; font-size: .875rem; font-weight: 700; }
+.filters label { display: grid; grid-template-columns: minmax(0, 1fr); gap: .35rem; min-width: 0; font-size: .875rem; font-weight: 700; }
 .filters input, .filters select {
   width: 100%; min-height: 2.9rem; padding: .6rem .75rem;
   border: 1px solid var(--control-border); border-radius: var(--radius-m); background: var(--canvas); color: var(--ink); font-weight: 400;
@@ -173,6 +173,16 @@
 
 .filterBar { margin-block: 18px 12px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .filterBar p { margin: 0; }
+.filterFields { container: filters / inline-size; }
+/* Three columns need about 34rem. Below that the filters take the phone layout (two columns, Apply and the links on their own row), and below 17rem one
+   column. The thresholds are in rem, so larger text reflows earlier; at normal text nothing changes above 650px and the phone layout is the same. */
+@container filters (max-width: 34rem) {
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; gap: .7rem; }
+  .filters button, .filters a { grid-column: 1 / -1; }
+}
+@container filters (max-width: 17rem) {
+  .filters { grid-template-columns: minmax(0, 1fr); }
+}
 .mobileFilters { display: none; }
 @media(max-width:650px) {
   .filterBar:has(details:not([open])) + .filterFields { display:none; }
