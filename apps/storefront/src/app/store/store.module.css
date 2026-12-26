@@ -45,7 +45,7 @@
 .browse :focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
 .catalogIntro { position: relative; isolation: isolate; overflow: clip; padding: clamp(1.5rem, 4vw, 3rem) 0 1.25rem; }
 
-.store .catalogIntro h1 { font-size: min(clamp(2.6rem, 5vw, 4.6rem), calc(7vw + 1.2rem)); line-height: 1; }
+.store .catalogIntro h1 { font-size: min(clamp(2.6rem, 5vw, 4.6rem), calc(10vw + 0.6rem)); line-height: 1; }
 .catalogIntro p { margin-top: .5rem; color: var(--muted); }
 .filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(12rem, .45fr) auto; grid-auto-flow: column; grid-auto-columns: auto; align-items: end; gap: .75rem; }
 .filters label { display: grid; gap: .35rem; min-width: 0; font-size: .875rem; font-weight: 700; }

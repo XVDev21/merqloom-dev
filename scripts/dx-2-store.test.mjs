@@ -201,7 +201,7 @@ test('F2: the featured heading and the catalog heading are capped by the screen 
   const css = stripComments(read('store/store.module.css'))
   assert.match(css, /\.store\s+\.shopFeature\s+h2\s*\{[^}]*font-size:\s*min\(clamp\(2\.4rem,\s*5vw,\s*4\.8rem\),\s*calc\(7vw\s*\+\s*1\.2rem\)\)/)
   assert.doesNotMatch(css, /font-size:\s*min\([^;]*,\s*\d+vw\)/, 'a cap made only of viewport units stops text resize')
-  assert.match(css, /\.store\s+\.catalogIntro\s+h1\s*\{[^}]*font-size:\s*min\(clamp\(2\.6rem,\s*5vw,\s*4\.6rem\),\s*calc\(7vw\s*\+\s*1\.2rem\)\)/)
+  assert.match(css, /\.store\s+\.catalogIntro\s+h1\s*\{[^}]*font-size:\s*min\(clamp\(2\.6rem,\s*5vw,\s*4\.6rem\),\s*calc\(10vw\s*\+\s*0\.6rem\)\)/)
 })
 
 test('F2: the browser spec has a phase that measures cut-off text, the keyboard path and the catalog without script', () => {
