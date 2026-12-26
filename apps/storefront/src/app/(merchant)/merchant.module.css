@@ -12,7 +12,7 @@
 .merchant form { display:grid; gap:1rem; margin:1.5rem 0; }
 .merchant label { display:grid; gap:.35rem; font-weight:700; }
 .merchant input { color:var(--ink); background:var(--surface); border:1px solid var(--edge); padding:.65rem; border-radius:var(--radius-s); min-height:46px; font:inherit; }
-.merchant button { min-height:46px; border-radius:var(--radius-pill); background:var(--action); color:var(--on-action); padding:.7rem 1.25rem; font:inherit; font-weight:750; }
+.merchant button { min-height:46px; border-radius:var(--radius-pill); background:var(--action); color:var(--on-action); padding:.7rem min(1.25rem,4vw); font:inherit; font-weight:750; }
 .merchant :focus-visible { outline:3px solid var(--focus-color); outline-offset:3px; }
 .merchant form button:disabled { opacity:.7; cursor:wait; }
 @media (prefers-reduced-motion: no-preference) {
@@ -86,7 +86,7 @@
   place-items:center;
   min-height:46px;
   border-radius:var(--radius-pill);
-  padding:.65rem 1.25rem;
+  padding:.65rem min(1.25rem,4vw);
   background:var(--action);
   color:var(--on-action);
   font-weight:750;

@@ -5,7 +5,7 @@
 //   waiting (register), unnamed (onboard), setup unavailable (setup-down), workspace and editor (recovered), malformed read (setup-malformed),
 //   session expired (expired), setup panel off (off), access lost (revoked)
 // Each view is checked at 320, 390, 768, 1280 and 1440 px in light, dark and system: sideways scroll, contrast, target size, banned copy and
-// the title; at 320, 390 and 768 with 200% text: sideways scroll and words broken inside a heading (a hyphenated compound may wrap at its hyphen); at 1280 in light: the keyboard path and its focus ring.
+// the title; at 320, 390 and 768 with 200% text: sideways scroll and words broken inside a heading or a button (a hyphenated compound may wrap at its hyphen); at 1280 in light: the keyboard path and its focus ring.
 // DX-3b, enabled profiles (fresh install with the presentation, publication and quote proofs on): enabled-workspace signs in and photographs the workspace with every card;
 // enabled-presentation the editor, saved and refused; enabled-publish the review, the live version, the history and one version; enabled-quote the request form, its
 // errors and the received request. Those phases change only what a merchant changes through the pages (save, publish, request a quote).
@@ -62,7 +62,7 @@ async page => {
   }, bannedCopy.source)
   const broken = surface => surface.evaluate(() => {
     const found = []
-    for (const heading of document.querySelectorAll('main h1, main h2, main h3')) {
+    for (const heading of document.querySelectorAll('main h1, main h2, main h3, main button, main [class*=action], main [class*=primary], main [class*=secondary]')) {
       if (!heading.getBoundingClientRect().width) continue
       const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT)
       for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.textContent.matchAll(/[^\s\u2010-\u2015-]+/g)) {
@@ -98,7 +98,7 @@ async page => {
               await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
               const wide = await surface.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
               if (wide > 0) record(`${name}: at 200% text scrolls ${wide}px sideways`)
-              for (const word of await broken(surface)) record(`${name}: at 200% text a heading breaks inside the word "${word}"`)
+              for (const word of await broken(surface)) record(`${name}: at 200% text a heading or control breaks inside the word "${word}"`)
               await surface.screenshot({ path:`/work/out/${name}-text200.png`, fullPage:true, animations:'disabled' })
             }
             if (theme === 'light' && width === 1280) {

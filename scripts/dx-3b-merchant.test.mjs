@@ -83,6 +83,12 @@ test('styles: every merchant stylesheet uses palette B role names only', () => {
     assert.ok(all.includes(`var(${role})`), role + ' is used')
 })
 
+test('buttons: the side padding gives way on a narrow screen, so a label stays whole at 200% text', () => {
+  const sheet = css('merchant.module.css')
+  assert.match(sheet, /\.merchant button \{[^}]*padding:[^;}]*min\(1\.25rem,\s*4vw\)/)
+  assert.match(sheet, /\.panel button, \.panel \.primary \{[^}]*padding:[^;}]*min\(1\.25rem,\s*4vw\)/)
+})
+
 test('type: no serif and no global h1 leak: every heading and figure names the shared font', () => {
   for (const name of sheets) assert.doesNotMatch(css(name), /Georgia|serif\b/, name + ': a serif face')
   assert.match(css('merchant.module.css'), /\.merchant h1 \{[^}]*font:[^;}]*var\(--font\)/)
