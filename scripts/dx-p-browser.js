@@ -133,7 +133,7 @@ async page => {
       // after a refusal that saved nothing and stays after an unknown one.
       const answers = [
         ['fields', 400, 'Check the highlighted entries.', true, { contactEmail:'invalid' }],
-        ['resent', 409, 'That form was already sent. Your entries are still here: send it again to submit your changes.', true],
+        ['resent', 409, 'That form was already sent. Your entries are still here: sending again makes a new application.', true],
         ['full', 429, 'We can’t take more applications right now. This application wasn’t saved.', false],
         ['service', 502, 'We can’t confirm your application was received. You can send it again.', false],
       ]
