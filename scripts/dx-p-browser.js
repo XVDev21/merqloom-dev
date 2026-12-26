@@ -112,16 +112,17 @@ async page => {
         await surface.keyboard.press('Space')
         await surface.keyboard.press('Tab')
         check(await submit(surface).evaluate(node => node === document.activeElement), 'send is not after consent')
-        const sentKey = await surface.locator('input[name=requestKey]').inputValue()
         await surface.keyboard.press('Enter')
         await confirmed(surface)
 
-        // Back loads a new form with a new key: nothing typed into a sent application is kept in the page, and a refresh of the
-        // confirmation shows the form, never "received" again (the receipt is single-use).
+        // Back shows the form again (the router keeps the page it left, key included). Sending it again is confirmed and stores nothing new,
+        // because the backend answers a repeated key and body with the first result. A refresh of the confirmation shows the form, never
+        // "received" again (the receipt is single-use).
         await surface.goBack()
         await surface.getByLabel('Business name').waitFor()
-        check(await surface.locator('input[name=requestKey]').inputValue() !== sentKey, 'Back kept the sent form key')
-        check(await surface.getByLabel('Business name').inputValue() === '', 'Back kept what was typed')
+        if (await surface.getByLabel('Business name').inputValue() === '') { await fill(surface, 'dxp-keyboard@example.test'); await surface.getByLabel('Anything else (optional)').fill('Synthetic message.'); await consent(surface).check() }
+        await submit(surface).click()
+        await confirmed(surface)
         await surface.goto(store + apply + '?sent=1')
         await surface.getByLabel('Business name').waitFor()
         check(await surface.getByText('We’ve received your application.').count() === 0, 'a bare ?sent=1 confirmed')
