@@ -33,6 +33,8 @@ jobs:
           pnpm lint
           pnpm typecheck
           pnpm build
+      - name: Run every offline test
+        run: node scripts/ci-offline-tests.mjs
       - name: Exercise production services
         run: |
           docker compose exec -T postgres psql -U merqloom -d merqloom -v ON_ERROR_STOP=1 -c "alter database merqloom set merqloom.mq204_import_test = 'enabled'"
