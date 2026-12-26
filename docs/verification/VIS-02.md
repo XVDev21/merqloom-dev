@@ -38,14 +38,16 @@ Open `<out>/index.html` from disk. The folder is self-contained and can be moved
 }
 ```
 
-- Optional: `pr`, `head`, `pages`, `states`, `measures`, and `before`. At least one of the last three lists must have something.
+- Optional: `density`, `pr`, `head`, `pages`, `states`, `measures`, and `before`. At least one of the last three lists must have something.
 - `status` is `proposed`, `captured`, `verified`, `merged` or `live`, and is shown as the manifest's claim. There is no `approved`.
-- `{width}` is 320, 390, 768, 1280 and 1440; `{theme}` is light, dark and system. This fits the DX naming in any order.
-- A picture that is not there is listed as missing, per page and side. A page without `before` says it is a new screen. A `head` that differs from `tested` asks for recapture.
+- A page path must contain both `{width}` (320, 390, 768, 1280, 1440) and `{theme}` (light, dark, system), in any order, which fits the DX naming. Page ids are unique, and no file is named twice across pages and sides.
+- A single picture goes under `states`, without placeholders. A declared `before` or `after` that is empty is refused, never dropped.
+- A page picture must be exactly as wide as its width. For captures at 2 or 3 device pixels per CSS pixel, set `density` to 2 or 3; the page says so. States have no declared width and are not checked.
+- A picture that is not there is listed as missing, per page and side, with the path it was expected at (also printed by the command). A page without `before` says it is a new screen. A `head` that differs from `tested` asks for recapture.
 
 ## What it refuses
 
-Nothing is written when any of these is found: a path that is absolute or leaves the captures folder, a symbolic link below that folder, a file that is not a `.png` with a PNG signature or is over 20 MB, an unknown field, a bad id, status or SHA, text that looks like a key, token, password or email address, two manifests with one id, an existing output folder, or output inside a git work tree (under `.git` is allowed).
+Nothing is written when any of these is found: a path that is absolute or leaves the captures folder, a symbolic link anywhere on the way to a picture or to the output folder (give real paths), a page picture of the wrong width, a file that is not a `.png` with a PNG signature or is over 20 MB, an unknown field, a bad id, status or SHA, text that looks like a key, token, password or email address, two manifests with one id, an existing output folder, or output inside a git work tree (under `.git` is allowed).
 
 ## Limits
 
@@ -57,8 +59,8 @@ Nothing is written when any of these is found: a path that is absolute or leaves
 
 ## Checks
 
-- `scripts/visual-progress.test.mjs`, 6 tests on synthetic pictures: failed first (no builder), then passed. The offline step added by CI-T picks it up by itself.
-- Sample built from earlier synthetic captures: 138 pictures, three reviews, under `.git/merqloom-handoffs/vis-02-sample-20261226/`.
+- `scripts/visual-progress.test.mjs`, 10 tests on synthetic pictures: the first 6 failed first (no builder), and the 4 added after the lead's review failed first too. The offline step added by CI-T picks it up by itself.
+- Sample built from earlier synthetic captures: 138 pictures, three reviews, under `.git/merqloom-handoffs/vis-02-sample-20261226/` (`gallery` from the first version, `gallery-r1` after the review fixes, same counts).
 - Chromium in a throwaway container without network, on that sample: no page overflow at 320, 390, 768, 1280 and 1440; width, appearance and status filters work, by keyboard too, with a visible focus ring; 0 of 90 storefront images broken; no console errors after fixing the empty favicon being blocked by the page's own policy. File access was allowed in that container's browser only.
 - Seen and fixed: the index table broke words letter by letter at 320 px; it now keeps words and scrolls.
 - Not checked: dark appearance of the gallery pages themselves (they are light only), 200% text on these pages, other browsers.

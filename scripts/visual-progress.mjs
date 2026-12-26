@@ -33,14 +33,23 @@ function text(value, where) {
 }
 const list = (value, where) => Array.isArray(value) ? value : fail(`${where} must be a list`)
 
+// The sides a page or state declares. A declared side must name something: an empty path never just disappears.
+const named = entry => sides.filter(side => {
+  if (entry[side] === undefined) return false
+  if (typeof entry[side] !== 'string' || !entry[side].trim()) fail(`${side} must be a picture path`)
+  return true
+})
+
 function read(file) {
   const m = shape(JSON.parse(readFileSync(file, 'utf8')), basename(file),
     ['id', 'title', 'base', 'tested', 'status', 'environment', 'data', 'outcome', 'limits', 'decision'],
-    ['pr', 'head', 'pages', 'states', 'measures'])
+    ['pr', 'head', 'density', 'pages', 'states', 'measures'])
   if (!slug(m.id)) fail('id must be lower-case letters, digits and hyphens')
   if (!Object.hasOwn(statuses, m.status)) fail(`status must be one of ${Object.keys(statuses).join(', ')}`)
   for (const key of ['base', 'tested', 'head']) if (m[key] !== undefined && !/^[0-9a-f]{7,40}$/.test(m[key])) fail(`${key} must be a commit SHA`)
   if (m.pr !== undefined && !(Number.isInteger(m.pr) && m.pr > 0)) fail('pr must be a pull request number')
+  m.density ??= 1
+  if (![1, 2, 3].includes(m.density)) fail('density must be 1, 2 or 3 device pixels per CSS pixel')
   for (const key of ['title', 'environment', 'data', 'outcome', 'decision']) text(m[key], key)
   list(m.limits, 'limits').forEach(item => text(item, 'limits'))
   m.pages = list(m.pages ?? [], 'pages'), m.states = list(m.states ?? [], 'states'), m.measures = list(m.measures ?? [], 'measures')
@@ -48,8 +57,17 @@ function read(file) {
     shape(page, 'pages', ['id', 'label', 'after'], ['before'])
     if (!slug(page.id)) fail('a page id must be lower-case letters, digits and hyphens')
     text(page.label, 'a page label')
+    for (const side of named(page)) {
+      if (!page[side].includes('{width}') || !page[side].includes('{theme}')) fail(`${page[side]}: a page path needs {width} and {theme}; use states for one picture`)
+    }
   }
-  for (const state of m.states) { shape(state, 'states', ['label', 'after'], ['before']); text(state.label, 'a state label') }
+  const ids = m.pages.map(page => page.id), twice = ids.find((id, index) => ids.indexOf(id) !== index)
+  if (twice) fail(`two pages share the id ${twice}`)
+  for (const state of m.states) {
+    shape(state, 'states', ['label', 'after'], ['before'])
+    text(state.label, 'a state label')
+    for (const side of named(state)) if (/[{}]/.test(state[side])) fail(`${state[side]}: a state names one picture, with no placeholders`)
+  }
   for (const measure of m.measures) {
     shape(measure, 'measures', ['label', 'before', 'after', 'source'])
     Object.values(measure).forEach(value => text(value, 'a measure'))
@@ -59,8 +77,8 @@ function read(file) {
 }
 
 // The source of one named picture, or null when it was not captured.
-function picture(captures, relative) {
-  if (typeof relative !== 'string' || isAbsolute(relative) || relative.split(/[\\/]/).some(part => !part || part === '.' || part === '..')) {
+function picture(captures, relative, width) {
+  if (isAbsolute(relative) || relative.split(/[\\/]/).some(part => !part || part === '.' || part === '..')) {
     fail(`${relative}: a picture path must be relative and stay inside the captures folder`)
   }
   if (!relative.endsWith('.png')) fail(`${relative}: only .png pictures are accepted`)
@@ -72,35 +90,38 @@ function picture(captures, relative) {
     if (stat.isSymbolicLink()) fail(`${relative}: symbolic link refused`)
   }
   if (!stat.isFile() || stat.size > 20 * 1024 ** 2) fail(`${relative}: not a file of at most 20 MB`)
-  if (readFileSync(path).subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') fail(`${relative}: not a PNG picture`)
+  const head = readFileSync(path).subarray(0, 24)
+  if (head.length < 24 || head.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' || head.toString('latin1', 12, 16) !== 'IHDR') {
+    fail(`${relative}: not a PNG picture`)
+  }
+  if (width && head.readUInt32BE(16) !== width) fail(`${relative} is ${head.readUInt32BE(16)} pixels wide, expected ${width}`)
   return path
 }
 
 // Everything is read and checked before anything is written.
 function plan(manifest, captures) {
-  const copies = new Map(), missing = []
-  const take = (relative, name) => {
-    const source = picture(captures, relative)
-    if (!source) return null
+  const copies = new Map(), missing = [], paths = [], matrix = new Set()
+  const take = (relative, name, label, width) => {
+    const source = picture(captures, relative, width)
+    if (!source) { missing.push(label); paths.push(relative); return null }
     copies.set(name, source)
     return `img/${name}`
   }
-  const pages = manifest.pages.map(page => ({ ...page, sides:sides.filter(side => page[side]).map(side => {
+  const pages = manifest.pages.map(page => ({ ...page, sides:named(page).map(side => {
     const gaps = []
     const frames = widths.flatMap(width => themes.map(theme => {
-      const relative = String(page[side]).replaceAll('{width}', width).replaceAll('{theme}', theme)
-      const src = take(relative, `${side}-${page.id}-${width}-${theme}.png`)
-      if (!src) { gaps.push(`${width} ${theme}`); missing.push(`${page.label} ${side} ${width} ${theme}`) }
-      return { width, theme, src }
+      const relative = page[side].replaceAll('{width}', width).replaceAll('{theme}', theme)
+      if (matrix.has(relative)) fail(`${relative} is named twice; each matrix picture needs its own file`)
+      matrix.add(relative)
+      const src = take(relative, `${side}-${page.id}-${width}-${theme}.png`, `${page.label} ${side} ${width} ${theme}`, width * manifest.density)
+      if (!src) gaps.push(`${width} ${theme}`)
+      return { width, theme, src, relative }
     }))
     return { side, frames, gaps }
   }) }))
-  const states = manifest.states.map((state, index) => ({ ...state, shots:sides.filter(side => state[side]).map(side => {
-    const src = take(state[side], `state-${index + 1}-${side}.png`)
-    if (!src) missing.push(`${state.label} ${side}`)
-    return { side, src }
-  }) }))
-  return { ...manifest, pages, states, copies, missing }
+  const states = manifest.states.map((state, index) => ({ ...state, shots:named(state).map(side => ({ side, relative:state[side],
+    src:take(state[side], `state-${index + 1}-${side}.png`, `${state.label} ${side}`) })) }))
+  return { ...manifest, pages, states, copies, missing, paths }
 }
 
 const style = `*{box-sizing:border-box}body{margin:auto;max-width:1400px;padding:clamp(14px,4vw,48px);font:16px/1.5 system-ui,sans-serif;color:#113d37;background:#f6f7f1}
@@ -123,9 +144,9 @@ ${body}
 <footer><p>Private local review. This page records no approval: visual approval and merge approval are given to the lead and recorded there.</p></footer></html>
 `
 const capital = word => word[0].toUpperCase() + word.slice(1)
-const figure = (caption, src, alt, data = '') => src
+const figure = (caption, src, alt, relative, data = '') => src
   ? `<figure${data}><figcaption>${escape(caption)}</figcaption><a href="${src}"><img loading="lazy" src="${src}" alt="${escape(alt)}"></a></figure>`
-  : `<figure class="gap"${data}><figcaption>${escape(caption)}</figcaption><p>Missing: not captured.</p></figure>`
+  : `<figure class="gap"${data}><figcaption>${escape(caption)}</figcaption><p>Missing: not captured. Expected ${escape(relative)}</p></figure>`
 const total = widths.length * themes.length
 const coverage = review => review.pages.flatMap(page => page.sides.map(({ side, gaps }) =>
   `<li>${escape(page.label)}, ${side}: ${total - gaps.length} of ${total}${gaps.length ? `. Missing ${gaps.join(', ')}` : ''}</li>`)).join('')
@@ -133,13 +154,14 @@ const pull = review => review.pr ? `<a href="${repository}/pull/${review.pr}">#$
 
 function gallery(review) {
   const revisions = [['Status, as the manifest states it', statuses[review.status]], ['Base', review.base], ['Tested', review.tested],
-    ...(review.head ? [['Current head', review.head]] : []), ['Environment', review.environment], ['Data', review.data]]
+    ...(review.head ? [['Current head', review.head]] : []), ['Environment', review.environment], ['Data', review.data],
+    ...(review.density > 1 ? [['Pixel density', `${review.density} device pixels per CSS pixel`]] : [])]
   const stale = review.head && !review.head.startsWith(review.tested) && !review.tested.startsWith(review.head)
   const pages = review.pages.map(page => `<section><h2>${escape(page.label)}</h2>${page.before ? '' : '<p>No before: a new screen.</p>'}<div class="row">${
-    page.sides.flatMap(({ side, frames }) => frames.map(({ width, theme, src }) => figure(`${capital(side)} · ${width} px · ${theme}`, src,
-      `${page.label}, ${side}, ${width} pixels, ${theme}`, ` data-w="${width}" data-t="${theme}"`))).join('')}</div></section>`).join('\n')
+    page.sides.flatMap(({ side, frames }) => frames.map(({ width, theme, src, relative }) => figure(`${capital(side)} · ${width} px · ${theme}`, src,
+      `${page.label}, ${side}, ${width} pixels, ${theme}`, relative, ` data-w="${width}" data-t="${theme}"`))).join('')}</div></section>`).join('\n')
   const states = review.states.map(state => `<section><h3>${escape(state.label)}</h3><div class="row">${
-    state.shots.map(({ side, src }) => figure(capital(side), src, `${state.label}, ${side}`)).join('')}</div></section>`).join('\n')
+    state.shots.map(({ side, src, relative }) => figure(capital(side), src, `${state.label}, ${side}`, relative)).join('')}</div></section>`).join('\n')
   const measures = review.measures.length ? `<h2>Measured results</h2><div class="wide" role="region" aria-label="Table, scrolls sideways" tabindex="0"><table><tr><th>Measure</th><th>Before</th><th>After</th><th>Source</th></tr>${
     review.measures.map(row => `<tr>${['label', 'before', 'after', 'source'].map(key => `<td>${escape(row[key])}</td>`).join('')}</tr>`).join('')}</table></div>` : ''
   return document_(`Merqloom · ${review.title}`, `${hide('w', widths)}\n${hide('t', themes)}`, `<header><p><a href="../index.html">Progress index</a> · ${pull(review)}</p>
@@ -165,7 +187,13 @@ ${rows}</table></div>`)
 }
 
 // Pictures are review material, not source: inside a checkout they belong under .git, where nothing tracks them.
+function unlinked(path) {
+  for (let part = path; part !== dirname(part); part = dirname(part)) {
+    if (lstatSync(part, { throwIfNoEntry:false })?.isSymbolicLink()) fail(`${part}: symbolic link refused; give the real path`)
+  }
+}
 function outside(out) {
+  unlinked(out)
   if (existsSync(out)) fail(`${out} already exists; an earlier gallery is never overwritten`)
   if (out.split(sep).includes('.git')) return
   for (let folder = dirname(out); folder !== dirname(folder); folder = dirname(folder)) {
@@ -176,6 +204,7 @@ function outside(out) {
 export function build({ manifests, captures, out }) {
   if (!manifests?.length || !captures || !out) fail('usage: visual-progress.mjs --captures <folder> --out <new folder> <manifest.json>...')
   const root = resolve(captures), target = resolve(out)
+  unlinked(root)
   if (!lstatSync(root, { throwIfNoEntry:false })?.isDirectory()) fail(`${root} is not a folder`)
   outside(target)
   const reviews = manifests.map(file => plan(read(file), root))
@@ -186,13 +215,16 @@ export function build({ manifests, captures, out }) {
     writeFileSync(join(target, review.id, 'index.html'), gallery(review))
   }
   writeFileSync(join(target, 'index.html'), index(reviews))
-  return reviews.map(review => ({ id:review.id, copied:review.copies.size, missing:review.missing.length }))
+  return reviews.map(({ id, copies, missing, paths }) => ({ id, copied:copies.size, missing:missing.length, ...(paths.length && { paths }) }))
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   try {
     const { values, positionals } = parseArgs({ options:{ captures:{ type:'string' }, out:{ type:'string' } }, allowPositionals:true })
-    for (const { id, copied, missing } of build({ manifests:positionals, ...values })) console.log(`${id}: ${copied} pictures, ${missing} missing`)
+    for (const { id, copied, missing, paths = [] } of build({ manifests:positionals, ...values })) {
+      console.log(`${id}: ${copied} pictures, ${missing} missing`)
+      for (const path of paths) console.log(`  missing ${path}`)
+    }
     console.log(`Open ${pathToFileURL(resolve(values.out, 'index.html')).href}`)
   } catch (error) {
     console.error(error.message)
