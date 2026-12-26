@@ -15,6 +15,7 @@ export const excluded = {
   'c6-faults.test.mjs':'declares no test outside the worker of scripts/c6-runner.mjs',
   'c6-journeys.test.mjs':'runs only inside the worker of scripts/c6-runner.mjs',
   'dx-o-orders.api.test.mjs':'needs the live stack of scripts/dx-a-runner.mjs --orders',
+  'dx-p-supplier.api.test.mjs':'needs the live stack of scripts/dx-a-runner.mjs --supplier',
   'ux003-catalog.test.mjs':'writes a catalog to a real PostgreSQL through medusa exec',
 }
 // Files that need a live stack except for the named tests, which only read the source.

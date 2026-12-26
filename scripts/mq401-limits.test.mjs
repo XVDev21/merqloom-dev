@@ -22,6 +22,7 @@ const declared = [
   ['/internal/buyer/session', KB], ['/internal/buyer/transfer', KB], ['/internal/buyer/orders', KB], ['/merchant/applicant/activation', 2 * KB],
   ['/merchant/applicant/presentation', 16 * KB], ['/merchant/applicant/publication', 16 * KB], ['/merchant/applicant/publication/1', KB],
   ['/merchant/applicant/quote-request', 8 * KB], ['/merchant/applicant/quote-request/withdraw', KB],
+  ['/store/supplier-application', 16 * KB],
   ['/admin/supplier/imports', 512 * KB], ['/admin/supplier/requests/x/retry', 2 * KB], ['/admin/supplier/mappings', 4 * KB],
   ['/admin/supplier/mappings/x/adopt', 2 * KB], ['/admin/supplier/mappings/x/approve', 2 * KB],
   ['/admin/supplier/mappings/x/cost', 2 * KB], ['/admin/supplier/mappings/x/retire', 2 * KB],
@@ -39,13 +40,15 @@ const forms = [
   ['/store/cart/action', 'action=probe', '303 invalid'],
   ['/store/checkout/action', 'action=probe', '303 expired'],
   ['/store/account/sign-in/action', 'email=mq401-nobody%40example.test&password=wrong-password', '303 credentials'],
+  // Off outside the supplier application proof (DX-P): it answers 404 before reading a body of any size.
+  ['/start/supplier/apply/action', 'requestKey=probe', '404 null', 404],
 ]
 
 // Declared-limit routes that are off in this profile answer 404 whatever the size: their limit is not exercised here.
 const notExercised = ['/merchant/applicant/presentation', '/merchant/applicant/publication', '/merchant/applicant/publication/1',
   '/merchant/applicant/quote-request', '/merchant/applicant/quote-request/withdraw', '/admin/supplier/mappings',
   '/admin/supplier/mappings/x/adopt', '/admin/supplier/mappings/x/approve', '/admin/supplier/mappings/x/cost',
-  '/admin/supplier/mappings/x/retire']
+  '/admin/supplier/mappings/x/retire', '/store/supplier-application']
 // The internal routes rewrite every client error, a 413 included, to their uniform 404 (middlewares.ts:261-272). The limit
 // itself is observed on the binding profile below.
 const masked = ['/internal/buyer/session', '/internal/buyer/transfer', '/internal/buyer/orders']
@@ -71,7 +74,7 @@ const rows = Object.fromEntries([
     return [path, { rule:{ over, at1536kb:over, underRefused:false } }]
   }),
   ...framework.map(([path]) => [path, { rule:recorded[path] }]),
-  ...forms.map(([path, , under]) => [path, { rule:{ under, chunkedUnder:under, over:413, chunkedOver:413, large:413 } }]),
+  ...forms.map(([path, , under, over = 413]) => [path, { rule:{ under, chunkedUnder:under, over, chunkedOver:over, large:over } }]),
   ['merchant server action', { rule:{ '50kb':200, '70kb':413, '1536kb':413 } }],
   ['request rate', { rule:{ limited:true } }],
   ['side effects', { rule:{ changed:['public.payment_proof_refusal 1'] } }],

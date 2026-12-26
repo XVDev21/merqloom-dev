@@ -10,6 +10,7 @@ import { setupDatabaseVerified, setupProofEnabled } from '../modules/merchant-ap
 import { presentationEnabled, presentationProofEnabled } from '../modules/merchant-presentation/presentation'
 import { publicationEnabled, publicationProofEnabled } from '../modules/merchant-publication/publication'
 import { quoteEnabled, quoteProofEnabled } from '../modules/merchant-quote/quote'
+import { supplierApplicationEnabled, supplierApplicationProofEnabled } from '../modules/supplier-application/application'
 import { c5Enabled, c5ProofEnabled } from '../modules/supplier-review/gate'
 import { paymentProofAuthentication } from './admin/payment-proof/owner'
 
@@ -67,6 +68,15 @@ async function quoteGate(req:MedusaRequest, res:MedusaResponse, next:MedusaNextF
   quoteHeaders(res)
   const withdraw = /\/withdraw\/?$/i.test(req.path)
   if (!(withdraw && req.method !== 'POST') && await quoteEnabled(req.scope)) { next(); return }
+  res.status(404).end()
+}
+
+const supplierApplicationPath = /^\/store\/supplier-application\/?$/i
+// DX-P private headers on every status. Outside the verified proof: an empty 404 before any read.
+const supplierApplicationHeaders = presentationHeaders
+async function supplierApplicationGate(req:MedusaRequest, res:MedusaResponse, next:MedusaNextFunction) {
+  supplierApplicationHeaders(res)
+  if (await supplierApplicationEnabled(req.scope)) { next(); return }
   res.status(404).end()
 }
 
@@ -186,6 +196,7 @@ export default defineMiddlewares({
     { matcher: '/merchant/applicant/quote-request/withdraw', method:['GET','HEAD','POST'], bodyParser:{sizeLimit:'1kb'}, middlewares:[
       quoteGate, authenticate('merchant_applicant', ['bearer'], { allowUnauthenticated:true }),
     ] },
+    { matcher: '/store/supplier-application', method:['GET','HEAD','POST'], bodyParser:{sizeLimit:'16kb'}, middlewares:[supplierApplicationGate] },
     { matcher: '/store/{*splat}', middlewares: [(req, res, next) => { attachDiagnostic(req, res); next() }] },
     { matcher: buyerOrderPath, middlewares:[(_req, res, next) => { privateOrderResponse(res); next() }] },
     { matcher: '/store/orders/:id', method:['GET','HEAD'], middlewares:[
@@ -252,6 +263,22 @@ export default defineMiddlewares({
       quoteHeaders(res)
       const enabled = req.scope ? await quoteEnabled(req.scope).catch(() => false) : quoteProofEnabled()
       if (!enabled) { res.status(404).end(); return }
+      const { statusCode } = getHttpResponseFromError(error)
+      const type = (error as { type?:unknown } | null)?.type
+      if (statusCode === 413 || type === 'entity.too.large') { res.status(413).json({code:'TOO_LARGE'}); return }
+      if (type === 'entity.parse.failed' || (statusCode === 400 && type !== undefined)) {
+        res.status(400).json({code:'INVALID', fields:['form']})
+        return
+      }
+      res.status(503).json({code:'UNAVAILABLE'})
+      return
+    }
+    if (supplierApplicationPath.test(req.path)) {
+      // Body-parser failures can precede the gate, so the gate is rechecked here. Only fixed codes leave.
+      supplierApplicationHeaders(res)
+      const enabled = req.scope ? await supplierApplicationEnabled(req.scope).catch(() => false) : supplierApplicationProofEnabled()
+      if (!enabled) { res.status(404).end(); return }
+      attachDiagnostic(req, res)
       const { statusCode } = getHttpResponseFromError(error)
       const type = (error as { type?:unknown } | null)?.type
       if (statusCode === 413 || type === 'entity.too.large') { res.status(413).json({code:'TOO_LARGE'}); return }

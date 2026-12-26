@@ -1,0 +1,23 @@
+/* The supplier application form. The frame is in components/site.module.css and every colour comes from the site palette. */
+.hero { padding: clamp(7rem, 11vw, 9.5rem) 0 clamp(2.5rem, 5vw, 4rem); }
+.hero h1 { font: 700 min(var(--step-4), 13vw)/.98 var(--font); letter-spacing: -.05em; }
+.hero p { margin-top: 1rem; max-width: 46ch; color: var(--hero-muted); font-size: var(--step-1); }
+.body { display: grid; justify-items: start; gap: 1.25rem; }
+.notice, .error { max-width: 38rem; padding: .9rem min(1rem, 4vw); border: 2px solid var(--accent); border-radius: var(--radius-s); overflow-wrap: anywhere; }
+.error { border-color: var(--danger); }
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; width: 100%; max-width: 38rem; }
+.field { display: grid; gap: .35rem; min-width: 0; }
+.field label { font-weight: 700; }
+.field small { color: var(--muted); font-size: .9rem; }
+.field input, .field textarea { box-sizing: border-box; width: 100%; min-width: 0; min-height: 46px; padding: .65rem; border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--surface); color: var(--ink); font: inherit; }
+.field textarea { resize: vertical; line-height: 1.5; }
+.check { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .75rem; align-items: start; }
+.check input { width: 1.5rem; height: 1.5rem; margin: .6rem 0 0; accent-color: var(--action); }
+.check label { display: flex; align-items: center; min-height: 46px; }
+/* Narrow side padding on a phone keeps "application" whole at 200% text. */
+.form .submit { justify-self: start; padding-inline: min(1.4rem, 5vw); border: 0; font-family: inherit; font-size: inherit; cursor: pointer; }
+.error:focus-visible { outline: 3px solid var(--focus-color); outline-offset: 3px; }
+.field .problem, .check .problem { grid-column: 1 / -1; color: var(--danger); font-size: .95rem; font-weight: 600; overflow-wrap: anywhere; }
+.field[data-invalid] input, .field[data-invalid] textarea { border: 2px solid var(--danger); }
+.check[data-invalid] input { outline: 2px solid var(--danger); outline-offset: 2px; }
+.form .submit:disabled { opacity: .7; cursor: wait; }
