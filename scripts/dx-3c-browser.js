@@ -65,6 +65,8 @@ async page => {
       if (!heading.getBoundingClientRect().width) continue
       const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT)
       for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.textContent.matchAll(/[^\s\u2010-\u2015-]+/g)) {
+        // A run of more than 24 characters cannot fit a 320 px screen at 200% text; it must break (overflow-wrap) rather than push the page sideways, which the sideways-scroll check covers.
+        if (match[0].length > 24) continue
         const range = document.createRange(); range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
         if (new Set([...range.getClientRects()].map(rect => Math.round(rect.top / 8))).size > 1) found.push(match[0])
       }
