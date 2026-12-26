@@ -14,7 +14,7 @@ Contract: `docs/handoffs/DX-0-DESIGN-AND-ACCOUNTS.md`, lane DX-P. Base: main `18
 | Form, handler and Apply button (storefront) | `MERQLOOM_SUPPLIER_APPLICATION_PROOF=yes`; otherwise 404 and no link |
 | Operator command | as the submit route; otherwise it refuses |
 
-The storefront cannot see the database, so it follows the flag alone. A flag set without the backend gate shows a form that stores nothing and says the application could not be confirmed.
+**What the flag shows and what the database protects.** The storefront cannot see the database, so it shows the form, the handler and the Apply button on the flag alone: that is presentation only. Every write needs the backend gate as well: the flag, the database named `mq_dxp` and its marker. A storefront flag without the backend gate shows a form whose every send answers "can't confirm" (the backend's empty 404 is a refusal) and stores nothing.
 
 ## What it does
 
@@ -24,13 +24,16 @@ The storefront cannot see the database, so it follows the flag alone. A flag set
 - The same fields sent again within 24 hours under another key (Back, then send) get the normal confirmation and store nothing. The answer is the one any new application gets: once the day is full, a copy is refused like the rest, so it never shows that those details were already sent.
 - **Interim abuse bound:** at most 50 new applications in any rolling 24 hours for the whole installation, until G-W2-3 gets a request rate limit. There is no per-address rule, so a flood can use up a day's 50.
 - The confirmation says only that the application was received and that an operator will review it. No email is sent, and no account or supplier is created.
+- **Receipt (DX-P-R1).** The page confirms only for a verified receipt, never for `?sent=1` alone. The handler believes a send only when the backend answers a 2xx with exactly `{"status":"received"}`. It then stores a random 64-hex token in the storefront Redis (`merqloom:supplier:receipt:<token>`, 10 minutes) and sets cookie `merqloom_supplier_receipt` (HttpOnly, SameSite=Strict, Path `/start/supplier/apply`, Max-Age 600, Secure except on loopback HTTP). `confirmReceipt()` takes the token once (GETDEL): missing, forged, malformed, expired, used or unreadable is no confirmation. The token says nothing about the application; no submitted value is in a URL, cookie or log. If the receipt cannot be stored after a backend success the answer is "can't confirm"; sending the same loaded form again returns the first result and stores nothing new.
+- **Two answer shapes.** A plain form post gets a 303 to `?sent=1` or `?error=fields|resent|full|service`. The page's script sends `Accept: application/json` and gets `{ok:true,next}` or `{ok:false,code,retryable,fieldErrors?}` (400 fields, 409 resent, 429 full not retryable, 502 service), so it can keep what was typed. `fieldErrors` names only the seven visible fields and consent, each `invalid`; nothing submitted is echoed.
 - Operator: `MERQLOOM_SUPPLIER_ACTION=list|show|contacted|accept|decline` with `medusa exec ./src/scripts/supplier-application.ts`, plus `MERQLOOM_SUPPLIER_ID` and `MERQLOOM_SUPPLIER_REVISION`. Steps: received → contacted → accepted or declined; received → declined.
 
 ## Limits
 
 - At 320px with 200% text the large heading breaks inside a word, as the other start pages' headings do. Nothing scrolls sideways.
 - A copy that differs in any field is a new application. Once the day's 50 are used, sending a copy again says nothing was saved, although the first one is stored.
-- After a refusal by the server the typed values are not kept. Native field checks catch most mistakes before sending.
+- Without script, the typed values are not kept after a refusal by the server (no submitted value goes into a URL or cookie). Native field checks catch most mistakes before sending. With script, the open page keeps them in memory only.
+- A receipt is single use: refreshing the confirmation shows the form again.
 - The account menu's "Become a supplier" link is Sonnet's D2b work.
 - Restyling is Sonnet's D2 work.
 - There is no retention, export or deletion tool. That belongs with the privacy terms.

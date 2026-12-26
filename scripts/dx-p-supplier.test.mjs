@@ -256,7 +256,28 @@ const site = 'https://shop.example.test'
 const formFields = changes => ({ requestKey:key, businessName:'Synthetic Supply Co', contactName:'Test Person', contactEmail:'supply@example.test',
   country:'Philippines', categories:'Desk accessories', fulfilment:'We hold stock and ship in two days.', message:'', consent:'yes', ...changes })
 
-async function send(fields, { answer = 200, origin = site, body, on = 'yes' } = {}) {
+// A stand-in for the storefront Redis: GETDEL takes a value once, and a key past its expiry reads as absent.
+function fakeRedis({ fail = false } = {}) {
+  const store = new Map(), clock = { now:0 }
+  const live = key => { const entry = store.get(key); return entry && entry.until > clock.now ? entry : null }
+  return { store, clock, client:{
+    async set(key, value, mode, seconds, nx) {
+      if (fail) throw new Error('redis down')
+      assert.equal(mode, 'EX'); assert.equal(nx, 'NX')
+      if (live(key)) return null
+      store.set(key, { value, until:clock.now + seconds }); return 'OK'
+    },
+    async getdel(key) { if (fail) throw new Error('redis down'); const entry = live(key); store.delete(key); return entry ? entry.value : null },
+  } }
+}
+function receiptModule(redis, jar = new Map()) {
+  return load(app('start/supplier/apply/receipt.ts'), {
+    'next/headers':{ cookies:async () => ({ get:name => jar.has(name) ? { name, value:jar.get(name) } : undefined }) },
+    '../../../store/session':{ sessionRedis:() => redis.client, newToken:() => crypto.randomBytes(32).toString('hex') },
+  })
+}
+
+async function send(fields, { answer = 200, reply, origin = site, body, on = 'yes', json = false, redis = fakeRedis(), loopback } = {}) {
   const { NextRequest, NextResponse } = storefront('next/server')
   const next = { NextRequest, NextResponse }
   const { POST } = load(app('start/supplier/apply/action/route.ts'), {
@@ -264,24 +285,32 @@ async function send(fields, { answer = 200, origin = site, body, on = 'yes' } = 
     '../../../../store/body-limit':load(app('store/body-limit.ts'), {}),
     '../../../../store/form-security':load(app('store/form-security.ts'), { 'next/server':next }),
     '../enabled':gate(),
+    '../receipt':receiptModule(redis),
   })
   const calls = [], original = globalThis.fetch
   globalThis.fetch = async (url, init) => {
     calls.push({ url:String(url), init })
     if (answer === 'down') throw new Error('unreachable')
-    return new Response('{}', { status:answer })
+    const text = reply ?? (answer === 200 ? '{"status":"received"}' : '{}')
+    return new Response(text, { status:answer, headers:{ 'content-type':'application/json' } })
   }
   try {
-    const request = new NextRequest(site + '/start/supplier/apply/action', { method:'POST', body:body ?? new URLSearchParams(fields).toString(),
-      headers:{ origin, host:new URL(site).host, 'content-type':'application/x-www-form-urlencoded' } })
-    const response = await environment({ MEDUSA_BACKEND_URL:'http://backend.test:9000', MEDUSA_PUBLISHABLE_KEY:'pk_synthetic', [flag]:on }, () => POST(request))
-    return { response, calls }
+    const headers = { origin, host:new URL(site).host, 'content-type':'application/x-www-form-urlencoded' }
+    if (json) headers.accept = 'application/json'
+    const request = new NextRequest(site + '/start/supplier/apply/action', { method:'POST', body:body ?? new URLSearchParams(fields).toString(), headers })
+    const response = await environment({ MEDUSA_BACKEND_URL:'http://backend.test:9000', MEDUSA_PUBLISHABLE_KEY:'pk_synthetic', [flag]:on,
+      MERQLOOM_LOOPBACK_HTTP:loopback }, () => POST(request))
+    return { response, calls, redis }
   } finally { globalThis.fetch = original }
 }
 const location = response => { const url = new URL(response.headers.get('location')); return url.pathname + url.search }
+const receiptOf = response => {
+  const cookie = response.cookies.get('merqloom_supplier_receipt')
+  return cookie ? cookie.value : null
+}
 
-test('a same-origin form is forwarded with only its fields and lands on the confirmation', async () => {
-  const { response, calls } = await send(formFields({ extra:'ignored' }))
+test('a same-origin form is forwarded with only its fields and lands on the confirmation with a receipt', async () => {
+  const { response, calls, redis } = await send(formFields({ extra:'ignored' }))
   assert.equal(response.status, 303)
   assert.equal(location(response), '/start/supplier/apply?sent=1')
   assert.equal(response.headers.get('cache-control'), 'private, no-store')
@@ -290,6 +319,25 @@ test('a same-origin form is forwarded with only its fields and lands on the conf
   assert.equal(calls[0].init.method, 'POST')
   assert.equal(calls[0].init.headers['x-publishable-api-key'], 'pk_synthetic')
   assert.deepEqual(JSON.parse(calls[0].init.body), { ...formFields(), consent:true })
+  const token = receiptOf(response)
+  assert.match(token, /^[a-f0-9]{64}$/)
+  assert.deepEqual([...redis.store.keys()], ['merqloom:supplier:receipt:' + token])
+  assert.equal(redis.store.get('merqloom:supplier:receipt:' + token).until, 600)
+})
+
+test('the receipt cookie is private to this browser and this page, and carries nothing submitted', async () => {
+  for (const [loopback, secure] of [[undefined, true], ['true', false]]) {
+    const { response } = await send(formFields(), { loopback })
+    const header = response.headers.get('set-cookie')
+    assert.match(header, /^merqloom_supplier_receipt=[a-f0-9]{64}; /)
+    assert.match(header, /Path=\/start\/supplier\/apply(;|$)/)
+    assert.match(header, /Max-Age=600/)
+    assert.match(header, /HttpOnly/)
+    assert.match(header, /SameSite=strict/i)
+    assert.equal(/Secure/.test(header), secure, 'loopback ' + loopback)
+    for (const value of Object.values(formFields())) if (value.length > 3) assert.ok(!header.includes(encodeURIComponent(value)) && !header.includes(value))
+    assert.ok(!location(response).includes('@'))
+  }
 })
 
 test('an unticked consent box is forwarded as refused, never assumed', async () => {
@@ -299,19 +347,95 @@ test('an unticked consent box is forwarded as refused, never assumed', async () 
 })
 
 test('a cross-origin or oversized post is refused before the backend', async () => {
-  for (const [options, status] of [[{ origin:'https://elsewhere.example.test' }, 403], [{ body:'pad=' + 'x'.repeat(16 * 1024) }, 413]]) {
-    const { response, calls } = await send(formFields(), options)
+  for (const json of [false, true]) for (const [options, status] of [[{ origin:'https://elsewhere.example.test' }, 403], [{ body:'pad=' + 'x'.repeat(16 * 1024) }, 413]]) {
+    const { response, calls } = await send(formFields(), { ...options, json })
     assert.equal(response.status, status)
     assert.equal(response.headers.get('cache-control'), 'private, no-store')
     assert.equal(calls.length, 0)
+    assert.equal(receiptOf(response), null)
   }
 })
 
 test('each backend answer becomes one fixed message, never a false confirmation', async () => {
   for (const [answer, error] of [[400, 'fields'], [409, 'resent'], [413, 'fields'], [429, 'full'], [404, 'service'], [500, 'service'], ['down', 'service']]) {
-    const { response } = await send(formFields(), { answer })
+    const { response, redis } = await send(formFields(), { answer })
     assert.equal(response.status, 303)
     assert.equal(location(response), '/start/supplier/apply?error=' + error, String(answer))
+    assert.equal(receiptOf(response), null, String(answer))
+    assert.equal(redis.store.size, 0)
+  }
+})
+
+test('a success answer that is not exactly received is not believed', async () => {
+  for (const reply of ['', 'not json', '{}', '{"status":"RECEIVED"}', '{"status":"received","extra":1}', '[]', 'null', '{"status":["received"]}']) {
+    const { response, redis } = await send(formFields(), { reply })
+    assert.equal(location(response), '/start/supplier/apply?error=service', reply)
+    assert.equal(receiptOf(response), null, reply)
+    assert.equal(redis.store.size, 0, reply)
+  }
+})
+
+test('a receipt that cannot be stored becomes "cannot confirm", never a confirmation', async () => {
+  const { response, calls } = await send(formFields(), { redis:fakeRedis({ fail:true }) })
+  assert.equal(calls.length, 1)
+  assert.equal(location(response), '/start/supplier/apply?error=service')
+  assert.equal(receiptOf(response), null)
+})
+
+test('the script path answers JSON with the same outcomes and no echo', async () => {
+  const ok = await send(formFields(), { json:true })
+  assert.equal(ok.response.status, 200)
+  assert.equal(ok.response.headers.get('cache-control'), 'private, no-store')
+  assert.deepEqual(await ok.response.json(), { ok:true, next:'/start/supplier/apply?sent=1' })
+  assert.match(receiptOf(ok.response), /^[a-f0-9]{64}$/)
+
+  const cases = [
+    [400, '{"code":"INVALID","fields":["contactEmail","consent","requestKey","form","bogus"]}', 400,
+      { ok:false, code:'fields', retryable:true, fieldErrors:{ contactEmail:'invalid', consent:'invalid' } }],
+    [400, '{"code":"INVALID","fields":["businessName"]}', 400, { ok:false, code:'fields', retryable:true, fieldErrors:{ businessName:'invalid' } }],
+    [400, 'garbage', 400, { ok:false, code:'fields', retryable:true }],
+    [413, '{}', 400, { ok:false, code:'fields', retryable:true }],
+    [409, '{"code":"REQUEST_REUSED"}', 409, { ok:false, code:'resent', retryable:true }],
+    [429, '{"code":"TOO_MANY"}', 429, { ok:false, code:'full', retryable:false }],
+    [500, '{}', 502, { ok:false, code:'service', retryable:true }],
+    [200, '{"status":"maybe"}', 502, { ok:false, code:'service', retryable:true }],
+    ['down', '', 502, { ok:false, code:'service', retryable:true }],
+  ]
+  for (const [answer, reply, status, expected] of cases) {
+    const { response } = await send(formFields(), { json:true, answer, reply })
+    assert.equal(response.status, status, String(answer) + reply)
+    assert.equal(response.headers.get('cache-control'), 'private, no-store')
+    assert.deepEqual(await response.json(), expected, String(answer) + reply)
+    assert.equal(receiptOf(response), null)
+  }
+})
+
+test('a receipt confirms once, in the browser that holds it, and only while it is fresh', async () => {
+  const redis = fakeRedis()
+  const { response } = await send(formFields(), { redis })
+  const token = receiptOf(response)
+  const confirm = jar => receiptModule(redis, jar).confirmReceipt()
+  assert.equal(await confirm(new Map()), false, 'another browser has no receipt')
+  assert.equal(await confirm(new Map([['merqloom_supplier_receipt', 'f'.repeat(64)]])), false, 'a forged receipt')
+  assert.equal(await confirm(new Map([['merqloom_supplier_receipt', token.toUpperCase()]])), false, 'a malformed receipt')
+  assert.equal(await confirm(new Map([['merqloom_supplier_receipt', token + 'a']])), false, 'a malformed receipt')
+  const jar = new Map([['merqloom_supplier_receipt', token]])
+  assert.equal(await confirm(jar), true)
+  assert.equal(await confirm(jar), false, 'a second read')
+
+  const late = fakeRedis()
+  const sent = receiptOf((await send(formFields(), { redis:late })).response)
+  late.clock.now = 601
+  assert.equal(await receiptModule(late, new Map([['merqloom_supplier_receipt', sent]])).confirmReceipt(), false, 'an expired receipt')
+  assert.equal(await receiptModule(fakeRedis({ fail:true }), new Map([['merqloom_supplier_receipt', sent]])).confirmReceipt(), false, 'store down')
+})
+
+test('without the flag the handler answers 404 and issues nothing', async () => {
+  for (const json of [false, true]) {
+    const { response, calls, redis } = await send(formFields(), { on:'no', json })
+    assert.equal(response.status, 404)
+    assert.equal(calls.length, 0)
+    assert.equal(redis.store.size, 0)
   }
 })
 
