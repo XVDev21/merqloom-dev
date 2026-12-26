@@ -207,6 +207,16 @@ async page => {
       // The cart's line and totals, without the parts that change with sign-in.
       const cartLine = async surface => [await surface.locator('main li, main tr').filter({ has:surface.getByLabel('Quantity') }).first().innerText(),
         await surface.getByLabel('Quantity').first().inputValue(), await surface.locator('main dl').first().innerText()].join(' | ')
+      // A sign-in link at the alias, as a browser takes it: the store's one private 303 to the same link at the configured
+      // address (checked raw), then that address. Playwright routes only a navigation's first request, never a redirect it
+      // follows, so the synthetic issuer is answered only when the browser itself opens the configured sign-in link.
+      const viaAlias = async (context, surface, path) => {
+        const hop = await context.request.get(alias + path, { maxRedirects:0 })
+        const to = hop.headers().location ?? '', cache = hop.headers()['cache-control'] ?? ''
+        check(hop.status() === 303 && to.startsWith(store + '/store/account/auth/login') && /private/.test(cache) && /no-store/.test(cache)
+          && !/[a-f0-9]{64}/.test(JSON.stringify(hop.headers())), `the alias sign-in link ${path} answered ${hop.status()} ${to} ${cache}`)
+        await surface.goto(to)
+      }
       // A cart's lines and item subtotal as structured fields, from the guest cart page or the account page's summary.
       const linesOf = (surface, where) => surface.evaluate(where => {
         const amount = text => { const clean = (text ?? '').replace(/\s+/g, ' ').trim(); const match = clean.match(/^([A-Z]{3}) ?([0-9.,]+)$/); return match ? { currency:match[1], amount:match[2] } : { currency:null, amount:clean } }
@@ -366,7 +376,7 @@ async page => {
         ;({ context, surface } = await open())
         try {
           context.identity = 'alias'
-          await surface.goto(alias + '/store/account/auth/login?returnTo=%2Fstore%2Fdesk-tray')
+          await viaAlias(context, surface, '/store/account/auth/login?returnTo=%2Fstore%2Fdesk-tray')
           await surface.waitForURL(url => url.origin === store && url.pathname === '/store/desk-tray')
           check((await menuText(surface)).includes('Signed in as dxa-alias@example.test'), 'the alias sign-in did not sign the shopper in')
           await choose(surface, 'Sign out')
@@ -376,12 +386,12 @@ async page => {
           check(!(await surface.locator('header').first().textContent()).includes('dxa-alias@'), 'Back shows the signed-out shopper again')
           await context.clearCookies()
           context.identity = 'alias-new'
-          await surface.goto(alias + '/store/account/auth/login?mode=signup&returnTo=%2Fstore%3Fq%3Dtray')
+          await viaAlias(context, surface, '/store/account/auth/login?mode=signup&returnTo=%2Fstore%3Fq%3Dtray')
           await surface.waitForURL(url => url.origin === store && url.pathname === '/store' && url.search === '?q=tray')
           check(context.asked.searchParams.get('screen_hint') === 'signup', 'the alias sign-up did not ask for sign-up')
           await context.clearCookies()
           context.identity = null
-          await surface.goto(alias + '/store/account/auth/login?returnTo=%2Fstore%2Fdesk-tray')
+          await viaAlias(context, surface, '/store/account/auth/login?returnTo=%2Fstore%2Fdesk-tray')
           await surface.getByRole('heading', { level:2, name:'Sign-in was cancelled' }).waitFor()
           check(host(surface) === '127.0.0.1:8000', 'the cancelled sign-in left the configured address')
           context.identity = 'alias-retry'
@@ -391,7 +401,7 @@ async page => {
           await context.clearCookies()
           for (const target of ['https://evil.example/', '//evil.example', '/sign-in']) {
             context.identity = 'alias'
-            await surface.goto(alias + '/store/account/auth/login?returnTo=' + encodeURIComponent(target))
+            await viaAlias(context, surface, '/store/account/auth/login?returnTo=' + encodeURIComponent(target))
             await surface.waitForURL(url => url.origin === store && url.pathname === '/store')
             await context.clearCookies()
           }
