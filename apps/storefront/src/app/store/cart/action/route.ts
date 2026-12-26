@@ -108,6 +108,8 @@ export async function POST(request: NextRequest) {
             typeof variant.inventory_quantity !== 'number' || quantity! > variant.inventory_quantity) return '/store/cart?error=unavailable'
           await native(`carts/${session.cartId}/line-items/${line.id}`, { quantity }, 'POST', access)
         } else {
+          // The backend refuses removal while the proof-only cart transfer is on, and its refusal reads like a lost cart.
+          if (process.env.MERQLOOM_C1_CART_TRANSFER_PROOF === 'yes') return '/store/cart?error=remove'
           await native(`carts/${session.cartId}/line-items/${line.id}`, undefined, 'DELETE', access)
         }
       }
