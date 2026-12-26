@@ -515,10 +515,12 @@ test('a bare ?sent=1 without a valid receipt shows the form, never the confirmat
 })
 
 test('a refusal is announced above the form and an unknown one is ignored', async () => {
-  for (const [error, words] of [['fields', /fill in the form again/], ['resent', /already sent/], ['full', /This application wasn’t saved/], ['service', /can’t confirm/]]) {
+  for (const [error, words] of [['fields', /fill in the form again/], ['resent', /already sent\. Review your changes before sending again\./], ['full', /^We can’t take more applications right now\. Please try again later\.$/], ['service', /can’t confirm/]]) {
     const markup = await page({ error })
     const alert = markup.match(/<p[^>]*role="alert"[^>]*>([\s\S]*?)<\/p>/)?.[1]
     assert.match(alert ?? '', words, error)
+    // The server deduplicates, so no message may promise that nothing was saved or that a new application will be made.
+    assert.doesNotMatch(alert ?? '', /wasn’t saved|was not saved|Nothing was saved|new application/i, error)
     assert.match(markup, /<form/)
   }
   for (const query of [{ error:'<b>x</b>' }, { error:'toString' }, { error:['full', 'full'] }]) {

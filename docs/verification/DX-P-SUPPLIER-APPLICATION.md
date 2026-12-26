@@ -31,7 +31,7 @@ Contract: `docs/handoffs/DX-0-DESIGN-AND-ACCOUNTS.md`, lane DX-P. Base: main `18
 ## Limits
 
 - At 320px with 200% text the large heading breaks inside a word, as the other start pages' headings do. Nothing scrolls sideways.
-- A copy that differs in any field is a new application. Once the day's 50 are used, sending a copy again says nothing was saved, although the first one is stored.
+- A copy that differs in any field is a new application. Once the day's 50 are used, a copy is told to try again later like any new one, although the first one is stored; the wording never claims nothing was saved.
 - Without script, the typed values are not kept after a refusal by the server (no submitted value goes into a URL or cookie). Native field checks catch most mistakes before sending. With script, the open page keeps them in memory only.
 - A receipt is single use: refreshing the confirmation shows the form again.
 - The account menu's "Become a supplier" link is Sonnet's D2b work.
@@ -54,7 +54,7 @@ Run on 26 December 2026 at `52cf104`; the commit after it changes only this reco
 
 The two `mq401` groups ran with the feature off, its normal state: they show the three new paths answer 404 privately, not the limit with the feature on. The 16 KB limit with the feature on is checked by the stack proof. The full `mq401` runner was not run.
 
-Screenshots: `.git/merqloom-handoffs/dx-p-shots-46f9a5b19b4d`.
+Screenshots (R1): before `.git/merqloom-handoffs/dx-p-shots-fe645a8e623f` (448188b), after — see the R1 run below.
 
 ## Rollback
 
