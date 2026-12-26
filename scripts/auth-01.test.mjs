@@ -79,9 +79,9 @@ async function answer(path, options = {}, env = local) {
     const rewritten = await origin().shopperOriginRewrite(request, auth0().appOrigin())
     if (!rewritten) return null
     const inside = new URL(rewritten.headers.get('x-middleware-rewrite'))
-    // Internal: the server's own origin as NextRequest spells it, at the fixed path, with only the page in the URL.
-    assert.equal(inside.origin + inside.pathname, new URL(request.url).origin + '/shopper-redirect', 'the rewrite left the fixed internal path')
-    assert.deepEqual([...inside.searchParams.keys()], ['page'])
+    // Internal: the server's own origin as NextRequest spells it, at the bare fixed path. Next decodes a rewrite query once more
+    // before the handler reads it, and shows the rewrite URL to the browser, so the URL carries nothing.
+    assert.equal(inside.href, new URL(request.url).origin + '/shopper-redirect', 'the rewrite is not the bare internal path')
     const pass = rewritten.headers.get('x-middleware-request-x-merqloom-origin-pass')
     assert.match(pass, /^[a-f0-9]{64}$/)
     Object.assign(last, { pass, rewrite:inside.href, path:inside.pathname + inside.search, method:request.method })
@@ -296,7 +296,7 @@ test('a direct request for the handler is a private 404 at either address, with 
   resetPasses()
   for (const [options, env] of [[{}, local], [{ method:'HEAD' }, local], [{ host:'localhost:18000' }, local],
     [{ host:'localhost:18000' }, reverse], [{ host:'localhost:18000', method:'HEAD' }, reverse], [{}, reverse]]) {
-    for (const query of ['?page=%2Fstore%2Fcart', '?page=%2Fstore%2Fdesk-tray%3Fvariant%3Dvariant_01ABC', '', '?page=%2F%2Fevil.test']) {
+    for (const query of ['?page=%2Fstore%2Fcart', '?page=%2Fstore%2Fdesk-tray%3Fvariant%3Dvariant_01ABC', '', '?page=%2F%2Fevil.test', '/', '/x']) {
       for (const pass of [undefined, 'a'.repeat(64), 'not-a-pass']) {
         refusedPrivately(await direct(query, { ...options, pass }, env), query + ' ' + JSON.stringify({ ...options, pass }) + ' ' + env.APP_BASE_URL)
       }
@@ -312,6 +312,8 @@ test('the move is one absolute private hop, both ways round, and the pass never 
     ['/store/desk-tray?variant=variant_01ABC', { method:'HEAD' }, local, 'http://localhost:18000/store/desk-tray?variant=variant_01ABC'],
     ['/store/cart', { host:'localhost:18000' }, reverse, 'http://127.0.0.1:18000/store/cart'],
     ['/store/cart', { host:'localhost:18000', method:'HEAD' }, reverse, 'http://127.0.0.1:18000/store/cart'],
+    // The live fault at 1cbc8ea: an encoded query in the page did not survive a rewrite query.
+    ['/store/account/auth/login?mode=signup&returnTo=%2Fstore%2Fcart&connection=x', {}, local, 'http://localhost:18000/store/account/auth/login?mode=signup&returnTo=%2Fstore%2Fcart'],
   ]) {
     const response = await answer(path, options, env)
     assert.equal(response.status, 303, path)
@@ -329,7 +331,7 @@ test('the move is one absolute private hop, both ways round, and the pass never 
   assert.deepEqual([...passes.map.values()].map(({ value }) => JSON.parse(value)), [{ host:'127.0.0.1:18000', page:'/store/cart', method:'GET' }])
 })
 
-test('a pass works once, for ten seconds, for its own host, page and method only', async () => {
+test('a pass works once, for ten seconds, for its own host and method, and only on the bare handler path', async () => {
   resetPasses()
   const use = (pass, path, options = {}, env = local) => environment(env, () => handler()[options.method ?? 'GET'](
     new NextRequest('http://127.0.0.1:18000' + path, { method:options.method ?? 'GET', headers:{ host:options.host ?? '127.0.0.1:18000', 'x-merqloom-origin-pass':pass } })))
@@ -340,32 +342,36 @@ test('a pass works once, for ten seconds, for its own host, page and method only
   }
   // Replay.
   let pass = await issue()
-  assert.equal((await use(pass, '/shopper-redirect?page=%2Fstore%2Fcart')).status, 303)
-  refusedPrivately(await use(pass, '/shopper-redirect?page=%2Fstore%2Fcart'), 'replay')
+  assert.equal(target(await use(pass, '/shopper-redirect')), 'http://localhost:18000/store/cart')
+  refusedPrivately(await use(pass, '/shopper-redirect'), 'replay')
   // Expiry.
   pass = await issue(); passes.now += 10_001
-  refusedPrivately(await use(pass, '/shopper-redirect?page=%2Fstore%2Fcart'), 'expired')
-  // Another page, another method: refused, and the pass is spent.
+  refusedPrivately(await use(pass, '/shopper-redirect'), 'expired')
+  // Any query on the handler path, the page included: refused before the pass is read, so it still works once after.
   pass = await issue()
-  refusedPrivately(await use(pass, '/shopper-redirect?page=%2Fstore'), 'other page')
-  refusedPrivately(await use(pass, '/shopper-redirect?page=%2Fstore%2Fcart'), 'spent after a mismatch')
+  for (const query of ['?page=%2Fstore', '?page=%2Fstore%2Fcart', '?next=x', '?x']) refusedPrivately(await use(pass, '/shopper-redirect' + query), 'query ' + query)
+  assert.equal((await use(pass, '/shopper-redirect')).status, 303)
+  // Another method: refused, and the pass is spent.
   pass = await issue()
-  refusedPrivately(await use(pass, '/shopper-redirect?page=%2Fstore%2Fcart', { method:'HEAD' }), 'other method')
-  // A record whose host is not an alias (planted, as no request could make one), or that is not a fresh entry any more.
+  refusedPrivately(await use(pass, '/shopper-redirect', { method:'HEAD' }), 'other method')
+  refusedPrivately(await use(pass, '/shopper-redirect'), 'spent after a mismatch')
+  // A record whose host is not an alias or whose page is not a fresh entry (planted, as no request could make one), or a
+  // browser that has a cart by the time it arrives.
   for (const [record, options] of [[{ host:'localhost:18000', page:'/store/cart', method:'GET' }, {}], [{ host:'shop.example.test', page:'/store/cart', method:'GET' }, {}],
-    [{ host:'127.0.0.1:18000', page:'/store/cart/action', method:'GET' }, {}], [{ host:'127.0.0.1:18000', page:'/store/cart', method:'GET' }, { cookie:'merqloom_session=' + 'x'.repeat(64) }]]) {
+    [{ host:'127.0.0.1:18000', page:'/store/cart/action', method:'GET' }, {}], [{ host:'127.0.0.1:18000', page:'//evil.test/store', method:'GET' }, {}],
+    [{ host:'127.0.0.1:18000', page:'https://evil.test/store', method:'GET' }, {}], [{ host:'127.0.0.1:18000', page:'/admin', method:'GET' }, {}],
+    [{ host:'127.0.0.1:18000', method:'GET' }, {}], [{ host:'127.0.0.1:18000', page:'/store/cart', method:'GET' }, { cookie:'merqloom_session=' + 'x'.repeat(64) }]]) {
     const planted = 'c'.repeat(64)
     passes.map.set('merqloom:origin:pass:' + planted, { value:JSON.stringify(record), until:passes.now + 10_000 })
-    const response = await environment(local, () => handler().GET(new NextRequest('http://127.0.0.1:18000/shopper-redirect?page=' + encodeURIComponent(record.page),
+    const response = await environment(local, () => handler().GET(new NextRequest('http://127.0.0.1:18000/shopper-redirect',
       { headers:{ host:'localhost:18000', 'x-merqloom-origin-pass':planted, ...options } })))
     refusedPrivately(response, JSON.stringify(record) + JSON.stringify(options))
   }
-  // Extra query keys never reach the store.
-  pass = await issue()
-  refusedPrivately(await use(pass, '/shopper-redirect?page=%2Fstore%2Fcart&next=x'), 'extra key')
+  passes.map.set('merqloom:origin:pass:' + 'd'.repeat(64), { value:'not json', until:passes.now + 10_000 })
+  refusedPrivately(await use('d'.repeat(64), '/shopper-redirect'), 'unreadable record')
   // Next gives the handler the rewrite target's host and keeps the original only in x-forwarded-host: neither is read.
   pass = await issue()
-  const spoofed = await environment(local, () => handler().GET(new NextRequest('http://127.0.0.1:18000/shopper-redirect?page=%2Fstore%2Fcart',
+  const spoofed = await environment(local, () => handler().GET(new NextRequest('http://127.0.0.1:18000/shopper-redirect',
     { headers:{ host:'evil.example.test', 'x-forwarded-host':'evil.example.test', 'x-merqloom-origin-pass':pass } })))
   assert.equal(target(spoofed), 'http://localhost:18000/store/cart')
 })

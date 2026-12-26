@@ -27,15 +27,15 @@ The path is kept as it is. A page query is kept when it is plain (`[A-Za-z0-9_=&
 So, on a qualifying request (`shopperOriginRewrite`), the proxy:
 - creates 32 random bytes;
 - stores `{host, page, method}` under them in the existing session Redis (`sessionRedis()`), `NX EX 10`;
-- rewrites to `/shopper-redirect?page=<validated page>`, passing the pass only as an overridden request header (`x-merqloom-origin-pass`). The pass is never in a URL, Location, cookie or log.
+- rewrites to the bare `/shopper-redirect`, passing the pass only as an overridden request header (`x-merqloom-origin-pass`). The pass is never in a URL, Location, cookie or log. The page is not in the URL either: the first live run at `1cbc8ea` carried it there, and Next decoded the rewrite query once more before the handler read it, so a sign-in link with an encoded `returnTo` no longer matched its record and was refused. The page now lives in the record only.
 
 The handler (`shopperOriginAnswer`):
 - consumes the pass first with `GETDEL`, so it works once;
 - checks the recorded host is an alias of the configured address. Next gives the handler the rewrite target's host, so the host is read from the record, never from `Host` or `x-forwarded-host`;
-- checks the page and method match, and that the page is still a fresh entry for that host with this browser's cookies;
+- refuses any query on the handler path, checks the method matches, and that the recorded page is still a fresh entry for that host with this browser's cookies;
 - then answers an absolute `private, no-store` 303 to `APP_BASE_URL` + page.
 
-Everything else gets a private 404 with no Location: a direct request with a valid page, a guessed, replayed, expired or mismatched pass, or extra query keys. If Redis does not answer within 500 ms, or is down, nobody is moved and the alias page answers itself, with no loop. The proxy matches `/shopper-redirect` exactly and lets it straight through. POST and other writes are not exported. No Next configuration changed. Nothing moves a session or cart.
+Everything else gets a private 404 with no Location: a direct request with or without a page, a guessed, replayed, expired or mismatched pass, or any query on the handler path. If Redis does not answer within 500 ms, or is down, nobody is moved and the alias page answers itself, with no loop. The proxy matches `/shopper-redirect` exactly and lets it straight through. POST and other writes are not exported. No Next configuration changed. Nothing moves a session or cart.
 
 `proxy.ts` now also matches `/store` and `/store/:path*` so that fresh entries reach the check. A request that is not moved and is not one of the paths the proxy handled before passes straight through (`routed()`).
 

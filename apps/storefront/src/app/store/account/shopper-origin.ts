@@ -69,8 +69,7 @@ function bounded<T>(work: Promise<T>) {
   return Promise.race([work, late]).finally(() => clearTimeout(timer))
 }
 
-// In the proxy: a qualifying request is rewritten to the handler with its validated page in the URL and its pass in a request
-// header. When the pass cannot be stored the request is left alone: the alias page answers itself, with no move and no loop.
+// In the proxy: a qualifying request is rewritten to the bare handler path with its pass in a request header. When the pass cannot be stored the request is left alone: the alias page answers itself, with no move and no loop.
 export async function shopperOriginRewrite(request: NextRequest, base: URL | null) {
   const page = freshEntry(request, base)
   if (!page) return null
@@ -78,8 +77,9 @@ export async function shopperOriginRewrite(request: NextRequest, base: URL | nul
   const record = JSON.stringify({ host: request.headers.get('host'), page, method: request.method })
   const stored = await bounded(sessionRedis().set(passKey(pass), record, 'EX', passSeconds, 'NX')).catch(() => null)
   if (stored !== 'OK') return null
+  // The page travels in the record only: Next decodes a rewrite's query once more before the handler reads it, and the browser
+  // sees the rewrite URL, so the URL carries nothing at all.
   const target = new URL(originRoute, request.url)
-  target.search = new URLSearchParams({ page }).toString()
   const headers = new Headers(request.headers)
   headers.set(passHeader, pass)
   return NextResponse.rewrite(target, { request: { headers } })
@@ -87,19 +87,19 @@ export async function shopperOriginRewrite(request: NextRequest, base: URL | nul
 
 // In the handler: the pass is consumed first, so it works once whatever follows. The recorded host must be an alias of the
 // configured address (Next gives the handler the rewrite target's host, so the host is read from the record, never from a
-// header), the page and method must match, and the page must still be a fresh entry for that host with this browser's cookies.
+// header), the method must match, and the recorded page must still be a fresh entry for that host with this browser's cookies.
 // Anything else is a private 404 with no Location.
 export async function shopperOriginAnswer(request: NextRequest, base: URL | null) {
   const refused = new NextResponse(null, { status: 404, headers: privateHeaders })
-  const asked = request.nextUrl.searchParams
-  const page = asked.get('page')
   const pass = request.headers.get(passHeader) ?? ''
-  if (!base || request.nextUrl.pathname !== originRoute || [...asked.keys()].join() !== 'page' || !page || !passShape.test(pass)) return refused
+  if (!base || request.nextUrl.pathname !== originRoute || request.nextUrl.search || !passShape.test(pass)) return refused
   const saved = await bounded(sessionRedis().getdel(passKey(pass))).catch(() => null)
   if (!saved) return refused
   let record: { host?: unknown; page?: unknown; method?: unknown }
   try { record = JSON.parse(saved) } catch { return refused }
-  if (typeof record.host !== 'string' || !aliasOf(base, record.host) || record.page !== page || record.method !== request.method) return refused
+  const page = record.page
+  if (typeof record.host !== 'string' || !aliasOf(base, record.host) || typeof page !== 'string' || !page.startsWith('/') || page.startsWith('//')
+    || record.method !== request.method) return refused
   const headers = new Headers(request.headers)
   headers.set('host', record.host)
   headers.delete(passHeader)
