@@ -174,9 +174,9 @@ async page => {
   const overview = (label, options) => [label, home, options.act ?? null, { overview:true, ...options }]
   const plans = {
     'mc-name-required': async () => { await signIn(); await capture([['name-required', home]]) },
-    'mc-empty': () => capture([overview('empty', { owner:'Owner: Your operator', tally:'9 checks: 2 done, 1 for your operator, 3 waiting, 1 not verified, 2 not available.' })]),
-    'mc-draft': () => capture([overview('draft', { owner:'Owner: Your operator', tally:'9 checks: 3 done, 1 for your operator, 2 waiting, 1 not verified, 2 not available.' })]),
-    'mc-nostock': () => capture([overview('nostock', { owner:'Owner: Your operator', tally:'9 checks: 4 done, 1 for your operator, 1 waiting, 1 not verified, 2 not available.' })]),
+    'mc-empty': () => capture([overview('empty', { owner:'Owner: Your operator', tally:'7 checks with a status: 2 done, 1 for your operator, 3 waiting, 1 not verified.' })]),
+    'mc-draft': () => capture([overview('draft', { owner:'Owner: Your operator', tally:'7 checks with a status: 3 done, 1 for your operator, 2 waiting, 1 not verified.' })]),
+    'mc-nostock': () => capture([overview('nostock', { owner:'Owner: Your operator', tally:'7 checks with a status: 4 done, 1 for your operator, 1 waiting, 1 not verified.' })]),
     'mc-ready': () => capture([overview('ready', { owner:'' })]),
     'mc-setup-down': () => capture([['setup-down', home, null, { expect:'temporarily unavailable' }]]),
     async 'mc-setup-malformed'() {
@@ -190,7 +190,7 @@ async page => {
         } }),
       ])
     },
-    'mc-region': () => capture([overview('region', { owner:'Owner: Your operator' })]),
+    'mc-region': () => capture([overview('region', { owner:'Owner: Your operator', tally:'7 checks with a status: 2 done, 1 for your operator, 3 waiting, 1 not verified.' })]),
     async 'mc-actions'() {
       const go = async (action, expectUrl, what) => {
         await Promise.all([page.waitForURL(expectUrl), action()])
