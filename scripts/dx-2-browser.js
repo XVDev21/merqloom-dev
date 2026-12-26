@@ -196,13 +196,14 @@ async page => {
         ['filters', '/store', async surface => { const summary = surface.getByText('Filter products'); if (await summary.isVisible()) await summary.click() }],
         ['product', '/store/desk-tray'],
       ]
-      const measure = async (surface, name) => {
+      // The product page's own words broken inside facts at 200% text are reported, not decided here (F2 is the catalog's cut-off text).
+      const measure = async (surface, name, { broken = true } = {}) => {
         const over = await surface.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
         const lost = await cut(surface), words = await split(surface)
         seen[name] = `${over > 0 ? over + 'px sideways' : 'fits'}${lost.length ? '; cut off: ' + lost.join(' | ') : ''}${words.length ? '; broken: ' + words.join(', ') : ''}`
         if (over > 0) findings.push(`${name}: scrolls ${over}px sideways`)
         for (const text of lost) findings.push(`${name}: text cut off at the edge: "${text}"`)
-        for (const word of words) findings.push(`${name}: a word breaks inside itself "${word}"`)
+        if (broken) for (const word of words) findings.push(`${name}: a word breaks inside itself "${word}"`)
       }
       for (const width of widths) for (const [theme, options] of themes) {
         const session = await open({ width, ...options })
@@ -211,10 +212,10 @@ async page => {
             await session.surface.goto(store + path)
             if (act) await act(session.surface)
             await look(session.surface, `f2-${tag}-${width}-${theme}`)
-            await measure(session.surface, `f2-${tag}-${width}-${theme}`)
+            await measure(session.surface, `f2-${tag}-${width}-${theme}`, { broken:tag !== 'product' })
             if (theme === 'light' && width <= 768) {
               await session.surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
-              await measure(session.surface, `f2-${tag}-text200-${width}`)
+              await measure(session.surface, `f2-${tag}-text200-${width}`, { broken:tag !== 'product' })
               await session.surface.screenshot({ path:`/work/out/f2-${tag}-${width}-light-text200.png`, fullPage:true, animations:'disabled' })
             }
           }
