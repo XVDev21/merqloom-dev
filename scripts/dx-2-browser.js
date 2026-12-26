@@ -213,6 +213,44 @@ async page => {
         if (unavoidable.length) seen[`${name} unavoidable heading wraps`] = unavoidable.map(word => word.slice(8)).join(', ')
         if (broken) for (const word of words.filter(word => !unavoidable.includes(word))) findings.push(`${name}: a word breaks inside itself "${word.replace(/^(heading|text):/, '')}"`)
       }
+      // R2 (#187): the filters must not overlap. Intersecting label text, sibling controls and click targets hidden under another box are findings.
+      const controls = async (surface, name) => {
+        const problems = await surface.evaluate(() => {
+          const form = document.querySelector('form[role=search]')
+          if (!form) return ['no search form on the page']
+          const shown = node => { const box = node.getBoundingClientRect(), style = getComputedStyle(node); return box.width > 1 && box.height > 1 && style.visibility !== 'hidden' && style.display !== 'none' }
+          const fields = [...form.querySelectorAll('input,select,button')].filter(shown)
+          const labels = [...form.querySelectorAll('label')].filter(shown)
+          const out = []
+          const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
+          const label = node => (node.getAttribute('name') || node.textContent || node.tagName).trim().slice(0, 24)
+          const texts = labels.map(item => {
+            const rects = []
+            for (const child of item.childNodes) if (child.nodeType === 3 && child.textContent.trim()) { const range = document.createRange(); range.selectNodeContents(child); rects.push(...range.getClientRects()) }
+            return { name:item.firstChild?.textContent.trim().slice(0, 24) ?? 'label', rects:rects.filter(rect => rect.width > 1), owner:item }
+          })
+          for (let a = 0; a < texts.length; a += 1) for (let b = a + 1; b < texts.length; b += 1) {
+            if (texts[a].rects.some(one => texts[b].rects.some(two => hit(one, two)))) out.push(`label text "${texts[a].name}" overlaps label text "${texts[b].name}"`)
+          }
+          for (const text of texts) for (const field of fields) if (text.rects.some(rect => hit(rect, field.getBoundingClientRect()))) out.push(`label text "${text.name}" overlaps the control "${label(field)}"`)
+          for (let a = 0; a < fields.length; a += 1) for (let b = a + 1; b < fields.length; b += 1) {
+            if (hit(fields[a].getBoundingClientRect(), fields[b].getBoundingClientRect())) out.push(`control "${label(fields[a])}" overlaps control "${label(fields[b])}"`)
+          }
+          const reach = [...fields, ...document.querySelectorAll('[class*=applied] a')].filter(shown)
+          for (const field of reach) {
+            field.scrollIntoView({ block:'center', inline:'nearest', behavior:'instant' })
+            const box = field.getBoundingClientRect()
+            const points = [[.5, .5], [.15, .3], [.85, .3], [.15, .7], [.85, .7]]
+            const covered = points.filter(([x, y]) => { const top = document.elementFromPoint(box.left + box.width * x, box.top + box.height * y); return !(top && (top === field || field.contains(top))) })
+            if (covered.length) out.push(`the click target "${label(field)}" is covered at ${covered.length} of 5 points`)
+            if (box.right > document.documentElement.clientWidth + 1 || box.left < -1) out.push(`the control "${label(field)}" sticks out of the screen`)
+          }
+          window.scrollTo({ top:0, behavior:'instant' })
+          return [...new Set(out)].slice(0, 8)
+        })
+        seen[`${name} filters`] = problems.length ? problems.join(' | ') : 'no overlap, every control reachable'
+        for (const problem of problems) findings.push(`${name}: ${problem}`)
+      }
       for (const width of widths) for (const [theme, options] of themes) {
         const session = await open({ width, ...options })
         try {
@@ -221,6 +259,7 @@ async page => {
             if (act) await act(session.surface)
             await look(session.surface, `f2-${tag}-${width}-${theme}`)
             await measure(session.surface, `f2-${tag}-${width}-${theme}`, { broken:tag !== 'product' })
+            if (tag === 'filters') await controls(session.surface, `f2-${tag}-${width}-${theme}`)
             if (theme === 'light' && width <= 768) {
               const normal = tag === 'catalog' ? await sizes(session.surface) : null
               await session.surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
@@ -230,11 +269,84 @@ async page => {
                 for (const key of ['h1', 'h2']) if (!normal[key] || Math.abs(large[key] / normal[key] - 2) > 0.03) findings.push(`f2-catalog-text200-${width}: the ${key} grew ${(large[key] / normal[key]).toFixed(2)}x with double text, expected 2x`)
               }
               await measure(session.surface, `f2-${tag}-text200-${width}`, { broken:tag !== 'product' })
+              if (tag === 'filters') await controls(session.surface, `f2-${tag}-text200-${width}`)
               await session.surface.screenshot({ path:`/work/out/f2-${tag}-${width}-light-text200.png`, fullPage:true, animations:'disabled' })
             }
           }
         } finally { await close(session) }
       }
+      // R2 (#187): the filters at the widths either side of 650px and at the usual five, with normal and double text, then used for real.
+      const filterPath = async (surface, tag, double) => {
+        await surface.goto(store + '/store')
+        if (double) await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+        const summary = surface.getByText('Filter products')
+        if (await summary.isVisible()) await summary.click()
+        await surface.locator('form[role=search] input[name=q]').waitFor()
+        if (double) await controls(surface, tag)
+      }
+      for (const width of [320, 390, 650, 651, 768, 1280, 1440]) {
+        const edge = await open({ width: sizes[width] ? width : 768, appearance:'light' })
+        try {
+          if (!sizes[width]) await edge.surface.setViewportSize({ width, height:900 })
+          for (const double of [false, true]) {
+            const tag = `f2-filters-${width}-${double ? 'text200' : 'normal'}`
+            await filterPath(edge.surface, tag, double)
+            if (!double) await controls(edge.surface, tag)
+            if (width === 650 || width === 651) await edge.surface.screenshot({ path:`/work/out/${tag}.png`, fullPage:true, animations:'disabled' })
+          }
+        } finally { await close(edge) }
+      }
+      for (const [width, label] of [[768, '768'], [320, '320']]) {
+        const used = await open({ width, appearance:'light' })
+        try {
+          const surface = used.surface, tag = `f2-filters-used-${label}`
+          await filterPath(surface, tag, true)
+          const form = surface.locator('form[role=search]')
+          await form.locator('input[name=q]').click()
+          await surface.keyboard.type('tray')
+          const collection = await form.locator('select[name=collection] option').evaluateAll(list => list.map(option => option.value).filter(Boolean)[0] ?? '')
+          if (collection) await form.locator('select[name=collection]').selectOption(collection)
+          await surface.screenshot({ path:`/work/out/${tag}-entered.png`, fullPage:true, animations:'disabled' })
+          await form.getByRole('button', { name:'Apply filters' }).click()
+          await surface.waitForURL(/q=tray/)
+          await surface.locator('main h1').first().waitFor()
+          seen[`${tag} applied`] = surface.url().replace(store, '')
+          if (collection && !new URL(surface.url()).searchParams.get('collection')) findings.push(`${tag}: the collection choice was not applied`)
+          await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+          const summary = surface.getByText('Filter products')
+          if (await summary.isVisible() && !await form.locator('input[name=q]').isVisible()) await summary.click()
+          await controls(surface, `${tag}-filtered`)
+          await surface.screenshot({ path:`/work/out/${tag}-filtered.png`, fullPage:true, animations:'disabled' })
+          const clear = surface.getByRole('link', { name:'Clear filters' })
+          if (!await clear.count()) findings.push(`${tag}: no Clear filters link after applying`)
+          else { await clear.click(); await surface.waitForURL(url => !url.search); seen[`${tag} reset`] = 'cleared to /store' }
+          // Keyboard: the search box, the collection and Apply are reached in that order and Enter applies.
+          await surface.goto(store + '/store')
+          await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+          const open2 = surface.getByText('Filter products')
+          if (await open2.isVisible()) await open2.click()
+          await form.locator('input[name=q]').focus()
+          await surface.keyboard.type('pouch')
+          const order = []
+          for (let step = 0; step < 2; step += 1) { await surface.keyboard.press('Tab'); order.push(await surface.evaluate(() => document.activeElement?.getAttribute('name') || document.activeElement?.textContent.trim().slice(0, 20))) }
+          seen[`${tag} keyboard order`] = ['q', ...order].join(' > ')
+          if (order.join() !== 'collection,Apply filters') findings.push(`${tag}: Tab order after the search box is ${order.join(' > ')}`)
+          await surface.keyboard.press('Enter')
+          await surface.waitForURL(/q=pouch/)
+        } finally { await close(used) }
+      }
+      const script = await open({ width:768, appearance:'light', javaScriptEnabled:false })
+      try {
+        await script.surface.goto(store + '/store')
+        await script.surface.addStyleTag({ content:'html{font-size:200%}' })
+        const summary = script.surface.getByText('Filter products')
+        if (await summary.isVisible()) await summary.click()
+        const field = script.surface.locator('form[role=search] input[name=q]')
+        await field.fill('tray')
+        await field.press('Enter')
+        await script.surface.waitForURL(/q=tray/)
+        seen['f2-filters-no-script 768 text200'] = `applied: ${script.surface.url().replace(store, '')}`
+      } finally { await close(script) }
       const keys = await open({ width:1280, appearance:'light' })
       try {
         await keys.surface.goto(store + '/store')
