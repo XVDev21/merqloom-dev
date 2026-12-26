@@ -23,6 +23,19 @@ async page => {
     if (over > 0) findings.push(`${name}: scrolls ${over}px sideways`)
     await surface.screenshot({ path:`/work/out/${name}.png`, fullPage:true, animations:'disabled' })
   }
+  const measure = surface => surface.evaluate(() => {
+  const parse = value => { const parts = value.match(/[\d.]+/g).map(Number); return value.startsWith('color(') ? parts.slice(0, 3).map(n => n * 255).concat(parts[3] ?? 1) : parts.concat(1).slice(0, 4) }
+  const light = rgb => { const [r, g, b] = rgb.slice(0, 3).map(n => { const c = n / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+  const behind = node => { for (let at = node; at; at = at.parentElement) { const colour = parse(getComputedStyle(at).backgroundColor); if (colour[3] > 0.99) return colour } return parse(getComputedStyle(document.body).backgroundColor) }
+  const scope = 'main section:first-of-type h1, main section:first-of-type p, main form label, main form small, main form button, main [role=status], main [role=alert]'
+  const low = [...document.querySelectorAll(scope)].map(node => {
+    const front = light(parse(getComputedStyle(node).color)), back = light(behind(node))
+    return { text:node.textContent.slice(0, 30), ratio:(Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05) }
+  }).filter(item => item.ratio < 4.5)
+  const small = [...document.querySelectorAll('main form input:not([type=hidden]):not([type=checkbox]), main form textarea, main form button, main form label[for=supplier-consent], a[href="/start/supplier/apply"]')]
+    .filter(node => Math.round(node.getBoundingClientRect().height) < 44).length
+  return { low, small }
+})
   const fill = async (surface, email) => {
     await surface.getByLabel('Business name').fill('Synthetic Supply Co')
     await surface.getByLabel('Your name').fill('Test Person')
@@ -32,7 +45,7 @@ async page => {
     await surface.getByLabel('How you fulfil orders').fill('We hold stock and ship in two days.')
   }
   const consent = surface => surface.getByLabel('Merqloom may contact me at this address about this application.')
-  const submit = surface => surface.getByRole('button', { name:'Send application' })
+  const submit = surface => surface.getByRole('button', { name:/^Send application/ })
   const confirmed = async surface => {
     await surface.waitForURL(url => url.search === '?sent=1')
     await surface.getByText('We’ve received your application. An operator will review it.').waitFor()
@@ -69,6 +82,22 @@ async page => {
         await surface.waitForTimeout(500)
         check(path(surface) === apply && !posts.length, 'an empty form was sent')
         check(await surface.locator(':invalid').count() > 0, 'no field is marked invalid')
+        // With script the form says what is wrong beside each entry, moves focus to the summary and names the field for a screen reader.
+        check(await surface.locator('#apply-error').innerText() === 'Check the highlighted entries.', 'the summary is missing')
+        check(await surface.locator('#apply-error').evaluate(node => node === document.activeElement), 'focus did not move to the summary')
+        check(await surface.locator('#supplier-businessName-error').innerText() === 'Enter business name.', 'no message beside Business name')
+        check(await surface.getByLabel('Business name').getAttribute('aria-invalid') === 'true', 'Business name is not marked invalid')
+        check((await surface.getByLabel('Business name').getAttribute('aria-describedby')).includes('supplier-businessName-error'), 'the message is not tied to the field')
+        check(await surface.locator('#supplier-consent-error').count() === 1, 'no message beside consent')
+        await surface.getByLabel('Business name').fill('x')
+        await submit(surface).click()
+        check(await surface.locator('#supplier-businessName-error').innerText() === 'Use at least 2 characters.', 'no length message')
+        await surface.getByLabel('Business name').fill('')
+        await surface.getByLabel('Contact email').fill('not-an-address')
+        await submit(surface).click()
+        check((await surface.locator('#supplier-contactEmail-error').innerText()).startsWith('Enter an email address'), 'no email message')
+        await surface.getByLabel('Contact email').fill('')
+        check(!posts.length, 'an invalid form was sent')
 
         // Keyboard only: Tab through the fields in order, Space for consent, Enter to send.
         await surface.getByLabel('Business name').focus()
@@ -87,13 +116,76 @@ async page => {
         await surface.keyboard.press('Enter')
         await confirmed(surface)
 
-        // Back loads the form again, filled in, with a new one-time key. Sending it again is confirmed and stores nothing new.
+        // Back loads a new form with a new key: nothing typed into a sent application is kept in the page, and a refresh of the
+        // confirmation shows the form, never "received" again (the receipt is single-use).
         await surface.goBack()
         await surface.getByLabel('Business name').waitFor()
         check(await surface.locator('input[name=requestKey]').inputValue() !== sentKey, 'Back kept the sent form key')
-        await submit(surface).click()
-        await confirmed(surface)
+        check(await surface.getByLabel('Business name').inputValue() === '', 'Back kept what was typed')
+        await surface.goto(store + apply + '?sent=1')
+        await surface.getByLabel('Business name').waitFor()
+        check(await surface.getByText('We’ve received your application.').count() === 0, 'a bare ?sent=1 confirmed')
       } finally { await context.close() }
+
+      // Refusals. The browser answers the action route itself (the real backend is not made to refuse), so this checks the page's reaction
+      // to the contracted JSON: what was typed stays, the summary and field errors are announced, nothing is stored, and the key rotates
+      // after a refusal that saved nothing and stays after an unknown one.
+      const answers = [
+        ['fields', 400, 'Check the highlighted entries.', true, { contactEmail:'invalid' }],
+        ['resent', 409, 'That form was already sent. Your entries are still here: send it again to submit your changes.', true],
+        ['full', 429, 'We can’t take more applications right now. This application wasn’t saved.', false],
+        ['service', 502, 'We can’t confirm your application was received. You can send it again.', false],
+      ]
+      for (const [code, status, wording, , fieldErrors] of answers) {
+        const refusal = await open({ width:390 })
+        try {
+          await refusal.context.route('**/start/supplier/apply/action', route => route.fulfill({ status, contentType:'application/json',
+            body:JSON.stringify({ ok:false, code, retryable:code !== 'full', ...(fieldErrors ? { fieldErrors } : {}) }) }))
+          await refusal.surface.goto(store + apply)
+          await fill(refusal.surface, 'dxp-refusal@example.test')
+          await consent(refusal.surface).check()
+          const before = await refusal.surface.locator('input[name=requestKey]').inputValue()
+          await submit(refusal.surface).click()
+          await refusal.surface.locator('#apply-error').waitFor()
+          check(await refusal.surface.locator('#apply-error').innerText() === wording, `${code}: wording was "${await refusal.surface.locator('#apply-error').innerText()}"`)
+          check(await refusal.surface.locator('#apply-error').evaluate(node => node === document.activeElement && node.getAttribute('role') === 'alert'), `${code}: not announced`)
+          check(path(refusal.surface) === apply, `${code}: the address changed to ${path(refusal.surface)}`)
+          check(await refusal.surface.getByLabel('Business name').inputValue() === 'Synthetic Supply Co', `${code}: the business name was lost`)
+          check(await refusal.surface.getByLabel('Contact email').inputValue() === 'dxp-refusal@example.test', `${code}: the email was lost`)
+          check(await refusal.surface.getByLabel('How you fulfil orders').inputValue() === 'We hold stock and ship in two days.', `${code}: the text was lost`)
+          check(await consent(refusal.surface).isChecked(), `${code}: consent was cleared`)
+          const after = await refusal.surface.locator('input[name=requestKey]').inputValue()
+          if (code === 'service') check(after === before, 'service: the key changed, so a retry would not be deduplicated')
+          else check(after !== before, `${code}: the key was kept`)
+          check(await submit(refusal.surface).isEnabled(), `${code}: send stays disabled`)
+          if (fieldErrors) {
+            check(await refusal.surface.getByLabel('Contact email').getAttribute('aria-invalid') === 'true', 'the refused field is not marked invalid')
+            check(await refusal.surface.locator('#supplier-contactEmail-error').isVisible(), 'the refused field has no message')
+          }
+          const kept = await refusal.surface.evaluate(() => JSON.stringify([localStorage, sessionStorage, document.cookie]))
+          check(!/Synthetic|dxp-refusal|Philippines/.test(kept), `${code}: typed entries reached storage or a cookie`)
+          await shoot(refusal.surface, `supplier-refusal-${code}-390`)
+        } finally { await refusal.context.close() }
+      }
+      // While a send is waiting the button says so and cannot be pressed twice.
+      const slow = await open({ width:390 })
+      try {
+        let calls = 0
+        await slow.context.route('**/start/supplier/apply/action', async route => {
+          calls += 1; await new Promise(done => setTimeout(done, 1500))
+          await route.fulfill({ status:429, contentType:'application/json', body:JSON.stringify({ ok:false, code:'full', retryable:false }) })
+        })
+        await slow.surface.goto(store + apply)
+        await fill(slow.surface, 'dxp-slow@example.test')
+        await consent(slow.surface).check()
+        await submit(slow.surface).click()
+        await slow.surface.getByRole('button', { name:'Sending…' }).waitFor()
+        check(await slow.surface.getByRole('button', { name:'Sending…' }).isDisabled(), 'the button can be pressed while sending')
+        check(await slow.surface.locator('form').getAttribute('aria-busy') === 'true', 'the form is not marked busy')
+        await shoot(slow.surface, 'supplier-sending-390')
+        await slow.surface.locator('#apply-error').waitFor()
+        check(calls === 1, `the page sent ${calls} requests`)
+      } finally { await slow.context.close() }
 
       const plain = await open({ javaScriptEnabled:false })
       try {
@@ -105,7 +197,7 @@ async page => {
       } finally { await plain.context.close() }
 
       // Every width and theme: the Apply button, the form, a refusal and the confirmation.
-      const views = [['supplier', '/start/supplier'], ['form', apply], ['refused', apply + '?error=full'], ['sent', apply + '?sent=1']]
+      const views = [['supplier', '/start/supplier'], ['form', apply], ['refused', apply + '?error=full']]
       for (const width of [320, 390, 768, 1280, 1440]) {
         for (const [theme, options] of [['light', { appearance:'light', colorScheme:'dark' }], ['dark', { appearance:'dark', colorScheme:'light' }],
           ['system', { colorScheme:'dark' }]]) {
@@ -116,19 +208,7 @@ async page => {
               await surface.goto(store + address)
               await surface.locator('main h1').waitFor()
               await shoot(surface, name)
-              const measured = await surface.evaluate(() => {
-                const parse = value => { const parts = value.match(/[\d.]+/g).map(Number); return value.startsWith('color(') ? parts.slice(0, 3).map(n => n * 255).concat(parts[3] ?? 1) : parts.concat(1).slice(0, 4) }
-                const light = rgb => { const [r, g, b] = rgb.slice(0, 3).map(n => { const c = n / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
-                const behind = node => { for (let at = node; at; at = at.parentElement) { const colour = parse(getComputedStyle(at).backgroundColor); if (colour[3] > 0.99) return colour } return parse(getComputedStyle(document.body).backgroundColor) }
-                const scope = 'main section:first-of-type h1, main section:first-of-type p, main form label, main form small, main form button, main [role=status], main [role=alert]'
-                const low = [...document.querySelectorAll(scope)].map(node => {
-                  const front = light(parse(getComputedStyle(node).color)), back = light(behind(node))
-                  return { text:node.textContent.slice(0, 30), ratio:(Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05) }
-                }).filter(item => item.ratio < 4.5)
-                const small = [...document.querySelectorAll('main form input:not([type=hidden]):not([type=checkbox]), main form textarea, main form button, main form label[for=supplier-consent], a[href="/start/supplier/apply"]')]
-                  .filter(node => Math.round(node.getBoundingClientRect().height) < 44).length
-                return { low, small }
-              })
+              const measured = await measure(surface)
               for (const item of measured.low) findings.push(`${name}: contrast ${item.ratio.toFixed(2)} on "${item.text}"`)
               if (measured.small) findings.push(`${name}: ${measured.small} targets under 44px`)
               if (theme === 'light' && view !== 'supplier') {
@@ -153,6 +233,32 @@ async page => {
             }
           } finally { await context.close() }
         }
+      }
+
+      // The confirmation, for real: a synthetic application is sent and the one-time receipt confirms it. A bare ?sent=1 never does.
+      for (const [width, theme, options] of [[320, 'light', { appearance:'light', colorScheme:'dark' }], [390, 'light', { appearance:'light', colorScheme:'dark' }],
+        [768, 'light', { appearance:'light', colorScheme:'dark' }], [1280, 'dark', { appearance:'dark', colorScheme:'light' }], [1440, 'system', { colorScheme:'dark' }]]) {
+        const { context, surface } = await open({ width, reducedMotion:'reduce', ...options })
+        try {
+          const name = `supplier-sent-${width}-${theme}`
+          await surface.goto(store + apply + '?sent=1')
+          await surface.getByLabel('Business name').waitFor()
+          check(await surface.getByText('We’ve received your application.').count() === 0, `${name}: a bare ?sent=1 confirmed`)
+          await fill(surface, `dxp-sent-${width}@example.test`)
+          await consent(surface).check()
+          await submit(surface).click()
+          await confirmed(surface)
+          await surface.locator('main h1').waitFor()
+          await shoot(surface, name)
+          const measured = await measure(surface)
+          for (const item of measured.low) findings.push(`${name}: contrast ${item.ratio.toFixed(2)} on "${item.text}"`)
+          if (theme === 'light') {
+            await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+            await shoot(surface, `${name}-text200`)
+          }
+          await surface.reload()
+          check(await surface.getByText('We’ve received your application.').count() === 0, `${name}: a refresh confirmed again`)
+        } finally { await context.close() }
       }
     },
   }
