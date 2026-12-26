@@ -8,7 +8,7 @@ With `MERQLOOM_C1_CART_TRANSFER_PROOF=yes` the backend refuses every cart line r
 
 Storefront only, keyed on the same setting the backend's refusal uses:
 - the cart page shows "Items can’t be removed here. You can change quantities." in place of each Remove;
-- a Remove posted from an older page, for a line that is really in the cart, is answered "Items can’t be removed from this cart. Your cart has not changed." and no store request is made.
+- a Remove posted from an older page, for a line that is really in the cart, is answered "Items can’t be removed from this cart. Your cart has not changed." and nothing is written to the store (the cart is still read).
 
 The backend refusal is unchanged. Default installs keep Remove. An expired cart, a missing line and a cart saved to the account keep their own answers. Update is unchanged.
 
