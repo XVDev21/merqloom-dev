@@ -126,7 +126,7 @@ async page => {
       }
     }
   }
-  const applicant = { email:'merchant@c2.example.test', password:'c2-synthetic-applicant-pass' }
+  const applicant = { email:'merchant@c2.example.test', password:'c2-synthetic-merchant-pass' }
   const settle = () => page.waitForLoadState('networkidle').catch(() => {})
   const plans = {
     async 'enabled-workspace'() {
