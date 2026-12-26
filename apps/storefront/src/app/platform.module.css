@@ -55,6 +55,14 @@ ul.featureList li { display: grid; gap: .4rem; padding-block: 1.6rem; min-width:
 .questions summary::-webkit-details-marker { display: none; }
 .disclosure { flex: none; width: .75rem; height: .75rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
 .questions details[open] .disclosure { transform: rotate(-135deg); }
+/* The answer opens and closes with a short height and fade, only for people who allow motion; otherwise it is instant. Native details, no script.
+   Browsers without ::details-content show and hide the answer at once. */
+@media (prefers-reduced-motion: no-preference) {
+  .questions { interpolate-size: allow-keywords; }
+  .questions details::details-content { height: 0; opacity: 0; overflow: clip; overflow-clip-margin: .4rem; transition: height 220ms ease, opacity 220ms ease, content-visibility 220ms allow-discrete; }
+  .questions details[open]::details-content { height: auto; opacity: 1; }
+  .disclosure { transition: transform 220ms ease; }
+}
 .answer { display: grid; gap: .4rem; padding: 0 0 1.4rem; max-width: 52ch; color: var(--muted); overflow-wrap: anywhere; }
 .answer a { display: inline-flex; align-items: center; gap: .4em; min-height: 44px; color: var(--accent); }
 
