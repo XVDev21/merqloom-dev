@@ -11,9 +11,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from './visual-progress.mjs'
 
 const harness = '6af6aea' // QA-01, pull request #179, not merged
-// #179 reads the synthetic sign-in wiring from dx-a-browser.js as it was on its own base; AUTH-01 has since changed its shape.
-// The overlay gets that older copy. It is test wiring only and no part of the product under test.
-const wiring = '2d87202'
+// AUTH-01 gave the synthetic sign-in wiring in dx-a-browser.js a second argument, the configured address. Approved by the lead:
+// the overlay's copy of #179's runner looks for the new first line. The spec passes the address. Nothing else changes.
+const before = "'  const wire = async context => {'", after = "'  const wire = async (context, configured) => {'"
+export function adapt(runner) {
+  if (runner.split(before).length !== 2) throw new Error('the #179 wiring anchor was expected once; review the adapter')
+  return runner.replace(before, () => after)
+}
 const cwd = fileURLToPath(new URL('../', import.meta.url))
 
 export function verdict(steps) {
@@ -44,11 +48,12 @@ function main() {
   try {
     git(cwd, 'worktree', 'add', '-q', '--detach', overlay, candidate)
     git(overlay, 'checkout', harness, '--', 'scripts/qa-01-runner.mjs', 'scripts/qa-01-browser.js', 'scripts/qa-01.test.mjs')
-    git(overlay, 'checkout', wiring, '--', 'scripts/dx-a-browser.js')
+    const runner = join(overlay, 'scripts/qa-01-runner.mjs')
+    writeFileSync(runner, adapt(readFileSync(runner, 'utf8')))
     copyFileSync(join(cwd, 'scripts/qa-02-browser.js'), join(overlay, 'scripts/qa-01-browser.js'))
     git(overlay, 'add', 'scripts')
     git(overlay, '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'throwaway QA-02 overlay, never pushed')
-    console.log(`Product under test ${candidate}; harness ${harness}, sign-in wiring ${wiring}; spec ${git(cwd, 'rev-parse', '--short', 'HEAD')}.`)
+    console.log(`Product under test ${candidate}; harness ${harness} with the wiring adapter; spec ${git(cwd, 'rev-parse', '--short', 'HEAD')}.`)
     const run = spawnSync(process.execPath, ['scripts/qa-01-runner.mjs'], { cwd:overlay, encoding:'utf8', maxBuffer:64 * 1024 ** 2 })
     process.stdout.write(run.stdout.split('\n').filter(line => /^(PASS|FINDING|Journey|Disposable|== browser)/.test(line)).join('\n') + '\n')
     const gallery = /^Gallery: (.*)\/index\.html$/m.exec(run.stdout)?.[1]

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { review, verdict } from './qa-02-runner.mjs'
+import { adapt, review, verdict } from './qa-02-runner.mjs'
 
 const step = (title, pass) => ({ title, pass, shot:'account-01', mode:'account', input:'i', expected:'e', actual:'a' })
 
@@ -18,6 +18,18 @@ test('F2, F3 and F4 are reported and do not decide the run', () => {
 test('a run without privacy steps does not pass', () => {
   assert.throws(() => verdict([step('Keep · fresh Add', true)]), /no F1 step/)
   assert.throws(() => verdict([]), /no F1 step/)
+})
+
+test('the harness adapter edits exactly the two wiring anchors and refuses anything else', () => {
+  const old = "between('dx-a-browser.js', '  const wire = async context => {', '  const open = async (')"
+  assert.equal(adapt(old), "between('dx-a-browser.js', '  const wire = async (context, configured) => {', '  const open = async (')")
+  assert.throws(() => adapt('nothing to edit'), /expected once/)
+  assert.throws(() => adapt(old + old), /expected once/)
+})
+
+test('the spec calls the current wiring with the configured address', () => {
+  const spec = readFileSync(new URL('qa-02-browser.js', import.meta.url), 'utf8')
+  assert.deepEqual(spec.match(/await wire\([^)]*\)/g), ['await wire(context, store)'])
 })
 
 test('the gallery names the product commit under test, not the throwaway one', () => {

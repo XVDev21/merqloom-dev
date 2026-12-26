@@ -12,7 +12,7 @@ async page => {
   /* @wire */
   const open = async ({ width = 390, ...options } = {}) => {
     const context = await browser.newContext({ viewport:{ width, height:sizes[width] }, ...options })
-    await wire(context)
+    await wire(context, store)
     const tab = async () => {
       const surface = await context.newPage()
       surface.setDefaultTimeout(15000)
