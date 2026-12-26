@@ -1,6 +1,6 @@
 # DX-3c · private merchant preview on the shared palette
 
-Released by the Astra START record `20261226-ASTRA-D3C-QA01-START.md` (Xyrel approved). Branch `feat/d3c-merchant-preview`, based on main `2d87202`. Code tested at `1823ecd`; later commits change documents only.
+Released by the Astra START record `20261226-ASTRA-D3C-QA01-START.md` (Xyrel approved). Branch `feat/d3c-merchant-preview`, based on main `2d87202`. Code tested at `1823ecd`; later commits change this record and one comment.
 
 ## What changed
 
