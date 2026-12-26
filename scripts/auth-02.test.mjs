@@ -97,13 +97,22 @@ test('default mode: a browser that never signed in keeps its guest cart; nothing
     await store.saveSession(token, cart)
     // No sign-in session: a link to the sign-out route cannot discard a guest cart.
     assert.equal(await ownership.buyerSignedOut(browser(token), undefined), undefined)
-    assert.equal(await ownership.buyerSignedOut(browser(token), ''), undefined)
     assert.equal((await store.readSession()).session?.cartId, cart.cartId)
     // Signed in, but no cart cookie or a malformed one: nothing happens.
     for (const value of [undefined, 'not-a-token', 'A'.repeat(64)]) {
       assert.equal(await ownership.buyerSignedOut(browser(value), 'sid-default'), undefined, String(value))
     }
     assert.equal((await store.readSession()).session?.cartId, cart.cartId)
+  })
+})
+
+test('default mode: a current sign-in whose ID token named no sid still disconnects the cart', async () => {
+  await withEnv({}, async () => {
+    const { store, ownership, token, browser } = await fixture()
+    await store.saveSession(token, cart)
+    // The SDK stores sid '' when the ID token has none (auth-client.js: claims.sid || ""); auth0.ts passes it as ''.
+    assert.equal(await ownership.buyerSignedOut(browser(token), ''), true)
+    assert.equal((await store.readSession()).detached, true)
   })
 })
 
@@ -135,7 +144,8 @@ test('proof mode is unchanged: the sign-in is revoked and only an account sessio
 
 test('the sign-out handler passes the current sign-in and deletes the cart cookie when told to', async () => {
   const source = await readFile(new URL('../apps/storefront/src/app/store/account/auth0.ts', import.meta.url), 'utf8')
-  assert.match(source, /if \(path === buyerRoutes\.logout\) \{\n\s+const session = await auth\.getSession\(request\)\.catch\(\(\) => null\)\n\s+disconnected = Boolean\(await buyerSignedOut\(request, session\?\.internal\.sid\)\)/)
+  // A current session passes its sid, '' when it has none; no session passes undefined.
+  assert.match(source, /if \(path === buyerRoutes\.logout\) \{\n\s+const session = await auth\.getSession\(request\)\.catch\(\(\) => null\)\n(?:\s+\/\/[^\n]*\n)*\s+disconnected = Boolean\(await buyerSignedOut\(request, session \? session\.internal\?\.sid \?\? '' : undefined\)\)/)
   assert.match(source, /if \(disconnected\) response\.cookies\.delete\(sessionCookie\)/)
   // Every way out of the handler goes through the cleanup, including a failed sign-out.
   const body = source.slice(source.indexOf('export async function handleBuyerAuth'))

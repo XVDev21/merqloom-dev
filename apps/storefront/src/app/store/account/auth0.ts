@@ -107,7 +107,9 @@ export async function handleBuyerAuth(request:NextRequest) {
   try {
     if (path === buyerRoutes.logout) {
       const session = await auth.getSession(request).catch(() => null)
-      disconnected = Boolean(await buyerSignedOut(request, session?.internal.sid))
+      // AUTH-02: the SDK stores an empty sid when the ID token has none, so a current session passes '' and only no session
+      // at all passes undefined (a guest).
+      disconnected = Boolean(await buyerSignedOut(request, session ? session.internal?.sid ?? '' : undefined))
     }
     const result: { buyer?: VerifiedBuyer; cancelled?: boolean } = {}
     const response = await callback.run(result, () => auth.middleware(new NextRequest(url, {headers:request.headers})))
