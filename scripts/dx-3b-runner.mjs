@@ -23,6 +23,8 @@ const legacyPhases = ['register', 'onboard', 'setup-down', 'recovered', 'setup-m
 // A state is photographed after its C2-I phase for register (the waiting page exists only afterwards) and before it for the others, because
 // the C2-I phases go on to change that state: they name the shop, sign in again, or revoke the assignment.
 const afterPhases = new Set(['register'])
+// The enabled-profile stage: sign in and the workspace with every proof on, the presentation editor, the publish review and versions, the quote request.
+const enabledPhases = ['enabled-workspace', 'enabled-presentation', 'enabled-publish', 'enabled-quote']
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { cwd, encoding:'utf8', timeout:60_000, maxBuffer:64 * 1024 ** 2, ...options })
   if (result.status !== 0) throw new Error(`${command} ${args.slice(0, 2).join(' ')} failed: ${String(result.stderr ?? '').trim().slice(-400)}`)
@@ -66,13 +68,18 @@ const cli = (...args) => stream(['exec', '-w', '/work', browser, 'playwright-cli
 
 
 function parse(argv) {
-  if (argv.length === 0) return { before:null }
-  if (argv.length !== 2 || argv[0] !== '--before' || !/^[0-9a-f]{7,40}$/.test(argv[1])) throw new Error('Usage: node scripts/dx-3b-runner.mjs [--before <commit>]')
-  return { before:git('rev-parse', argv[1] + '^{commit}') }
+  const usage = 'Usage: node scripts/dx-3b-runner.mjs [--before <commit>] [--only legacy|enabled]'
+  let before = null, only = null
+  for (let at = 0; at < argv.length; at += 2) {
+    if (argv[at] === '--before' && /^[0-9a-f]{7,40}$/.test(argv[at + 1] ?? '') && !before) before = git('rev-parse', argv[at + 1] + '^{commit}')
+    else if (argv[at] === '--only' && ['legacy', 'enabled'].includes(argv[at + 1]) && !only) only = argv[at + 1]
+    else throw new Error(usage)
+  }
+  return { before, only }
 }
 
 async function main() {
-  const { before } = parse(process.argv.slice(2))
+  const { before, only } = parse(process.argv.slice(2))
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only commits.')
   const head = git('rev-parse', 'HEAD')
   const appRef = before ?? head
@@ -133,6 +140,7 @@ async function main() {
     docker(['cp', join(scratch, 'dx3b.sh'), worker + ':/tmp/dx3b.sh'])
 
     await step('prepare')
+    if (only !== 'enabled') {
     await step('reset')
     await step('start-backend', 'setup')
     await step('start-proxy')
@@ -174,6 +182,49 @@ async function main() {
       mkdirSync(shots)
       const copied = spawnSync('docker', ['cp', browser + ':/work/out/.', shots], { cwd, encoding:'utf8', timeout:120_000 })
       console.log(copied.status === 0 ? `Screenshots copied to ${shots}` : 'No screenshots to copy')
+    }
+    }
+
+    if (only !== 'legacy') {
+      // The screens the legacy states do not reach: presentation editor, publish review, versions and quote request, each in its enabled
+      // profile, on a fresh install with every proof, marker and migration applied. The spec signs in itself and changes only what a merchant
+      // changes through the pages (save, publish, request a quote); every view is photographed in cloned contexts.
+      spawnSync('docker', ['rm', '--force', browser], { cwd, timeout:60_000 })
+      const prep = (...names) => names.reduce((done, name) => done.then(() => step('prep', name)), Promise.resolve())
+      await step('reset')
+      await step('mark-presentation')
+      await step('migrate-presentation', 'applied')
+      await step('mark-publication')
+      await step('migrate-publication', 'applied')
+      await step('mark-quote')
+      await step('migrate-quote')
+      await step('start-backend', 'all')
+      await step('start-proxy')
+      await prep('operator', 'applicant', 'other', 'assign', 'name', 'present', 'kit-pub-ready', 'kit-pub-policy-on')
+      await step('start-storefront', 'all-retail')
+      docker(['run', '--detach', '--label', label, '--name', browser, '--network', 'container:' + worker, '--memory', '2g',
+        '--entrypoint', 'sleep', namespace + ':browser', 'infinity'])
+      docker(['cp', '-', browser + ':/work'], { input:archive(head, [captureSpec]) })
+      await cli('close').catch(() => {})
+      await cli('open')
+      try {
+        for (const phase of enabledPhases) {
+          await step('proxy', 'pass')
+          console.log(`\n== DX-3b enabled phase: ${phase}`)
+          // The first phase signs in; a signed-out browser would be redirected from /onboarding and lose the query.
+          await cli('goto', `http://127.0.0.1:8000${phase === enabledPhases[0] ? '/sign-in' : '/onboarding'}?phase=${phase}${before ? '&mode=before' : ''}`)
+          const output = await cli('run-code', '--filename=' + captureSpec).catch(error => error.output ?? '')
+          if (!output.includes('### Result') || output.includes('### Error')) throw new Error(`captures for phase ${phase} failed:\n${output.split('\n').filter(line => /Error|findings|stopped/.test(line)).slice(0, 6).join('\n')}`)
+          console.log(output.split('\n').filter(line => !line.startsWith('###') || /Result|Error/.test(line)).join('\n').slice(0, 6000))
+          results.push(`captures for phase ${phase} ${before ? 'recorded' : 'passed'}`)
+        }
+      } finally {
+        await cli('close').catch(() => {})
+        const shots = join(handoffs, `dx-3b-enabled-shots-${before ? 'before' : 'after'}-${id}`)
+        mkdirSync(shots)
+        const copied = spawnSync('docker', ['cp', browser + ':/work/out/.', shots], { cwd, encoding:'utf8', timeout:120_000 })
+        console.log(copied.status === 0 ? `Enabled-profile screenshots copied to ${shots}` : 'No enabled-profile screenshots to copy')
+      }
     }
     console.log('\n' + results.map(line => 'PASS ' + line).join('\n'))
   } catch (error) {
@@ -280,6 +331,8 @@ case "$1" in
       presentation-only) flags="-u MERQLOOM_C2_SETUP_PROOF MERQLOOM_C2_PRESENTATION_PROOF=yes" ;;
       none) flags="-u MERQLOOM_C2_SETUP_PROOF -u MERQLOOM_C2_PRESENTATION_PROOF" ;;
       publish) flags="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_C2_PUBLICATION_PROOF=yes" ;;
+      # DX-3b: every merchant proof, quote request included.
+      all) flags="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_C2_PUBLICATION_PROOF=yes MERQLOOM_C3_QUOTE_PROOF=yes" ;;
       *) echo "unknown backend profile"; exit 1 ;;
     esac
     # shellcheck disable=SC2086
@@ -289,6 +342,12 @@ case "$1" in
     ;;
   halt-backend)
     halt backend
+    ;;
+  mark-quote)
+    sql mq_c2_setup "alter database mq_c2_setup set merqloom.c3_quote = enabled"
+    ;;
+  migrate-quote)
+    env MERQLOOM_C3_QUOTE_PROOF=yes pnpm --dir apps/backend exec medusa db:migrate >/tmp/migrate-quote.log 2>&1 || { tail -20 /tmp/migrate-quote.log; exit 1; }
     ;;
   mark-presentation)
     sql mq_c2_setup "alter database mq_c2_setup set merqloom.c2_presentation = enabled"
@@ -346,6 +405,7 @@ case "$1" in
       # C2-PUB: all three proofs (publish), with disposable USD retail (publish-retail), and retail with publication off.
       publish) flag="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_C2_PUBLICATION_PROOF=yes" ;;
       publish-retail) flag="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_C2_PUBLICATION_PROOF=yes MERQLOOM_CHECKOUT_MODE=account MERQLOOM_TEST_DISPOSABLE=yes MEDUSA_PUBLISHABLE_KEY=$(publishable_key)" ;;
+      all-retail) flag="MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_C2_PUBLICATION_PROOF=yes MERQLOOM_C3_QUOTE_PROOF=yes MERQLOOM_CHECKOUT_MODE=account MERQLOOM_TEST_DISPOSABLE=yes MEDUSA_PUBLISHABLE_KEY=$(publishable_key)" ;;
       publish-off) flag="-u MERQLOOM_C2_PUBLICATION_PROOF MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_CHECKOUT_MODE=account MERQLOOM_TEST_DISPOSABLE=yes MEDUSA_PUBLISHABLE_KEY=$(publishable_key)" ;;
       both-retail-admin-unset) flag="-u MERQLOOM_MERCHANT_ADMIN_ORIGIN MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_CHECKOUT_MODE=account MERQLOOM_TEST_DISPOSABLE=yes MEDUSA_PUBLISHABLE_KEY=$(publishable_key)" ;;
       *) echo "unknown storefront profile"; exit 1 ;;
