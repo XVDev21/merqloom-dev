@@ -145,18 +145,28 @@ async page => {
       }
 
       const owner = await open()
-      await step(owner.surface, 'Keep · Cart saved to the account', 'add two lines, sign in, open the cart, post an older Remove', 'told it is saved to the account; lines unchanged', async () => {
+      await step(owner.surface, 'Keep · Cart saved to the account', 'add two lines, sign in, post the Remove from a cart tab opened before sign-in', 'the cart page says it is saved to the account; its lines on the account page are unchanged', async () => {
         await two(owner.surface)
+        const older = await owner.context.newPage()
+        older.setDefaultTimeout(15000)
+        await go(older, '/store/cart')
         owner.context.identity = 'f3owner'
         await go(owner.surface, '/store/account')
         await owner.surface.locator('main a[href^="/store/account/auth/login"]').first().click()
         await owner.surface.waitForURL(url => url.pathname === '/store/account')
         await owner.surface.getByRole('link', { name:'Sign out', exact:true }).first().waitFor()
+        const saved = () => owner.surface.locator('main li').allInnerTexts().then(lines => lines.map(line => line.replace(/\s+/g, ' ')).sort())
+        const before = await saved()
+        await staleRemove(older)
+        const answer = await older.locator('main h1').innerText()
+        await go(owner.surface, '/store/account')
+        const after = await saved()
+        await older.close()
         await go(owner.surface, '/store/cart')
-        const before = await cartLines(owner.surface)
-        await staleRemove(owner.surface)
-        const after = await cartLines(owner.surface), said = await alerts(owner.surface)
-        return [`${said}; ${after.join('; ') || 'no lines'}`, same(before, after) && said.includes('saved to your account')]
+        const title = (await owner.surface.locator('main h1').innerText()).replace(/\s+/g, ' ')
+        await go(owner.surface, '/store/account')
+        return [`older tab now says "${answer.replace(/\s+/g, ' ')}"; cart page: "${title}"; account lines: ${after.join('; ')}`,
+          title === 'Saved to your account' && same(before, after) && after.length === 2]
       })
       await owner.context.close()
     },
