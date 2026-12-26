@@ -152,7 +152,8 @@ async function main() {
       revoked:async () => { await step('start-storefront', 'setup-only'); await step('prep', 'revoke') },
     }
     const spec = async (file, phase, label) => {
-      const path = phase === 'register' ? '/sign-in' : '/onboarding'
+      // The captures always start at /onboarding: after register the browser is signed in, and /sign-in would redirect and drop the phase.
+      const path = phase === 'register' && file === legacySpec ? '/sign-in' : '/onboarding'
       await cli('goto', `http://127.0.0.1:8000${path}?phase=${phase}${before ? '&mode=before' : ''}`)
       const output = await cli('run-code', '--filename=' + file).catch(error => error.output ?? '')
       if (!output.includes('### Result') || output.includes('### Error')) throw new Error(`${label} for phase ${phase} failed:\n${output.split('\n').filter(line => /Error|findings|stopped/.test(line)).slice(0, 6).join('\n')}`)
