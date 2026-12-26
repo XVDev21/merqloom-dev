@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { chapters } from "./app/help/chapters"
 import { accountPath, appOrigin, handleBuyerAuth } from "./app/store/account/auth0"
-import { shopperOriginRewrite } from "./app/store/account/shopper-origin"
+import { directOriginRequest, shopperOriginRewrite } from "./app/store/account/shopper-origin"
 import { recoveryPath, recoveryRedirect } from "./app/store/account/shopper-recovery"
 import { handleMerchantAuth, merchantAuthPath, refuseDisabledGoogleSession } from "./app/(merchant)/google-auth"
 import { restoreAppearance } from "./appearance"
@@ -50,6 +50,8 @@ function missingPage(request: NextRequest, area: string, { title, message, href,
 }
 
 export async function proxy(request: NextRequest) {
+  const direct = directOriginRequest(request)
+  if (direct) return direct
   const base = appOrigin()
   // AUTH-01: a fresh shopper at a loopback alias is handed to app/shopper-redirect, which moves it to the configured address; one that holds store state there is told why
   // its sign-in cannot work at the alias instead.
@@ -113,8 +115,9 @@ function tryDecode(handle: string) {
 }
 
 // The paths this proxy handled before AUTH-01. "/store" and "/store/:path*" are matched only so a fresh shopper at a loopback
-// alias reaches the configured address (shopper-origin.ts); any other new path passes through untouched.
+// alias reaches the configured address (shopper-origin.ts), and "/shopper-redirect" only so a direct request for the handler is
+// refused; any other new path passes through untouched.
 const routes = [/^\/onboarding(?:\/|$)/, /^\/store\/[^/]+$/, /^\/help(?:\/|$)/, /^\/store\/account\/auth\//, /^\/merchant-auth(?:\/|$)/]
 const routed = (path: string) => routes.some(route => route.test(path))
 
-export const config = { matcher: ["/onboarding/:path*", "/store", "/store/:path*", "/help/:path*", "/merchant-auth", "/merchant-auth/:path*"] }
+export const config = { matcher: ["/shopper-redirect", "/shopper-redirect/:path*", "/onboarding/:path*", "/store", "/store/:path*", "/help/:path*", "/merchant-auth", "/merchant-auth/:path*"] }

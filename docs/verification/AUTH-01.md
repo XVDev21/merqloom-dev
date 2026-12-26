@@ -22,10 +22,11 @@ The path is kept as it is. A page query is kept when it is plain (`[A-Za-z0-9_=&
 
 **Why a route handler answers (addendum B).** Next 16.5.3 rewrites any Location a proxy answers into a relative one when its host is the server's own listen host. It does this in `server/web/adapter.js` and again in `server/lib/router-utils/resolve-routes.js`. The first after run at `801579d`, where APP_BASE_URL was the listen host, looped with `ERR_TOO_MANY_REDIRECTS`.
 
-So `proxy.ts` now rewrites a qualifying request (`shopperOriginRewrite`) to the fixed internal path `/shopper-redirect`, carrying only `page=<validated path and query>`. That path is outside the proxy matcher. `app/shopper-redirect/route.ts` (`shopperOriginAnswer`) trusts nothing from the proxy:
+So `proxy.ts` now rewrites a qualifying request (`shopperOriginRewrite`) to the fixed internal path `/shopper-redirect`, carrying only `page=<validated path and query>`. `app/shopper-redirect/route.ts` (`shopperOriginAnswer`) trusts nothing from the proxy:
 - It rebuilds the request for that page with its own method, host and cookies, and answers only if `freshEntry` gives exactly the same page.
 - The answer is an absolute `private, no-store` 303 to `APP_BASE_URL` + page. A route handler's Location is sent as given.
-- Anything else, including a direct request that does not match, gets a private 404. A direct request that does match gets what opening that store page at the alias gets, so it moves nobody anywhere else.
+- Anything else gets a private 404.
+- A request that names `/shopper-redirect` itself never reaches the handler. The proxy matches exactly `/shopper-redirect` and `/shopper-redirect/:path*` and refuses them first (`directOriginRequest`): a private 404 with no Location, whatever page it carries, at either address, for GET and HEAD, including encoded and mixed-case spellings. Next runs the proxy once, on the path the browser asked for, so its own internal rewrite is not refused. No caller-set marker is used.
 - POST and other writes are not exported.
 
 No Next configuration changed. Nothing moves a session through a URL.
@@ -55,7 +56,8 @@ See "Runs" below for results at the submitted head.
 - `scripts/mq401-headers.test.mjs`: new rows `A15 recovery` (GET `/store/account/recovery` with a cookie at the configured address, private 307 to `/store/account`) and `A15 origin` (direct GET `/shopper-redirect`, private 404). The inventory test runs in CI; the live rows run in `mq401-runner --group headers`.
 - `node scripts/dx-a-runner.mjs --auth01`: the real stack, reached at `localhost:8000` while `APP_BASE_URL` is `http://127.0.0.1:8000`, which is also the listen host. It covers:
   - the raw answers: one absolute 303 for GET and HEAD, the target answering 200, and the browser's redirect chain being exactly one hop;
-  - direct handler requests refused, or moved like the page;
+  - direct handler requests refused at both addresses, GET and HEAD, valid page or none;
+  - Next's trailing-slash answer for `/shopper-redirect/` recorded;
   - a write at the alias not moved;
   - a deep product link with a variant;
   - add to cart, quantity 2 and the subtotal;
@@ -78,6 +80,7 @@ See "Runs" below for results at the submitted head.
   - the moved product page and the alias sign-in with a cart held, at 320, 390, 768, 1280 and 1440 in light, dark and system.
 - Then the same storefront restarts with `APP_BASE_URL=http://localhost:8000` (names reversed, the alternate host):
   - one hop from 127.0.0.1;
+  - direct handler requests refused at both addresses;
   - sign-in completing at localhost;
   - a cart held at 127.0.0.1 shown the recovery page with the right addresses.
 - `node scripts/dx-a-runner.mjs --auth01 --before 6c114c4`: records what the base build does at the alias (red). The failed run at `801579d` is the red evidence for the loop.

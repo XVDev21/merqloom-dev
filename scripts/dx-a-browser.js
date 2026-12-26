@@ -68,6 +68,20 @@ async page => {
     for (let request = response.request(); request; request = request.redirectedFrom()) chain.unshift(request)
     return Promise.all(chain.map(async request => `${(await request.response())?.status()} ${request.url()}`))
   }
+  // Every direct request for the move's handler, GET and HEAD, with and without a page a fresh shopper could ask for.
+  const directRefused = async (context, origins) => {
+    for (const origin of origins) {
+      for (const path of ['/shopper-redirect?page=%2Fstore%2Fcart', '/shopper-redirect?page=%2Fstore%2Fdesk-tray%3Fq%3Dtray', '/shopper-redirect',
+        '/shopper-redirect?page=%2F%2Fevil.test', '/shopper-redirect?page=%2Fstore&page=%2Fstore%2Fcart', '/shopper-redirect/x', '/shopper%2Dredirect?page=%2Fstore']) {
+        for (const method of ['get', 'head']) {
+          const answer = await context.request[method](origin + path, { maxRedirects:0 })
+          const cache = answer.headers()['cache-control'] ?? ''
+          check(answer.status() === 404 && !answer.headers().location && /private/.test(cache) && /no-store/.test(cache),
+            `direct ${method} ${origin}${path} answered ${answer.status()} ${answer.headers().location ?? ''} ${cache}`)
+        }
+      }
+    }
+  }
   const addToCart = async surface => {
     await surface.getByRole('button', { name:/^Add .* to cart$/ }).click()
     await surface.waitForURL(url => url.pathname === '/store/cart')
@@ -237,13 +251,11 @@ async page => {
           }
           const login = await context.request.get(alias + '/store/account/auth/login?mode=signup&returnTo=%2Fstore%2Fcart&connection=x', { maxRedirects:0 })
           check(login.headers().location === store + '/store/account/auth/login?mode=signup&returnTo=%2Fstore%2Fcart', `the alias login moved to ${login.headers().location}`)
-          // Direct requests to the handler: refused unless they are exactly a fresh entry, which is moved like the page itself.
-          for (const [where, query] of [[alias, ''], [alias, '?page=%2F%2Fevil.test'], [alias, '?page=%2Fadmin'], [alias, '?page=%2Fstore&page=%2Fstore%2Fcart'], [store, '?page=%2Fstore']]) {
-            const refused = await context.request.get(where + '/shopper-redirect' + query, { maxRedirects:0 })
-            check(refused.status() === 404 && !refused.headers().location && /no-store/.test(refused.headers()['cache-control'] ?? ''), `direct ${where}${query} answered ${refused.status()}`)
-          }
-          const same = await context.request.get(alias + '/shopper-redirect?page=%2Fstore%2Fcart', { maxRedirects:0 })
-          check(same.status() === 303 && same.headers().location === store + '/store/cart', 'a direct fresh entry is not moved like the page')
+          // Direct requests that name the handler: a private 404 with no Location at either address, even with a valid page.
+          await directRefused(context, [alias, store])
+          // Recorded, not asserted: Next's own trailing-slash rule answers before the proxy for every path.
+          const slash = await context.request.get(alias + '/shopper-redirect/?page=%2Fstore', { maxRedirects:0 })
+          note('direct /shopper-redirect/ at the alias (Next trailing-slash rule)', [slash.status(), slash.headers().location ?? null])
           const posted = await context.request.post(alias + '/store/cart/action', { form:{ action:'probe' }, maxRedirects:0 })
           check(!String(posted.headers().location ?? '').startsWith(store), `a write at the alias was moved: ${posted.status()} ${posted.headers().location}`)
           // In the browser: exactly one move, then the page.
@@ -430,6 +442,7 @@ async page => {
         const hops = await hopsOf(await surface.goto(store + '/store/desk-tray'))
         check(hops.join(' > ') === `303 ${store}/store/desk-tray > 200 ${configured}/store/desk-tray`, `reversed document hops: ${hops.join(' > ')}`)
         note('reversed alias move', hops)
+        await directRefused(context, [store, configured])
         context.identity = 'reversed'
         await surface.goto(store + '/store/account/auth/login?returnTo=%2Fstore%2Fdesk-tray')
         await surface.waitForURL(url => url.origin === configured && url.pathname === '/store/desk-tray')

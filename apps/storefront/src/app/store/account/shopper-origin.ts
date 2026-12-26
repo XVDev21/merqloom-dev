@@ -60,9 +60,19 @@ export function shopperOriginRewrite(request: NextRequest, base: URL | null) {
   return NextResponse.rewrite(target)
 }
 
+// In the proxy, before anything else: the handler path asked for from outside. Next runs the proxy once, on the path the browser
+// asked for, so its own rewrite to the handler never comes here; anything that names the handler path directly does, and is a
+// private 404 with no Location, whatever it carries. Encoded spellings of the path are refused too.
+export function directOriginRequest(request: NextRequest) {
+  const path = request.nextUrl.pathname
+  let decoded = path
+  try { decoded = decodeURIComponent(path) } catch {}
+  const named = [path, decoded].some(value => { const lower = value.toLowerCase(); return lower === originRoute || lower.startsWith(originRoute + '/') })
+  return named ? new NextResponse(null, { status: 404, headers: privateHeaders }) : null
+}
+
 // In the handler: everything is checked again, as if the page itself had been asked for with this request's method, host and
-// cookies. Anything else, a direct request included, is a private 404. A direct request that does pass gets exactly what
-// opening that store page at the alias gets, so it moves nobody anywhere else.
+// cookies. Anything else is a private 404. Direct requests never get here (directOriginRequest).
 export function shopperOriginAnswer(request: NextRequest, base: URL | null) {
   const refused = new NextResponse(null, { status: 404, headers: privateHeaders })
   const asked = request.nextUrl.searchParams
