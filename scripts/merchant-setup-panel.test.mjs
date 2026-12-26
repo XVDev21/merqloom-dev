@@ -260,3 +260,48 @@ test('MC-01: every phase of the stack plan has a capture plan, and its prepare s
   }
   assert.doesNotMatch(spec, /admin|api[_-]?key|secret/i, 'no Admin path or credential material in the capture spec')
 })
+
+// ---- MC-02: "nothing due from you" is not "ready" or "live"; the publication state already read for the page says which ----
+const caughtUp = fixtures.catalogConfigured
+test('MC-02: with nothing due, the card says so plainly and never "All caught up"', () => {
+  const SetupPanel = panel()
+  for (const name of ['catalogConfigured', 'unverifiedShipping', 'conditionalDelivery']) {
+    const html = renderToStaticMarkup(h(SetupPanel, { view: fixtures[name] }))
+    assert.match(nextCard(html), /<h2 id="setup-next">Next step: Nothing due from you<\/h2>/, name)
+    assert.ok(nextCard(html).includes(none), name + ': keeps the sentence')
+    assert.doesNotMatch(html, /All caught up/i, name)
+  }
+})
+
+test('MC-02: without the publication proof the card says publishing is not available here, never that the shop is ready or live', () => {
+  const html = renderToStaticMarkup(h(panel(), { view: caughtUp }))
+  assert.ok(nextCard(html).includes('Publishing from here is not available.'))
+  assert.doesNotMatch(nextCard(html), /Publication is unavailable|ready|\blive\b/i)
+})
+
+test('MC-02: with the publication proof the card repeats the verified publication state, word for word', () => {
+  const SetupPanel = panel()
+  for (const publication of ['Not published yet.', 'Version 2 is live. Saved details match the live version.', 'Version 3 is live. Saved details differ from the live version.']) {
+    const html = renderToStaticMarkup(h(SetupPanel, { view: caughtUp, publication, presentation: true }))
+    assert.ok(nextCard(html).includes(none + '. ' + publication), publication)
+    assert.doesNotMatch(nextCard(html), /Publishing from here is not available|ready to sell/i, publication)
+  }
+})
+
+test('MC-02: an open task keeps its own card; the publication text is not added to it', () => {
+  const html = renderToStaticMarkup(h(panel(), { view: fixtures.draft, publication: 'Not published yet.' }))
+  assert.ok(nextCard(html).includes('There are no published variants'))
+  assert.ok(!nextCard(html).includes('Not published yet.'))
+  assert.doesNotMatch(nextCard(html), /Nothing due from you/)
+})
+
+test('MC-02: every phase of the stack plan has a capture plan, and its prepare steps are known', async () => {
+  const plan = (await import(new URL('./mc02-runner.mjs', import.meta.url))).default
+  const spec = readFileSync(new URL('./mc02-browser.js', import.meta.url), 'utf8')
+  const prepare = readFileSync(new URL('./merchant-setup-integration.test.mjs', import.meta.url), 'utf8')
+  for (const phase of plan.phases) {
+    assert.ok(spec.includes(`'${phase.name}'`), phase.name + ': capture plan')
+    for (const [kind, name] of phase.steps ?? []) if (kind === 'prep') assert.ok(prepare.includes(`'${name}'`), name + ': prepare step')
+  }
+  assert.doesNotMatch(spec, /admin|api[_-]?key|secret/i, 'no Admin path or credential material in the capture spec')
+})

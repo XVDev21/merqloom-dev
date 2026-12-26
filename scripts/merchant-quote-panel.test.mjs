@@ -406,3 +406,11 @@ test('claims: no testimonial, count, rating, urgency, instant provisioning or pr
     assert.doesNotMatch(unit, /\binstant|\bimmediately|\bhurry|\blimited time|\bonly \d+ left|\d+\+? (?:merchants|shops|customers|stores)|\bstars?\b|\bPHP\b|[$₱]/i, unit)
   }
 })
+
+// MC-02: inside the workspace the quote card's heading sat under the global h2 rule and rendered in the old serif face.
+test('MC-02: the quote card heading takes the site type, not the inherited serif', () => {
+  const css = read(dir + 'quote.module.css')
+  const rule = css.match(/\.card h2[^{,]*\{([^}]*)\}/g)?.find(text => /font/.test(text)) ?? ''
+  assert.match(rule, /var\(--font\)/, 'a .card h2 rule sets the site font')
+  assert.doesNotMatch(css, /georgia|serif/i)
+})
