@@ -192,7 +192,9 @@ test('F2: the narrow featured block can shrink and its text may wrap as a last r
   assert.match(narrow, /grid-template-columns:\s*minmax\(0,\s*1fr\)/, 'the narrow column may shrink')
   const text = css.match(/\.shopFeature\s*>\s*div\s*\{([^}]*)\}/)?.[1] ?? ''
   assert.match(text, /min-width:\s*0/)
-  assert.match(text, /overflow-wrap:\s*anywhere/)
+  // break-word, not anywhere: anywhere also shrinks the minimum width of the action link, which then broke "Explore" inside itself at 320px (F2 after run).
+  assert.match(text, /overflow-wrap:\s*break-word/)
+  assert.doesNotMatch(text, /overflow-wrap:\s*anywhere/)
 })
 
 test('F2: the featured heading and the catalog heading are capped by the screen width, with their usual sizes inside the cap', () => {
