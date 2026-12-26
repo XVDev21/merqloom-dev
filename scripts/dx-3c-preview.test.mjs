@@ -105,11 +105,17 @@ test('controls: 44px targets, the focus role; the placeholder and empty card use
 test('globals: the global header and li rules (black rules, wide margins) do not leak into the preview', () => {
   const shell = css('preview-shell.module.css'), catalog = css('onboarding/preview/preview.module.css')
   assert.match(shell, /\.toolbar \{[^}]*margin-bottom: ?0/, 'the toolbar takes no global header margin')
+  assert.match(shell, /\.content \{[^}]*max-width: ?none[^}]*padding: ?0/, 'the content takes no global main width or padding, so the notice spans like the toolbar and a narrow screen keeps its room')
   assert.match(catalog, /\.hero \{[^}]*border: ?0/, 'the hero takes no global header rule')
   assert.match(catalog, /\.hero \{[^}]*padding: ?0/)
   assert.match(catalog, /\.card \{[^}]*border: ?0/, 'a product card takes no global li rule')
   assert.match(catalog, /\.card \{[^}]*padding: ?0/)
   assert.match(catalog, /\.variants li \{[^}]*border-top: ?1px solid var\(--line\)/, 'variant rows are divided by the soft line role')
+})
+
+test('narrow screens: the empty card and the intro give their side padding way, so a word stays whole at 200% text', () => {
+  const catalog = css('onboarding/preview/preview.module.css')
+  assert.match(catalog, /\.empty \{[^}]*padding: ?clamp\(min\(1\.25rem, ?5vw\)/)
 })
 
 test('motion: nothing moves in the preview', () => {

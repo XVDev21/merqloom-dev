@@ -17,7 +17,7 @@
 .variants li > span:first-child { flex:1 1 8rem; }
 .price { font-weight:750; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .stock { color:var(--muted); font-size:.9rem; }
-.empty { display:grid; gap:.5rem; max-width:38rem; padding:clamp(1.25rem,4vw,2rem); border-radius:var(--radius-l); background:var(--wash-1); }
+.empty { display:grid; gap:.5rem; max-width:38rem; padding:clamp(min(1.25rem,5vw),4vw,2rem); border-radius:var(--radius-l); background:var(--wash-1); }
 .empty p { margin:0; }
 @media (min-width:40rem) { .grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 /* Wide screens: the shop's own words beside its catalog, so a short catalog does not sit in one narrow column with the rest empty. */

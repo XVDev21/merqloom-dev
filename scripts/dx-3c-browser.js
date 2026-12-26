@@ -60,7 +60,8 @@ async page => {
   }, bannedCopy.source)
   const broken = surface => surface.evaluate(() => {
     const found = []
-    for (const heading of document.querySelectorAll('main h1, main h2, main h3, main button, main [class*=action], main [class*=primary], main [class*=secondary]')) {
+    // Every text in the page, not only headings and controls: a card squeezed by its padding breaks the words of a paragraph.
+    for (const heading of document.querySelectorAll('header[class*=toolbar], main')) {
       if (!heading.getBoundingClientRect().width) continue
       const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT)
       for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.textContent.matchAll(/[^\s\u2010-\u2015-]+/g)) {
@@ -110,7 +111,7 @@ async page => {
               await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
               const wide = await surface.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
               if (wide > 0) record(`${name}: at 200% text scrolls ${wide}px sideways`)
-              for (const word of await broken(surface)) record(`${name}: at 200% text a heading or control breaks inside the word "${word}"`)
+              for (const word of await broken(surface)) record(`${name}: at 200% text a word breaks inside itself "${word}"`)
               await surface.screenshot({ path:`/work/out/${name}-text200.png`, fullPage:true, animations:'disabled' })
             }
             if (theme === 'light' && width === 1280) {

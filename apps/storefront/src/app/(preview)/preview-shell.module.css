@@ -27,7 +27,7 @@
 }
 .toolbar button { font: inherit; border: none; background: transparent; cursor: pointer; }
 .toolbar :focus-visible, .notice :focus-visible { outline: 3px solid var(--focus-color); outline-offset: 3px; }
-.content { overflow-wrap: anywhere; }
+.content { max-width: none; margin: 0; padding: 0; overflow-wrap: anywhere; }
 .notice { background: var(--wash-1); }
 /* A notice heading is a page title in a short notice, not a display heading: the shared face at a size that fits one screen. */
 h1.notice, .notice h1 { margin: 0 0 .5rem; font: 700 clamp(1.6rem, 4vw, 2.25rem)/1.2 var(--font); letter-spacing: -.02em; }
