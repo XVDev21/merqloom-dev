@@ -195,7 +195,7 @@ async function main() {
     await step('storefront')
     await cli('open', 'http://127.0.0.1:8000/store')
     // DX2_PHASES=access runs only the named phases (a before run of one phase is enough to photograph the old pages).
-    for (const name of (process.env.DX2_PHASES || 'store,checks,access').split(',')) await phase(name)
+    for (const name of (process.env.DX2_PHASES || 'store,checks,access,help,faq').split(',')) await phase(name)
     console.log(before ? '\nBEFORE observations recorded.' : '\nPASS DX-2 browser journeys.')
   } catch (error) {
     console.error(error.message)
