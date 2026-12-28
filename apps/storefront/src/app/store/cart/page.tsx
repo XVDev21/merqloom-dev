@@ -37,6 +37,15 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
   try { current = await readSession() } catch { return <div className={styles.message}><h1>Cart temporarily unavailable</h1><p>Please try again.</p><a href="/store/cart">Retry cart</a></div> }
   const privateCartEnded = () => current.session?.account && current.token ? browserSessionActive(current.token).then(active => !active) : false
   const unavailable = <div className={styles.message}><h1>Cart unavailable</h1><Reset /></div>
+  const savedToAccount = <div className={styles.message}><h1>Saved to your account</h1><p>This cart is saved to your account.</p><Link href="/store/account">Go to your account</Link></div>
+  // F4: the saved-cart lookup is unconfirmed. Nothing here may say the cart was saved; the account page offers the retry.
+  const link = current.session?.account
+  const unverified = Boolean(link?.cartLookup && !current.session?.supplierBuyerId && (current.session?.cartId || link.cartLookup === 'unavailable'))
+  const unverifiedCart = <div className={styles.message}><h1>Cart temporarily unavailable</h1><p>We couldn’t verify this cart. Go to your account to try again.</p><Link href="/store/account">Go to your account</Link></div>
+  // F4: a cart found for the account on another device is shown by the account page only. Nothing is read for it here.
+  if (link?.retrieved) return (await privateCartEnded()) ? unavailable : savedToAccount
+  // With no pointer a change is refused, so an empty cart would be a dead end.
+  if (unverified && !current.session?.cartId) return (await privateCartEnded()) ? unavailable : unverifiedCart
   let buyer
   try { buyer = current.session && await buyerForCart(current.session) } catch (error) {
     if (error instanceof StoreFailure && error.status === 401) return <div className={styles.message}><h1>Sign in to view your cart</h1><p>Use the same account you started with.</p><Link href={signInPath('/store/cart')}>Sign in</Link></div>
@@ -48,7 +57,7 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
   let cart
   try { cart = current.session?.cartId ? await getSessionCart(current.session, buyer?.access) : undefined } catch (error) {
     if (await privateCartEnded()) return unavailable
-    if (error instanceof StoreFailure && error.status === 403) return <div className={styles.message}><h1>Saved to your account</h1><p>This cart is saved to your account.</p><Link href="/store/account">Go to your account</Link></div>
+    if (error instanceof StoreFailure && error.status === 403) return unverified ? unverifiedCart : savedToAccount
     if (error instanceof StoreFailure && error.status === 404) return <div className={styles.message}><h1>Cart unavailable</h1><p>This cart has expired or is no longer available.</p><Reset /></div>
     return <div className={styles.message}><h1>Cart temporarily unavailable</h1><p>Please try again.</p><a href="/store/cart">Retry cart</a></div>
   }
@@ -57,7 +66,7 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
   const currency = cart?.currency_code
   if (cart && !isStoreCurrency(currency)) return <div className={styles.message}><h1>Cart currency unavailable</h1><a href="/store/cart">Retry cart</a></div>
   return <section className={view.journey}>
-    {search.error && messages[search.error] && <p className={styles.error} role="alert">{messages[search.error]}</p>}
+    {search.error && messages[search.error] && !(unverified && search.error === 'account') && <p className={styles.error} role="alert">{messages[search.error]}</p>}
     {search.notice === 'updated' && <p role="status" className={styles.notice}>Cart updated.</p>}
     {!cart?.items?.length || !isStoreCurrency(currency) ? <div className={view.emptyCart}>
       <div><h1>Your cart is empty</h1><Link className={view.action} href="/store">Browse products</Link></div>
