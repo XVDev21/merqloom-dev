@@ -404,6 +404,15 @@ async page => {
       await submitAdd(surface, 1)
       await context.storageState({ path:'/work/saved-guest.json' })
       await context.close()
+      const later = await open()
+      await step(later.surface, 'F4 · Retrieved on a second browser: the owner sees the saved-cart notice and no editable line', 'sign in as the owner in a new browser, open /store/cart', 'heading "Saved to your account"; no quantity input', async () => {
+        await signIn(later.context, later.surface, 'owner')
+        await later.surface.goto(store + '/store/cart')
+        const heading = (await later.surface.locator('main h1').first().innerText()).replace(/\s+/g, ' ')
+        const inputs = await later.surface.locator('main input[name=quantity]').count()
+        return [`h1 "${heading}"; quantity inputs ${inputs}`, heading === 'Saved to your account' && inputs === 0]
+      })
+      await later.context.close()
     },
 
     async 'saved-cart'() {
@@ -436,7 +445,11 @@ async page => {
         const text = await main(surface)
         return [`path ${path(surface)}`, path(surface) === '/store/account' && !text.includes('dxa-owner@') && !text.includes('Walnut · Qty')]
       })
-      await step(surface, 'F4 · Add is allowed after Try again answered none: the Add lands and shows Walnut x1', 'Add Walnut from the product page', 'the cart with Walnut x1 and subtotal ₱520.00, no error', async () => {
+      await step(surface, 'F4 · Add is allowed after Try again answered none: the Add lands and shows Walnut x1', 'check the account has no saved cart, then Add Walnut from the product page', 'premise: data-saved-cart="none" and "Your account has no saved cart."; then Walnut x1 and subtotal ₱520.00, no error', async () => {
+        await surface.goto(store + '/store/account')
+        const none = await surface.locator('[data-saved-cart="none"]').count()
+        const sentence = await surface.getByText('Your account has no saved cart.').count()
+        if (none !== 1 || sentence !== 1) return [`premise false: saved-cart none ${none}; sentence ${sentence}`, false]
         await surface.goto(store + '/store/desk-tray')
         await finish(surface, 'Walnut').click()
         await surface.getByRole('button', { name:'Add Walnut to cart' }).waitFor()
@@ -445,15 +458,6 @@ async page => {
         return [shown, !new URL(surface.url()).search.includes('error') && shown.includes('Walnut x1') && money('520.00').test(shown)]
       })
       await context.close()
-      const later = await open()
-      await step(later.surface, 'F4 · Retrieved on a second browser: the owner sees the saved-cart notice and no editable line', 'sign in as the owner in a new browser, open /store/cart', 'heading "Saved to your account"; no quantity input', async () => {
-        await signIn(later.context, later.surface, 'owner')
-        await later.surface.goto(store + '/store/cart')
-        const heading = (await later.surface.locator('main h1').first().innerText()).replace(/\s+/g, ' ')
-        const inputs = await later.surface.locator('main input[name=quantity]').count()
-        return [`h1 "${heading}"; quantity inputs ${inputs}`, heading === 'Saved to your account' && inputs === 0]
-      })
-      await later.context.close()
     },
   }
   await phases[phase]()
