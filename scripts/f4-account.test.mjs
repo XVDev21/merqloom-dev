@@ -132,6 +132,7 @@ async function cartPage({ session, search = {}, read = async () => cart }) {
 }
 const refused = async () => { throw new StoreFailure(403) }
 function assertRecovery(out) {
+  assert.match(out, /class="message cartRecovery"/, 'the screen opts in to enlarged-text wrapping')
   assert.match(out, /<h1>Cart temporarily unavailable<\/h1>/)
   assert.match(out, /We couldn’t verify this cart\. Go to your account to try again\./)
   assert.match(out, /href="\/store\/account"[^>]*>Go to your account/)

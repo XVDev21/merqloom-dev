@@ -119,6 +119,11 @@
 .empty { margin-top: 1rem; background: var(--paper); padding: 1.25rem; }
 .browse .empty { margin-top: 0; border-radius: var(--radius-l); background: var(--wash-1); }
 .message p, .empty p { margin-block: .45rem .75rem; }
+/* Cart page messages opt in: with enlarged text a long word in the heading wraps inside the page. The rem query is true
+   only when the text is large for the width, so normal layout is unchanged. */
+.cartRecovery { container: cart-message / inline-size; }
+.cartRecovery h1 { overflow-wrap: break-word; }
+@container cart-message (max-width: 16rem) { .cartRecovery h1 { hyphens: auto; } }
 .store .empty a { color: var(--ink); }
 .footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem 1rem; padding-block: 1.5rem 2.5rem; border-top: 1px solid var(--line); font: .875rem/1.5 var(--font); }
 .store .footer a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink); font-weight: 700; }

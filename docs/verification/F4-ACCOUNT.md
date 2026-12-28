@@ -37,3 +37,10 @@ The signed-in panel keeps its existing title and heading ("Your cart summary", "
 ## Rollback
 
 Revert this commit; no data or schema changes.
+
+## Enlarged-text correction (after `2059aac`)
+
+- Real frames showed two causes: "temporarily" wider than the recovery screen (109/39 px at 320/390), and the cart line amount running past the summary card (24 px at 320).
+- Cart page messages opt in to `.cartRecovery`: the heading may break inside the page, with hyphenation only when text is large for the width. No generic store selector changed.
+- Account: the line amount wraps under the item, the card padding shrinks only at 320 px with large text, and the old `13vw` heading cap is removed (same size at 100% from 320 px up).
+- Checked so far: static render of the real pages and stylesheets (no overflow at 320/390, 100/200%) and focused tests 33 of 33. The stack run with measurements, keyboard, no-script and the new gallery is still to come.
