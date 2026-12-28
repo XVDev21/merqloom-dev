@@ -103,6 +103,46 @@ async page => {
     await look(surface, `${tag}-support`)
   }
 
+    // R2 (#187): the filters must not overlap. Intersecting label text, sibling controls and click targets hidden under another box are findings.
+    const controls = async (surface, name) => {
+      const { problems, boxes } = await surface.evaluate(() => {
+        const form = document.querySelector('form[role=search]')
+        if (!form) return { problems:['no search form on the page'], boxes:[] }
+        const shown = node => { const box = node.getBoundingClientRect(), style = getComputedStyle(node); return box.width > 1 && box.height > 1 && style.visibility !== 'hidden' && style.display !== 'none' }
+        const fields = [...form.querySelectorAll('input,select,button')].filter(shown)
+        // Label text is measured from its own text boxes, even when the label's grid cell has collapsed to nothing: that is where text spills onto the next control.
+        const labels = [...form.querySelectorAll('label')].filter(item => getComputedStyle(item).display !== 'none' && getComputedStyle(item).visibility !== 'hidden')
+        const out = []
+        const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
+        const label = node => (node.getAttribute('name') || node.textContent || node.tagName).trim().slice(0, 24)
+        const texts = labels.map(item => {
+          const rects = []
+          for (const child of item.childNodes) if (child.nodeType === 3 && child.textContent.trim()) { const range = document.createRange(); range.selectNodeContents(child); rects.push(...range.getClientRects()) }
+          return { name:item.firstChild?.textContent.trim().slice(0, 24) ?? 'label', rects:rects.filter(rect => rect.width > 1), owner:item }
+        })
+        for (let a = 0; a < texts.length; a += 1) for (let b = a + 1; b < texts.length; b += 1) {
+          if (texts[a].rects.some(one => texts[b].rects.some(two => hit(one, two)))) out.push(`label text "${texts[a].name}" overlaps label text "${texts[b].name}"`)
+        }
+        for (const text of texts) for (const field of fields) if (text.rects.some(rect => hit(rect, field.getBoundingClientRect()))) out.push(`label text "${text.name}" overlaps the control "${label(field)}"`)
+        for (let a = 0; a < fields.length; a += 1) for (let b = a + 1; b < fields.length; b += 1) {
+          if (hit(fields[a].getBoundingClientRect(), fields[b].getBoundingClientRect())) out.push(`control "${label(fields[a])}" overlaps control "${label(fields[b])}"`)
+        }
+        const reach = [...fields, ...document.querySelectorAll('[class*=applied] a')].filter(shown)
+        for (const field of reach) {
+          field.scrollIntoView({ block:'center', inline:'nearest', behavior:'instant' })
+          const box = field.getClientRects()[0] ?? field.getBoundingClientRect()
+          const points = [[.5, .5], [.15, .3], [.85, .3], [.15, .7], [.85, .7]]
+          const covered = points.filter(([x, y]) => { const top = document.elementFromPoint(box.left + box.width * x, box.top + box.height * y); return !(top && (top === field || field.contains(top))) })
+          if (covered.length) out.push(`the click target "${label(field)}" is covered at ${covered.length} of 5 points`)
+          if (box.right > document.documentElement.clientWidth + 1 || box.left < -1) out.push(`the control "${label(field)}" sticks out of the screen`)
+        }
+        window.scrollTo({ top:0, behavior:'instant' })
+        const round = rect => `${Math.round(rect.left)},${Math.round(rect.top)} ${Math.round(rect.width)}x${Math.round(rect.height)}`
+        return { problems:[...new Set(out)].slice(0, 8), boxes:texts.map(text => `${text.name}: ${text.rects.map(round).join(' / ') || 'no boxes'}`) }
+      })
+      seen[`${name} filters`] = `${problems.length ? problems.join(' | ') : 'no overlap, every control reachable'}; label text boxes: ${boxes.join(' ; ')}`
+      for (const problem of problems) findings.push(`${name}: ${problem}`)
+    }
   const phases = {
     async store() {
       for (const width of widths) for (const [theme, options] of themes) {
@@ -157,6 +197,202 @@ async page => {
         } finally { await close(session) }
       }
       seen['200% text'] = wide
+    },
+    async f2() {
+      // F2 (QA-01 finding): the catalog lost text at the right edge at 320px with 200% text. Each view is photographed at 5 widths x light, dark, system, and measured for
+      // sideways scroll, text cut off by the page or by a clipping box, and words broken inside themselves (a run over 24 characters may break); at 320, 390 and 768 the same
+      // with 200% text; at 1280 the keyboard path; and the catalog without script. DX2_PHASES=f2 runs only this phase.
+      const cut = surface => surface.evaluate(() => {
+        const found = [], root = document.documentElement.clientWidth
+        const walker = document.createTreeWalker(document.querySelector('main') ?? document.body, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const text = node.textContent.trim(), parent = node.parentElement
+          if (!text || !parent || parent.closest('[aria-hidden="true"]') || getComputedStyle(parent).visibility === 'hidden') continue
+          const range = document.createRange(); range.selectNodeContents(node)
+          const rects = [...range.getClientRects()].filter(rect => rect.width > 1 && rect.height > 1)
+          if (!rects.length || parent.getBoundingClientRect().width <= 1) continue
+          let left = Math.min(...rects.map(rect => rect.left)), right = Math.max(...rects.map(rect => rect.right)), clipLeft = 0, clipRight = root
+          for (let at = parent; at && at !== document.body; at = at.parentElement) {
+            if (['hidden', 'clip', 'auto', 'scroll'].includes(getComputedStyle(at).overflowX)) { const box = at.getBoundingClientRect(); clipLeft = Math.max(clipLeft, box.left); clipRight = Math.min(clipRight, box.right) }
+          }
+          if (right > clipRight + 1 || left < clipLeft - 1) found.push(text.slice(0, 40))
+        }
+        return [...new Set(found)].slice(0, 8)
+      })
+      const split = surface => surface.evaluate(() => {
+        const found = [], walker = document.createTreeWalker(document.querySelector('main') ?? document.body, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (node.parentElement.closest('[aria-hidden="true"]') || !node.parentElement.getBoundingClientRect().width) continue
+          for (const match of node.textContent.matchAll(/[^\s\u2010-\u2015-]+/g)) {
+            if (match[0].length > 24) continue
+            const range = document.createRange(); range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
+            if (new Set([...range.getClientRects()].map(rect => Math.round(rect.top / 8))).size > 1) found.push((node.parentElement.closest('h1,h2') ? 'heading:' : 'text:') + match[0])
+          }
+        }
+        return [...new Set(found)].slice(0, 12)
+      })
+      const views = [
+        ['catalog', '/store'],
+        ['filters', '/store', async surface => { const summary = surface.getByText('Filter products'); if (await summary.isVisible()) await summary.click() }],
+        ['product', '/store/desk-tray'],
+      ]
+      // The product page's own words broken inside facts at 200% text are reported, not decided here (F2 is the catalog's cut-off text).
+      // The two headings are measured as computed: they must enlarge in full with the text (no cap), so double the text gives double the size at 320, 390 and 768.
+      const sizes = surface => surface.evaluate(() => {
+        const size = selector => { const node = document.querySelector(selector); return node ? parseFloat(getComputedStyle(node).fontSize) : null }
+        return { h1:size('main h1'), h2:size('[aria-label="Featured desk tray"] h2'), body:size('main p') }
+      })
+      const measure = async (surface, name, { broken = true } = {}) => {
+        const over = await surface.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+        const lost = await cut(surface), words = await split(surface)
+        seen[name] = `${over > 0 ? over + 'px sideways' : 'fits'}${lost.length ? '; cut off: ' + lost.join(' | ') : ''}${words.length ? '; broken: ' + words.join(', ') : ''}`
+        if (over > 0) findings.push(`${name}: scrolls ${over}px sideways`)
+        for (const text of lost) findings.push(`${name}: text cut off at the edge: "${text}"`)
+        // A heading word that cannot fit a 280px column at double size wraps as a last resort (reported, never clipped); any other word, or a heading at normal size, is a finding.
+        const unavoidable = name.includes('text200') ? words.filter(word => word.startsWith('heading:')) : []
+        if (unavoidable.length) seen[`${name} unavoidable heading wraps`] = unavoidable.map(word => word.slice(8)).join(', ')
+        if (broken) for (const word of words.filter(word => !unavoidable.includes(word))) findings.push(`${name}: a word breaks inside itself "${word.replace(/^(heading|text):/, '')}"`)
+      }
+      for (const width of widths) for (const [theme, options] of themes) {
+        const session = await open({ width, ...options })
+        try {
+          for (const [tag, path, act] of views) {
+            await session.surface.goto(store + path)
+            if (act) await act(session.surface)
+            await look(session.surface, `f2-${tag}-${width}-${theme}`)
+            await measure(session.surface, `f2-${tag}-${width}-${theme}`, { broken:tag !== 'product' })
+            if (tag === 'filters') await controls(session.surface, `f2-${tag}-${width}-${theme}`)
+            if (theme === 'light' && width <= 768) {
+              const normal = tag === 'catalog' ? await sizes(session.surface) : null
+              await session.surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+              if (normal) {
+                const large = await sizes(session.surface)
+                seen[`f2-catalog-sizes-${width}`] = `h1 ${normal.h1} to ${large.h1}px, featured h2 ${normal.h2} to ${large.h2}px, body ${normal.body} to ${large.body}px`
+                for (const key of ['h1', 'h2']) if (!normal[key] || Math.abs(large[key] / normal[key] - 2) > 0.03) findings.push(`f2-catalog-text200-${width}: the ${key} grew ${(large[key] / normal[key]).toFixed(2)}x with double text, expected 2x`)
+              }
+              await measure(session.surface, `f2-${tag}-text200-${width}`, { broken:tag !== 'product' })
+              if (tag === 'filters') await controls(session.surface, `f2-${tag}-text200-${width}`)
+              await session.surface.screenshot({ path:`/work/out/f2-${tag}-${width}-light-text200.png`, fullPage:true, animations:'disabled' })
+            }
+          }
+        } finally { await close(session) }
+      }
+      const keys = await open({ width:1280, appearance:'light' })
+      try {
+        await keys.surface.goto(store + '/store')
+        const path = []
+        for (let step = 0; step < 10; step += 1) {
+          await keys.surface.keyboard.press('Tab')
+          const focus = await keys.surface.evaluate(() => {
+            const node = document.activeElement
+            if (!node || node === document.body) return null
+            const style = getComputedStyle(node), box = node.getBoundingClientRect()
+            return { name:(node.getAttribute('aria-label') || node.textContent || node.tagName).trim().slice(0, 28), ring:style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2, inside:box.right <= document.documentElement.clientWidth + 1 }
+          })
+          if (!focus) break
+          path.push(focus.name)
+          if (!focus.ring) findings.push(`catalog keyboard: no visible focus ring on "${focus.name}"`)
+          if (!focus.inside) findings.push(`catalog keyboard: "${focus.name}" is focused outside the screen`)
+        }
+        seen['catalog keyboard'] = path.join(' > ')
+        if (!path.length) findings.push('catalog keyboard: Tab reaches nothing')
+      } finally { await close(keys) }
+      const plain = await open({ width:390, javaScriptEnabled:false })
+      try {
+        await plain.surface.goto(store + '/store')
+        const heading = await plain.surface.locator('main h1').first().innerText()
+        const form = await plain.surface.locator('form[role=search]').count()
+        seen['catalog without script'] = `${heading}; search form ${form ? 'present' : 'missing'}`
+        if (heading !== 'Desk accessories' || !form) findings.push('catalog without script: the heading or the search form is missing')
+      } finally { await close(plain) }
+    },
+    async f2filters() {
+      // R2 (#187): the filters in use. Own phase so that it has its own browser time budget. Every step is raced against 20 seconds so that a stuck step is a
+      // finding that names itself, not a silent timeout of the whole phase.
+      const step = async (tag, label, work) => {
+        let timer
+        try {
+          await Promise.race([work(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('no answer after 20 seconds')), 20000) })])
+          return true
+        } catch (error) {
+          findings.push(`${tag}: ${label}: ${error.message.split('\n').filter(Boolean).slice(0, 2).join(' ').slice(0, 240)}`)
+          return false
+        } finally { clearTimeout(timer) }
+      }
+      const prepare = async (surface, double) => {
+        await surface.goto(store + '/store')
+        if (double) await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+        const summary = surface.getByText('Filter products')
+        if (await summary.isVisible()) await summary.click({ timeout:5000 })
+        await surface.locator('form[role=search] input[name=q]').waitFor({ timeout:8000 })
+      }
+      for (const width of [320, 390, 650, 651, 768, 1280, 1440]) {
+        const edge = await open({ width: sizes[width] ? width : 768, appearance:'light' })
+        try {
+          if (!sizes[width]) await edge.surface.setViewportSize({ width, height:900 })
+          for (const double of [false, true]) {
+            const tag = `f2-filters-${width}-${double ? 'text200' : 'normal'}`
+            if (await step(tag, 'open the filters', () => prepare(edge.surface, double))) {
+              await step(tag, 'measure the filters', () => controls(edge.surface, tag))
+              if (width === 650 || width === 651) await edge.surface.screenshot({ path:`/work/out/${tag}.png`, fullPage:true, animations:'disabled' })
+            }
+          }
+        } finally { await close(edge) }
+      }
+      for (const width of [768, 320]) {
+        const used = await open({ width, appearance:'light' })
+        const surface = used.surface, tag = `f2-filters-used-${width}`, form = surface.locator('form[role=search]')
+        try {
+          const ok = async (label, work) => step(tag, label, work)
+          let go = await ok('open the filters at 200% text', () => prepare(surface, true))
+          go = go && await ok('click the search box', () => form.locator('input[name=q]').click({ timeout:5000 }))
+          go = go && await ok('type a search', () => surface.keyboard.type('tray'))
+          const collection = go ? await form.locator('select[name=collection] option').evaluateAll(list => list.map(option => option.value).filter(Boolean)[0] ?? '').catch(() => '') : ''
+          go = go && await ok('choose a collection', async () => { if (collection) await form.locator('select[name=collection]').selectOption(collection, { timeout:5000 }) })
+          if (go) await surface.screenshot({ path:`/work/out/${tag}-entered.png`, fullPage:true, animations:'disabled' })
+          go = go && await ok('click Apply filters', () => form.getByRole('button', { name:'Apply filters' }).click({ timeout:5000 }))
+          go = go && await ok('wait for the filtered page', () => surface.waitForURL(/q=tray/, { timeout:10000 }))
+          if (go) {
+            seen[`${tag} applied`] = surface.url().replace(store, '')
+            if (collection && !new URL(surface.url()).searchParams.get('collection')) findings.push(`${tag}: the collection choice was not applied`)
+            await ok('measure the filtered page', async () => {
+              await surface.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+              const summary = surface.getByText('Filter products')
+              if (await summary.isVisible() && !await form.locator('input[name=q]').isVisible()) await summary.click({ timeout:5000 })
+              await controls(surface, `${tag}-filtered`)
+              await surface.screenshot({ path:`/work/out/${tag}-filtered.png`, fullPage:true, animations:'disabled' })
+            })
+            const clear = surface.getByRole('link', { name:'Clear filters' })
+            if (!await clear.count()) findings.push(`${tag}: no Clear filters link after applying`)
+            else if (await ok('click Clear filters', () => clear.click({ timeout:5000 })) && await ok('wait for the cleared page', () => surface.waitForURL(url => !url.search, { timeout:10000 }))) seen[`${tag} reset`] = 'cleared to /store'
+          }
+          // Keyboard: the search box, the collection and Apply are reached in that order and Enter applies.
+          let key = await ok('open the filters again', () => prepare(surface, true))
+          key = key && await ok('focus the search box', () => form.locator('input[name=q]').focus({ timeout:5000 }))
+          key = key && await ok('type with the keyboard', () => surface.keyboard.type('pouch'))
+          const order = []
+          for (let at = 0; key && at < 2; at += 1) key = await ok('Tab to the next control', async () => { await surface.keyboard.press('Tab'); order.push(await surface.evaluate(() => document.activeElement?.getAttribute('name') || document.activeElement?.textContent.trim().slice(0, 20))) })
+          if (order.length) { seen[`${tag} keyboard order`] = ['q', ...order].join(' > '); if (order.join() !== 'collection,Apply filters') findings.push(`${tag}: Tab order after the search box is ${order.join(' > ')}`) }
+          key = key && await ok('press Enter', () => surface.keyboard.press('Enter'))
+          if (key) await ok('wait for the keyboard result', () => surface.waitForURL(/q=pouch/, { timeout:10000 }))
+        } finally { await close(used) }
+      }
+      const script = await open({ width:768, appearance:'light', javaScriptEnabled:false })
+      try {
+        const tag = 'f2-filters-no-script'
+        await script.context.route('**/*', async route => {
+          if (route.request().resourceType() !== 'document') return route.continue()
+          const response = await route.fetch()
+          await route.fulfill({ response, body:(await response.text()).replace('</head>', '<style>html{font-size:200%}</style></head>') })
+        })
+        let go = await step(tag, 'open the catalog at 200% text', () => script.surface.goto(store + '/store'))
+        go = go && await step(tag, 'open the filters', async () => { const summary = script.surface.getByText('Filter products'); if (await summary.isVisible()) await summary.click({ timeout:5000 }) })
+        const field = script.surface.locator('form[role=search] input[name=q]')
+        go = go && await step(tag, 'type a search', () => field.fill('tray', { timeout:5000 }))
+        go = go && await step(tag, 'press Enter', () => field.press('Enter', { timeout:5000 }))
+        go = go && await step(tag, 'wait for the result', () => script.surface.waitForURL(/q=tray/, { timeout:10000 }))
+        if (go) seen['f2-filters-no-script 768 text200'] = `applied: ${script.surface.url().replace(store, '')}`
+      } finally { await close(script) }
     },
     async checks() {
       // 200% text: the store has always scrolled sideways here. Record how far and what sticks out, on every page, for every narrow width.
