@@ -41,7 +41,10 @@ export async function POST(request: NextRequest) {
     const result = await withSessionLock(token, async () => {
       const { session } = await readSession()
       if (!session?.cartId) return '/store/cart?error=expired'
-      if (session.account?.adopted || session.account?.retrieved) return '/store/account'
+      // F4: an unconfirmed guest pointer (kept while a saved-cart lookup is unavailable) is not checked out.
+      if (session.account?.adopted || session.account?.retrieved || (session.cartId && session.account?.cartLookup && !session.supplierBuyerId)) {
+        return '/store/account'
+      }
       const buyer = await buyerForCart(session)
       const access = buyer?.access
       const currency = checkoutCurrency(access)

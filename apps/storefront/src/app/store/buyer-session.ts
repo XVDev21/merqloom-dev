@@ -75,6 +75,9 @@ export function checkCartOwner(cart: Cart, buyerId: string | undefined) {
   return cart
 }
 
+// F4: a guest pointer this browser kept while its saved-cart lookup could not be confirmed (cartLookup set).
+export const unconfirmedPointer = (session: Session) => Boolean(session.cartId && session.account?.cartLookup && !session.supplierBuyerId)
+
 export async function getSessionCart(session: Session, access?: BuyerAccess) {
   if (!session.cartId) throw new StoreFailure(404)
   // A cart owned by a buyer account is published only by the account page, after a current check.
@@ -82,5 +85,9 @@ export async function getSessionCart(session: Session, access?: BuyerAccess) {
   if (session.account?.adopted || session.account?.retrieved) throw new StoreFailure(403)
   const cart = checkCartOwner(await getCart(session.cartId, access), session.supplierBuyerId)
   if (session.account?.customerId && cart.customer?.id === session.account.customerId) throw new StoreFailure(403)
+  // F4: a guest pointer kept while a saved-cart lookup is unconfirmed is read only while it shows no owner at all.
+  if (unconfirmedPointer(session) && ((cart.customer != null) || (cart as Cart & { customer_id?: unknown }).customer_id != null)) {
+    throw new StoreFailure(403)
+  }
   return cart
 }

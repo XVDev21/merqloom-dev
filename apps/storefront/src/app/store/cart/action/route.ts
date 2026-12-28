@@ -61,7 +61,9 @@ export async function POST(request: NextRequest) {
       if (session.phase === 'complete') return '/store/confirmation'
       // An adopted cart belongs to the account and cannot be changed from the storefront yet.
       if ((session.account?.adopted || session.account?.retrieved) && session.cartId) return '/store/cart?error=account'
-      // F4: a saved-cart lookup result no longer describes this browser once its own cart changes.
+      // F4: a kept, unconfirmed guest pointer is checked by getSessionCart below, before any line write; once this browser
+      // changes its own cart, the lookup result no longer describes it.
+      const unconfirmed = Boolean(session.cartId && session.account?.cartLookup && !session.supplierBuyerId) // unconfirmedPointer
       if (session.account?.cartLookup) delete session.account.cartLookup
       const product = action === 'add' ? await getProduct(handle) : undefined
       const variant = product?.variants?.find(item => item.id === variantId)
@@ -93,7 +95,7 @@ export async function POST(request: NextRequest) {
         await saveSession(token, session)
         if (firstLine) return '/store/cart?notice=updated'
       }
-      const cart = await getSessionCart(session, access)
+      const cart = await getSessionCart(unconfirmed ? { ...session, account:{ ...session.account!, cartLookup:'unavailable' } } : session, access)
       if (cart.completed_at) return '/store/cart?error=expired'
       if (action === 'add') {
         const existing = cart.items?.filter(item => item.variant_id === variantId).reduce((sum, item) => sum + item.quantity, 0) ?? 0

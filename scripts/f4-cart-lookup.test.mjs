@@ -628,9 +628,18 @@ test('retry over a guest pointer checks the cart again, under the lock, and neve
       'still empty, none confirmed':[emptyGuest(), { state:'none', guest:'empty' }, ['cart'], { cartId:'cart_g', retrieved:undefined, cartLookup:undefined }],
       'still empty, unconfirmed':[emptyGuest(), found, ['cart'], { cartId:'cart_g', retrieved:undefined, cartLookup:'unavailable' }],
       'still empty, lines added before the snapshot':[emptyGuest(), { state:'unavailable' }, ['cart'], { cartId:'cart_g', retrieved:undefined, cartLookup:'unavailable' }],
-      'gained lines':[nativeCart({ id:'cart_g', customer:null }), found, [], { cartId:'cart_g', retrieved:undefined, cartLookup:undefined }],
-      'gained an owner':[emptyGuest({ customer:{ id:'cus_b' } }), found, [], { cartId:'cart_g', retrieved:undefined, cartLookup:undefined }],
+      'gained lines, still ownerless':[emptyGuest({ items:[{ id:'li_g' }] }), found, [], { cartId:'cart_g', retrieved:undefined, cartLookup:undefined }],
+      // Any owner evidence: the local reference goes (no native write, the sign-in stays) and a pointer-free retry is offered.
+      'gained another owner':[emptyGuest({ customer:{ id:'cus_b' } }), found, [], { cartId:undefined, retrieved:undefined, cartLookup:'unavailable' }],
+      'gained another owner, with lines':[emptyGuest({ customer:{ id:'cus_b' }, items:[{ id:'li_g' }] }), found, [], { cartId:undefined, retrieved:undefined, cartLookup:'unavailable' }],
+      "this account's, without adoption evidence":[emptyGuest({ customer:{ id:'cus_a' } }), found, [], { cartId:undefined, retrieved:undefined, cartLookup:'unavailable' }],
+      'an owner id only':[emptyGuest({ customer_id:'cus_b' }), found, [], { cartId:undefined, retrieved:undefined, cartLookup:'unavailable' }],
+      // Uncertain: nothing changes, and the kept pointer stays guarded.
       'unreadable':[null, found, [], { cartId:'cart_g', retrieved:undefined, cartLookup:'unavailable' }],
+      'items malformed':[emptyGuest({ items:undefined }), found, [], { cartId:'cart_g', retrieved:undefined, cartLookup:'unavailable' }],
+      'a malformed owner':[emptyGuest({ customer:{} }), found, [], { cartId:'cart_g', retrieved:undefined, cartLookup:'unavailable' }],
+      'completed':[emptyGuest({ completed_at:'2026-12-28T00:00:00Z' }), found, [], { cartId:'cart_g', retrieved:undefined, cartLookup:'unavailable' }],
+      'another cart answered':[emptyGuest({ id:'cart_x' }), found, [], { cartId:'cart_g', retrieved:undefined, cartLookup:'unavailable' }],
     }
     for (const [name, [native, answer, routes, expected]] of Object.entries(cases)) {
       const { ownership, store, token, requests, reads, fetching, saved } = await storefrontFixture({ replies:{ cart:() => json(200, answer) },
@@ -642,6 +651,8 @@ test('retry over a guest pointer checks the cart again, under the lock, and neve
       assert.deepEqual(reads, ['cart_g'], name + ': one fresh native read of the guest cart')
       const after = saved()
       assert.deepEqual({ cartId:after.cartId, retrieved:after.account.retrieved, cartLookup:after.account.cartLookup }, expected, name)
+      assert.equal(after.account.customerId, 'cus_a', name + ': the account link stays')
+      assert.equal(await ownership.buyerRevoked(buyer.sid), false, name + ': the shopper is not signed out')
     }
     // While unconfirmed, the account shows unavailable over the guest pointer, with no lookup and no native read.
     const view = await storefrontFixture()
@@ -859,12 +870,52 @@ test('the guest cart reader refuses a retrieved pointer before any native read',
   assert.deepEqual(reads, [])
 })
 
+test('a kept unconfirmed guest pointer is read only while it shows no owner, and genuine guest use is unchanged', async () => {
+  class StoreFailure extends Error { constructor(status) { super('Store request failed'); this.status = status } }
+  let native
+  const reader = load(storeFile('buyer-session.ts'), {
+    'node:crypto':crypto, 'next/headers':{ cookies:async () => ({ get:() => undefined }) },
+    './cart-native':{ getCart:async () => native, native:async () => ({}), StoreFailure },
+    './session':{ sessionRedis:() => ({}) }, './supplier-config':{ supplierProofKey:() => undefined },
+  })
+  const unconfirmed = { phase:'open', cartId:'cart_g', account:{ customerId:'cus_a', cartLookup:'unavailable' } }
+  const refused = { 'another owner':emptyGuest({ customer:{ id:'cus_b' } }), 'an owner id':emptyGuest({ customer_id:'cus_b' }),
+    'a malformed owner':emptyGuest({ customer:{} }), "this account's":emptyGuest({ customer:{ id:'cus_a' } }) }
+  for (const [name, cart] of Object.entries(refused)) {
+    native = cart
+    await assert.rejects(reader.getSessionCart(unconfirmed), error => error.status === 403, name)
+  }
+  // Genuine guest use: ownerless, empty or with lines, is readable (and so usable by the cart action).
+  for (const cart of [emptyGuest(), emptyGuest({ customer:null }), emptyGuest({ items:[{ id:'li_g' }] })]) {
+    native = cart
+    assert.equal((await reader.getSessionCart(unconfirmed)).id, 'cart_g')
+  }
+  assert.equal(reader.unconfirmedPointer(unconfirmed), true)
+  assert.equal(reader.unconfirmedPointer({ ...unconfirmed, cartId:undefined }), false)
+  assert.equal(reader.unconfirmedPointer({ ...unconfirmed, supplierBuyerId:'cus_s' }), false)
+  // Characterization, unchanged by F4: an ordinary linked pointer (no lookup state) keeps the existing guards only, because
+  // Medusa links a guest customer to a guest cart once checkout sets its email (core-flows updateCartWorkflow).
+  native = emptyGuest({ customer:{ id:'cus_guest' } })
+  assert.equal((await reader.getSessionCart({ phase:'open', cartId:'cart_g', account:{ customerId:'cus_a' } })).id, 'cart_g')
+  assert.equal((await reader.getSessionCart({ phase:'open', cartId:'cart_g' })).id, 'cart_g', 'default guest path unchanged')
+})
+
 test('the cart and checkout actions refuse a retrieved pointer like an adopted one, and a cart change clears a lookup result', () => {
   // Structural: both handlers need a full request harness; Q's browser journey exercises them end to end.
   const cartAction = readFileSync(storeFile('cart/action/route.ts'), 'utf8')
   const checkoutAction = readFileSync(storeFile('checkout/action/route.ts'), 'utf8')
   assert.ok(cartAction.includes("if ((session.account?.adopted || session.account?.retrieved) && session.cartId) return '/store/cart?error=account'"))
-  assert.ok(checkoutAction.includes("if (session.account?.adopted || session.account?.retrieved) return '/store/account'"))
+  assert.ok(checkoutAction.includes("if (session.account?.adopted || session.account?.retrieved || (session.cartId && session.account?.cartLookup && !session.supplierBuyerId)) {"))
+  // A stale form over an unconfirmed pointer: the state is taken before it is cleared and handed to getSessionCart, whose
+  // owner check runs before any line write. Checkout refuses that state.
+  // The actions inline the same test as unconfirmedPointer (buyer-session.ts), so the existing f3 stubs stay valid.
+  const inline = 'session.cartId && session.account?.cartLookup && !session.supplierBuyerId'
+  assert.ok(readFileSync(storeFile('buyer-session.ts'), 'utf8').includes(`Boolean(${inline})`))
+  assert.ok(cartAction.indexOf(`const unconfirmed = Boolean(${inline})`) > -1)
+  assert.ok(cartAction.indexOf(`const unconfirmed = Boolean(${inline})`) < cartAction.indexOf('delete session.account.cartLookup'))
+  assert.ok(cartAction.includes("getSessionCart(unconfirmed ? { ...session, account:{ ...session.account!, cartLookup:'unavailable' } } : session, access)"))
+  assert.ok(cartAction.indexOf('getSessionCart(unconfirmed') < cartAction.indexOf('line-items'))
+  assert.ok(checkoutAction.indexOf(inline) > -1 && checkoutAction.indexOf(inline) < checkoutAction.indexOf('prepareCart('))
   // A cart change clears a lookup result before any save, so a stale "unavailable" never hides the guest cart's lines.
   assert.ok(cartAction.indexOf('delete session.account.cartLookup') > cartAction.indexOf('session.account?.retrieved'))
   assert.ok(cartAction.indexOf('delete session.account.cartLookup') < cartAction.indexOf('saveSession(token, session)'))

@@ -98,6 +98,16 @@ export async function ownedCart(token: string, session: Session, buyer: Verified
 // F4: sessions whose cart adopt() read as a possible empty guest cart during this sign-in.
 const emptyGuestCarts = new WeakSet<Session>()
 
+// F4: what a native read of a guest pointer shows. owned: any owner evidence (relation or id). lines: an ownerless open cart
+// with lines. empty: an ownerless open empty cart. uncertain: anything else, the cart unreadable included.
+export function pointerEvidence(cart: Cart | null, pointer: string): 'owned' | 'lines' | 'empty' | 'uncertain' {
+  if (!cart || cart.id !== pointer || cart.completed_at !== null || !Array.isArray(cart.items)) return 'uncertain'
+  const { customer, customer_id: customerId } = cart as Cart & { customer_id?: unknown }
+  if ((customer != null && typeof customer.id === 'string') || typeof customerId === 'string') return 'owned'
+  if (customer != null || customerId != null) return 'uncertain'
+  return cart.items.length ? 'lines' : 'empty'
+}
+
 // F4 v1.1: a native read that may be an empty, ordinary guest cart. Medusa's default store fields omit the customer of a
 // guest cart, so an absent or null customer only makes it a candidate: the signed lookup confirms it (guestCart).
 function emptyGuestCandidate(cart: Cart | null, session: Session) {
@@ -376,11 +386,22 @@ export async function retrySavedCart(token: string, buyer: VerifiedBuyer) {
     const link = current?.account
     if (!current || !link || link.subject !== hash(buyer.sub) || link.signIn !== hash(buyer.sid) || link.retrieved ||
       link.cartLookup !== 'unavailable' || current.supplierBuyerId || current.phase !== 'open' || !link.customerId) return
-    // A guest pointer is checked again now: one that gained lines, or is no longer a candidate, is never replaced.
+    // A guest pointer is checked again now, and never replaced unless it is still an empty guest candidate.
     if (current.cartId) {
       const cart = await getCart(current.cartId).catch(() => null)
-      if (!cart) return
-      if (!emptyGuestCandidate(cart, current)) {
+      const evidence = pointerEvidence(cart, current.cartId)
+      // Unreadable, malformed or completed: nothing changes, and the pointer stays guarded (getSessionCart, the actions).
+      if (evidence === 'uncertain') return
+      if (evidence === 'owned') {
+        // Someone's cart now, perhaps this account's without adoption evidence: no longer this browser's guest cart. Only the
+        // local reference goes; nothing is written natively and the sign-in stays.
+        disconnect(current)
+        link.cartLookup = 'unavailable'
+        await saveSession(token, current)
+        return
+      }
+      if (evidence === 'lines' || !emptyGuestCandidate(cart, current)) {
+        // A guest cart this browser filled: it is in ordinary use again.
         delete link.cartLookup
         await saveSession(token, current)
         return
