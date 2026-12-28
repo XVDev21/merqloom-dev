@@ -126,6 +126,61 @@ async function transferDatabase(container: MedusaContainer) {
   return db
 }
 
+type SavedCartIdentity = { store: string; channel: string; iss: string; sub: string; nonce: string; exp: number }
+export type SavedCartReason = 'ambiguous' | 'pending' | 'unresolved' | 'ineligible' | 'error'
+export type SavedCartAnswer =
+  | { state: 'found'; cart: string; region: string; currency: 'php' | 'usd'; channel: string }
+  | { state: 'none' }
+  | { state: 'unavailable'; reason: SavedCartReason }
+  | { state: 'revoked' }
+
+// F4. The one open cart a verified buyer already adopted, for showing on another device. Read only: nothing is written but the
+// assertion's nonce. A cart is returned only with completed, resolved adoption evidence for this binding, store and channel, and
+// only when it is the customer's single open cart there, with the adopted region and currency. Anything uncertain is unavailable.
+// null: the proof is off, the database is not a disposable proof database, or the assertion was replayed.
+export async function findSavedCart(container: MedusaContainer, identity: SavedCartIdentity): Promise<SavedCartAnswer | null> {
+  if (!transferProofEnabled()) return null
+  const db = await transferDatabase(container).catch(() => null)
+  if (!db || identity.exp <= Math.floor(Date.now() / 1000)) return null
+  // The same store and channel scope as resolveBuyerBinding.
+  const store = await live(db, 'store').select('id', 'default_sales_channel_id').limit(2)
+  if (store.length !== 1 || store[0].id !== identity.store || store[0].default_sales_channel_id !== identity.channel) return null
+  if (!await live(db, 'sales_channel').where({ id: identity.channel, is_disabled: false }).first('id')) return null
+  const nonce = await db('buyer_binding_nonce').insert({ nonce: identity.nonce, expires_at: new Date(identity.exp * 1000) })
+    .onConflict('nonce').ignore().returning('nonce')
+  if (!nonce.length) return null
+  const unavailableBecause = (reason: SavedCartReason) => ({ state: 'unavailable' as const, reason })
+  const binding = await live(db, 'buyer_binding').where({ store_id: identity.store, issuer: identity.iss, subject: identity.sub })
+    .limit(2).select('id', 'customer_id', 'revoked_at') as Pick<Binding, 'id' | 'customer_id' | 'revoked_at'>[]
+  if (binding.length > 1) return unavailableBecause('ambiguous')
+  if (!binding.length || binding[0].revoked_at) return { state: 'revoked' }
+  const { id, customer_id: customer } = binding[0]
+  if (!customer || !await live(db, 'customer').where({ id: customer, created_by: 'merqloom:c1-buyer:' + id }).first('id')) {
+    return unavailableBecause('ineligible')
+  }
+  const intents = await live(db, 'guest_transfer_intent').where({ store_id: identity.store, binding_id: id }).limit(2)
+    .select('cart_id', 'channel_id', 'region_id', 'currency', 'customer_id', 'completed_at', 'unresolved_at')
+  const open = await live(db, 'cart').where({ customer_id: customer, sales_channel_id: identity.channel }).whereNull('completed_at')
+    .limit(2).select('id', 'region_id', 'currency_code', 'sales_channel_id', 'customer_id')
+  if (!intents.length) return open.length ? unavailableBecause('ineligible') : { state: 'none' }
+  if (intents.length > 1) return unavailableBecause('ambiguous')
+  const [intent] = intents
+  if (intent.unresolved_at) return unavailableBecause('unresolved')
+  if (!intent.completed_at) return unavailableBecause('pending')
+  if (intent.customer_id !== customer || intent.channel_id !== identity.channel) return unavailableBecause('ineligible')
+  if (!open.length) {
+    // The adopted cart became an order and nothing else is open: the account has no saved cart.
+    const adopted = await live(db, 'cart').where({ id: intent.cart_id, customer_id: customer }).first('completed_at')
+    return adopted?.completed_at ? { state: 'none' } : unavailableBecause('ineligible')
+  }
+  if (open.length > 1) return unavailableBecause('ambiguous')
+  const [cart] = open
+  if (cart.id !== intent.cart_id) return unavailableBecause('ambiguous')
+  if (cart.region_id !== intent.region_id || cart.currency_code !== intent.currency ||
+    !['php', 'usd'].includes(cart.currency_code)) return unavailableBecause('ineligible')
+  return { state: 'found', cart: cart.id, region: cart.region_id, currency: cart.currency_code, channel: cart.sales_channel_id }
+}
+
 export async function guardTransferCartMutation(container: MedusaContainer, id: string) {
   if (!transferProofRequested()) return
   const db = await transferDatabase(container)

@@ -1,0 +1,677 @@
+// F4 · the cart an account saved on one device, shown on another. Offline: the backend route and lookup run against a
+// stand-in database, and the storefront's real session.ts and ownership.ts run over an in-memory Redis with stubbed fetch.
+// Needs installed dependencies (run in the disposable dependency image; see docs/verification/F4.md).
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash, createHmac, randomBytes } from 'node:crypto'
+import * as crypto from 'node:crypto'
+import { createRequire, stripTypeScriptTypes } from 'node:module'
+import { existsSync, readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+
+const storefrontRoot = new URL('../apps/storefront/', import.meta.url)
+const storefront = createRequire(new URL('package.json', storefrontRoot))
+const backend = createRequire(new URL('../apps/backend/package.json', import.meta.url))
+const ts = storefront('typescript')
+
+function load(file, modules) {
+  assert.ok(existsSync(file), file.pathname + ' does not exist')
+  const compiled = ts.transpileModule(readFileSync(file, 'utf8'), {
+    compilerOptions:{ module:ts.ModuleKind.CommonJS, target:ts.ScriptTarget.ES2022, esModuleInterop:true },
+  })
+  const exports = {}
+  new Function('exports', 'require', 'module', compiled.outputText)(exports, name => {
+    if (Object.hasOwn(modules, name)) return modules[name]
+    if (name === 'server-only') return {}
+    assert.fail('unexpected import ' + name + ' in ' + file.pathname)
+  }, { exports })
+  return exports
+}
+const backendFile = path => new URL('../apps/backend/src/' + path, import.meta.url)
+const storeFile = path => new URL('../apps/storefront/src/app/store/' + path, import.meta.url)
+
+const environment = async (values, run) => {
+  const saved = Object.fromEntries(Object.keys(values).map(name => [name, process.env[name]]))
+  for (const [name, value] of Object.entries(values)) value === undefined ? delete process.env[name] : process.env[name] = value
+  try { return await run() } finally {
+    for (const [name, value] of Object.entries(saved)) value === undefined ? delete process.env[name] : process.env[name] = value
+  }
+}
+// Captures the backend's lookup lines.
+async function logged(run) {
+  const real = console.info, lines = []
+  console.info = (...args) => lines.push(args.join(' '))
+  try { return { result:await run(), lines } } finally { console.info = real }
+}
+
+// ---------------------------------------------------------------- the backend route
+
+const secret = 'ab'.repeat(32)
+const issuer = 'https://buyer.example.test/'
+const proof = { MERQLOOM_C1_CART_TRANSFER_PROOF:'yes', MERQLOOM_C1_BINDING_PROOF:'yes', MERQLOOM_C1_BINDING_SECRET:secret,
+  MERQLOOM_C1_BINDING_ISSUER:issuer, MERQLOOM_C1_BINDING_STORE:'store_1', MERQLOOM_C1_BINDING_CHANNEL:'sc_1',
+  MERQLOOM_C1_BINDING_DATABASE_URL:'postgres://x/c1_buyer_binding_fresh', DATABASE_URL:'postgres://x/c1_buyer_binding_fresh',
+  MERQLOOM_SUPPLIER_ROUTING_PROOF:undefined }
+const claims = changes => ({ iss:issuer, aud:'merqloom:buyer', store:'store_1', channel:'sc_1', sub:'synthetic|a',
+  purpose:'cart', session:randomBytes(32).toString('hex'), nonce:randomBytes(32).toString('hex'),
+  exp:Math.floor(Date.now() / 1000) + 45, ...changes })
+function sign(value, key = secret) {
+  const payload = 'v1.' + Buffer.from(JSON.stringify(value)).toString('base64url')
+  return `Merqloom-Buyer ${payload}.${createHmac('sha256', Buffer.from(key, 'hex')).update(payload).digest('hex')}`
+}
+const response = () => ({ headers:{}, statusCode:200, body:undefined,
+  setHeader(name, value) { this.headers[name.toLowerCase()] = value }, status(code) { this.statusCode = code; return this },
+  json(value) { this.body = value; return this } })
+const zod = () => backend('@medusajs/framework/zod')
+
+function cartRoute(answer = async () => ({ state:'none' })) {
+  const calls = []
+  const { POST } = load(backendFile('api/internal/buyer/cart/route.ts'), {
+    'node:crypto':crypto, '@medusajs/framework/zod':zod(),
+    '../../../../modules/buyer-ownership/service':{
+      transferProofEnabled:() => process.env.MERQLOOM_C1_CART_TRANSFER_PROOF === 'yes' && process.env.MERQLOOM_C1_BINDING_PROOF === 'yes' &&
+        process.env.MERQLOOM_C1_BINDING_DATABASE_URL === process.env.DATABASE_URL,
+      findSavedCart:async (_container, identity) => { calls.push(identity); return answer(identity) },
+    },
+  })
+  const run = async (authorization, body = {}, env = proof) => {
+    const res = response()
+    const { lines } = await logged(() => environment(env, () =>
+      POST({ body, scope:{}, get:name => name === 'authorization' ? authorization : undefined }, res)))
+    return Object.assign(res, { lines })
+  }
+  return { run, calls }
+}
+const refused = res => {
+  assert.equal(res.statusCode, 404)
+  assert.deepEqual(res.body, { code:'BUYER_CART_UNAVAILABLE' })
+  assert.equal(res.headers['cache-control'], 'private, no-store')
+}
+
+test('outside the proof the cart route reads nothing and answers one uniform 404', async () => {
+  for (const env of [{ ...proof, MERQLOOM_C1_CART_TRANSFER_PROOF:undefined }, { ...proof, MERQLOOM_C1_BINDING_PROOF:undefined },
+    { ...proof, DATABASE_URL:'postgres://x/other' }]) {
+    const { run, calls } = cartRoute()
+    const res = await run(sign(claims()), {}, env)
+    refused(res)
+    assert.equal(calls.length, 0)
+    assert.deepEqual(res.lines, ['[merqloom] buyer cart lookup: refused disabled'])
+  }
+  const { run, calls } = cartRoute()
+  refused(await run(sign(claims()), {}, { ...proof, MERQLOOM_C1_BINDING_SECRET:undefined }))
+  assert.equal(calls.length, 0, 'no secret: nothing verifies')
+})
+
+test('a missing, tampered, expired, misdirected or other-purpose assertion reads nothing', async () => {
+  const good = sign(claims())
+  const mac = good.slice(good.lastIndexOf('.') + 1)
+  const other = sign(claims({ sub:'synthetic|b' }))
+  const now = Math.floor(Date.now() / 1000)
+  const cases = {
+    missing:undefined,
+    'another payload under this signature':other.slice(0, other.lastIndexOf('.')) + '.' + mac,
+    'a changed signature':good.slice(0, -1) + (good.at(-1) === '0' ? '1' : '0'),
+    'another key':sign(claims(), 'cd'.repeat(32)),
+    expired:sign(claims({ exp:now - 1 })),
+    'valid too long':sign(claims({ exp:now + 600 })),
+    'another issuer':sign(claims({ iss:'https://evil.example.test/' })),
+    'another audience':sign(claims({ aud:'merqloom:admin' })),
+    'another store':sign(claims({ store:'store_2' })),
+    'another channel':sign(claims({ channel:'sc_2' })),
+    'the binding purpose':sign(claims({ purpose:'resolve' })),
+    'the transfer purpose':sign(claims({ purpose:'transfer' })),
+    'the orders purpose':sign(claims({ purpose:'orders' })),
+    'no purpose':sign(claims({ purpose:undefined })),
+    'a customer id':sign(claims({ customer_id:'cus_b' })),
+    'an email':sign(claims({ email:'a@example.test' })),
+    'a cart id':sign(claims({ cart:'cart_2' })),
+    'a malformed session':sign(claims({ session:'x' })),
+  }
+  for (const [name, header] of Object.entries(cases)) {
+    const { run, calls } = cartRoute()
+    const res = await run(header)
+    refused(res)
+    assert.equal(calls.length, 0, name)
+    assert.deepEqual(res.lines, ['[merqloom] buyer cart lookup: refused purpose'], name)
+  }
+  const { run, calls } = cartRoute()
+  const res = await run(good, { cart:'cart_2' })
+  refused(res)
+  assert.equal(calls.length, 0, 'a body is refused before anything is read')
+  assert.deepEqual(res.lines, ['[merqloom] buyer cart lookup: refused scope'])
+})
+
+test('the route passes found, none and revoked through, and hides every unavailable reason', async () => {
+  const found = { state:'found', cart:'cart_1', region:'reg_1', currency:'php', channel:'sc_1' }
+  const cases = [
+    [found, found, 'found'], [{ state:'none' }, { state:'none' }, 'none'], [{ state:'revoked' }, { state:'revoked' }, 'revoked'],
+    ...['ambiguous', 'pending', 'unresolved', 'ineligible'].map(reason =>
+      [{ state:'unavailable', reason }, { state:'unavailable' }, 'unavailable ' + reason]),
+  ]
+  for (const [answer, body, line] of cases) {
+    const { run, calls } = cartRoute(async () => answer)
+    const res = await run(sign(claims()))
+    assert.equal(res.statusCode, 200, line)
+    assert.equal(res.headers['cache-control'], 'private, no-store')
+    assert.deepEqual(res.body, body, line)
+    assert.equal(calls[0].sub, 'synthetic|a')
+    assert.equal(calls[0].purpose, 'cart')
+    assert.deepEqual(res.lines, ['[merqloom] buyer cart lookup: ' + line])
+  }
+  const failing = cartRoute(async () => { throw new Error('database gone cus_secret cart_secret') })
+  const failed = await failing.run(sign(claims()))
+  assert.deepEqual([failed.statusCode, failed.body], [200, { state:'unavailable' }])
+  assert.deepEqual(failed.lines, ['[merqloom] buyer cart lookup: unavailable error'])
+  const replayed = cartRoute(async () => null)
+  const again = await replayed.run(sign(claims()))
+  refused(again)
+  assert.deepEqual(again.lines, ['[merqloom] buyer cart lookup: refused scope'])
+})
+
+test('a cart assertion is refused by the session, transfer and orders routes', async () => {
+  const header = sign(claims())
+  const used = []
+  const service = {
+    transferProofEnabled:() => true,
+    resolveBuyerBinding:async () => { used.push('session'); return 'cus_a' },
+    adoptGuestCartWorkflow:() => ({ run:async () => { used.push('transfer'); return { result:{ state:'adopted' } } } }),
+  }
+  const routes = {
+    session:load(backendFile('api/internal/buyer/session/route.ts'), { 'node:crypto':crypto, '@medusajs/framework/zod':zod(),
+      '../../../../modules/buyer-ownership/service':service }).POST,
+    transfer:load(backendFile('api/internal/buyer/transfer/route.ts'), { 'node:crypto':crypto, '@medusajs/framework/zod':zod(),
+      '../../../../modules/buyer-ownership/service':service }).POST,
+    orders:load(backendFile('api/internal/buyer/orders/route.ts'), {
+      'node:crypto':crypto, '@medusajs/framework/zod':zod(), '@medusajs/framework/utils':{ MedusaError:class extends Error {} },
+      '@medusajs/medusa/core-flows':{ getOrdersListWorkflow:() => ({ run:async () => { used.push('orders') } }),
+        getOrderDetailWorkflow:() => ({ run:async () => { used.push('order') } }) },
+      '../../../store/orders/access':{ buyerOrderFields:[], projectBuyerOrders:async () => [] },
+      './binding':{ boundCustomer:async () => { used.push('orders binding'); return 'cus_a' } },
+    }).POST,
+  }
+  for (const [name, POST] of Object.entries(routes)) {
+    const res = response()
+    await environment(proof, () => POST({ body:{}, scope:{}, get:key => key === 'authorization' ? header : undefined }, res))
+    assert.equal(res.statusCode, 404, name)
+    assert.equal(res.headers['cache-control'], 'private, no-store', name)
+  }
+  assert.deepEqual(used, [])
+})
+
+// ---------------------------------------------------------------- the backend lookup
+
+// A stand-in database: where, whereNull, select, limit, first and the nonce insert, over plain rows.
+function database(changes = {}) {
+  const now = new Date('2026-12-28T00:00:00Z')
+  const tables = {
+    store:[{ id:'store_1', default_sales_channel_id:'sc_1', deleted_at:null }],
+    sales_channel:[{ id:'sc_1', is_disabled:false, deleted_at:null }],
+    buyer_binding:[{ id:'bby_1', store_id:'store_1', issuer, subject:'synthetic|a', customer_id:'cus_a', revoked_at:null, deleted_at:null }],
+    customer:[{ id:'cus_a', created_by:'merqloom:c1-buyer:bby_1', deleted_at:null }],
+    guest_transfer_intent:[{ store_id:'store_1', binding_id:'bby_1', cart_id:'cart_1', channel_id:'sc_1', region_id:'reg_1',
+      currency:'php', customer_id:'cus_a', completed_at:now, unresolved_at:null, deleted_at:null }],
+    cart:[{ id:'cart_1', customer_id:'cus_a', sales_channel_id:'sc_1', region_id:'reg_1', currency_code:'php', completed_at:null,
+      deleted_at:null }],
+    buyer_binding_nonce:[],
+  }
+  const { databaseName = 'c1_buyer_binding_fresh', disposable = 'enabled', ...rows } = changes
+  for (const [name, change] of Object.entries(rows)) tables[name] = typeof change === 'function' ? change(tables[name]) : change
+  const writes = [], reads = []
+  const db = name => {
+    const filters = []
+    let count = Infinity
+    const rows = () => tables[name].filter(row => filters.every(filter => filter(row))).slice(0, count)
+    const chain = {
+      where(value) { filters.push(row => Object.entries(value).every(([key, expected]) => row[key] === expected)); return chain },
+      whereNull(column) { filters.push(row => row[column] == null); return chain },
+      select() { return chain },
+      limit(value) { count = value; return chain },
+      async first() { reads.push(name); return rows()[0] },
+      then(resolve, reject) { reads.push(name); return Promise.resolve(rows()).then(resolve, reject) },
+      insert(value) {
+        writes.push([name, value])
+        return { onConflict:() => ({ ignore:() => ({ returning:async () => {
+          if (tables.buyer_binding_nonce.some(row => row.nonce === value.nonce)) return []
+          tables.buyer_binding_nonce.push(value)
+          return [value.nonce]
+        } }) }) }
+      },
+    }
+    return chain
+  }
+  db.raw = async () => ({ rows:[{ name:databaseName, disposable }] })
+  return { db, writes, reads, tables }
+}
+
+// Everything service.ts imports but findSavedCart does not use.
+const anything = new Proxy(function () {}, { get:(_, key) => key === '__esModule' ? false : anything, apply:() => anything,
+  construct:() => anything })
+class MedusaError extends Error {
+  static Types = { NOT_ALLOWED:'not_allowed' }
+  constructor(type, message) { super(message); this.type = type }
+}
+const service = () => load(backendFile('modules/buyer-ownership/service.ts'), {
+  'node:crypto':crypto,
+  '@medusajs/framework/utils':{ ContainerRegistrationKeys:{ PG_CONNECTION:'pg' }, MathBN:anything, MedusaError,
+    MedusaService:() => class {}, QueryContext:anything },
+  '@medusajs/medusa/core-flows':anything, '@medusajs/framework/workflows-sdk':anything,
+  '../supplier/native-inventory':anything, './models/guest-transfer-intent':anything, './models/buyer-binding':anything,
+})
+const identity = changes => ({ store:'store_1', channel:'sc_1', iss:issuer, sub:'synthetic|a',
+  nonce:randomBytes(32).toString('hex'), exp:Math.floor(Date.now() / 1000) + 45, ...changes })
+const find = (fake, who = identity(), env = proof) => environment(env, () => service().findSavedCart({ resolve:() => fake.db }, who))
+const unavailable = reason => ({ state:'unavailable', reason })
+const intent = changes => rows => rows.map(row => ({ ...row, ...changes }))
+const cart = (id, changes = {}) => ({ id, customer_id:'cus_a', sales_channel_id:'sc_1', region_id:'reg_1', currency_code:'php',
+  completed_at:null, deleted_at:null, ...changes })
+
+test('the adopted open cart is found, and the lookup writes nothing but its nonce', async () => {
+  const fake = database()
+  const who = identity()
+  assert.deepEqual(await find(fake, who), { state:'found', cart:'cart_1', region:'reg_1', currency:'php', channel:'sc_1' })
+  assert.deepEqual(fake.writes.map(([name]) => name), ['buyer_binding_nonce'])
+  assert.equal(fake.writes[0][1].expires_at.getTime(), who.exp * 1000)
+  assert.equal(await find(fake, who), null, 'the same assertion again')
+  assert.equal(fake.writes.length, 2)
+})
+
+test('outside the proof database, scope or lifetime nothing is read or written', async () => {
+  const cases = {
+    'proof off':[database(), identity(), { ...proof, MERQLOOM_C1_CART_TRANSFER_PROOF:undefined }],
+    'binding proof off':[database(), identity(), { ...proof, MERQLOOM_C1_BINDING_PROOF:undefined }],
+    'supplier routing':[database(), identity(), { ...proof, MERQLOOM_SUPPLIER_ROUTING_PROOF:'true' }],
+    'another database':[database({ databaseName:'merqloom' }), identity(), proof],
+    'not marked disposable':[database({ disposable:null }), identity(), proof],
+    'another store':[database(), identity({ store:'store_2' }), proof],
+    'another channel':[database(), identity({ channel:'sc_2' }), proof],
+    'a disabled channel':[database({ sales_channel:[{ id:'sc_1', is_disabled:true, deleted_at:null }] }), identity(), proof],
+    expired:[database(), identity({ exp:Math.floor(Date.now() / 1000) - 1 }), proof],
+  }
+  for (const [name, [fake, who, env]] of Object.entries(cases)) {
+    assert.equal(await find(fake, who, env), null, name)
+    assert.equal(fake.writes.length, 0, name)
+    assert.ok(!fake.reads.some(table => ['buyer_binding', 'guest_transfer_intent', 'cart'].includes(table)), name)
+  }
+})
+
+test('every saved-cart state is told apart, and anything uncertain is unavailable', async () => {
+  const done = new Date('2026-12-28T01:00:00Z')
+  const cases = {
+    'no binding':[{ buyer_binding:[] }, { state:'revoked' }],
+    'a revoked binding':[{ buyer_binding:rows => rows.map(row => ({ ...row, revoked_at:done })) }, { state:'revoked' }],
+    'a deleted binding':[{ buyer_binding:rows => rows.map(row => ({ ...row, deleted_at:done })) }, { state:'revoked' }],
+    'another subject only':[{ buyer_binding:rows => rows.map(row => ({ ...row, subject:'synthetic|b' })) }, { state:'revoked' }],
+    'no customer yet':[{ buyer_binding:rows => rows.map(row => ({ ...row, customer_id:null })) }, unavailable('ineligible')],
+    'a customer this binding did not create':[{ customer:[{ id:'cus_a', created_by:'someone', deleted_at:null }] }, unavailable('ineligible')],
+    'a deleted customer':[{ customer:rows => rows.map(row => ({ ...row, deleted_at:done })) }, unavailable('ineligible')],
+    'never adopted, nothing open':[{ guest_transfer_intent:[], cart:[] }, { state:'none' }],
+    'never adopted, a cart open':[{ guest_transfer_intent:[] }, unavailable('ineligible')],
+    'adoption pending':[{ guest_transfer_intent:intent({ completed_at:null }) }, unavailable('pending')],
+    'adoption unresolved':[{ guest_transfer_intent:intent({ unresolved_at:done }) }, unavailable('unresolved')],
+    'adoption for another customer':[{ guest_transfer_intent:intent({ customer_id:'cus_b' }) }, unavailable('ineligible')],
+    'adoption in another channel':[{ guest_transfer_intent:intent({ channel_id:'sc_2' }) }, unavailable('ineligible')],
+    'two intents (no unique index in the double)':[{ guest_transfer_intent:rows => [...rows, ...rows] }, unavailable('ambiguous')],
+    'the adopted cart became an order':[{ cart:[cart('cart_1', { completed_at:done })] }, { state:'none' }],
+    'the adopted cart is gone':[{ cart:[] }, unavailable('ineligible')],
+    'the adopted cart was deleted':[{ cart:[cart('cart_1', { deleted_at:done })] }, unavailable('ineligible')],
+    'the adopted cart moved to another customer':[{ cart:[cart('cart_1', { customer_id:'cus_b' })] }, unavailable('ineligible')],
+    'the adopted cart is in another channel':[{ cart:[cart('cart_1', { sales_channel_id:'sc_2' })] }, unavailable('ineligible')],
+    'a second open cart':[{ cart:rows => [...rows, cart('cart_2')] }, unavailable('ambiguous')],
+    'another open cart only':[{ cart:[cart('cart_1', { completed_at:done }), cart('cart_2')] }, unavailable('ambiguous')],
+    'region drift':[{ cart:[cart('cart_1', { region_id:'reg_2' })] }, unavailable('ineligible')],
+    'currency drift':[{ cart:[cart('cart_1', { currency_code:'usd' })] }, unavailable('ineligible')],
+    'an unsupported currency':[{ cart:[cart('cart_1', { currency_code:'eur' })],
+      guest_transfer_intent:intent({ currency:'eur' }) }, unavailable('ineligible')],
+    'a usd cart':[{ cart:[cart('cart_1', { currency_code:'usd' })], guest_transfer_intent:intent({ currency:'usd' }) },
+      { state:'found', cart:'cart_1', region:'reg_1', currency:'usd', channel:'sc_1' }],
+  }
+  for (const [name, [changes, expected]] of Object.entries(cases)) {
+    const fake = database(changes)
+    assert.deepEqual(await find(fake), expected, name)
+    assert.deepEqual(fake.writes.map(([table]) => table), ['buyer_binding_nonce'], name)
+  }
+})
+
+// ---------------------------------------------------------------- the storefront
+
+const settings = { MERQLOOM_C1_CART_TRANSFER_PROOF:'yes', MERQLOOM_C1_BINDING_SECRET:secret, MERQLOOM_C1_BINDING_ISSUER:issuer,
+  MERQLOOM_C1_BINDING_STORE:'store_1', MERQLOOM_C1_BINDING_CHANNEL:'sc_1', MEDUSA_BACKEND_URL:'http://unused.example.test',
+  AUTH0_DOMAIN:'buyer.example.test' }
+const off = Object.fromEntries(Object.keys(settings).map(name => [name, undefined]))
+const subject = value => createHash('sha256').update(value).digest('hex')
+const buyer = { sub:'synthetic|a', email:'a@example.test', sid:'sid-1', createdAt:Math.floor(Date.now() / 1000) }
+const account = changes => ({ subject:subject(buyer.sub), expiresAt:buyer.createdAt + 3600, signIn:subject(buyer.sid),
+  state:'linked', customerId:'cus_a', ...changes })
+const nativeCart = changes => ({ id:'cart_1', currency_code:'php', completed_at:null, items:[{ id:'li_1' }],
+  customer:{ id:'cus_a' }, region_id:'reg_1', sales_channel_id:'sc_1', item_subtotal:100, shipping_total:0, tax_total:0, total:100,
+  shipping_methods:[], ...changes })
+const found = { state:'found', cart:'cart_1', region:'reg_1', currency:'php', channel:'sc_1' }
+const json = (status, body) => new Response(JSON.stringify(body), { status, headers:{ 'content-type':'application/json' } })
+
+// The real session.ts and ownership.ts with cookies, Redis, getCart and fetch replaced. replies maps a backend route to its answer.
+async function storefrontFixture({ replies = {}, carts = () => nativeCart() } = {}) {
+  const token = 'a'.repeat(64)
+  const values = new Map(), requests = [], reads = []
+  const redis = {
+    get:async key => values.get(key) ?? null, mget:async (...keys) => keys.map(key => values.get(key) ?? null),
+    set:async (key, value, ...options) => { if (options.includes('NX') && values.has(key)) return null; values.set(key, value); return 'OK' },
+    del:async key => Number(values.delete(key)), exists:async key => Number(values.has(key)),
+    eval:async (_script, _count, key, _marker, value) => { values.set(key, value); return 1 },
+  }
+  const name = '__f4Fixture' + Math.random().toString(36).slice(2)
+  globalThis[name] = { redis, token, getCart:async id => { reads.push(id); return carts(id) } }
+  const source = await readFile(storeFile('session.ts'), 'utf8')
+  const executable = source.replace("import 'server-only'", '')
+    .replace("import { cookies } from 'next/headers'", `const cookies = async () => ({get: () => (globalThis.${name}.token ? {value:globalThis.${name}.token} : undefined),set: (_key, value) => { globalThis.${name}.token = value },delete: () => { globalThis.${name}.token = undefined }})`)
+    .replace("import Redis from 'ioredis'", `const Redis = class { constructor() { return globalThis.${name}.redis } }`)
+    .replace('  if (!process.env.MERQLOOM_REDIS_URL)', '  if (false)').replace('    client.on(', '    client.on?.(')
+  delete globalThis.merqloomRedis
+  const sessionModule = 'data:text/javascript;base64,' + Buffer.from(stripTypeScriptTypes(executable) + '\n// ' + Math.random()).toString('base64')
+  const store = await import(sessionModule)
+  const ownershipSource = await readFile(storeFile('account/ownership.ts'), 'utf8')
+  assert.ok(ownershipSource.includes("import { getCart, type Cart } from '../cart-native'"))
+  const ownershipCode = ownershipSource.replace("import 'server-only'", '')
+    .replace("import { getCart, type Cart } from '../cart-native'", `const getCart = id => globalThis.${name}.getCart(id)`)
+    .replace("from '../session'", 'from ' + JSON.stringify(sessionModule))
+  const ownership = await import('data:text/javascript;base64,' + Buffer.from(stripTypeScriptTypes(ownershipCode) + '\n// ' + Math.random()).toString('base64'))
+  const real = globalThis.fetch
+  const fetching = async run => {
+    globalThis.fetch = async (url, init) => {
+      const route = new URL(String(url)).pathname.replace('/internal/buyer/', '')
+      requests.push({ route, init, claims:JSON.parse(Buffer.from(/v1\.([^.]+)\./.exec(init.headers.authorization)[1], 'base64url')) })
+      const reply = replies[route]
+      if (!reply) throw new Error('unexpected backend call ' + route)
+      return reply()
+    }
+    try { return await run() } finally { globalThis.fetch = real }
+  }
+  const saved = () => JSON.parse(values.get(store.sessionKey(token)) ?? 'null')
+  return { store, ownership, token, values, requests, reads, fetching, saved, cookie:globalThis[name] }
+}
+const cartCalls = requests => requests.filter(({ route }) => route === 'cart')
+
+test('default mode: no lookup, no native read, and nothing changes', async () => {
+  await environment(off, async () => {
+    const { ownership, store, token, requests, reads, fetching, saved } = await storefrontFixture()
+    for (const session of [{ phase:'open' }, { phase:'open', cartId:'cart_1' }, { phase:'open', account:account({ retrieved:true }), cartId:'cart_1' },
+      { phase:'open', account:account({ cartLookup:'unavailable' }) }]) {
+      await store.saveSession(token, session)
+      assert.equal(await fetching(() => ownership.savedCartView(token, session, buyer)), null)
+      assert.deepEqual(saved(), session)
+    }
+    await fetching(() => ownership.retrySavedCart(token, buyer))
+    assert.deepEqual([requests.length, reads.length], [0, 0])
+  })
+})
+
+test('a browser that is not in a retrieval state makes no lookup and no native read', async () => {
+  await environment(settings, async () => {
+    const { ownership, token, requests, reads, fetching } = await storefrontFixture()
+    const cases = [
+      [{ phase:'open' }, null], [{ phase:'open', cartId:'cart_g' }, null], [{ phase:'open', account:account() }, null],
+      [{ phase:'open', account:account(), cartId:'cart_g' }, null],
+      [{ phase:'open', account:account({ adopted:true }), cartId:'cart_1' }, null],
+      [{ phase:'open', account:account({ retrieved:true, subject:subject('synthetic|b') }), cartId:'cart_1' }, null],
+      [{ phase:'open', account:account({ cartLookup:'none' }) }, { kind:'none' }],
+      [{ phase:'open', account:account({ cartLookup:'unavailable' }) }, { kind:'unavailable' }],
+    ]
+    for (const [session, expected] of cases) {
+      assert.deepEqual(await fetching(() => ownership.savedCartView(token, session, buyer)), expected, JSON.stringify(session))
+    }
+    assert.deepEqual([requests.length, reads.length], [0, 0])
+    assert.equal(ownership.retrievedCart(undefined), false)
+    assert.equal(ownership.retrievedCart({ phase:'open', account:account() }), false)
+    assert.equal(ownership.retrievedCart({ phase:'open', account:account({ retrieved:true }) }), true)
+    assert.equal(ownership.cartLookupPath, '/store/account/cart-lookup')
+  })
+})
+
+test('a retrieved cart is shown after one signed lookup and a matching native read', async () => {
+  await environment(settings, async () => {
+    const { ownership, store, token, requests, reads, fetching, saved } = await storefrontFixture({ replies:{ cart:() => json(200, found) } })
+    const session = { phase:'open', cartId:'cart_1', account:account({ retrieved:true }) }
+    await store.saveSession(token, session)
+    const view = await fetching(() => ownership.savedCartView(token, session, buyer))
+    assert.equal(view.kind, 'saved')
+    assert.equal(view.cart.id, 'cart_1')
+    assert.equal(requests.length, 1)
+    const [{ claims, init }] = requests
+    assert.deepEqual(Object.keys(claims).sort(), ['aud', 'channel', 'exp', 'iss', 'nonce', 'purpose', 'session', 'store', 'sub'])
+    assert.deepEqual([claims.purpose, claims.sub, claims.aud], ['cart', 'synthetic|a', 'merqloom:buyer'])
+    assert.equal(init.body, '{}')
+    assert.equal(init.redirect, 'error')
+    assert.deepEqual(reads, ['cart_1'])
+    assert.deepEqual(saved(), session, 'nothing in the session changes')
+    // ownedCart takes the same path for a retrieved pointer, and never the binding (session) route.
+    assert.equal((await fetching(() => ownership.ownedCart(token, session, buyer))).cart.id, 'cart_1')
+    assert.deepEqual(requests.map(({ route }) => route), ['cart', 'cart'])
+  })
+})
+
+test('any drift, failure or doubt disconnects a retrieved pointer and never falls through to a guest cart', async () => {
+  const cases = {
+    'another cart named':[() => json(200, { ...found, cart:'cart_2' }), nativeCart(), 'unavailable'],
+    'lookup unavailable':[() => json(200, { state:'unavailable' }), nativeCart(), 'unavailable'],
+    'lookup refused':[() => json(404, { code:'BUYER_CART_UNAVAILABLE' }), nativeCart(), 'unavailable'],
+    'lookup down':[() => json(503, {}), nativeCart(), 'unavailable'],
+    'lookup lost':[() => { throw new Error('timeout') }, nativeCart(), 'unavailable'],
+    'a malformed cart id':[() => json(200, { ...found, cart:'cart_1/../x' }), nativeCart(), 'unavailable'],
+    'another channel answered':[() => json(200, { ...found, channel:'sc_2' }), nativeCart(), 'unavailable'],
+    'an unsupported currency answered':[() => json(200, { ...found, currency:'eur' }), nativeCart(), 'unavailable'],
+    'nothing saved now':[() => json(200, { state:'none' }), nativeCart(), 'none'],
+    'binding revoked':[() => json(200, { state:'revoked' }), nativeCart(), 'revoked'],
+    'native owner changed':[() => json(200, found), nativeCart({ customer:{ id:'cus_b' } }), 'unavailable'],
+    'native cart completed':[() => json(200, found), nativeCart({ completed_at:'2026-12-28T00:00:00Z' }), 'unavailable'],
+    'native region drift':[() => json(200, found), nativeCart({ region_id:'reg_2' }), 'unavailable'],
+    'native currency drift':[() => json(200, found), nativeCart({ currency_code:'usd' }), 'unavailable'],
+    'native channel drift':[() => json(200, found), nativeCart({ sales_channel_id:'sc_2' }), 'unavailable'],
+    'native cart missing':[() => json(200, found), null, 'unavailable'],
+  }
+  await environment(settings, async () => {
+    for (const [name, [reply, native, kind]] of Object.entries(cases)) {
+      const { ownership, store, token, requests, fetching, saved } = await storefrontFixture({ replies:{ cart:reply },
+        carts:() => { if (!native) throw new Error('404'); return native } })
+      const session = { phase:'open', cartId:'cart_1', reviewed:{ currency:'php' }, account:account({ retrieved:true }) }
+      await store.saveSession(token, session)
+      assert.deepEqual(await fetching(() => ownership.savedCartView(token, session, buyer)), { kind }, name)
+      assert.equal(cartCalls(requests).length, 1, name)
+      const after = saved()
+      assert.equal(after.cartId, undefined, name)
+      assert.equal(after.reviewed, undefined, name)
+      assert.equal(after.account.retrieved, undefined, name)
+      assert.equal(after.account.cartLookup, kind === 'revoked' ? undefined : kind, name)
+      assert.equal(after.account.customerId, 'cus_a', name)
+      assert.equal((await fetching(() => ownership.ownedCart(token, after, buyer))), null, name + ': no guest read afterwards')
+      assert.equal(cartCalls(requests).length, 1, name)
+    }
+  })
+})
+
+test('a signed-out or expired browser session shows nothing and makes no lookup', async () => {
+  await environment(settings, async () => {
+    const { ownership, store, token, requests, values, fetching, saved } = await storefrontFixture({ replies:{ cart:() => json(200, found) } })
+    const session = { phase:'open', cartId:'cart_1', account:account({ retrieved:true }) }
+    await store.saveSession(token, session)
+    values.set(store.revokedBuyerKey(subject(buyer.sid)), '1')
+    assert.deepEqual(await fetching(() => ownership.savedCartView(token, session, buyer)), { kind:'revoked' })
+    assert.equal(requests.length, 0)
+    assert.equal(saved().cartId, undefined)
+    for (const phase of ['completing', 'complete']) {
+      const other = await storefrontFixture({ replies:{ cart:() => json(200, found) } })
+      const held = { phase, cartId:'cart_1', account:account({ retrieved:true }) }
+      await other.store.saveSession(other.token, held)
+      assert.deepEqual(await other.fetching(() => other.ownership.savedCartView(other.token, held, buyer)), { kind:'unavailable' }, phase)
+      assert.equal(other.requests.length, 0, phase)
+    }
+  })
+})
+
+test('retry makes exactly one lookup, only from an unconfirmed state, and saves its answer', async () => {
+  await environment(settings, async () => {
+    const answers = [[found, { cartId:'cart_1', retrieved:true, cartLookup:undefined }],
+      [{ state:'none' }, { cartId:undefined, retrieved:undefined, cartLookup:'none' }],
+      [{ state:'unavailable' }, { cartId:undefined, retrieved:undefined, cartLookup:'unavailable' }],
+      [{ state:'revoked' }, { cartId:undefined, retrieved:undefined, cartLookup:undefined }]]
+    for (const [answer, expected] of answers) {
+      const { ownership, store, token, requests, reads, fetching, saved } = await storefrontFixture({ replies:{ cart:() => json(200, answer) } })
+      await store.saveSession(token, { phase:'open', account:account({ cartLookup:'unavailable' }) })
+      await fetching(() => ownership.retrySavedCart(token, buyer))
+      const after = saved()
+      assert.deepEqual({ cartId:after.cartId, retrieved:after.account.retrieved, cartLookup:after.account.cartLookup }, expected, answer.state)
+      assert.equal(requests.length, 1, answer.state)
+      assert.equal(reads.length, 0, 'the retry itself reads no cart: the account page checks it')
+    }
+    const ignored = [
+      { phase:'open', account:account() }, { phase:'open', account:account({ cartLookup:'none' }) },
+      { phase:'open', cartId:'cart_g', account:account({ cartLookup:'unavailable' }) },
+      { phase:'open', cartId:'cart_1', account:account({ retrieved:true }) },
+      { phase:'open', supplierBuyerId:'cus_s', account:account({ cartLookup:'unavailable' }) },
+      { phase:'completing', account:account({ cartLookup:'unavailable' }) },
+      { phase:'open', account:account({ cartLookup:'unavailable', subject:subject('synthetic|b') }) },
+      { phase:'open', account:account({ cartLookup:'unavailable', customerId:undefined }) },
+      { phase:'open' },
+    ]
+    for (const session of ignored) {
+      const { ownership, store, token, requests, fetching, saved } = await storefrontFixture({ replies:{ cart:() => json(200, found) } })
+      await store.saveSession(token, session)
+      await fetching(() => ownership.retrySavedCart(token, buyer))
+      assert.equal(requests.length, 0, JSON.stringify(session))
+      assert.deepEqual(saved(), JSON.parse(JSON.stringify(session)))
+    }
+    const { ownership, store, token, requests, values, fetching } = await storefrontFixture({ replies:{ cart:() => json(200, found) } })
+    await store.saveSession(token, { phase:'open', account:account({ cartLookup:'unavailable' }) })
+    values.set(store.revokedBuyerKey(subject(buyer.sid)), '1')
+    await fetching(() => ownership.retrySavedCart(token, buyer))
+    assert.equal(requests.length, 0, 'a signed-out sign-in')
+  })
+})
+
+// A NextRequest and NextResponse stand-in, enough for buyerSignedIn.
+const signInRequest = token => ({ cookies:{ get:key => key === 'merqloom_session' && token ? { value:token } : undefined } })
+const signInResponse = () => { const set = []; return { set, cookies:{ set:(...args) => set.push(args) } } }
+
+test('signing in where the browser holds no cart looks once for the saved cart', async () => {
+  const outcomes = [[() => json(200, found), { cartId:'cart_1', retrieved:true, cartLookup:undefined }],
+    [() => json(200, { state:'none' }), { cartId:undefined, retrieved:undefined, cartLookup:'none' }],
+    [() => json(200, { state:'unavailable' }), { cartId:undefined, retrieved:undefined, cartLookup:'unavailable' }],
+    [() => { throw new Error('timeout') }, { cartId:undefined, retrieved:undefined, cartLookup:'unavailable' }],
+    [() => json(200, { state:'revoked' }), { cartId:undefined, retrieved:undefined, cartLookup:undefined }]]
+  await environment(settings, async () => {
+    for (const [reply, expected] of outcomes) {
+      const { ownership, store, requests, reads, fetching, values } = await storefrontFixture({
+        replies:{ session:() => json(200, { customerId:'cus_a' }), cart:reply } })
+      const res = signInResponse()
+      assert.equal(await fetching(() => ownership.buyerSignedIn(signInRequest(undefined), res, buyer)), 'linked')
+      assert.deepEqual(requests.map(({ route }) => route), ['session', 'cart'])
+      assert.equal(reads.length, 0, 'sign-in reads no cart: the account page checks it')
+      const token = res.set[0][1]
+      const after = JSON.parse(values.get(store.sessionKey(token)))
+      assert.deepEqual({ cartId:after.cartId, retrieved:after.account.retrieved, cartLookup:after.account.cartLookup }, expected)
+      assert.equal(after.account.customerId, 'cus_a')
+    }
+  })
+})
+
+test('signing in where the browser holds its own cart, or outside the proof, makes no saved-cart lookup', async () => {
+  await environment(settings, async () => {
+    const { ownership, store, token, requests, fetching } = await storefrontFixture({
+      replies:{ session:() => json(200, { customerId:'cus_a' }), cart:() => json(200, found) }, carts:() => nativeCart({ items:[], customer:null }) })
+    await store.saveSession(token, { phase:'open', cartId:'cart_g' })
+    await fetching(() => ownership.buyerSignedIn(signInRequest(token), signInResponse(), buyer))
+    assert.deepEqual(cartCalls(requests), [])
+    const denied = await storefrontFixture({ replies:{ session:() => json(404, {}), cart:() => json(200, found) } })
+    assert.equal(await denied.fetching(() => denied.ownership.buyerSignedIn(signInRequest(undefined), signInResponse(), buyer)), 'denied')
+    assert.deepEqual(cartCalls(denied.requests), [], 'no bound customer, no lookup')
+  })
+  await environment(off, async () => {
+    const { ownership, requests, fetching } = await storefrontFixture()
+    assert.equal(await fetching(() => ownership.buyerSignedIn(signInRequest(undefined), signInResponse(), buyer)), undefined)
+    assert.equal(requests.length, 0)
+  })
+})
+
+test('the guest cart reader refuses a retrieved pointer before any native read', async () => {
+  class StoreFailure extends Error { constructor(status) { super('Store request failed'); this.status = status } }
+  const reads = []
+  const { getSessionCart } = load(storeFile('buyer-session.ts'), {
+    'node:crypto':crypto, 'next/headers':{ cookies:async () => ({ get:() => undefined }) },
+    './cart-native':{ getCart:async id => { reads.push(id); return nativeCart() }, native:async () => ({}), StoreFailure },
+    './session':{ sessionRedis:() => ({}) }, './supplier-config':{ supplierProofKey:() => undefined },
+  })
+  for (const account of [{ retrieved:true }, { retrieved:true, customerId:'cus_b' }, { adopted:true }]) {
+    await assert.rejects(getSessionCart({ phase:'open', cartId:'cart_1', account }), error => error.status === 403)
+  }
+  assert.deepEqual(reads, [])
+})
+
+test('the cart and checkout actions refuse a retrieved pointer like an adopted one', () => {
+  // Structural: both handlers need a full request harness; Q's browser journey exercises them end to end.
+  const cartAction = readFileSync(storeFile('cart/action/route.ts'), 'utf8')
+  const checkoutAction = readFileSync(storeFile('checkout/action/route.ts'), 'utf8')
+  assert.ok(cartAction.includes("if ((session.account?.adopted || session.account?.retrieved) && session.cartId) return '/store/cart?error=account'"))
+  assert.ok(checkoutAction.includes("if (session.account?.adopted || session.account?.retrieved) return '/store/account'"))
+  // The guard comes before the first native cart write in each handler.
+  assert.ok(cartAction.indexOf('session.account?.retrieved') < cartAction.indexOf('line-items'))
+  assert.ok(checkoutAction.indexOf('session.account?.retrieved') < checkoutAction.indexOf('prepareCart('))
+})
+
+// ---------------------------------------------------------------- the retry route
+
+function retryRoute({ sdk = { user:{ sub:buyer.sub, email:buyer.email }, internal:{ sid:buyer.sid, createdAt:buyer.createdAt } },
+  session = { phase:'open', account:account({ cartLookup:'unavailable' }) }, retry = async () => {} } = {}) {
+  const next = storefront('next/server')
+  const calls = []
+  const security = load(storeFile('form-security.ts'), { 'next/server':next })
+  const limit = load(storeFile('body-limit.ts'), {})
+  const route = load(storeFile('account/cart-lookup/route.ts'), {
+    'next/server':next, '../../form-security':security, '../../body-limit':limit,
+    '../../session':{ readSession:async () => ({ token:'a'.repeat(64), session }) },
+    '../auth0':{ appOrigin:() => new URL('https://shop.example.test/'), buyerAuth:() => ({ getSession:async () => sdk }) },
+    '../ownership':{ buyerSubject:subject, retrySavedCart:async (...args) => { calls.push(args); return retry() } },
+  })
+  const send = (method = 'POST', headers = {}, body) => route[method](new next.NextRequest('https://shop.example.test/store/account/cart-lookup', {
+    method, body:method === 'POST' ? body ?? '' : undefined,
+    headers:{ host:'shop.example.test', origin:'https://shop.example.test', 'content-type':'application/x-www-form-urlencoded', ...headers } }))
+  return { route, send, calls }
+}
+
+test('the retry route answers only a same-origin POST, once, and always returns to the account page', async () => {
+  const ok = retryRoute()
+  const answer = await ok.send()
+  assert.equal(answer.status, 303)
+  assert.equal(answer.headers.get('location'), 'https://shop.example.test/store/account')
+  assert.equal(answer.headers.get('cache-control'), 'private, no-store')
+  assert.equal(ok.calls.length, 1)
+  assert.deepEqual(ok.calls[0][1], { sub:buyer.sub, email:buyer.email, sid:buyer.sid, createdAt:buyer.createdAt })
+  const sameOrigin = retryRoute()
+  assert.equal((await sameOrigin.send('POST', { 'sec-fetch-site':'same-origin' })).status, 303)
+  assert.equal(sameOrigin.calls.length, 1)
+
+  for (const method of ['GET', 'PUT', 'PATCH', 'DELETE']) {
+    const { send, calls, route } = retryRoute()
+    assert.equal(typeof route[method], 'function', method)
+    const refused = await send(method)
+    assert.deepEqual([refused.status, refused.headers.get('allow'), refused.headers.get('cache-control')], [405, 'POST', 'private, no-store'])
+    assert.equal(calls.length, 0, method)
+  }
+  for (const headers of [{ origin:'https://elsewhere.example.test' }, { origin:'' },
+    { origin:'https://other.example.test', host:'other.example.test' }, { 'sec-fetch-site':'cross-site' },
+    { 'sec-fetch-site':'same-site' }, { 'sec-fetch-site':'none' }]) {
+    const { send, calls } = retryRoute()
+    const refused = await send('POST', headers)
+    assert.deepEqual([refused.status, refused.headers.get('cache-control')], [403, 'private, no-store'], JSON.stringify(headers))
+    assert.equal(calls.length, 0)
+  }
+  const oversized = retryRoute()
+  assert.equal((await oversized.send('POST', {}, 'pad=' + 'x'.repeat(32 * 1024))).status, 413)
+  assert.equal(oversized.calls.length, 0)
+
+  const cases = { 'no sign-in':{ sdk:null }, 'another subject':{ sdk:{ user:{ sub:'synthetic|b' }, internal:{ sid:'s', createdAt:1 } } },
+    'no account link':{ session:{ phase:'open' } }, 'a failing retry':{ retry:async () => { throw new Error('down') } } }
+  for (const [name, options] of Object.entries(cases)) {
+    const { send, calls } = retryRoute(options)
+    const answer = await send()
+    assert.deepEqual([answer.status, answer.headers.get('location')], [303, 'https://shop.example.test/store/account'], name)
+    assert.equal(calls.length, name === 'a failing retry' ? 1 : 0, name)
+  }
+})

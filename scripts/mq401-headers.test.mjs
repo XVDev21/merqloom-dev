@@ -67,6 +67,10 @@ const rows = [
   ['B1 cross-origin', 'POST', '/store/cart/action', 'cookie', private_(403), elsewhere],
   ['B2 cross-origin', 'POST', '/store/checkout/action', 'cookie', private_(403), elsewhere],
   ['B3 cross-origin', 'POST', '/store/account/sign-in/action', 'none', private_(403), elsewhere],
+  ['B5 saved-cart retry', 'POST', '/store/account/cart-lookup', 'cookie', private_(303)],
+  ['B5 cross-origin', 'POST', '/store/account/cart-lookup', 'cookie', private_(403), elsewhere],
+  ['B5 oversized', 'POST', '/store/account/cart-lookup', 'cookie', private_(413), oversized],
+  ['B5 GET', 'GET', '/store/account/cart-lookup', 'cookie', private_(405)],
   ['B4 supplier apply', 'POST', '/start/supplier/apply/action', 'none', private_(404)],
 
   ['C1', 'GET', '{api}/store/shop-presentation', 'store', { status:404, private:false, noStore:true, referrer:'no-referrer' }],
@@ -83,6 +87,7 @@ const rows = [
   ['C9', 'POST', '{api}/internal/buyer/session', 'none', private_(404)],
   ['C10', 'POST', '{api}/internal/buyer/transfer', 'none', private_(404)],
   ['C10 orders', 'POST', '{api}/internal/buyer/orders', 'none', private_(404)],
+  ['C10 cart', 'POST', '{api}/internal/buyer/cart', 'none', private_(404)],
   ['C22 supplier application', 'POST', '{api}/store/supplier-application', 'store', private_(404)],
   ['C11 list', 'GET', '{api}/store/orders', 'buyer', private_(200)],
   ['C11 one', 'GET', '{api}/store/orders/{order}', 'buyer', private_(200)],

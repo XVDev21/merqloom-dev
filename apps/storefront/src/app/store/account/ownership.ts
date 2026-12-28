@@ -25,12 +25,13 @@ function settings() {
 }
 export const ownershipEnabled = () => Boolean(settings())
 
-async function call(config: NonNullable<ReturnType<typeof settings>>, route: 'session' | 'transfer' | 'orders', claims: object) {
+async function call(config: NonNullable<ReturnType<typeof settings>>, route: 'session' | 'transfer' | 'orders' | 'cart', claims: object,
+  timeout = 20000) {
   const payload = 'v1.' + Buffer.from(JSON.stringify({ iss: config.issuer, aud: 'merqloom:buyer', store: config.store,
     channel: config.channel, nonce: newToken(), exp: Math.floor(Date.now() / 1000) + 45, ...claims })).toString('base64url')
   const mac = createHmac('sha256', Buffer.from(config.secret, 'hex')).update(payload).digest('hex')
   return fetch(new URL('/internal/buyer/' + route, config.backend), {
-    method: 'POST', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20000),
+    method: 'POST', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(timeout),
     headers: { 'content-type': 'application/json', authorization: `Merqloom-Buyer ${payload}.${mac}` }, body: '{}',
   })
 }
@@ -67,6 +68,7 @@ function disconnect(session: Session) {
   if (session.account) {
     delete session.account.adopted
     delete session.account.transfer
+    delete session.account.retrieved
   }
   session.phase = 'open'
 }
@@ -75,6 +77,11 @@ function disconnect(session: Session) {
 // An owned cart that cannot be verified is disconnected from the browser. Nothing is deleted in the store.
 export async function ownedCart(token: string, session: Session, buyer: VerifiedBuyer): Promise<{ cart: Cart } | 'refused' | null> {
   const link = session.account
+  // F4: a retrieved pointer is checked by its own lookup, never by the guest or adopted path below.
+  if (link?.retrieved) {
+    const view = await savedCartView(token, session, buyer)
+    return view?.kind === 'saved' ? { cart: view.cart } : 'refused'
+  }
   if (!link || !session.cartId || !['open', 'ready'].includes(session.phase)) return null
   const cart = await getCart(session.cartId).catch(() => null)
   const owned = link.adopted || Boolean(link.customerId && cart?.customer?.id === link.customerId)
@@ -94,7 +101,7 @@ async function adopt(config: NonNullable<ReturnType<typeof settings>>, token: st
   const customerId = await resolve(config, buyer)
   if (!customerId) return 'denied'
   link.customerId = customerId
-  if (!session.cartId || session.supplierBuyerId || !['open', 'ready'].includes(session.phase)) return 'linked'
+  if (!session.cartId || session.supplierBuyerId || link.retrieved || !['open', 'ready'].includes(session.phase)) return 'linked'
   const cart = await getCart(session.cartId) as Awaited<ReturnType<typeof getCart>> & { region_id?: string }
   if (cart.completed_at || !cart.items?.length) return 'linked'
   if (link.transfer?.cartId !== session.cartId) link.transfer = { cartId: session.cartId, intent: newToken(), reference: newToken() }
@@ -123,7 +130,7 @@ export async function buyerSignedIn(request: NextRequest, response: NextResponse
   const old = request.cookies.get(sessionCookie)?.value
   const subject = hash(buyer.sub)
   const link = (previous?: BuyerLink): BuyerLink => ({ subject, expiresAt: buyer.createdAt + lifetime, signIn: hash(buyer.sid), state: 'linked',
-    adopted: previous?.adopted, customerId: previous?.customerId, transfer: previous?.transfer })
+    adopted: previous?.adopted, customerId: previous?.customerId, transfer: previous?.transfer, retrieved: previous?.retrieved })
   const rotate = async () => {
     const source = await stored(old)
     let session = source ?? { phase: 'open' } as Session
@@ -144,10 +151,14 @@ export async function buyerSignedIn(request: NextRequest, response: NextResponse
       next.state = 'denied'
     }
     if (next.state === 'adopted') next.adopted = true
+    // F4: an account signing in where this browser holds no cart looks for the cart it saved on another device.
+    if (next.state === 'linked' && !session.cartId && !session.supplierBuyerId && session.phase === 'open' && !next.retrieved) {
+      await discoverSavedCart(config, session, buyer)
+    }
     // A refused attempt must not keep an owned cart connected without a current check.
     if (await buyerRevoked(buyer.sid) || (old && source?.account && !await browserSessionActive(old))) return
     await saveSession(token, session)
-    if (next.state !== 'adopted') await ownedCart(token, session, buyer)
+    if (next.state !== 'adopted' && !next.retrieved) await ownedCart(token, session, buyer)
     if (old && source && (!leave || source.account)) await disconnectSession(old)
     if (await buyerRevoked(buyer.sid)) {
       await disconnectSession(token)
@@ -223,4 +234,89 @@ export async function buyerCancelled(request: NextRequest, response: NextRespons
   session.entry = 'cancelled'
   await saveSession(token, session)
   return true
+}
+
+// ---- F4: the cart an account saved on another device ----
+
+type CartAnswer = { state: 'found'; cart: string; region: string; currency: 'php' | 'usd'; channel: string } |
+  { state: 'none' } | { state: 'unavailable' } | { state: 'revoked' }
+
+// One signed, read-only lookup. Anything but a well-formed answer for this store's channel is unavailable.
+async function lookupCart(config: NonNullable<ReturnType<typeof settings>>, buyer: VerifiedBuyer): Promise<CartAnswer> {
+  try {
+    const response = await call(config, 'cart', { sub: buyer.sub, purpose: 'cart', session: newToken() }, 2000)
+    if (!response.ok) return { state: 'unavailable' }
+    const body = await response.json() as Record<string, unknown> | null
+    if (body?.state === 'none' || body?.state === 'revoked' || body?.state === 'unavailable') return { state: body.state }
+    if (body?.state === 'found' && typeof body.cart === 'string' && /^cart_[A-Za-z0-9]{1,100}$/.test(body.cart) &&
+      typeof body.region === 'string' && /^reg_[A-Za-z0-9]{1,100}$/.test(body.region) &&
+      (body.currency === 'php' || body.currency === 'usd') && body.channel === config.channel) {
+      return { state: 'found', cart: body.cart, region: body.region, currency: body.currency, channel: body.channel }
+    }
+  } catch {}
+  return { state: 'unavailable' }
+}
+
+// Applies a lookup to a session that holds no cart. The pointer is marked owner-only; it is shown only after its check.
+function applyLookup(session: Session, answer: CartAnswer) {
+  const link = session.account!
+  delete link.cartLookup
+  if (answer.state === 'found') {
+    session.cartId = answer.cart
+    session.phase = 'open'
+    link.retrieved = true
+  } else if (answer.state !== 'revoked') link.cartLookup = answer.state
+}
+
+async function discoverSavedCart(config: NonNullable<ReturnType<typeof settings>>, session: Session, buyer: VerifiedBuyer) {
+  if (!session.account?.customerId) return
+  // Never a reason for sign-in itself to fail: an error leaves the account with a retry.
+  applyLookup(session, await lookupCart(config, buyer).catch(() => ({ state: 'unavailable' as const })))
+}
+
+export type SavedCartView = { kind: 'saved'; cart: Cart } | { kind: 'none' } | { kind: 'unavailable' } | { kind: 'revoked' }
+export const cartLookupPath = '/store/account/cart-lookup'
+export const retrievedCart = (session: Session | undefined) => Boolean(session?.account?.retrieved)
+
+// The account view of a saved cart. null: this browser is not in a retrieval state (no lookup, no native read), and the
+// guest, adopted and conflict paths apply as before. A retrieved pointer is checked again on every call: one signed lookup,
+// then the native cart must match it exactly. Any doubt disconnects the pointer (nothing is deleted in the store).
+export async function savedCartView(token: string, session: Session, buyer: VerifiedBuyer): Promise<SavedCartView | null> {
+  const config = settings()
+  const link = session.account
+  if (!config || !link || link.subject !== hash(buyer.sub)) return null
+  if (!link.retrieved) return link.cartLookup && !session.cartId ? { kind: link.cartLookup } : null
+  const drop = async (view: SavedCartView) => {
+    disconnect(session)
+    if (view.kind === 'none' || view.kind === 'unavailable') link.cartLookup = view.kind
+    await saveSession(token, session)
+    return view
+  }
+  if (await buyerRevoked(buyer.sid)) return drop({ kind: 'revoked' })
+  if (!session.cartId || !['open', 'ready'].includes(session.phase)) return drop({ kind: 'unavailable' })
+  const answer = await lookupCart(config, buyer)
+  if (answer.state !== 'found') return drop({ kind: answer.state })
+  if (answer.cart !== session.cartId) return drop({ kind: 'unavailable' })
+  // Medusa's default store cart fields include region_id and sales_channel_id (Cart in cart-native.ts).
+  const cart = await getCart(session.cartId).catch(() => null)
+  if (!cart || cart.id !== answer.cart || !link.customerId || cart.customer?.id !== link.customerId || cart.completed_at ||
+    cart.region_id !== answer.region || cart.currency_code !== answer.currency || cart.sales_channel_id !== answer.channel) {
+    return drop({ kind: 'unavailable' })
+  }
+  if (await buyerRevoked(buyer.sid) || !await browserSessionActive(token)) return drop({ kind: 'revoked' })
+  return { kind: 'saved', cart }
+}
+
+// The account page's retry: exactly one lookup for a signed-in buyer whose last lookup could not be confirmed. Nothing else.
+export async function retrySavedCart(token: string, buyer: VerifiedBuyer) {
+  const config = settings()
+  if (!config || await buyerRevoked(buyer.sid)) return
+  await withSessionLock(token, async () => {
+    const current = await stored(token)
+    const link = current?.account
+    if (!current || !link || link.subject !== hash(buyer.sub) || link.retrieved || link.cartLookup !== 'unavailable' ||
+      current.cartId || current.supplierBuyerId || current.phase !== 'open' || !link.customerId) return
+    applyLookup(current, await lookupCart(config, buyer))
+    await saveSession(token, current)
+  })
 }

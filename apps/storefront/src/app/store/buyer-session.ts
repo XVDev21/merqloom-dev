@@ -78,7 +78,8 @@ export function checkCartOwner(cart: Cart, buyerId: string | undefined) {
 export async function getSessionCart(session: Session, access?: BuyerAccess) {
   if (!session.cartId) throw new StoreFailure(404)
   // A cart owned by a buyer account is published only by the account page, after a current check.
-  if (session.account?.adopted) throw new StoreFailure(403)
+  // F4: a cart found for the account on another device is never read here, whoever owns it natively now.
+  if (session.account?.adopted || session.account?.retrieved) throw new StoreFailure(403)
   const cart = checkCartOwner(await getCart(session.cartId, access), session.supplierBuyerId)
   if (session.account?.customerId && cart.customer?.id === session.account.customerId) throw new StoreFailure(403)
   return cart
