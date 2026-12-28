@@ -185,7 +185,8 @@ async function main() {
     await group('headers', async () => {
       // Both profiles run even when the first fails, so one red run shows every row.
       let failure
-      for (const profile of [['main'], ['plain', 'small']]) {
+      // F4: "main origin" is main with the storefront address configured, which only the saved-cart retry (B5) needs.
+      for (const profile of [['main'], ['main', 'origin'], ['plain', 'small']]) {
         await step('profile', ...profile)
         await step('suite', 'scripts/mq401-headers.test.mjs', mode === 'red' ? 'yes' : 'no').catch(error => { failure ??= error })
       }
@@ -389,8 +390,15 @@ case "$1" in
     halt forward; halt storefront; halt backend; flush
     rm -f /run/c6/owner.json /run/c6/supplier-owner.json /run/c6/operators.json /tmp/c6-fixture.json /tmp/c5b-fixture.json /tmp/c6-journey.json /tmp/c6-states.jsonl
     case "$2" in
-      main)
+      main) # main | main origin: origin also configures the storefront address (APP_BASE_URL) for the F4 saved-cart retry
+        variant=; if [ $# -ge 3 ]; then variant=$3; fi
+        case "$variant" in ''|origin) ;; *) echo "unknown main variant $variant" >&2; exit 1 ;; esac
         main_env; . /tmp/c6-profile.sh
+        origin_env= # word-split on purpose: NAME=value settings without spaces, or nothing
+        if [ "$variant" = origin ]; then
+          origin_env='APP_BASE_URL=http://127.0.0.1:8000 MERQLOOM_LOOPBACK_HTTP=true'
+          echo 'export MQ401_PART=origin' >>/tmp/c6-profile.sh
+        fi
         fresh mq_c5b c6_template
         sql mq_c5b "alter database mq_c5b set merqloom.c4_payment = enabled"
         sql mq_c5b "alter database mq_c5b set merqloom.c5b_dispatch = enabled"
@@ -403,7 +411,7 @@ case "$1" in
         node scripts/c6-fixtures.mjs operators
         serve_storefront 8000 MEDUSA_PUBLISHABLE_KEY="$(fact defaultKey)" MERQLOOM_MQ203A_DISPOSABLE=yes \
           MERQLOOM_SUPPLIER_BUYER_PROOF=true MERQLOOM_SUPPLIER_BUYER_KEY="$(fact publishableKey)" MERQLOOM_BOOTSTRAP_PROFILE=commercial \
-          MERQLOOM_C6_JOURNEY_PROOF=yes
+          MERQLOOM_C6_JOURNEY_PROOF=yes $origin_env
         ;;
       binding) # the C1 buyer binding proof, backend only
         printf 'export C6_PROFILE=a MQ401_PART=binding DATABASE_URL="$DATABASE_SERVER/c1_buyer_binding_fresh?sslmode=disable"\n' >/tmp/c6-profile.sh
