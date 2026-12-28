@@ -43,4 +43,6 @@ Revert this commit; no data or schema changes.
 - Real frames showed two causes: "temporarily" wider than the recovery screen (109/39 px at 320/390), and the cart line amount running past the summary card (24 px at 320).
 - Cart page messages opt in to `.cartRecovery`: the heading may break inside the page, with hyphenation only when text is large for the width. No generic store selector changed.
 - Account: the line amount wraps under the item, the card padding shrinks only at 320 px with large text, and the old `13vw` heading cap is removed (same size at 100% from 320 px up).
-- Checked so far: static render of the real pages and stylesheets (no overflow at 320/390, 100/200%) and focused tests 33 of 33. The stack run with measurements, keyboard, no-script and the new gallery is still to come.
+- Checked so far: static render of the real pages and stylesheets (no overflow at 320/390, 100/200%) and focused tests 33 of 33. 
+- Stack run (`dc3f304` + `52bf310`): journey 55 of 55; no sideways overflow in 216 width/theme/200% frames or the no-script frames (before: 109/39 px recovery, 24 px summary); every keyboard stop in the page content showed a focus outline; recovery link works with script off; retrieved notice captured and checkout landing checked by the journey. Gallery: `f4-u-gallery-52bf310`.
+- Left for screenshot review: at 320 px with 200% text, long heading words break mid-word without a hyphen in this Chromium and the subtotal splits before its cents. Contrast not audited.
