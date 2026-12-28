@@ -880,7 +880,11 @@ test('a kept unconfirmed guest pointer is read only while it shows no owner, and
   })
   const unconfirmed = { phase:'open', cartId:'cart_g', account:{ customerId:'cus_a', cartLookup:'unavailable' } }
   const refused = { 'another owner':emptyGuest({ customer:{ id:'cus_b' } }), 'an owner id':emptyGuest({ customer_id:'cus_b' }),
-    'a malformed owner':emptyGuest({ customer:{} }), "this account's":emptyGuest({ customer:{ id:'cus_a' } }) }
+    'a malformed owner':emptyGuest({ customer:{} }), "this account's":emptyGuest({ customer:{ id:'cus_a' } }),
+    // Astra's candidate 6 probes: another id, no line list, no explicit open state, completed.
+    'another cart answered':emptyGuest({ id:'cart_other' }), 'items malformed':emptyGuest({ items:undefined }),
+    'open state absent':emptyGuest({ completed_at:undefined }), 'completed':emptyGuest({ completed_at:'2026-12-28T00:00:00Z' }),
+    'with lines and an owner':emptyGuest({ customer:{ id:'cus_b' }, items:[{ id:'li_g' }] }) }
   for (const [name, cart] of Object.entries(refused)) {
     native = cart
     await assert.rejects(reader.getSessionCart(unconfirmed), error => error.status === 403, name)
@@ -889,6 +893,11 @@ test('a kept unconfirmed guest pointer is read only while it shows no owner, and
   for (const cart of [emptyGuest(), emptyGuest({ customer:null }), emptyGuest({ items:[{ id:'li_g' }] })]) {
     native = cart
     assert.equal((await reader.getSessionCart(unconfirmed)).id, 'cart_g')
+  }
+  // The reader and retry agree: exactly the carts retry classifies 'lines' or 'empty' are readable.
+  const { ownership:{ pointerEvidence } } = await storefrontFixture()
+  for (const cart of [...Object.values(refused), emptyGuest(), emptyGuest({ customer:null }), emptyGuest({ items:[{ id:'li_g' }] })]) {
+    assert.equal(reader.unconfirmedGuestCart(cart, 'cart_g'), ['lines', 'empty'].includes(pointerEvidence(cart, 'cart_g')))
   }
   assert.equal(reader.unconfirmedPointer(unconfirmed), true)
   assert.equal(reader.unconfirmedPointer({ ...unconfirmed, cartId:undefined }), false)
@@ -900,25 +909,73 @@ test('a kept unconfirmed guest pointer is read only while it shows no owner, and
   assert.equal((await reader.getSessionCart({ phase:'open', cartId:'cart_g' })).id, 'cart_g', 'default guest path unchanged')
 })
 
+test('the cart action shows or changes an unconfirmed pointer only as that open guest cart, and keeps the marker until success', async () => {
+  class StoreFailure extends Error { constructor(status) { super('Store request failed'); this.status = status } }
+  const line = { id:'li_g', variant_id:'variant_1', product_handle:'desk-tray', quantity:1 }
+  const run = async (native, fields, { supplier = false } = {}) => {
+    const calls = [], session = { phase:'open', cartId:'cart_g', account:{ subject:'auth0|a', customerId:'cus_a', signIn:'h', cartLookup:'unavailable' } }
+    const reader = load(storeFile('buyer-session.ts'), {
+      'node:crypto':crypto, 'next/headers':{ cookies:async () => ({ get:() => undefined }) },
+      './cart-native':{ getCart:async () => structuredClone(native), native:async () => ({}), StoreFailure },
+      './session':{ sessionRedis:() => ({}) }, './supplier-config':{ supplierProofKey:() => undefined },
+    })
+    const action = load(storeFile('cart/action/route.ts'), {
+      '../../body-limit':{ readCappedForm:async request => request.form },
+      '../../form-security':{ sameOrigin:() => true, privateResponse:status => status, redirectForm:(_, to) => to },
+      '../../catalog':{ isSupplierProofProduct:() => supplier,
+        getProduct:async handle => ({ handle, metadata:{ source:'direct' }, variants:[{ id:'variant_1', manage_inventory:true, inventory_quantity:9, calculated_price:{} }] }) },
+      '../../buyer-session':{ ...reader, buyerForCart:async () => undefined, readBuyer:async () => null },
+      '../../cart-native':{ StoreFailure, createCart:async () => { calls.push('create'); return emptyGuest({ id:'cart_new' }) },
+        native:async (path, _body, method) => { calls.push(`${method} ${path}`) } },
+      '../../session':{ readSession:async () => ({ session, token:'t' }), browserSessionActive:async () => true, clearSession:async () => {},
+        createSession:async () => ({}), saveSession:async (_, value) => { calls.push(['saved', structuredClone(value)]) },
+        withSessionLock:async (_, work) => ({ busy:false, value:await work() }) },
+    })
+    const to = await action.POST({ form:new Map(Object.entries(fields)) })
+    return { to, calls }
+  }
+  const add = { action:'add', handle:'desk-tray', variant_id:'variant_1', quantity:'1' }, update = { action:'update', line_id:'li_g', quantity:'2' }
+  const refused = { 'another cart answered':emptyGuest({ id:'cart_other', items:[line] }), 'items malformed':emptyGuest({ items:undefined }),
+    'open state absent':emptyGuest({ completed_at:undefined, items:[line] }), 'completed':emptyGuest({ completed_at:'2026-12-28T00:00:00Z', items:[line] }),
+    'another owner':emptyGuest({ customer:{ id:'cus_b' }, items:[line] }), 'an owner id':emptyGuest({ customer_id:'cus_b', items:[line] }),
+    'a malformed owner':emptyGuest({ customer:{}, items:[line] }) }
+  for (const [name, native] of Object.entries(refused)) {
+    // Stale Add, stale Update, and an Add that would switch to a supplier cart: refused before any write or save.
+    for (const [form, options] of [[add], [update], [add, { supplier:true }]]) {
+      assert.deepEqual(await run(native, form, options), { to:'/store/cart?error=account', calls:[] }, `${name} ${form.action}`)
+    }
+  }
+  // Genuine guest use is unchanged, and the marker goes only with the successful save.
+  for (const native of [emptyGuest(), emptyGuest({ customer:null, items:[line] })]) {
+    const { to, calls } = await run(native, add)
+    assert.equal(to, '/store/cart?notice=updated')
+    assert.deepEqual(calls[0], 'POST carts/cart_g/line-items')
+    assert.equal(calls[1][0], 'saved')
+    assert.equal(calls[1][1].cartId, 'cart_g')
+    assert.equal('cartLookup' in calls[1][1].account, false)
+  }
+  const updated = await run(emptyGuest({ items:[line] }), update)
+  assert.equal(updated.to, '/store/cart?notice=updated')
+  assert.deepEqual(updated.calls[0], 'POST carts/cart_g/line-items/li_g')
+  assert.equal('cartLookup' in updated.calls[1][1].account, false)
+  // A refused change (too many) writes and saves nothing, so the marker stays.
+  assert.deepEqual(await run(emptyGuest({ items:[line] }), { ...add, quantity:'9' }), { to:'/store/cart?error=unavailable', calls:[] })
+})
+
 test('the cart and checkout actions refuse a retrieved pointer like an adopted one, and a cart change clears a lookup result', () => {
   // Structural: both handlers need a full request harness; Q's browser journey exercises them end to end.
   const cartAction = readFileSync(storeFile('cart/action/route.ts'), 'utf8')
   const checkoutAction = readFileSync(storeFile('checkout/action/route.ts'), 'utf8')
   assert.ok(cartAction.includes("if ((session.account?.adopted || session.account?.retrieved) && session.cartId) return '/store/cart?error=account'"))
   assert.ok(checkoutAction.includes("if (session.account?.adopted || session.account?.retrieved || (session.cartId && session.account?.cartLookup && !session.supplierBuyerId)) {"))
-  // A stale form over an unconfirmed pointer: the state is taken before it is cleared and handed to getSessionCart, whose
-  // owner check runs before any line write. Checkout refuses that state.
-  // The actions inline the same test as unconfirmedPointer (buyer-session.ts), so the existing f3 stubs stay valid.
+  // Checkout inlines the same test as unconfirmedPointer (buyer-session.ts), so the existing stubs stay valid.
   const inline = 'session.cartId && session.account?.cartLookup && !session.supplierBuyerId'
   assert.ok(readFileSync(storeFile('buyer-session.ts'), 'utf8').includes(`Boolean(${inline})`))
-  assert.ok(cartAction.indexOf(`const unconfirmed = Boolean(${inline})`) > -1)
-  assert.ok(cartAction.indexOf(`const unconfirmed = Boolean(${inline})`) < cartAction.indexOf('delete session.account.cartLookup'))
-  assert.ok(cartAction.includes("getSessionCart(unconfirmed ? { ...session, account:{ ...session.account!, cartLookup:'unavailable' } } : session, access)"))
-  assert.ok(cartAction.indexOf('getSessionCart(unconfirmed') < cartAction.indexOf('line-items'))
   assert.ok(checkoutAction.indexOf(inline) > -1 && checkoutAction.indexOf(inline) < checkoutAction.indexOf('prepareCart('))
-  // A cart change clears a lookup result before any save, so a stale "unavailable" never hides the guest cart's lines.
-  assert.ok(cartAction.indexOf('delete session.account.cartLookup') > cartAction.indexOf('session.account?.retrieved'))
-  assert.ok(cartAction.indexOf('delete session.account.cartLookup') < cartAction.indexOf('saveSession(token, session)'))
+  // The cart action no longer clears the marker up front or rebuilds the session; it clears it only with a successful save.
+  assert.equal(cartAction.includes('const unconfirmed'), false)
+  const saves = [...cartAction.matchAll(/saveSession\(token, session\)/g)].length
+  assert.equal([...cartAction.matchAll(/if \(session\.account\?\.cartLookup\) delete session\.account\.cartLookup\n\s+await saveSession\(token, session\)/g)].length, saves)
   // The guard comes before the first native cart write in each handler.
   assert.ok(cartAction.indexOf('session.account?.retrieved') < cartAction.indexOf('line-items'))
   assert.ok(checkoutAction.indexOf('session.account?.retrieved') < checkoutAction.indexOf('prepareCart('))
