@@ -531,6 +531,10 @@ test('any drift, failure or doubt disconnects a retrieved pointer and never fall
       assert.equal(after.account.customerId, 'cus_a', name)
       assert.equal(await ownership.buyerRevoked(buyer.sid), kind === 'revoked', name + ': only the backend revoked ends the sign-in')
       assert.equal(await ownership.buyerRevoked('sid-2'), false, name + ': another sign-in is untouched')
+      // Only the backend's revoked disconnects the browser session (as sign-out does): the next page is signed out, not expired.
+      const browser = await store.readSession()
+      assert.equal(Boolean(browser.detached), kind === 'revoked', name)
+      assert.equal(browser.session === undefined, kind === 'revoked', name)
       assert.equal((await fetching(() => ownership.ownedCart(token, after, buyer))), null, name + ': no guest read afterwards')
       assert.equal(cartCalls(requests).length, 1, name)
     }
@@ -545,6 +549,7 @@ test('a pointer saved by another sign-in, or in an inactive browser session, is 
     assert.deepEqual(await other.fetching(() => other.ownership.savedCartView(other.token, held, buyer)), { kind:'unavailable' })
     assert.equal(other.requests.length + other.reads.length, 0)
     assert.equal(await other.ownership.buyerRevoked(buyer.sid), false)
+    assert.equal((await other.store.readSession()).detached, undefined, 'another sign-in keeps its browser session')
     const inactive = await storefrontFixture({ replies:{ cart:() => json(200, { state:'revoked' }) } })
     const gone = { phase:'open', cartId:'cart_1', account:account({ retrieved:true }) }
     assert.deepEqual(await inactive.fetching(() => inactive.ownership.savedCartView(inactive.token, gone, buyer)), { kind:'unavailable' })
@@ -588,6 +593,7 @@ test('retry makes exactly one lookup, only from an unconfirmed state, and saves 
       assert.equal(reads.length, 0, 'the retry itself reads no cart: the account page checks it')
       assert.equal(await ownership.buyerRevoked(buyer.sid), answer.state === 'revoked', answer.state)
       assert.equal(await ownership.buyerRevoked('sid-2'), false)
+      assert.equal(Boolean((await store.readSession()).detached), answer.state === 'revoked', answer.state + ': the retry 303 lands signed out')
     }
     const ignored = [
       { phase:'open', account:account() }, { phase:'open', account:account({ cartLookup:'none' }) },
