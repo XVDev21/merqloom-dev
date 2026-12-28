@@ -22,10 +22,13 @@ The account section carries `data-saved-cart="saved|none|unavailable|revoked"`. 
 - `f3-cart`, `dx-2-store` and `auth-02` tests pass. `cart-checkout` and `c1-ownership` fail the same way on base (they need `.env.local` and a database).
 - With S's final candidate `7d18056` merged into this branch: storefront `tsc --noEmit` clean, `eslint .` 0 errors (1 existing warning in `appearance.tsx`), backend `tsc --noEmit` clean, and `f4-account`, `f4-cart-lookup`, `f3-cart`, `dx-2-store`, `auth-02` 81 of 81.
 
-## Not run yet
+## Browser run (28 Dec, disposable stack, S `dc3f304` + U `dfa9f18`)
 
-- Browser checks and the before/after gallery (five widths, three themes, 200% text, keyboard, no script). They need the combined stack and the memory guard (4 GiB); about 2 GiB was available.
-- Xyrel's screenshot approval.
+- Q's journey with screenshots added: 48 of 50 steps. The two failures are write checks on the lookup side (a stale update answering `error=expired`; the first Add after a retry not blocked). Without the U pages: 40 of 50.
+- Each account and cart state reached was captured at 320/390/768/1280/1440 in light, dark and system, plus 200% text at 320/390/1280. Private gallery: `f4-u-gallery-dfa9f18` in the handoffs folder.
+- At 200% text the large headings scroll sideways: the recovery screen 109 px at 320 and 39 px at 390, the account summary 24 px at 320. The existing "Cart unavailable" (104/34 px) and account summary (24 px) do the same without this change. The heading styles are in `store.module.css`, outside this scope.
+- Not captured after the change: the retrieved-cart notice on the cart page and the checkout redirect (offline tests only). Keyboard and contrast were not audited.
+- Xyrel's screenshot approval is still needed.
 
 ## Open for screenshot review
 
