@@ -23,38 +23,52 @@ const messages: Record<string, string> = {
   busy: 'A cart change is already in progress. Please wait and try again.',
   service: 'Your cart is temporarily unavailable. Please try again.',
   account: 'This cart is saved to your account and cannot be changed here yet.',
+  remove: 'Items can’t be removed from this cart. Your cart has not changed.',
 }
 function Reset() {
   return <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="reset" /><PendingButton>Start a new cart</PendingButton></form>
 }
+// Every full-screen cart message wraps its heading when text is enlarged.
+const recovery = `${styles.message} ${styles.cartRecovery}`
 export default async function CartPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const simulation = isSimulationCheckout()
+  // With the proof-only cart transfer on, the backend refuses every line removal, so Remove is not offered.
+  const fixedLines = process.env.MERQLOOM_C1_CART_TRANSFER_PROOF === 'yes'
   const search = await searchParams
   let current: Awaited<ReturnType<typeof readSession>>
-  try { current = await readSession() } catch { return <div className={styles.message}><h1>Cart temporarily unavailable</h1><p>Please try again.</p><a href="/store/cart">Retry cart</a></div> }
+  try { current = await readSession() } catch { return <div className={recovery}><h1>Cart temporarily unavailable</h1><p>Please try again.</p><a href="/store/cart">Retry cart</a></div> }
   const privateCartEnded = () => current.session?.account && current.token ? browserSessionActive(current.token).then(active => !active) : false
-  const unavailable = <div className={styles.message}><h1>Cart unavailable</h1><Reset /></div>
+  const unavailable = <div className={recovery}><h1>Cart unavailable</h1><Reset /></div>
+  const savedToAccount = <div className={recovery}><h1>Saved to your account</h1><p>This cart is saved to your account.</p><Link href="/store/account">Go to your account</Link></div>
+  // F4: the saved-cart lookup is unconfirmed. Nothing here may say the cart was saved; the account page offers the retry.
+  const link = current.session?.account
+  const unverified = Boolean(link?.cartLookup && !current.session?.supplierBuyerId && (current.session?.cartId || link.cartLookup === 'unavailable'))
+  const unverifiedCart = <div className={recovery}><h1>Cart temporarily unavailable</h1><p>We couldn’t verify this cart. Go to your account to try again.</p><Link href="/store/account">Go to your account</Link></div>
+  // F4: a cart found for the account on another device is shown by the account page only. Nothing is read for it here.
+  if (link?.retrieved) return (await privateCartEnded()) ? unavailable : savedToAccount
+  // With no pointer a change is refused, so an empty cart would be a dead end.
+  if (unverified && !current.session?.cartId) return (await privateCartEnded()) ? unavailable : unverifiedCart
   let buyer
   try { buyer = current.session && await buyerForCart(current.session) } catch (error) {
-    if (error instanceof StoreFailure && error.status === 401) return <div className={styles.message}><h1>Sign in to view your cart</h1><p>Use the same account you started with.</p><Link href={signInPath('/store/cart')}>Sign in</Link></div>
-    return <div className={styles.message}><h1>Cart temporarily unavailable</h1><a href="/store/cart">Retry cart</a></div>
+    if (error instanceof StoreFailure && error.status === 401) return <div className={recovery}><h1>Sign in to view your cart</h1><p>Use the same account you started with.</p><Link href={signInPath('/store/cart')}>Sign in</Link></div>
+    return <div className={recovery}><h1>Cart temporarily unavailable</h1><a href="/store/cart">Retry cart</a></div>
   }
   if (await privateCartEnded()) return unavailable
-  if (current.session?.phase === 'complete') return <div className={styles.message}><h1>Order placed</h1><p>Your order is ready to view.</p><Link href="/store/confirmation">View confirmation</Link><Reset /></div>
-  if (current.session?.phase === 'completing') return <div className={styles.message}><h1>Order status pending</h1><p>Keep this cart while we check your order.</p><Link href="/store/checkout">Check order status</Link></div>
+  if (current.session?.phase === 'complete') return <div className={recovery}><h1>Order placed</h1><p>Your order is ready to view.</p><Link href="/store/confirmation">View confirmation</Link><Reset /></div>
+  if (current.session?.phase === 'completing') return <div className={recovery}><h1>Order status pending</h1><p>Keep this cart while we check your order.</p><Link href="/store/checkout">Check order status</Link></div>
   let cart
   try { cart = current.session?.cartId ? await getSessionCart(current.session, buyer?.access) : undefined } catch (error) {
     if (await privateCartEnded()) return unavailable
-    if (error instanceof StoreFailure && error.status === 403) return <div className={styles.message}><h1>Saved to your account</h1><p>This cart is saved to your account.</p><Link href="/store/account">Go to your account</Link></div>
-    if (error instanceof StoreFailure && error.status === 404) return <div className={styles.message}><h1>Cart unavailable</h1><p>This cart has expired or is no longer available.</p><Reset /></div>
-    return <div className={styles.message}><h1>Cart temporarily unavailable</h1><p>Please try again.</p><a href="/store/cart">Retry cart</a></div>
+    if (error instanceof StoreFailure && error.status === 403) return unverified ? unverifiedCart : savedToAccount
+    if (error instanceof StoreFailure && error.status === 404) return <div className={recovery}><h1>Cart unavailable</h1><p>This cart has expired or is no longer available.</p><Reset /></div>
+    return <div className={recovery}><h1>Cart temporarily unavailable</h1><p>Please try again.</p><a href="/store/cart">Retry cart</a></div>
   }
   if (await privateCartEnded()) return unavailable
-  if (current.expired || cart?.completed_at) return <div className={styles.message}><h1>Cart unavailable</h1><p>This cart has expired or is no longer available.</p><Reset /></div>
+  if (current.expired || cart?.completed_at) return <div className={recovery}><h1>Cart unavailable</h1><p>This cart has expired or is no longer available.</p><Reset /></div>
   const currency = cart?.currency_code
-  if (cart && !isStoreCurrency(currency)) return <div className={styles.message}><h1>Cart currency unavailable</h1><a href="/store/cart">Retry cart</a></div>
+  if (cart && !isStoreCurrency(currency)) return <div className={recovery}><h1>Cart currency unavailable</h1><a href="/store/cart">Retry cart</a></div>
   return <section className={view.journey}>
-    {search.error && messages[search.error] && <p className={styles.error} role="alert">{messages[search.error]}</p>}
+    {search.error && messages[search.error] && !(unverified && search.error === 'account') && <p className={styles.error} role="alert">{messages[search.error]}</p>}
     {search.notice === 'updated' && <p role="status" className={styles.notice}>Cart updated.</p>}
     {!cart?.items?.length || !isStoreCurrency(currency) ? <div className={view.emptyCart}>
       <div><h1>Your cart is empty</h1><Link className={view.action} href="/store">Browse products</Link></div>
@@ -67,7 +81,7 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
           <div className={view.lineBody}><div className={view.lineHeading}><div><h2>{item.title}</h2><p>{item.variant_title}</p></div><strong>{money(item.total, currency)}</strong></div>
           <div className={styles.lineActions}>
             <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="update" /><input type="hidden" name="line_id" value={item.id} /><label>Quantity <input type="number" name="quantity" min="1" step="1" defaultValue={item.quantity} required /></label><PendingButton pending="Updating…">Update</PendingButton></form>
-            <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="remove" /><input type="hidden" name="line_id" value={item.id} /><PendingButton pending="Removing…">Remove<span className={view.srOnly}> {item.title} {item.variant_title}</span></PendingButton></form>
+            {fixedLines ? <p>Items can’t be removed here. You can change quantities.</p> : <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="remove" /><input type="hidden" name="line_id" value={item.id} /><PendingButton pending="Removing…">Remove<span className={view.srOnly}> {item.title} {item.variant_title}</span></PendingButton></form>}
           </div>
           </div>
         </li>)}</ul>

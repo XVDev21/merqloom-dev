@@ -25,6 +25,10 @@ const legacyPhases = ['register', 'onboard', 'setup-down', 'recovered', 'setup-m
 const afterPhases = new Set(['register'])
 // The enabled-profile stage: sign in and the workspace with every proof on, the presentation editor, the publish review and versions, the quote request.
 const enabledPhases = ['enabled-workspace', 'enabled-presentation', 'enabled-publish', 'enabled-quote']
+// The enabled stage is also a reusable harness: --plan <module> names a module whose default export is { name, spec, base, phases[, storefront] },
+// where base is the prep steps of the fresh install and each phase is { name, steps:[[worker step, ...args]], signIn }. scripts/dx-3c-runner.mjs is one.
+const defaultPlan = { name:'dx-3b', spec:captureSpec, base:['operator', 'applicant', 'other', 'assign', 'name', 'present', 'kit-pub-ready', 'kit-pub-policy-on'],
+  phases:enabledPhases.map(name => ({ name })), storefront:'all-retail' }
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { cwd, encoding:'utf8', timeout:60_000, maxBuffer:64 * 1024 ** 2, ...options })
   if (result.status !== 0) throw new Error(`${command} ${args.slice(0, 2).join(' ')} failed: ${String(result.stderr ?? '').trim().slice(-400)}`)
@@ -68,18 +72,20 @@ const cli = (...args) => stream(['exec', '-w', '/work', browser, 'playwright-cli
 
 
 function parse(argv) {
-  const usage = 'Usage: node scripts/dx-3b-runner.mjs [--before <commit>] [--only legacy|enabled]'
-  let before = null, only = null
+  const usage = 'Usage: node scripts/dx-3b-runner.mjs [--before <commit>] [--only legacy|enabled] [--plan <module>]'
+  let before = null, only = null, plan = null
   for (let at = 0; at < argv.length; at += 2) {
     if (argv[at] === '--before' && /^[0-9a-f]{7,40}$/.test(argv[at + 1] ?? '') && !before) before = git('rev-parse', argv[at + 1] + '^{commit}')
     else if (argv[at] === '--only' && ['legacy', 'enabled'].includes(argv[at + 1]) && !only) only = argv[at + 1]
+    else if (argv[at] === '--plan' && /^scripts\/[a-z0-9-]+\.mjs$/.test(argv[at + 1] ?? '') && !plan) { plan = argv[at + 1]; only = 'enabled' }
     else throw new Error(usage)
   }
-  return { before, only }
+  return { before, only, plan }
 }
 
 async function main() {
-  const { before, only } = parse(process.argv.slice(2))
+  const { before, only, plan:planFile } = parse(process.argv.slice(2))
+  const plan = planFile ? (await import(new URL('../' + planFile, import.meta.url))).default : defaultPlan
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only commits.')
   const head = git('rev-parse', 'HEAD')
   const appRef = before ?? head
@@ -200,27 +206,28 @@ async function main() {
       await step('migrate-quote')
       await step('start-backend', 'all')
       await step('start-proxy')
-      await prep('operator', 'applicant', 'other', 'assign', 'name', 'present', 'kit-pub-ready', 'kit-pub-policy-on')
-      await step('start-storefront', 'all-retail')
+      await prep(...plan.base)
+      await step('start-storefront', plan.storefront)
       docker(['run', '--detach', '--label', label, '--name', browser, '--network', 'container:' + worker, '--memory', '2g',
         '--entrypoint', 'sleep', namespace + ':browser', 'infinity'])
-      docker(['cp', '-', browser + ':/work'], { input:archive(head, [captureSpec]) })
+      docker(['cp', '-', browser + ':/work'], { input:archive(head, [plan.spec]) })
       await cli('close').catch(() => {})
       await cli('open')
       try {
-        for (const phase of enabledPhases) {
+        for (const { name:phase, steps = [], signIn = false } of plan.phases) {
           await step('proxy', 'pass')
-          console.log(`\n== DX-3b enabled phase: ${phase}`)
+          for (const [name, ...args] of steps) await step(name, ...args)
+          console.log(`\n== ${plan.name} enabled phase: ${phase}`)
           // The first phase signs in; a signed-out browser would be redirected from /onboarding and lose the query.
-          await cli('goto', `http://127.0.0.1:8000${phase === enabledPhases[0] ? '/sign-in' : '/onboarding'}?phase=${phase}${before ? '&mode=before' : ''}`)
-          const output = await cli('run-code', '--filename=' + captureSpec).catch(error => error.output ?? '')
+          await cli('goto', `http://127.0.0.1:8000${signIn || phase === plan.phases[0].name ? '/sign-in' : '/onboarding'}?phase=${phase}${before ? '&mode=before' : ''}`)
+          const output = await cli('run-code', '--filename=' + plan.spec).catch(error => error.output ?? '')
           if (!output.includes('### Result') || output.includes('### Error')) throw new Error(`captures for phase ${phase} failed:\n${output.split('\n').filter(line => /Error|findings|stopped/.test(line)).slice(0, 6).join('\n')}`)
           console.log(output.split('\n').filter(line => !line.startsWith('###') || /Result|Error/.test(line)).join('\n').slice(0, 6000))
           results.push(`captures for phase ${phase} ${before ? 'recorded' : 'passed'}`)
         }
       } finally {
         await cli('close').catch(() => {})
-        const shots = join(handoffs, `dx-3b-enabled-shots-${before ? 'before' : 'after'}-${id}`)
+        const shots = join(handoffs, `${plan.name === 'dx-3b' ? 'dx-3b-enabled' : plan.name}-shots-${before ? 'before' : 'after'}-${id}`)
         mkdirSync(shots)
         const copied = spawnSync('docker', ['cp', browser + ':/work/out/.', shots], { cwd, encoding:'utf8', timeout:120_000 })
         console.log(copied.status === 0 ? `Enabled-profile screenshots copied to ${shots}` : 'No enabled-profile screenshots to copy')

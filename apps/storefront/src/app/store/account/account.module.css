@@ -2,11 +2,15 @@
 .panel { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr)); align-items:start; gap:clamp(2rem,6vw,6rem); }
 .intro { min-width:0; overflow-wrap:anywhere; }
 .intro p:first-child { font-size:.875rem; font-weight:700; color:var(--accent); }
-.panel .intro h1 { margin:.7rem 0 1.25rem; overflow-wrap:anywhere; font-size:min(clamp(2.6rem,5.4vw,5rem),13vw); }
+.panel .intro h1 { margin:.7rem 0 1.25rem; overflow-wrap:anywhere; font-size:clamp(2.6rem,5.4vw,5rem); hyphens:manual; }
 .intro p:last-child { color:var(--muted); max-width:36ch; }
-.body { min-width:0; padding:clamp(1.3rem,3.5vw,3rem); background:var(--surface); border-radius:var(--radius-l); }
+.body { min-width:0; padding:clamp(min(1.3rem,6.5vw),3.5vw,3rem); background:var(--surface); border-radius:var(--radius-l); }
 .body h2 { font:700 clamp(1.5rem,3vw,2.2rem)/1.15 var(--font); letter-spacing:-.04em; overflow-wrap:anywhere; }
 .body p { color:var(--muted); margin:.8rem 0; }
+/* The cart summary lines: with enlarged text the amount moves under the item instead of running over it. */
+.body li { flex-wrap:wrap; }
+.body li span { min-width:min(5rem,calc(100% - 62px)); }
+.body li b { margin-left:auto; min-width:0; overflow-wrap:anywhere; }
 .actions,.social { display:grid; gap:.7rem; margin-top:1.3rem; }
 .social { margin-top:1rem; }
 .social a,.actions button,.secondary { display:inline-flex; justify-content:center; align-items:center; min-height:46px; padding:.6rem 1.2rem; border:1px solid var(--edge); border-radius:var(--radius-pill); color:var(--ink); background:var(--canvas); font-family:inherit; font-weight:700; text-decoration:none; overflow-wrap:anywhere; text-align:center; }

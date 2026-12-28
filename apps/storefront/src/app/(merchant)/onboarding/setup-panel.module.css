@@ -57,3 +57,6 @@
   text-underline-offset: .2em;
   padding-inline: .25rem;
 }
+.setup .owner { color: var(--muted); font-size: .9rem; margin: 0 0 .5rem; }
+.setup .owner strong { color: var(--ink); }
+.setup .tally { font-weight: 650; margin: 0 0 .75rem; }

@@ -57,18 +57,39 @@ const status = (step: SetupStep, who: Guidance['who']) =>
       : step.state === 'unavailable' ? 'Not available'
         : who === 'merchant' ? 'Your task' : who === 'operator' ? 'Needs your operator' : 'Waiting'
 
+type Bucket = 'done' | 'you' | 'operator' | 'waiting' | 'unverified' | 'unavailable'
+const bucketOf = (step: SetupStep): Bucket => {
+  if (step.state === 'done') return 'done'
+  if (step.state === 'unknown') return 'unverified'
+  if (step.state === 'unavailable') return 'unavailable'
+  const who = guidance(step).who
+  return who === 'merchant' ? 'you' : who === 'operator' ? 'operator' : 'waiting'
+}
+const phrases: [Bucket, string][] = [
+  ['done', 'done'], ['you', 'for you'], ['operator', 'for your operator'], ['waiting', 'waiting'], ['unverified', 'not verified'], ['unavailable', 'not available'],
+]
+// One tally of the checks, each counted once, in the words the rows already use. No percentage: three checks can never complete in v1.
+export function summarize(steps: SetupStep[], suffix = '') {
+  const counts = new Map<Bucket, number>()
+  for (const step of steps) counts.set(bucketOf(step), (counts.get(bucketOf(step)) ?? 0) + 1)
+  const parts = phrases.filter(([key]) => counts.has(key)).map(([key, text]) => `${counts.get(key)} ${text}`)
+  return `${steps.length} ${steps.length === 1 ? 'check' : 'checks'}${suffix}: ${parts.join(', ')}.`
+}
+
 // The decoder enforces prerequisite order. Waiting rows never create a second request.
-function nextStep(view: Assigned) {
+function nextStep(view: Assigned, publication?: string) {
   for (const step of view.steps) {
     const item = guidance(step)
-    if (item.who === 'merchant') return { title: titles[step.id], text: item.text, name: true }
-    if (item.who === 'operator') return { title: titles[step.id], text: item.text, reason: step.reason }
+    if (item.who === 'merchant') return { title: titles[step.id], text: item.text, name: true, owner: 'You' }
+    if (item.who === 'operator') return { title: titles[step.id], text: item.text, reason: step.reason, owner: 'Your operator' }
   }
-  return { title: 'All caught up', text: 'No shop tasks for you right now. Publication is unavailable.' }
+  // Nothing is due from the merchant. That is not "ready" or "live": the sentence repeats the publication state already read for this page,
+  // or says plainly that publishing is not available from here.
+  return { title: 'Nothing due from you', text: `No shop tasks for you right now. ${publication ?? 'Publishing from here is not available.'}` }
 }
 
 export default function SetupPanel({ view, presentation, publication }: { publication?: string; presentation?: boolean; view: Assigned }) {
-  const next = nextStep(view)
+  const next = nextStep(view, publication)
   const row = (step: SetupStep) => {
     const item = guidance(step)
     if (publication && step.id === 'publish') return <li key={step.id} className={styles.row}>
@@ -89,10 +110,14 @@ export default function SetupPanel({ view, presentation, publication }: { public
   const open = view.steps.filter(step => step.state !== 'done')
   const complete = view.steps.filter(step => step.state === 'done')
   const { drafts, published, eligibleVariants } = view.counts
+  // A preview or publishing row that shows its own content carries no status, so it is left out of the tally.
+  const withStatus = view.steps.filter(step => !(publication && step.id === 'publish') && !(presentation && step.id === 'preview'))
+  const tally = summarize(withStatus, withStatus.length < view.steps.length ? ' with a status' : '')
 
   return <div className={styles.setup}>
     <section className={styles.next} aria-labelledby="setup-next">
       <h2 id="setup-next">Next step: {next.title}</h2>
+      {next.owner && <p className={styles.owner}>Owner: <strong>{next.owner}</strong></p>}
       <p>{next.text}</p>
       {next.name && <Link className={styles.action} href="/onboarding?edit=1" prefetch={false}>Name your shop</Link>}
       {next.reason && <>
@@ -103,6 +128,7 @@ export default function SetupPanel({ view, presentation, publication }: { public
     <section aria-labelledby="setup-checks">
       <h2 id="setup-checks">Shop checks</h2>
       <p className={styles.note}>These checks do not publish your shop or confirm that buyers can purchase.</p>
+      <p className={styles.tally}>{tally}</p>
       <dl className={styles.counts}>
         <div><dt>Draft products</dt><dd>{drafts}</dd></div>
         <div><dt>Published products</dt><dd>{published}</dd></div>

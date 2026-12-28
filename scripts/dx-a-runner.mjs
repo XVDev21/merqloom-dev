@@ -5,6 +5,7 @@
 //   node scripts/dx-a-runner.mjs --before <ref>   build <ref> and only record what a shopper and a merchant see there
 //   node scripts/dx-a-runner.mjs --orders         DX-O: the order history at HEAD, its access rules and its journeys
 //   node scripts/dx-a-runner.mjs --supplier       DX-P: supplier applications at HEAD, off and on, with the migration checks
+//   node scripts/dx-a-runner.mjs --auth01 [--before <ref>]  AUTH-01: the store reached at its loopback alias (record only with --before)
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -196,13 +197,15 @@ case "$1" in
     . /tmp/dxa-env.sh
     DXP_STATE=$2 node --test --test-reporter=spec --test-concurrency=1 scripts/dx-p-supplier.api.test.mjs
     ;;
-  storefront) # shop | merchant | supplier: the merchant flags switch the commercial profile, whose currency the demo catalog does not have
+  storefront) # shop | merchant | supplier | reversed: the merchant flags switch the commercial profile, whose currency the demo catalog does not have
     halt storefront
     export MERQLOOM_C1_BINDING_STORE=$(fact storeId) MERQLOOM_C1_BINDING_CHANNEL=$(fact channelId)
     if [ "$2" = merchant ]; then export MERQLOOM_BOOTSTRAP_PROFILE=commercial MERQLOOM_C2_SETUP_PROOF=yes MERQLOOM_C2_PRESENTATION_PROOF=yes MERQLOOM_C2_PUBLICATION_PROOF=yes MERQLOOM_C3_QUOTE_PROOF=yes; fi
     if [ "$2" = supplier ]; then export MERQLOOM_SUPPLIER_APPLICATION_PROOF=yes; fi
+    # AUTH-01: "reversed" names localhost as the configured address while the server still listens on 127.0.0.1.
+    base=http://127.0.0.1:8000; if [ "$2" = reversed ]; then base=http://localhost:8000; fi
     launch storefront apps/storefront env NODE_ENV=production MEDUSA_BACKEND_URL=http://127.0.0.1:19001 MEDUSA_PUBLISHABLE_KEY="$(fact defaultKey)" \
-      MERQLOOM_CHECKOUT_MODE=simulation MERQLOOM_TEST_DISPOSABLE=yes NODE_EXTRA_CA_CERTS=/tmp/issuer.pem APP_BASE_URL=http://127.0.0.1:8000 \
+      MERQLOOM_CHECKOUT_MODE=simulation MERQLOOM_TEST_DISPOSABLE=yes NODE_EXTRA_CA_CERTS=/tmp/issuer.pem APP_BASE_URL=$base \
       AUTH0_DOMAIN=buyer.example.test AUTH0_CLIENT_ID=synthetic-client MERQLOOM_C1_CART_TRANSFER_PROOF=yes \
       MERQLOOM_C1_BINDING_SECRET="$C6_BINDING_SECRET" MERQLOOM_C1_BINDING_ISSUER=https://buyer.example.test/ \
       node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 8000
@@ -213,13 +216,16 @@ esac
 
 async function main() {
   const args = process.argv.slice(2)
-  const before = args.length === 2 && args[0] === '--before'
+  const auth01 = args[0] === '--auth01' && (args.length === 1 || (args.length === 3 && args[1] === '--before'))
+  const before = (args.length === 2 && args[0] === '--before') || (auth01 && args.length === 3)
   const orders = args.length === 1 && args[0] === '--orders'
   const supplier = args.length === 1 && args[0] === '--supplier'
-  if (args.length && !before && !orders && !supplier) throw new Error('Usage: node scripts/dx-a-runner.mjs [--before <ref> | --orders | --supplier]')
+  if (args.length && !before && !orders && !supplier && !auth01) {
+    throw new Error('Usage: node scripts/dx-a-runner.mjs [--before <ref> | --orders | --supplier | --auth01 [--before <ref>]]')
+  }
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only commits.')
   const head = git('rev-parse', 'HEAD')
-  const built = before ? git('rev-parse', '--verify', args[1] + '^{commit}') : head
+  const built = before ? git('rev-parse', '--verify', args.at(-1) + '^{commit}') : head
   console.log(`Inputs: build ${built}; browser spec from ${head}${before ? '; BEFORE (observations only)' : ''}`)
   const spec = git('show', `HEAD:scripts/${supplier ? 'dx-p' : 'dx-a'}-browser.js`).split('\n').filter(line => !line.startsWith('//')).join('\n').trim()
   mkdirSync(lock)
@@ -292,6 +298,13 @@ async function main() {
       await phase('on')
       await step('supplier-api', 'after')
       console.log('\nPASS DX-P supplier applications: migration, gate, route, operator command and browser journeys.')
+    } else if (auth01) {
+      await phase('auth01')
+      if (!before) {
+        await step('storefront', 'reversed')
+        await phase('auth01-reversed')
+      }
+      console.log(before ? '\nBEFORE observations recorded (AUTH-01).' : '\nPASS AUTH-01 loopback alias: fresh entry, sign-in, existing cart and pages unchanged.')
     } else if (orders) {
       await phase('orders-empty')
       const seeded = JSON.parse(/^SEEDED (.*)$/m.exec(await step('seed', 'dxa-history@example.test', '11'))[1])
@@ -314,7 +327,7 @@ async function main() {
     process.exitCode = 1
   } finally {
     if (scratch) {
-      const shots = join(handoffs, supplier ? `dx-p-shots-${id}` : orders ? `dx-o-shots-${id}` : `dx-a-shots-${before ? 'before' : 'after'}-${id}`)
+      const shots = join(handoffs, supplier ? `dx-p-shots-${id}` : auth01 ? `auth-01-shots-${before ? 'before' : 'after'}-${id}` : orders ? `dx-o-shots-${id}` : `dx-a-shots-${before ? 'before' : 'after'}-${id}`)
       mkdirSync(shots)
       const copied = spawnSync('docker', ['cp', worker + ':/work/out/.', shots], { encoding:'utf8', timeout:120_000 })
       console.log(copied.status === 0 ? `Screenshots copied to ${shots}` : 'No screenshots to copy')
