@@ -29,10 +29,10 @@
     "@medusajs/framework": "2.23.0",
     "@medusajs/medusa": "2.23.0",
     "@medusajs/ui": "4.3.0",
-    "@tanstack/react-query": "5.107.1",
-    "csv-parse": "7.0.2",
-    "react-i18next": "18.0.1",
-    "react-router-dom": "7.18.5",
+    "@tanstack/react-query": "5.108.9",
+    "csv-parse": "7.0.3",
+    "react-i18next": "18.0.4",
+    "react-router-dom": "7.18.8",
     "zod": "4.6.7"
   },
   "devDependencies": {
