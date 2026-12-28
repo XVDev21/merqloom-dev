@@ -38,7 +38,7 @@ Orders, payment collections, payment sessions, payments and reservations: 0 befo
 
 **Explained, not a product bug (run `fb44343e821f`).** The step "Retrieved on a second browser" showed "Cart temporarily unavailable" for the owner. The F4 read-only fixture makes a guest cart a second cart of the owner, who already has an adopted cart. The owner then has two open owned carts, so the lookup answers ambiguous, and the page shows unavailable. The rule is intended: the lookup never picks one of two carts. The step now runs before the fixture, where the owner has one cart. The ambiguity rule itself is covered offline in `f4-cart-lookup`; an end-to-end step for it, after the fixture, is a later option and is not in this document's runs.
 
-**Observations, not counted:** account mode reports a cancelled sign-in as "Sign-in could not be completed"; at 320 px and 200% text the product facts break inside words; the product page's test-mode notice speaks of placing orders in a mode that places none.
+**Observations, not counted:** account mode reports a cancelled sign-in as "Sign-in could not be completed"; at 320 px and 200% text the product facts break inside words; at 320 px and 200% text the cart's item subtotal breaks as "PHP 450.0 / 0" (step 38 passes its own check, "no text cut off", so this is a layout observation, screenshot `account-38` in run `f718de71925d`); the product page's test-mode notice speaks of placing orders in a mode that places none.
 
 ## Not covered
 
@@ -133,7 +133,7 @@ Run with the proof on, after the ownership phase, in two phases. The setup phase
 | Add is allowed after Try again answered none | the next Add lands and shows Walnut x1, ₱520.00 |
 | Retrieved on a second browser | the owner in a new browser sees "Saved to your account" and no quantity input. It runs in the setup phase, before the fixture (see below) |
 
-Read-only is also checked in the database, as a separate check reported in `dbChecks` of the results file: the foreign cart's live lines have the same digest before and after the rules.
+Read-only is also checked in the database, as a separate check reported in `dbChecks` of the results file: the foreign cart's row (customer, completion, deletion, channel, currency) and every line, deleted ones included, have the same digest before and after the rules.
 
 **Dependency and stop.** The fixture needs an owner cart with a transfer intent from the ownership phase and a guest cart with a line. If either is missing the runner stops with a message and no result. That is a harness setup failure, not a product finding.
 
