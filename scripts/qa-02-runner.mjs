@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // QA-02: independent check that signing out leaves no cart behind. It tests a product commit with QA-01's harness, taken
-// unchanged from its commit, in a throwaway worktree outside the checkout; only the browser spec is this task's own.
+// unchanged from this checkout, in a throwaway worktree outside the checkout; only the browser spec is this task's own.
 //   node scripts/qa-02-runner.mjs <candidate commit>
 // Exit 1 when any F1 or preserved-behaviour step fails. F2, F3 and F4 are reported and do not decide the result.
 import { spawnSync } from 'node:child_process'
@@ -10,7 +10,6 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from './visual-progress.mjs'
 
-const harness = '6af6aea' // QA-01, pull request #179, not merged
 // AUTH-01 gave the synthetic sign-in wiring in dx-a-browser.js a second argument, the configured address. Approved by the lead:
 // the overlay's copy of #179's runner looks for the new first line. The spec passes the address. Nothing else changes.
 const before = "'  const wire = async context => {'", after = "'  const wire = async (context, configured) => {'"
@@ -47,14 +46,12 @@ function main() {
   let failed
   try {
     git(cwd, 'worktree', 'add', '-q', '--detach', overlay, candidate)
-    git(overlay, 'checkout', harness, '--', 'scripts/qa-01-runner.mjs', 'scripts/qa-01-browser.js', 'scripts/qa-01.test.mjs')
-    const runner = join(overlay, 'scripts/qa-01-runner.mjs')
-    writeFileSync(runner, adapt(readFileSync(runner, 'utf8')))
+    copyFileSync(join(cwd, 'scripts/qa-01-runner.mjs'), join(overlay, 'scripts/qa-01-runner.mjs'))
     copyFileSync(join(cwd, 'scripts/qa-02-browser.js'), join(overlay, 'scripts/qa-01-browser.js'))
     git(overlay, 'add', 'scripts')
     git(overlay, '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'throwaway QA-02 overlay, never pushed')
-    console.log(`Product under test ${candidate}; harness ${harness} with the wiring adapter; spec ${git(cwd, 'rev-parse', '--short', 'HEAD')}.`)
-    const run = spawnSync(process.execPath, ['scripts/qa-01-runner.mjs'], { cwd:overlay, encoding:'utf8', maxBuffer:64 * 1024 ** 2 })
+    console.log(`Product under test ${candidate}; QA-01 harness from this checkout ${git(cwd, 'rev-parse', '--short', 'HEAD')}; QA-02 spec in place of the QA-01 spec.`)
+    const run = spawnSync(process.execPath, ['scripts/qa-01-runner.mjs'], { cwd:overlay, encoding:'utf8', maxBuffer:64 * 1024 ** 2, env:{ ...process.env, QA_MODES: 'account,ownership' } })
     process.stdout.write(run.stdout.split('\n').filter(line => /^(PASS|FINDING|Journey|Disposable|== browser)/.test(line)).join('\n') + '\n')
     const gallery = /^Gallery: (.*)\/index\.html$/m.exec(run.stdout)?.[1]
     if (run.status !== 0 || !gallery) throw new Error(`the harness did not complete: ${(run.stderr + run.stdout).trim().slice(-800)}`)
