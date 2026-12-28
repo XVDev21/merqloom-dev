@@ -111,3 +111,26 @@ Each original step is listed once. "unchanged" keeps the step's title and expect
 | 51 | Owner returns on another device | unchanged | F4 #191 `1e3735b` | failed at 4088d9d |
 
 Fixes: F1 sign-out leaves no cart (#183, #184); F2 catalog at 320 px and 200% text (#187); F3 proof-only Remove (#186); F4 saved cart on another browser (#191). Step 45 is the only changed expectation: with the proof on, Remove is no longer offered, so the check looks for that and for the line staying as it was.
+
+## F4 rules, QA-03 (six new steps, reported apart from the 51)
+
+Run with the proof on, after the ownership phase, in two phases. The setup phase keeps a guest cart (Walnut x1) in its browser. The runner then applies `foreignFixtureSql`: it makes that most recent guest cart a foreign-owned pointer, taking the owner of an owner cart that has a transfer intent. The rules phase reads the kept browser.
+
+| Step | Rule (F4, #191) |
+|---|---|
+| Foreign pointer: signing in does not show the foreign cart | a signed-in shopper on a foreign pointer sees no owner details and no line |
+| Foreign pointer fenced | the cart page shows "Cart temporarily unavailable", with no line and no owner details |
+| Add is blocked while the lookup is unavailable | the Add from the product page is refused: `/store/cart?error=account`, no line |
+| Try again is read-only | Try again returns to the account and transfers nothing |
+| Add is allowed after Try again answered none | the next Add lands and shows Walnut x1, ₱520.00 |
+| Retrieved on a second browser | the owner in a new browser sees "Saved to your account" and no quantity input |
+
+Read-only is also checked in the database, as a separate check reported in `dbChecks` of the results file: the foreign cart's live lines have the same digest before and after the rules.
+
+**Dependency and stop.** The fixture needs an owner cart with a transfer intent from the ownership phase and a guest cart with a line. If either is missing the runner stops with a message and no result. That is a harness setup failure, not a product finding.
+
+**Not run before QA-03.** These six steps have no earlier run in this harness. Their F4 behaviour was run on the F4 harness (dca07a7, 55 of 55 browser steps, the database checks as recorded there), which is a different harness.
+
+## Running
+
+`QA_MODES` may name a subset of the phases `account, ownership, saved-cart-setup, saved-cart`. QA-02 sets `QA_MODES=account,ownership`, so its run is the same two phases as before. A default QA-01 run takes all four.

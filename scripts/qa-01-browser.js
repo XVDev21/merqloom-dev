@@ -393,6 +393,68 @@ async page => {
       })
       await later.context.close()
     },
+    // QA-03 · F4 rules, in two phases. The setup keeps a guest cart in its browser. The runner then makes that cart a foreign-owned
+    // pointer (foreignFixtureSql) and checks the foreign cart's lines around the rules. The rules phase reads the kept browser.
+    // Setup is not a walkthrough step; each rule below is one step.
+    async 'saved-cart-setup'() {
+      const { context, surface } = await open()
+      await surface.goto(store + '/store/desk-tray')
+      await finish(surface, 'Walnut').click()
+      await surface.getByRole('button', { name:'Add Walnut to cart' }).waitFor()
+      await submitAdd(surface, 1)
+      await context.storageState({ path:'/work/saved-guest.json' })
+      await context.close()
+    },
+
+    async 'saved-cart'() {
+      const { context, surface } = await open({ storageState:'/work/saved-guest.json' })
+      await step(surface, 'F4 · Foreign pointer: signing in does not show the foreign cart', 'sign in as the drift shopper in the kept browser', 'no owner address and no Walnut line on the account', async () => {
+        await signIn(context, surface, 'drift')
+        const text = await main(surface)
+        return [text.slice(0, 160), !text.includes('dxa-owner@') && !text.includes('Walnut · Qty')]
+      })
+      await step(surface, 'F4 · Foreign pointer fenced: the cart page shows unavailable, with no lines and no owner details', 'open /store/cart', 'heading "Cart temporarily unavailable"; no line; no owner address', async () => {
+        await surface.goto(store + '/store/cart')
+        const heading = (await surface.locator('main h1').first().innerText()).replace(/\s+/g, ' ')
+        const lines = await surface.locator('main li').count()
+        const text = await main(surface)
+        return [`h1 "${heading}"; lines ${lines}`, heading === 'Cart temporarily unavailable' && lines === 0 && !text.includes('dxa-owner@')]
+      })
+      await step(surface, 'F4 · Add is blocked while the lookup is unavailable: the Add is refused and adds no line', 'Add Walnut from the product page while fenced', 'redirect to /store/cart?error=account and no line', async () => {
+        await surface.goto(store + '/store/desk-tray')
+        await finish(surface, 'Walnut').click()
+        await surface.getByRole('button', { name:'Add Walnut to cart' }).waitFor()
+        await submitAdd(surface, 1)
+        const search = new URL(surface.url()).search
+        const lines = await surface.locator('main li').count()
+        return [`${path(surface)}; lines ${lines}`, search.includes('error=account') && lines === 0]
+      })
+      await step(surface, 'F4 · Try again is read-only: Try again returns to the account and the foreign cart is not transferred', 'click Try again on the account page', 'back on /store/account; no owner address; no Walnut line', async () => {
+        await surface.goto(store + '/store/account')
+        await surface.getByRole('button', { name:'Try again', exact:true }).click()
+        await surface.waitForURL(url => url.pathname === '/store/account')
+        const text = await main(surface)
+        return [`path ${path(surface)}`, path(surface) === '/store/account' && !text.includes('dxa-owner@') && !text.includes('Walnut · Qty')]
+      })
+      await step(surface, 'F4 · Add is allowed after Try again answered none: the Add lands and shows Walnut x1', 'Add Walnut from the product page', 'the cart with Walnut x1 and subtotal ₱520.00, no error', async () => {
+        await surface.goto(store + '/store/desk-tray')
+        await finish(surface, 'Walnut').click()
+        await surface.getByRole('button', { name:'Add Walnut to cart' }).waitFor()
+        await submitAdd(surface, 1)
+        const shown = await cart(surface)
+        return [shown, !new URL(surface.url()).search.includes('error') && shown.includes('Walnut x1') && money('520.00').test(shown)]
+      })
+      await context.close()
+      const later = await open()
+      await step(later.surface, 'F4 · Retrieved on a second browser: the owner sees the saved-cart notice and no editable line', 'sign in as the owner in a new browser, open /store/cart', 'heading "Saved to your account"; no quantity input', async () => {
+        await signIn(later.context, later.surface, 'owner')
+        await later.surface.goto(store + '/store/cart')
+        const heading = (await later.surface.locator('main h1').first().innerText()).replace(/\s+/g, ' ')
+        const inputs = await later.surface.locator('main input[name=quantity]').count()
+        return [`h1 "${heading}"; quantity inputs ${inputs}`, heading === 'Saved to your account' && inputs === 0]
+      })
+      await later.context.close()
+    },
   }
   await phases[phase]()
   return { steps, problems }

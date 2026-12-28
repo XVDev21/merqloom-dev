@@ -44,7 +44,7 @@ function main() {
     git(overlay, 'add', 'scripts')
     git(overlay, '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'throwaway QA-02 overlay, never pushed')
     console.log(`Product under test ${candidate}; QA-01 harness from this checkout ${git(cwd, 'rev-parse', '--short', 'HEAD')}; QA-02 spec in place of the QA-01 spec.`)
-    const run = spawnSync(process.execPath, ['scripts/qa-01-runner.mjs'], { cwd:overlay, encoding:'utf8', maxBuffer:64 * 1024 ** 2 })
+    const run = spawnSync(process.execPath, ['scripts/qa-01-runner.mjs'], { cwd:overlay, encoding:'utf8', maxBuffer:64 * 1024 ** 2, env:{ ...process.env, QA_MODES: 'account,ownership' } })
     process.stdout.write(run.stdout.split('\n').filter(line => /^(PASS|FINDING|Journey|Disposable|== browser)/.test(line)).join('\n') + '\n')
     const gallery = /^Gallery: (.*)\/index\.html$/m.exec(run.stdout)?.[1]
     if (run.status !== 0 || !gallery) throw new Error(`the harness did not complete: ${(run.stderr + run.stdout).trim().slice(-800)}`)

@@ -47,3 +47,26 @@ test('the QA-01 document maps all 51 original steps, and each changed step names
     if (status !== 'unchanged') assert.match(fix, /#\d+.*\b[0-9a-f]{7,40}\b/, `step ${number} must name its fix PR and commit`)
   }
 })
+
+// QA-03: the F4 rules are steps of the walkthrough. A database fixture sits between the setup and the rules.
+test('the walkthrough has the F4 rules as steps in a setup phase and a rules phase', () => {
+  const rules = browserSpec('saved-cart')
+  new Function('return ' + rules)
+  const titles = [...rules.matchAll(/'F4 · ([^']+)'/g)].map(match => match[1])
+  assert.ok(titles.length >= 6, `${titles.length} F4 steps`)
+  for (const rule of ['Foreign pointer', 'fenced', 'Try again', 'Add is blocked', 'Add is allowed', 'Retrieved']) assert.ok(titles.some(title => title.includes(rule)), rule)
+  assert.ok(browserSpec('saved-cart-setup').includes('storageState'))
+})
+
+test('the runner orders setup, the fixture and the rules, and takes a digest of the foreign cart around the rules', () => {
+  const runner = readFileSync(new URL('qa-01-runner.mjs', import.meta.url), 'utf8')
+  assert.ok(runner.includes("['account', 'ownership', 'saved-cart-setup', 'saved-cart']"))
+  assert.ok(runner.includes("step('qa-sql', foreignFixtureSql)") && runner.includes('guest_transfer_intent') && runner.includes('returning id'))
+  assert.ok(runner.includes('md5(string_agg'))
+})
+
+test('the walkthrough phases are one list, and a run may name a subset of it', () => {
+  const runner = readFileSync(new URL('qa-01-runner.mjs', import.meta.url), 'utf8')
+  assert.ok(runner.includes("const walkthrough = ['account', 'ownership', 'saved-cart-setup', 'saved-cart']"))
+  assert.ok(runner.includes('process.env.QA_MODES'))
+})

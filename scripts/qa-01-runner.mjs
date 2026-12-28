@@ -23,7 +23,7 @@ function between(name, start, end) {
 const extraCases = String.raw`  qa-storefront) # account | ownership: account mode as accepted, with or without the proof-only cart ownership
     halt storefront
     owner=()
-    if [ "$2" = ownership ]; then owner=(MERQLOOM_C1_CART_TRANSFER_PROOF=yes MERQLOOM_C1_BINDING_SECRET="$C6_BINDING_SECRET"
+    if [ "$2" != account ]; then owner=(MERQLOOM_C1_CART_TRANSFER_PROOF=yes MERQLOOM_C1_BINDING_SECRET="$C6_BINDING_SECRET"
       MERQLOOM_C1_BINDING_ISSUER=https://buyer.example.test/ MERQLOOM_C1_BINDING_STORE="$(fact storeId)" MERQLOOM_C1_BINDING_CHANNEL="$(fact channelId)"); fi
     launch storefront apps/storefront env NODE_ENV=production MEDUSA_BACKEND_URL=http://127.0.0.1:19001 MEDUSA_PUBLISHABLE_KEY="$(fact defaultKey)" \
       MERQLOOM_CHECKOUT_MODE=account MERQLOOM_TEST_DISPOSABLE=yes NODE_EXTRA_CA_CERTS=/tmp/issuer.pem APP_BASE_URL=http://127.0.0.1:8000 \
@@ -40,12 +40,27 @@ const extraCases = String.raw`  qa-storefront) # account | ownership: account mo
     launch backend apps/backend/.medusa/server env "` + '${PLAIN}' + String.raw`" NODE_ENV=production node ../../node_modules/@medusajs/cli/cli.js start --host 127.0.0.1 --port 19001
     ready http://127.0.0.1:19001/health backend
     ;;
+  qa-sql) # QA-03: one query, the first column of its first row (the F4 rules fixture and digest)
+    . /tmp/dxa-env.sh
+    sql c1_buyer_binding_fresh "$2"
+    ;;
   qa-counts) # orders, payment collections, payment sessions, payments, reservations
     . /tmp/dxa-env.sh
     sql c1_buyer_binding_fresh 'select concat_ws($$,$$, (select count(*) from "order"), (select count(*) from payment_collection),
       (select count(*) from payment_session), (select count(*) from payment), (select count(*) from reservation_item))'
     ;;
 `
+// QA-03 · F4 rules. The fixture makes the most recent guest cart with a line a foreign-owned pointer: it takes the owner of an
+// owner cart that has a transfer intent (the same shape as the F4 record's drift fixture). It returns the cart id, or nothing.
+export const foreignFixtureSql = 'with picked as (select e.id from "cart" e where e.customer_id is null and e.completed_at is null and not exists (select 1 from guest_transfer_intent g where g.cart_id = e.id) and exists (select 1 from cart_line_item li where li.cart_id = e.id and li.deleted_at is null) order by e.created_at desc limit 1), owner as (select o.customer_id from "cart" o join guest_transfer_intent g on g.cart_id = o.id where o.customer_id is not null limit 1) update "cart" set customer_id = (select customer_id from owner) where id = (select id from picked) and (select customer_id from owner) is not null returning id'
+// The digest of the foreign cart's live lines: the same before and after the rules means the rules wrote no line.
+export const lineDigestSql = id => `select coalesce(md5(string_agg(li.id || ':' || li.quantity::text || ':' || coalesce(li.variant_id, ''), ',' order by li.id)), 'none') from cart_line_item li where li.cart_id = '${id}' and li.deleted_at is null`
+
+// The walkthrough, in order. QA_MODES may name a subset (QA-02 runs account and ownership only, as before).
+const walkthrough = ['account', 'ownership', 'saved-cart-setup', 'saved-cart']
+export const modes = (process.env.QA_MODES ?? walkthrough.join(',')).split(',')
+if (modes.some(mode => !walkthrough.includes(mode))) throw new Error('QA_MODES names a phase that is not in the walkthrough')
+
 export function stackScript() {
   const script = between('dx-a-runner.mjs', 'const workerScript = String.raw`\n', '\n`\n').slice('const workerScript = String.raw`\n'.length)
   const at = script.lastIndexOf('\nesac')
@@ -146,8 +161,14 @@ async function main() {
     const counts = { before:(await step('qa-counts')).trim() }
     const cli = (...rest) => stream(['exec', '-w', '/work', worker, 'playwright-cli', ...rest])
     const steps = [], problems = []
-    for (const mode of ['account', 'ownership']) {
+    let foreign = '', foreignBefore = ''
+    for (const mode of modes) {
       await step('qa-backend', mode === 'account' ? 'plain' : 'proof')
+      if (mode === 'saved-cart') {
+        foreign = (await step('qa-sql', foreignFixtureSql)).trim()
+        if (!/^[A-Za-z_0-9]+$/.test(foreign)) throw new Error('no foreign pointer: the owner cart with a transfer intent or the guest cart is missing')
+        foreignBefore = (await step('qa-sql', lineDigestSql(foreign))).trim()
+      }
       await step('qa-storefront', mode)
       if (mode === 'account') await cli('open', 'http://127.0.0.1:8000/store')
       writeFileSync(join(scratch, 'phase.js'), browserSpec(mode))
@@ -160,12 +181,17 @@ async function main() {
       steps.push(...value.steps)
       problems.push(...value.problems)
     }
+    const dbChecks = []
+    if (foreign) {
+      const after = (await step('qa-sql', lineDigestSql(foreign))).trim()
+      dbChecks.push({ title:'F4 · Try again is read-only (database): the foreign cart lines are the same before and after the rules', pass:foreignBefore !== 'none' && after === foreignBefore, detail:`lines digest before ${foreignBefore.slice(0, 12)}; after ${after.slice(0, 12)}` })
+    }
     counts.after = (await step('qa-counts')).trim()
     const shots = join(handoffs, `qa-01-shots-${id}`)
     mkdirSync(shots)
     docker(['cp', worker + ':/work/out/.', shots])
     const passed = steps.filter(item => item.pass).length
-    const results = { id, tested, base, passed, steps, counts, problems }
+    const results = { id, tested, base, passed, steps, counts, problems, dbChecks }
     writeFileSync(join(shots, 'results.json'), JSON.stringify(results, null, 2))
     writeFileSync(join(shots, 'manifest.json'), JSON.stringify(manifest(results), null, 2))
     build({ manifests:[join(shots, 'manifest.json')], captures:handoffs, out:join(handoffs, `qa-01-gallery-${id}`) })

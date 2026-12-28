@@ -56,3 +56,9 @@ test('signing out with an unreadable sign-in cookie is a mandatory privacy step,
   assert.match(spec, /F1 · Next shopper after an unreadable/)
   assert.match(spec, /Keep · Sign out after the sign-in cookie is gone/)
 })
+
+// QA-03: QA-02 runs the same two phases it always ran; the F4 rule phases are QA-01's alone.
+test('QA-02 runs the QA-01 harness with its account and ownership phases only', () => {
+  const runner = readFileSync(new URL('qa-02-runner.mjs', import.meta.url), 'utf8')
+  assert.ok(runner.includes("QA_MODES: 'account,ownership'"))
+})
