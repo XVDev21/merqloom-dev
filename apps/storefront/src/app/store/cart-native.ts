@@ -12,6 +12,8 @@ export type CartLine = {
 export type Cart = {
   id: string; currency_code: string; completed_at: string | null; items: CartLine[]
   customer?: { id:string } | null
+  // Default store cart fields, read by F4's check of a retrieved cart (savedCartView).
+  region_id?: string; sales_channel_id?: string
   email?: string | null; shipping_address?: Partial<Address> | null
   item_subtotal: number; shipping_total: number; tax_total: number; total: number
   shipping_methods: { shipping_option_id: string }[]

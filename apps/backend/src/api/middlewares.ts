@@ -20,6 +20,7 @@ import { guardTransferCartMutation, transferProofRequested } from '../modules/bu
 
 const buyerTransferPath = /^\/internal\/buyer\/transfer\/?$/i
 const buyerBindingPath = /^\/internal\/buyer\/(?:session|orders)\/?$/i
+const buyerCartPath = /^\/internal\/buyer\/cart\/?$/i
 const activationPath = /^\/merchant\/applicant\/activation\/?$/i
 const setupPath = /^\/merchant\/applicant\/setup\/?$/i
 const presentationPath = /^\/merchant\/applicant\/(?:presentation|preview)\/?$/i
@@ -140,6 +141,7 @@ export default defineMiddlewares({
     ...['/auth{/*rest}', '/store/carts{/*rest}', '/store/customers/me{/*rest}', '/store/payment-collections{/*rest}', '/admin{/*rest}']
       .map(matcher => ({ matcher, middlewares: [privateNoStore] })),
     { matcher: '/internal/buyer/transfer', method:['POST'], bodyParser:{sizeLimit:'1kb'} },
+    { matcher: '/internal/buyer/cart', method:['POST'], bodyParser:{sizeLimit:'1kb'} },
     ...(transferProofRequested() ? [
       { matcher: '/store/carts/:id/line-items/:line_id', method:['DELETE' as const],
         middlewares: [(_req: MedusaRequest, res: MedusaResponse) => checkoutUnavailable(res)] },
@@ -305,6 +307,12 @@ export default defineMiddlewares({
     if (buyerTransferPath.test(req.path)) {
       res.setHeader('Cache-Control','private, no-store')
       res.status(404).json({code:'BUYER_TRANSFER_UNAVAILABLE'})
+      return
+    }
+    if (buyerCartPath.test(req.path)) {
+      // F4: a body-parser or other error leaves the saved-cart lookup as its one uniform refusal.
+      res.setHeader('Cache-Control','private, no-store')
+      res.status(404).json({code:'BUYER_CART_UNAVAILABLE'})
       return
     }
     if (buyerBindingPath.test(req.path)) {
