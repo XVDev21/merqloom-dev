@@ -95,6 +95,9 @@ export async function ownedCart(token: string, session: Session, buyer: Verified
   return 'refused'
 }
 
+// F4: sessions whose cart adopt() read as open, empty and ordinary guest during this sign-in.
+const emptyGuestCarts = new WeakSet<Session>()
+
 // One signed attempt. A lost or unrecognised answer is left for the buyer's next sign-in.
 async function adopt(config: NonNullable<ReturnType<typeof settings>>, token: string, session: Session, buyer: VerifiedBuyer) {
   const link = session.account!
@@ -103,6 +106,9 @@ async function adopt(config: NonNullable<ReturnType<typeof settings>>, token: st
   link.customerId = customerId
   if (!session.cartId || session.supplierBuyerId || link.retrieved || !['open', 'ready'].includes(session.phase)) return 'linked'
   const cart = await getCart(session.cartId) as Awaited<ReturnType<typeof getCart>> & { region_id?: string }
+  // F4: an open, empty, ordinary guest cart was just read here. It holds nothing, so sign-in may look for the saved cart.
+  if (!cart.completed_at && !cart.items?.length && !cart.customer && cart.id === session.cartId && session.phase === 'open' &&
+    !link.adopted && !link.transfer) emptyGuestCarts.add(session)
   if (cart.completed_at || !cart.items?.length) return 'linked'
   if (link.transfer?.cartId !== session.cartId) link.transfer = { cartId: session.cartId, intent: newToken(), reference: newToken() }
   // Saved before the call, so a lost response can be repeated with the same intent.
@@ -152,7 +158,8 @@ export async function buyerSignedIn(request: NextRequest, response: NextResponse
     }
     if (next.state === 'adopted') next.adopted = true
     // F4: an account signing in where this browser holds no cart looks for the cart it saved on another device.
-    if (next.state === 'linked' && !session.cartId && !session.supplierBuyerId && session.phase === 'open' && !next.retrieved) {
+    if (next.state === 'linked' && (!session.cartId || emptyGuestCarts.has(session)) && !session.supplierBuyerId &&
+      session.phase === 'open' && !next.retrieved && !next.adopted) {
       await discoverSavedCart(config, session, buyer)
     }
     // A refused attempt must not keep an owned cart connected without a current check.
@@ -257,21 +264,41 @@ async function lookupCart(config: NonNullable<ReturnType<typeof settings>>, buye
   return { state: 'unavailable' }
 }
 
-// Applies a lookup to a session that holds no cart. The pointer is marked owner-only; it is shown only after its check.
-function applyLookup(session: Session, answer: CartAnswer) {
+// Ends this browser's current sign-in only, and only while this session still belongs to it: never another device's sign-in, a
+// newer sign-in, or the Auth0 session. Every page then shows this browser as signed out (buyerRevoked), across reloads.
+// token undefined: the session is being created by this very sign-in and is not saved yet.
+async function revokeCurrent(token: string | undefined, session: Session, buyer: VerifiedBuyer) {
+  const link = session.account
+  if (!link || link.subject !== hash(buyer.sub) || link.signIn !== hash(buyer.sid)) return
+  if (token && !await browserSessionActive(token)) return
+  await buyerRevoke(buyer.sid)
+}
+
+// Applies a lookup to a session that holds no cart, or only an empty guest one (left in the store as it is). The pointer is
+// marked owner-only; it is shown only after its check. The backend's revoked ends the current sign-in.
+async function applyLookup(token: string | undefined, session: Session, answer: CartAnswer, buyer: VerifiedBuyer) {
   const link = session.account!
   delete link.cartLookup
   if (answer.state === 'found') {
+    disconnect(session)
     session.cartId = answer.cart
-    session.phase = 'open'
     link.retrieved = true
-  } else if (answer.state !== 'revoked') link.cartLookup = answer.state
+    return
+  }
+  if (answer.state === 'revoked') {
+    disconnect(session)
+    await revokeCurrent(token, session, buyer)
+  } else if (answer.state === 'unavailable') {
+    // Not confirmable now: an empty guest pointer gives way, so the account can offer the retry.
+    disconnect(session)
+    link.cartLookup = 'unavailable'
+  } else if (!session.cartId) link.cartLookup = 'none'
 }
 
 async function discoverSavedCart(config: NonNullable<ReturnType<typeof settings>>, session: Session, buyer: VerifiedBuyer) {
   if (!session.account?.customerId) return
-  // Never a reason for sign-in itself to fail: an error leaves the account with a retry.
-  applyLookup(session, await lookupCart(config, buyer).catch(() => ({ state: 'unavailable' as const })))
+  // A failed lookup never fails sign-in itself: it leaves the account with a retry.
+  await applyLookup(undefined, session, await lookupCart(config, buyer), buyer)
 }
 
 export type SavedCartView = { kind: 'saved'; cart: Cart } | { kind: 'none' } | { kind: 'unavailable' } | { kind: 'revoked' }
@@ -285,7 +312,7 @@ export async function savedCartView(token: string, session: Session, buyer: Veri
   const config = settings()
   const link = session.account
   if (!config || !link || link.subject !== hash(buyer.sub)) return null
-  if (!link.retrieved) return link.cartLookup && !session.cartId ? { kind: link.cartLookup } : null
+  if (!link.retrieved) return link.cartLookup && !session.cartId && link.signIn === hash(buyer.sid) ? { kind: link.cartLookup } : null
   const drop = async (view: SavedCartView) => {
     disconnect(session)
     if (view.kind === 'none' || view.kind === 'unavailable') link.cartLookup = view.kind
@@ -293,8 +320,14 @@ export async function savedCartView(token: string, session: Session, buyer: Veri
     return view
   }
   if (await buyerRevoked(buyer.sid)) return drop({ kind: 'revoked' })
-  if (!session.cartId || !['open', 'ready'].includes(session.phase)) return drop({ kind: 'unavailable' })
+  // Another sign-in of this account, or an inactive session: nothing is shown and nothing is looked up for it.
+  if (link.signIn !== hash(buyer.sid) || !session.cartId || !['open', 'ready'].includes(session.phase) ||
+    !await browserSessionActive(token)) return drop({ kind: 'unavailable' })
   const answer = await lookupCart(config, buyer)
+  if (answer.state === 'revoked') {
+    await revokeCurrent(token, session, buyer)
+    return drop({ kind: 'revoked' })
+  }
   if (answer.state !== 'found') return drop({ kind: answer.state })
   if (answer.cart !== session.cartId) return drop({ kind: 'unavailable' })
   // Medusa's default store cart fields include region_id and sales_channel_id (Cart in cart-native.ts).
@@ -314,9 +347,10 @@ export async function retrySavedCart(token: string, buyer: VerifiedBuyer) {
   await withSessionLock(token, async () => {
     const current = await stored(token)
     const link = current?.account
-    if (!current || !link || link.subject !== hash(buyer.sub) || link.retrieved || link.cartLookup !== 'unavailable' ||
-      current.cartId || current.supplierBuyerId || current.phase !== 'open' || !link.customerId) return
-    applyLookup(current, await lookupCart(config, buyer))
+    if (!current || !link || link.subject !== hash(buyer.sub) || link.signIn !== hash(buyer.sid) || link.retrieved ||
+      link.cartLookup !== 'unavailable' || current.cartId || current.supplierBuyerId || current.phase !== 'open' ||
+      !link.customerId) return
+    await applyLookup(token, current, await lookupCart(config, buyer), buyer)
     await saveSession(token, current)
   })
 }

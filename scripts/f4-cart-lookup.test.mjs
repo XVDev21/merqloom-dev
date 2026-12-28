@@ -214,22 +214,31 @@ function database(changes = {}) {
       deleted_at:null }],
     buyer_binding_nonce:[],
   }
-  const { databaseName = 'c1_buyer_binding_fresh', disposable = 'enabled', ...rows } = changes
+  const { databaseName = 'c1_buyer_binding_fresh', disposable = 'enabled', during, ...rows } = changes
   for (const [name, change] of Object.entries(rows)) tables[name] = typeof change === 'function' ? change(tables[name]) : change
-  const writes = [], reads = []
-  const db = name => {
+  const writes = [], reads = [], via = [], statements = []
+  // source: the live tables, or a transaction's frozen copy (a model of a repeatable-read snapshot). during(tables, name) runs
+  // after each snapshot read and changes the live tables, as a concurrent writer would.
+  const query = (source, name, kind) => {
     const filters = []
     let count = Infinity
-    const rows = () => tables[name].filter(row => filters.every(filter => filter(row))).slice(0, count)
+    const rows = () => {
+      reads.push(name)
+      via.push([kind, name])
+      const found = source[name].filter(row => filters.every(filter => filter(row))).slice(0, count)
+      if (kind === 'snapshot') during?.(tables, name)
+      return found
+    }
     const chain = {
       where(value) { filters.push(row => Object.entries(value).every(([key, expected]) => row[key] === expected)); return chain },
       whereNull(column) { filters.push(row => row[column] == null); return chain },
       select() { return chain },
       limit(value) { count = value; return chain },
-      async first() { reads.push(name); return rows()[0] },
-      then(resolve, reject) { reads.push(name); return Promise.resolve(rows()).then(resolve, reject) },
+      async first() { return rows()[0] },
+      then(resolve, reject) { return Promise.resolve().then(rows).then(resolve, reject) },
       insert(value) {
         writes.push([name, value])
+        if (kind === 'snapshot') throw new Error('a write inside the read-only snapshot')
         return { onConflict:() => ({ ignore:() => ({ returning:async () => {
           if (tables.buyer_binding_nonce.some(row => row.nonce === value.nonce)) return []
           tables.buyer_binding_nonce.push(value)
@@ -239,8 +248,15 @@ function database(changes = {}) {
     }
     return chain
   }
+  const db = name => query(tables, name, 'live')
   db.raw = async () => ({ rows:[{ name:databaseName, disposable }] })
-  return { db, writes, reads, tables }
+  db.transaction = async work => {
+    const frozen = structuredClone(tables)
+    const snapshot = name => query(frozen, name, 'snapshot')
+    snapshot.raw = async sql => { statements.push(sql); return { rows:[] } }
+    return work(snapshot)
+  }
+  return { db, writes, reads, via, statements, tables }
 }
 
 // Everything service.ts imports but findSavedCart does not use.
@@ -311,7 +327,9 @@ test('every saved-cart state is told apart, and anything uncertain is unavailabl
     'adoption for another customer':[{ guest_transfer_intent:intent({ customer_id:'cus_b' }) }, unavailable('ineligible')],
     'adoption in another channel':[{ guest_transfer_intent:intent({ channel_id:'sc_2' }) }, unavailable('ineligible')],
     'two intents (no unique index in the double)':[{ guest_transfer_intent:rows => [...rows, ...rows] }, unavailable('ambiguous')],
-    'the adopted cart became an order':[{ cart:[cart('cart_1', { completed_at:done })] }, { state:'none' }],
+    'the adopted cart was completed, nothing open':[{ cart:[cart('cart_1', { completed_at:done })] }, unavailable('ineligible')],
+    'a deleted transfer record, nothing open':[{ guest_transfer_intent:intent({ deleted_at:done }), cart:[] }, unavailable('ineligible')],
+    'a deleted transfer record, its cart open':[{ guest_transfer_intent:intent({ deleted_at:done }) }, unavailable('ineligible')],
     'the adopted cart is gone':[{ cart:[] }, unavailable('ineligible')],
     'the adopted cart was deleted':[{ cart:[cart('cart_1', { deleted_at:done })] }, unavailable('ineligible')],
     'the adopted cart moved to another customer':[{ cart:[cart('cart_1', { customer_id:'cus_b' })] }, unavailable('ineligible')],
@@ -330,6 +348,35 @@ test('every saved-cart state is told apart, and anything uncertain is unavailabl
     assert.deepEqual(await find(fake), expected, name)
     assert.deepEqual(fake.writes.map(([table]) => table), ['buyer_binding_nonce'], name)
   }
+})
+
+test('the lookup reads one repeatable-read, read-only snapshot after an autocommitted nonce', async () => {
+  const fake = database()
+  assert.equal((await find(fake)).state, 'found')
+  assert.deepEqual(fake.statements, ['set transaction isolation level repeatable read, read only'])
+  const live = fake.via.filter(([kind]) => kind === 'live').map(([, name]) => name)
+  const snapshot = fake.via.filter(([kind]) => kind === 'snapshot').map(([, name]) => name)
+  assert.deepEqual(live, ['store', 'sales_channel'], 'only the pre-nonce scope check reads outside the snapshot')
+  assert.deepEqual(snapshot, ['store', 'sales_channel', 'buyer_binding', 'customer', 'guest_transfer_intent', 'cart'])
+})
+
+test('writes that land during the lookup do not mix into its answer (modelled snapshot; real PG is in Q)', async () => {
+  const second = (tables, name) => {
+    if (name !== 'guest_transfer_intent') return
+    tables.cart.push(cart('cart_2'))
+    tables.guest_transfer_intent[0].unresolved_at = new Date()
+  }
+  assert.equal((await find(database({ during:second }))).state, 'found', 'the snapshot answers as of its start')
+  // The same writes before the lookup are seen.
+  const before = database()
+  second(before.tables, 'guest_transfer_intent')
+  assert.deepEqual(await find(before), unavailable('unresolved'))
+  // A failure inside the snapshot leaves the nonce consumed: the assertion cannot be replayed.
+  const failing = database({ during:() => { throw new Error('connection lost') } })
+  const who = identity()
+  await assert.rejects(find(failing, who))
+  assert.equal(failing.tables.buyer_binding_nonce.length, 1)
+  assert.equal(await find(failing, who), null)
 })
 
 // ---------------------------------------------------------------- the storefront
@@ -414,6 +461,7 @@ test('a browser that is not in a retrieval state makes no lookup and no native r
       [{ phase:'open', account:account({ retrieved:true, subject:subject('synthetic|b') }), cartId:'cart_1' }, null],
       [{ phase:'open', account:account({ cartLookup:'none' }) }, { kind:'none' }],
       [{ phase:'open', account:account({ cartLookup:'unavailable' }) }, { kind:'unavailable' }],
+      [{ phase:'open', account:account({ cartLookup:'unavailable', signIn:subject('sid-2') }) }, null],
     ]
     for (const [session, expected] of cases) {
       assert.deepEqual(await fetching(() => ownership.savedCartView(token, session, buyer)), expected, JSON.stringify(session))
@@ -481,9 +529,27 @@ test('any drift, failure or doubt disconnects a retrieved pointer and never fall
       assert.equal(after.account.retrieved, undefined, name)
       assert.equal(after.account.cartLookup, kind === 'revoked' ? undefined : kind, name)
       assert.equal(after.account.customerId, 'cus_a', name)
+      assert.equal(await ownership.buyerRevoked(buyer.sid), kind === 'revoked', name + ': only the backend revoked ends the sign-in')
+      assert.equal(await ownership.buyerRevoked('sid-2'), false, name + ': another sign-in is untouched')
       assert.equal((await fetching(() => ownership.ownedCart(token, after, buyer))), null, name + ': no guest read afterwards')
       assert.equal(cartCalls(requests).length, 1, name)
     }
+  })
+})
+
+test('a pointer saved by another sign-in, or in an inactive browser session, is dropped without a lookup or a revocation', async () => {
+  await environment(settings, async () => {
+    const other = await storefrontFixture({ replies:{ cart:() => json(200, { state:'revoked' }) } })
+    const held = { phase:'open', cartId:'cart_1', account:account({ retrieved:true, signIn:subject('sid-2') }) }
+    await other.store.saveSession(other.token, held)
+    assert.deepEqual(await other.fetching(() => other.ownership.savedCartView(other.token, held, buyer)), { kind:'unavailable' })
+    assert.equal(other.requests.length + other.reads.length, 0)
+    assert.equal(await other.ownership.buyerRevoked(buyer.sid), false)
+    const inactive = await storefrontFixture({ replies:{ cart:() => json(200, { state:'revoked' }) } })
+    const gone = { phase:'open', cartId:'cart_1', account:account({ retrieved:true }) }
+    assert.deepEqual(await inactive.fetching(() => inactive.ownership.savedCartView(inactive.token, gone, buyer)), { kind:'unavailable' })
+    assert.equal(inactive.requests.length, 0, 'the browser session is not stored')
+    assert.equal(await inactive.ownership.buyerRevoked(buyer.sid), false)
   })
 })
 
@@ -520,6 +586,8 @@ test('retry makes exactly one lookup, only from an unconfirmed state, and saves 
       assert.deepEqual({ cartId:after.cartId, retrieved:after.account.retrieved, cartLookup:after.account.cartLookup }, expected, answer.state)
       assert.equal(requests.length, 1, answer.state)
       assert.equal(reads.length, 0, 'the retry itself reads no cart: the account page checks it')
+      assert.equal(await ownership.buyerRevoked(buyer.sid), answer.state === 'revoked', answer.state)
+      assert.equal(await ownership.buyerRevoked('sid-2'), false)
     }
     const ignored = [
       { phase:'open', account:account() }, { phase:'open', account:account({ cartLookup:'none' }) },
@@ -529,6 +597,7 @@ test('retry makes exactly one lookup, only from an unconfirmed state, and saves 
       { phase:'completing', account:account({ cartLookup:'unavailable' }) },
       { phase:'open', account:account({ cartLookup:'unavailable', subject:subject('synthetic|b') }) },
       { phase:'open', account:account({ cartLookup:'unavailable', customerId:undefined }) },
+      { phase:'open', account:account({ cartLookup:'unavailable', signIn:subject('sid-2') }) },
       { phase:'open' },
     ]
     for (const session of ignored) {
@@ -554,8 +623,7 @@ test('signing in where the browser holds no cart looks once for the saved cart',
   const outcomes = [[() => json(200, found), { cartId:'cart_1', retrieved:true, cartLookup:undefined }],
     [() => json(200, { state:'none' }), { cartId:undefined, retrieved:undefined, cartLookup:'none' }],
     [() => json(200, { state:'unavailable' }), { cartId:undefined, retrieved:undefined, cartLookup:'unavailable' }],
-    [() => { throw new Error('timeout') }, { cartId:undefined, retrieved:undefined, cartLookup:'unavailable' }],
-    [() => json(200, { state:'revoked' }), { cartId:undefined, retrieved:undefined, cartLookup:undefined }]]
+    [() => { throw new Error('timeout') }, { cartId:undefined, retrieved:undefined, cartLookup:'unavailable' }]]
   await environment(settings, async () => {
     for (const [reply, expected] of outcomes) {
       const { ownership, store, requests, reads, fetching, values } = await storefrontFixture({
@@ -569,16 +637,71 @@ test('signing in where the browser holds no cart looks once for the saved cart',
       assert.deepEqual({ cartId:after.cartId, retrieved:after.account.retrieved, cartLookup:after.account.cartLookup }, expected)
       assert.equal(after.account.customerId, 'cus_a')
     }
+    // The backend's revoked ends this sign-in: nothing is saved or published, and every page then shows it signed out.
+    const { ownership, requests, values, fetching } = await storefrontFixture({
+      replies:{ session:() => json(200, { customerId:'cus_a' }), cart:() => json(200, { state:'revoked' }) } })
+    const res = signInResponse()
+    assert.equal(await fetching(() => ownership.buyerSignedIn(signInRequest(undefined), res, buyer)), undefined)
+    assert.deepEqual(requests.map(({ route }) => route), ['session', 'cart'])
+    assert.deepEqual(res.set, [])
+    assert.equal(await ownership.buyerRevoked(buyer.sid), true)
+    assert.equal(await ownership.buyerRevoked('sid-2'), false)
+    assert.ok(![...values.keys()].some(key => key.includes(':session:')), 'no session saved')
+  })
+})
+
+test('signing in over an empty ordinary guest cart looks for the saved cart, with no native write', async () => {
+  const outcomes = [[found, { cartId:'cart_1', retrieved:true, cartLookup:undefined }],
+    [{ state:'none' }, { cartId:'cart_g', retrieved:undefined, cartLookup:undefined }],
+    [{ state:'unavailable' }, { cartId:undefined, retrieved:undefined, cartLookup:'unavailable' }]]
+  await environment(settings, async () => {
+    for (const [answer, expected] of outcomes) {
+      const { ownership, store, token, requests, reads, fetching, values } = await storefrontFixture({
+        replies:{ session:() => json(200, { customerId:'cus_a' }), cart:() => json(200, answer) },
+        carts:id => nativeCart({ id, items:[], customer:null }) })
+      await store.saveSession(token, { phase:'open', cartId:'cart_g' })
+      const res = signInResponse()
+      assert.equal(await fetching(() => ownership.buyerSignedIn(signInRequest(token), res, buyer)), 'linked', answer.state)
+      assert.deepEqual(requests.map(({ route }) => route), ['session', 'cart'], answer.state)
+      // adopt reads the guest cart once. When it stays (none), the existing ownedCart check reads it again; the saved cart is
+      // never read at sign-in. Neither path writes.
+      assert.deepEqual(reads, answer.state === 'none' ? ['cart_g', 'cart_g'] : ['cart_g'], answer.state)
+      const after = JSON.parse(values.get(store.sessionKey(res.set[0][1])))
+      assert.deepEqual({ cartId:after.cartId, retrieved:after.account.retrieved, cartLookup:after.account.cartLookup }, expected, answer.state)
+    }
   })
 })
 
 test('signing in where the browser holds its own cart, or outside the proof, makes no saved-cart lookup', async () => {
   await environment(settings, async () => {
-    const { ownership, store, token, requests, fetching } = await storefrontFixture({
-      replies:{ session:() => json(200, { customerId:'cus_a' }), cart:() => json(200, found) }, carts:() => nativeCart({ items:[], customer:null }) })
-    await store.saveSession(token, { phase:'open', cartId:'cart_g' })
+    const kept = {
+      'a cart with lines (transfer conflict)':[nativeCart({ id:'cart_g', customer:null }), { phase:'open', cartId:'cart_g' }, 'conflict'],
+      'an empty cart of another customer':[nativeCart({ id:'cart_g', items:[], customer:{ id:'cus_b' } }), { phase:'open', cartId:'cart_g' }, 'linked'],
+      'an empty completed cart':[nativeCart({ id:'cart_g', items:[], customer:null, completed_at:'2026-12-28T00:00:00Z' }), { phase:'open', cartId:'cart_g' }, 'linked'],
+      'an empty cart under review':[nativeCart({ id:'cart_g', items:[], customer:null }), { phase:'ready', cartId:'cart_g' }, 'linked'],
+      'an unreadable cart':[null, { phase:'open', cartId:'cart_g' }, 'denied'],
+      'a supplier cart':[nativeCart({ id:'cart_g', items:[], customer:null }), { phase:'open', cartId:'cart_g', supplierBuyerId:'cus_s' }, 'linked'],
+      'a pending transfer of an empty cart':[nativeCart({ id:'cart_g', items:[], customer:null }), { phase:'open', cartId:'cart_g',
+        account:account({ transfer:{ cartId:'cart_g', intent:'i'.repeat(64), reference:'r'.repeat(64) } }) }, 'linked'],
+      'an adopted cart, now empty':[nativeCart({ id:'cart_g', items:[], customer:null }), { phase:'open', cartId:'cart_g',
+        account:account({ adopted:true }) }, 'linked'],
+    }
+    for (const [name, [native, session, state]] of Object.entries(kept)) {
+      const { ownership, store, token, requests, fetching } = await storefrontFixture({
+        replies:{ session:() => json(200, { customerId:'cus_a' }), cart:() => json(200, found),
+          transfer:() => json(409, { code:'BUYER_CART_CONFLICT' }) },
+        carts:() => { if (!native) throw new Error('404'); return native } })
+      await store.saveSession(token, session)
+      const answer = await fetching(() => ownership.buyerSignedIn(signInRequest(token), signInResponse(), buyer))
+      if (state) assert.equal(answer, state, name)
+      assert.deepEqual(cartCalls(requests), [], name)
+    }
+    // Someone's order in progress stays in its own session, untouched. The buyer gets a new session, which may look.
+    const { ownership, store, token, saved, fetching } = await storefrontFixture({
+      replies:{ session:() => json(200, { customerId:'cus_a' }), cart:() => json(200, found) } })
+    await store.saveSession(token, { phase:'completing', cartId:'cart_g' })
     await fetching(() => ownership.buyerSignedIn(signInRequest(token), signInResponse(), buyer))
-    assert.deepEqual(cartCalls(requests), [])
+    assert.deepEqual(saved(), { phase:'completing', cartId:'cart_g' })
     const denied = await storefrontFixture({ replies:{ session:() => json(404, {}), cart:() => json(200, found) } })
     assert.equal(await denied.fetching(() => denied.ownership.buyerSignedIn(signInRequest(undefined), signInResponse(), buyer)), 'denied')
     assert.deepEqual(cartCalls(denied.requests), [], 'no bound customer, no lookup')
