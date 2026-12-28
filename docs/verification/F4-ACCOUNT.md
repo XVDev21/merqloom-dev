@@ -20,12 +20,11 @@ The account section carries `data-saved-cart="saved|none|unavailable|revoked"`. 
 
 - `scripts/f4-account.test.mjs`: 10 of 12 failed on the unchanged pages (the 2 passing are regression guards), 12 of 12 pass after the change.
 - `f3-cart`, `dx-2-store` and `auth-02` tests pass. `cart-checkout` and `c1-ownership` fail the same way on base (they need `.env.local` and a database).
-- With S's `d0e804b` layered underneath: `tsc --noEmit` and `eslint src/app/store` report nothing; `f4-account` and `f3-cart` 18 of 18.
+- With S's final candidate `7d18056` merged into this branch: storefront `tsc --noEmit` clean, `eslint .` 0 errors (1 existing warning in `appearance.tsx`), backend `tsc --noEmit` clean, and `f4-account`, `f4-cart-lookup`, `f3-cart`, `dx-2-store`, `auth-02` 81 of 81.
 
 ## Not run yet
 
 - Browser checks and the before/after gallery (five widths, three themes, 200% text, keyboard, no script). They need the combined stack and the memory guard (4 GiB); about 2 GiB was available.
-- S's final candidate SHA. Re-run the checks on it.
 - Xyrel's screenshot approval.
 
 ## Open for screenshot review
