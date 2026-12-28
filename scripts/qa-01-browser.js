@@ -14,7 +14,7 @@ async page => {
   const open = async ({ width = 390, appearance, ...options } = {}) => {
     const context = await browser.newContext({ viewport:{ width, height:sizes[width] }, ...options })
     if (appearance) await context.addInitScript(value => localStorage.setItem('merqloom-appearance', value), appearance)
-    await wire(context)
+    await wire(context, store)
     const surface = await context.newPage()
     surface.setDefaultTimeout(15000)
     const at = () => path(surface).split('?')[0]
@@ -349,12 +349,13 @@ async page => {
         const shown = await cart(surface)
         return [shown, shown.includes('Walnut x1')]
       })
-      await step(surface, 'Remove a line with the proof on', 'add one Natural, press Remove on it', 'the line is removed, or a message that says removal is not available', async () => {
+      await step(surface, 'Remove a line with the proof on', 'add one Natural, look for Remove on it', 'no Remove on the line; the page says items cannot be removed here; the Natural line stays as it was (F3, #186)', async () => {
         await surface.goto(store + '/store/desk-tray')
         await submitAdd(surface, 1)
-        await Promise.all([surface.waitForNavigation(), lineOf(surface, 'Natural').getByRole('button', { name:/Remove/ }).click()])
+        const offered = await lineOf(surface, 'Natural').getByRole('button', { name:/Remove/ }).count()
+        const notice = await surface.getByText('Items can’t be removed here. You can change quantities.').count()
         const shown = await cart(surface)
-        return [shown, !shown.includes('Natural x')]
+        return [`Remove offered ${offered}; notice ${notice}; ${shown}`, offered === 0 && notice >= 1 && shown.includes('Natural x1')]
       })
       await step(surface, 'Sign in carries the cart', 'sign in as the owner', 'saved to the account, Walnut · Qty 1, ₱520.00', async () => {
         await signIn(context, surface, 'owner')

@@ -13,7 +13,7 @@ test('the stack script is the account runner own script with two cases added', (
 
 test('the browser spec gets the account spec synthetic issuer, unchanged', () => {
   const spec = browserSpec('account')
-  assert.ok(spec.includes('const wire = async context') && spec.includes('buyer.example.test') && spec.includes('"phase":"account"'))
+  assert.ok(spec.includes('const wire = async (context, configured)') && spec.includes('wire(context, store)') && spec.includes('buyer.example.test') && spec.includes('"phase":"account"'))
   assert.ok(!spec.includes('@wire'))
   new Function('return ' + spec)
 })
@@ -34,4 +34,16 @@ test('results become a gallery manifest with inputs, outcomes and no address', (
 test('the spec never talks to a real host', () => {
   const hosts = new Set([...readFileSync(new URL('qa-01-browser.js', import.meta.url), 'utf8').matchAll(/https?:\/\/([^/'"`\s)]+)/g)].map(match => match[1]))
   for (const host of hosts) assert.match(host, /^(127\.0\.0\.1:(8000|19001)|evil\.example)$/)
+})
+
+// QA-03: every one of the 51 original steps is mapped; a changed step names its fix (PR and commit); none is dropped.
+test('the QA-01 document maps all 51 original steps, and each changed step names its fix', () => {
+  const doc = readFileSync(new URL('../docs/verification/QA-01-BUYER.md', import.meta.url), 'utf8')
+  const rows = doc.split('\n').filter(line => /^\|\s*\d+\s*\|/.test(line)).map(line => line.split('|').slice(1, -1).map(cell => cell.trim()))
+  const numbers = rows.map(cells => Number(cells[0]))
+  assert.deepEqual([...new Set(numbers)].sort((a, b) => a - b), Array.from({ length: 51 }, (_, index) => index + 1))
+  for (const [number, , status, fix] of rows) {
+    assert.ok(['unchanged', 'changed', 'replaced'].includes(status), `step ${number}: ${status}`)
+    if (status !== 'unchanged') assert.match(fix, /#\d+.*\b[0-9a-f]{7,40}\b/, `step ${number} must name its fix PR and commit`)
+  }
 })

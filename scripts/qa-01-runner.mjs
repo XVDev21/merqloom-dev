@@ -54,7 +54,7 @@ export function stackScript() {
 }
 
 export function browserSpec(phase) {
-  const wire = between('dx-a-browser.js', '  const wire = async context => {', '  const open = async (')
+  const wire = between('dx-a-browser.js', '  const wire = async (context, configured) => {', '  const open = async (')
   const spec = source('qa-01-browser.js').split('\n').filter(line => !line.startsWith('//')).join('\n').trim()
   return `async page => {\n  globalThis.QA = ${JSON.stringify({ phase })}\n  return await (${spec.replace('/* @wire */', () => wire)})(page)\n}`
 }
