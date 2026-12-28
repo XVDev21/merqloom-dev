@@ -10,6 +10,13 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from './visual-progress.mjs'
 
+// AUTH-01 gave the synthetic sign-in wiring in dx-a-browser.js a second argument, the configured address. Approved by the lead:
+// the overlay's copy of #179's runner looks for the new first line. The spec passes the address. Nothing else changes.
+const before = "'  const wire = async context => {'", after = "'  const wire = async (context, configured) => {'"
+export function adapt(runner) {
+  if (runner.split(before).length !== 2) throw new Error('the #179 wiring anchor was expected once; review the adapter')
+  return runner.replace(before, () => after)
+}
 const cwd = fileURLToPath(new URL('../', import.meta.url))
 
 export function verdict(steps) {

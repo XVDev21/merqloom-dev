@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { review, verdict } from './qa-02-runner.mjs'
+import { adapt, review, verdict } from './qa-02-runner.mjs'
 
 const step = (title, pass) => ({ title, pass, shot:'account-01', mode:'account', input:'i', expected:'e', actual:'a' })
 
@@ -20,11 +20,18 @@ test('a run without privacy steps does not pass', () => {
   assert.throws(() => verdict([]), /no F1 step/)
 })
 
+test('the harness adapter edits exactly the two wiring anchors and refuses anything else', () => {
+  const old = "between('dx-a-browser.js', '  const wire = async context => {', '  const open = async (')"
+  assert.equal(adapt(old), "between('dx-a-browser.js', '  const wire = async (context, configured) => {', '  const open = async (')")
+  assert.throws(() => adapt('nothing to edit'), /expected once/)
+  assert.throws(() => adapt(old + old), /expected once/)
+})
+
 // QA-03: QA-02 takes the QA-01 harness from this checkout. No pinned commit and no wiring adapter.
-test('the runner takes the QA-01 harness from this checkout: no pinned commit and no adapter', () => {
+test('the runner takes the QA-01 harness from this checkout: no pinned commit, and no call to the adapter', () => {
   const runner = readFileSync(new URL('qa-02-runner.mjs', import.meta.url), 'utf8')
   assert.ok(!runner.includes('6af6aea'), 'no pinned harness commit')
-  assert.ok(!runner.includes('adapt'), 'no wiring adapter')
+  assert.equal(runner.match(/adapt\(/g)?.length, 1, 'adapt is defined for f3-runner and never called here')
   assert.ok(runner.includes("copyFileSync(join(cwd, 'scripts/qa-01-runner.mjs')"), 'the in-tree QA-01 runner is copied into the overlay')
 })
 
