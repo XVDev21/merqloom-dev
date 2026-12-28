@@ -106,10 +106,13 @@ async function adopt(config: NonNullable<ReturnType<typeof settings>>, token: st
   link.customerId = customerId
   if (!session.cartId || session.supplierBuyerId || link.retrieved || !['open', 'ready'].includes(session.phase)) return 'linked'
   const cart = await getCart(session.cartId) as Awaited<ReturnType<typeof getCart>> & { region_id?: string }
-  // F4: an open, empty, ordinary guest cart was just read here. It holds nothing, so sign-in may look for the saved cart.
-  if (!cart.completed_at && !cart.items?.length && !cart.customer && cart.id === session.cartId && session.phase === 'open' &&
-    !link.adopted && !link.transfer) emptyGuestCarts.add(session)
-  if (cart.completed_at || !cart.items?.length) return 'linked'
+  // An answer without a line list is not understood: no transfer, no discovery, and the pointer stays as it is.
+  if (!Array.isArray(cart.items)) return 'linked'
+  // F4: an open, empty, ordinary guest cart was just read here, each shown affirmatively by Medusa's default store fields
+  // (completed_at null, an empty line list, customer null). It holds nothing, so sign-in may look for the saved cart.
+  if (cart.id === session.cartId && cart.completed_at === null && cart.items.length === 0 && cart.customer === null &&
+    session.phase === 'open' && !link.adopted && !link.transfer) emptyGuestCarts.add(session)
+  if (cart.completed_at || !cart.items.length) return 'linked'
   if (link.transfer?.cartId !== session.cartId) link.transfer = { cartId: session.cartId, intent: newToken(), reference: newToken() }
   // Saved before the call, so a lost response can be repeated with the same intent.
   await saveSession(token, session)

@@ -696,6 +696,23 @@ test('signing in where the browser holds its own cart, or outside the proof, mak
       if (state) assert.equal(answer, state, name)
       assert.deepEqual(cartCalls(requests), [], name)
     }
+    // Emptiness is shown, never assumed: a missing or malformed line list, an omitted customer or completion, or a cart other
+    // than the pointer's starts neither the transfer nor discovery, and the pointer stays.
+    const unclear = {
+      'items omitted':{ items:undefined }, 'items null':{ items:null }, 'items an object':{ items:{} }, 'items a string':{ items:'x' },
+      'items a number':{ items:0 }, 'customer omitted':{ customer:undefined }, 'completion omitted':{ completed_at:undefined },
+      'another cart answered':{ id:'cart_x' },
+    }
+    for (const [name, change] of Object.entries(unclear)) {
+      const { ownership, store, token, requests, values, fetching } = await storefrontFixture({
+        replies:{ session:() => json(200, { customerId:'cus_a' }), cart:() => json(200, found), transfer:() => json(200, { state:'adopted' }) },
+        carts:() => nativeCart({ id:'cart_g', items:[], customer:null, ...change }) })
+      await store.saveSession(token, { phase:'open', cartId:'cart_g' })
+      const res = signInResponse()
+      assert.equal(await fetching(() => ownership.buyerSignedIn(signInRequest(token), res, buyer)), 'linked', name)
+      assert.deepEqual(requests.map(({ route }) => route), ['session'], name)
+      assert.equal(JSON.parse(values.get(store.sessionKey(res.set[0][1]))).cartId, 'cart_g', name + ': the pointer stays')
+    }
     // Someone's order in progress stays in its own session, untouched. The buyer gets a new session, which may look.
     const { ownership, store, token, saved, fetching } = await storefrontFixture({
       replies:{ session:() => json(200, { customerId:'cus_a' }), cart:() => json(200, found) } })
@@ -705,6 +722,17 @@ test('signing in where the browser holds its own cart, or outside the proof, mak
     const denied = await storefrontFixture({ replies:{ session:() => json(404, {}), cart:() => json(200, found) } })
     assert.equal(await denied.fetching(() => denied.ownership.buyerSignedIn(signInRequest(undefined), signInResponse(), buyer)), 'denied')
     assert.deepEqual(cartCalls(denied.requests), [], 'no bound customer, no lookup')
+    // A fresh sign-in after the binding was revoked: the binding route's generic 404 (or a transport failure) denies the
+    // sign-in through the existing path. No cart lookup runs, and revocation is never inferred from it.
+    for (const reply of [() => json(404, { code:'BUYER_BINDING_UNAVAILABLE' }), () => json(503, {}), () => { throw new Error('reset') }]) {
+      const fresh = await storefrontFixture({ replies:{ session:reply, cart:() => json(200, { state:'revoked' }) } })
+      const res = signInResponse()
+      assert.equal(await fresh.fetching(() => fresh.ownership.buyerSignedIn(signInRequest(undefined), res, buyer)), 'denied')
+      assert.deepEqual(fresh.requests.map(({ route }) => route), ['session'])
+      assert.equal(await fresh.ownership.buyerRevoked(buyer.sid), false)
+      const after = JSON.parse(fresh.values.get(fresh.store.sessionKey(res.set[0][1])))
+      assert.deepEqual([after.cartId, after.account.state, after.account.retrieved, after.account.cartLookup], [undefined, 'denied', undefined, undefined])
+    }
   })
   await environment(off, async () => {
     const { ownership, requests, fetching } = await storefrontFixture()
