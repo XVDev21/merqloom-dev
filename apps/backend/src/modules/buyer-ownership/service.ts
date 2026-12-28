@@ -126,6 +126,116 @@ async function transferDatabase(container: MedusaContainer) {
   return db
 }
 
+type SavedCartIdentity = {
+  store: string; channel: string; iss: string; sub: string; nonce: string; exp: number; guestCart?: string; pointer?: string
+}
+export type SavedCartReason = 'ambiguous' | 'pending' | 'unresolved' | 'ineligible' | 'error'
+export type SavedCartAnswer =
+  | { state: 'found'; cart: string; region: string; currency: 'php' | 'usd'; channel: string; guest?: 'empty' }
+  | { state: 'none'; guest?: 'empty' }
+  | { state: 'unavailable'; reason: SavedCartReason }
+  | { state: 'revoked' }
+  // F4-R1: a kept pointer's owner, positively established. Never a saved cart.
+  | { state: 'pointer'; owner: 'foreign' | 'guest' }
+
+// F4-R1. Who owns a cart, from the cart row's own customer_id (never from a projected relation). guest: no customer, or a live
+// customer without an account (an ordinary checkout guest). foreign: a live registered customer who is not this buyer's.
+// unknown: anything else, this buyer's own customer included.
+export async function cartOwner(db: Database, customerId: unknown, buyer: string): Promise<'guest' | 'foreign' | 'unknown'> {
+  if (customerId === null) return 'guest'
+  if (typeof customerId !== 'string' || !customerId || customerId === buyer) return 'unknown'
+  const rows = await live(db, 'customer').where({ id: customerId }).limit(2).select('id', 'has_account')
+  if (rows.length !== 1) return 'unknown'
+  if (rows[0].has_account === false) return 'guest'
+  return rows[0].has_account === true ? 'foreign' : 'unknown'
+}
+
+// F4. The one open cart a verified buyer already adopted, for showing on another device. Read only: nothing is written but the
+// assertion's nonce. A cart is returned only with completed, resolved adoption evidence for this binding, store and channel, and
+// only when it is the customer's single open cart there, with the adopted region and currency. Anything uncertain is unavailable.
+// null: the proof is off, the database is not a disposable proof database, the scope differs, or the assertion was replayed.
+export async function findSavedCart(container: MedusaContainer, identity: SavedCartIdentity): Promise<SavedCartAnswer | null> {
+  if (!transferProofEnabled()) return null
+  const db = await transferDatabase(container).catch(() => null)
+  if (!db || identity.exp <= Math.floor(Date.now() / 1000)) return null
+  // Checked before the nonce, so a misdirected request writes nothing. Checked again inside the snapshot below.
+  if (!await savedCartScope(db, identity)) return null
+  // Autocommit: the nonce stays consumed whatever the lookup answers, and a concurrent replay finds it taken.
+  const nonce = await db('buyer_binding_nonce').insert({ nonce: identity.nonce, expires_at: new Date(identity.exp * 1000) })
+    .onConflict('nonce').ignore().returning('nonce')
+  if (!nonce.length) return null
+  // One consistent snapshot for the scope, binding, adoption evidence and open carts. Drift after it (a cart changed or
+  // completed in between) is caught by the storefront, which compares the native cart with this answer on every view.
+  return db.transaction(async snapshot => {
+    await snapshot.raw('set transaction isolation level repeatable read, read only')
+    return savedCartIn(snapshot, identity)
+  })
+}
+
+async function savedCartScope(db: Database, identity: SavedCartIdentity) {
+  const store = await live(db, 'store').select('id', 'default_sales_channel_id').limit(2)
+  if (store.length !== 1 || store[0].id !== identity.store || store[0].default_sales_channel_id !== identity.channel) return false
+  return Boolean(await live(db, 'sales_channel').where({ id: identity.channel, is_disabled: false }).first('id'))
+}
+
+async function savedCartIn(db: Database, identity: SavedCartIdentity): Promise<SavedCartAnswer> {
+  const unavailableBecause = (reason: SavedCartReason) => ({ state: 'unavailable' as const, reason })
+  if (!await savedCartScope(db, identity)) return unavailableBecause('ineligible')
+  const binding = await live(db, 'buyer_binding').where({ store_id: identity.store, issuer: identity.iss, subject: identity.sub })
+    .limit(2).select('id', 'customer_id', 'revoked_at') as Pick<Binding, 'id' | 'customer_id' | 'revoked_at'>[]
+  if (binding.length > 1) return unavailableBecause('ambiguous')
+  if (!binding.length || binding[0].revoked_at) return { state: 'revoked' }
+  const { id, customer_id: customer } = binding[0]
+  if (!customer || !await live(db, 'customer').where({ id: customer, created_by: 'merqloom:c1-buyer:' + id }).first('id')) {
+    return unavailableBecause('ineligible')
+  }
+  // F4-R1: a retry over a kept pointer only classifies it; it never resolves a saved cart.
+  if (identity.pointer) return identity.guestCart ? unavailableBecause('ineligible') : pointerOwner(db, identity.pointer, identity.channel, customer)
+  // v1.1: the browser's own cart, named by the storefront's locked session, is replaced only if it is confirmed empty here.
+  if (identity.guestCart && !await emptyGuestCart(db, identity.guestCart, identity.channel)) return unavailableBecause('ineligible')
+  const guest = identity.guestCart ? { guest: 'empty' as const } : {}
+  // Every transfer record, deleted ones included: a deleted record is not proof that no adoption happened.
+  const intents = await db('guest_transfer_intent').where({ store_id: identity.store, binding_id: id }).limit(2)
+    .select('cart_id', 'channel_id', 'region_id', 'currency', 'customer_id', 'completed_at', 'unresolved_at', 'deleted_at')
+  const open = await live(db, 'cart').where({ customer_id: customer, sales_channel_id: identity.channel }).whereNull('completed_at')
+    .limit(2).select('id', 'region_id', 'currency_code', 'sales_channel_id', 'customer_id')
+  // none only with no transfer evidence at all and nothing open.
+  if (!intents.length) return open.length ? unavailableBecause('ineligible') : { state: 'none', ...guest }
+  if (intents.length > 1) return unavailableBecause('ambiguous')
+  const [intent] = intents
+  if (intent.deleted_at) return unavailableBecause('ineligible')
+  if (intent.unresolved_at) return unavailableBecause('unresolved')
+  if (!intent.completed_at) return unavailableBecause('pending')
+  if (intent.customer_id !== customer || intent.channel_id !== identity.channel) return unavailableBecause('ineligible')
+  // The adopted cart is completed, gone or elsewhere: completed_at alone does not prove an order, so this is not "none".
+  if (!open.length) return unavailableBecause('ineligible')
+  if (open.length > 1) return unavailableBecause('ambiguous')
+  const [cart] = open
+  if (cart.id !== intent.cart_id) return unavailableBecause('ambiguous')
+  if (cart.region_id !== intent.region_id || cart.currency_code !== intent.currency ||
+    !['php', 'usd'].includes(cart.currency_code)) return unavailableBecause('ineligible')
+  return { state: 'found', cart: cart.id, region: cart.region_id, currency: cart.currency_code, channel: cart.sales_channel_id, ...guest }
+}
+
+// F4-R1. Lifecycle and scope come before the owner: exactly one live row, this channel, open, and no transfer evidence at all
+// (deleted records included). Any failure is ineligible, even with a foreign owner present.
+async function pointerOwner(db: Database, pointer: string, channel: string, buyer: string): Promise<SavedCartAnswer> {
+  const ineligible = { state: 'unavailable' as const, reason: 'ineligible' as const }
+  const carts = await live(db, 'cart').where({ id: pointer }).limit(2).select('id', 'sales_channel_id', 'completed_at', 'customer_id')
+  if (carts.length !== 1 || carts[0].sales_channel_id !== channel || carts[0].completed_at !== null) return ineligible
+  if (await db('guest_transfer_intent').where({ cart_id: pointer }).first('cart_id')) return ineligible
+  const owner = await cartOwner(db, carts[0].customer_id, buyer)
+  return owner === 'unknown' ? ineligible : { state: 'pointer', owner }
+}
+
+// A live, open, ordinary guest cart in this channel with no lines and no transfer evidence at all (deleted records included).
+async function emptyGuestCart(db: Database, cart: string, channel: string) {
+  if (!await live(db, 'cart').where({ id: cart, sales_channel_id: channel }).whereNull('customer_id').whereNull('completed_at')
+    .first('id')) return false
+  if (await live(db, 'cart_line_item').where({ cart_id: cart }).first('id')) return false
+  return !await db('guest_transfer_intent').where({ cart_id: cart }).first('cart_id')
+}
+
 export async function guardTransferCartMutation(container: MedusaContainer, id: string) {
   if (!transferProofRequested()) return
   const db = await transferDatabase(container)
@@ -233,7 +343,10 @@ async function nativeTerms(container: MedusaContainer, proof: Transfer) {
 // transfer: run the native transfer. refresh: the owner is written but no refresh was recorded.
 // finalize: the refresh is recorded. replay: already completed. deny: a reason was just persisted.
 // conflict: the buyer already has another open cart, and nothing is written for the candidate.
-type Claim = { action: 'transfer' | 'refresh' | 'finalize' | 'replay' | 'deny' | 'conflict'; customerId: string; capability?: string }
+// foreign (F4-R1): a registered account other than the buyer's owns the candidate, and nothing is written.
+type Claim = {
+  action: 'transfer' | 'refresh' | 'finalize' | 'replay' | 'deny' | 'conflict' | 'foreign'; customerId: string; capability?: string
+}
 
 const claimGuestTransfer = createStep('claim-guest-transfer', async (proof: Transfer, { container }) => {
   const db = await transferDatabase(container)
@@ -290,8 +403,12 @@ const claimGuestTransfer = createStep('claim-guest-transfer', async (proof: Tran
     const foreignOwner = cart.customer_id &&
       !await live(trx, 'customer').where({ id: cart.customer_id, has_account: false }).first('id')
     if (existing && foreignOwner) return deny(owned ? 'owner-unadmitted' : 'owner-conflict')
-    // This also covers a candidate the buyer already owns, so only a guest cart can reach the conflict.
-    if (foreignOwner) unavailable()
+    // This also covers a candidate the buyer already owns, so only a guest cart can reach the conflict. F4-R1: only a positively
+    // registered other account is answered as such; an unknown owner stays unavailable.
+    if (foreignOwner) {
+      if (await cartOwner(trx, cart.customer_id, customerId) === 'foreign') return { action: 'foreign', customerId }
+      unavailable()
+    }
     if (await live(trx, 'cart').where({ customer_id: customerId, sales_channel_id: proof.channel })
       .whereNull('completed_at').first('id')) {
       // A claimed candidate whose lines changed stays neutral.
@@ -348,7 +465,8 @@ const recordTransferRefresh = createStep('record-transfer-refresh', async (proof
 const adopted = { state: 'adopted' as const, requiresReview: true }
 const refused = { state: 'unavailable' as const }
 const conflicted = { state: 'conflict' as const }
-type Outcome = typeof adopted | typeof refused | typeof conflicted
+const foreign = { state: 'foreign' as const }
+type Outcome = typeof adopted | typeof refused | typeof conflicted | typeof foreign
 
 const confirmGuestTransfer = createStep('confirm-guest-transfer', async (
   { proof, claim }: { proof: Transfer; claim: Claim }, { container },
@@ -356,6 +474,7 @@ const confirmGuestTransfer = createStep('confirm-guest-transfer', async (
   const db = await transferDatabase(container)
   const expired = () => proof.exp <= Math.floor(Date.now() / 1000)
   if (claim.action === 'conflict') return new StepResponse(expired() ? refused : conflicted)
+  if (claim.action === 'foreign') return new StepResponse(expired() ? refused : foreign)
   const intent = await live(db, 'guest_transfer_intent').where({ id: proof.intent, cart_id: proof.cart }).first()
   if (claim.action === 'deny' || !intent || intent.unresolved_at || expired()) return new StepResponse(refused)
   if (claim.action === 'replay') {
