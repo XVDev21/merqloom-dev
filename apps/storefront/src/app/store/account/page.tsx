@@ -1,10 +1,12 @@
 import Link from 'next/link'
 import { buyerAuth, buyerRoutes, socialConnections } from './auth0'
-import { buyerAccountExpired, buyerRevoke, buyerRevoked, buyerSubject, ownedCart, ownershipEnabled } from './ownership'
+import { buyerAccountExpired, buyerRevoke, buyerRevoked, buyerSubject, cartLookupPath, ownedCart, ownershipEnabled,
+  savedCartView, type SavedCartView } from './ownership'
 import { disconnectSession, readSession, saveSession } from '../session'
 import { getSessionCart } from '../buyer-session'
 import { isStoreCurrency, money, type Cart } from '../cart-native'
 import { CartThumbnail } from '../product-image'
+import PendingButton from '../pending-button'
 import view from '../transaction.module.css'
 import styles from './account.module.css'
 import EntryPanel, { entryView, type EntryState } from './entry-panel'
@@ -41,11 +43,26 @@ async function CartSummary({ owned }: { owned?: Cart }) {
   </>
 }
 
+// F4: the cart this account saved on another device. Each answer has its own words; none of them falls back to the guest cart.
+function SavedCart({ view: saved }: { view: Exclude<SavedCartView, { kind: 'revoked' }> }) {
+  return <div data-saved-cart={saved.kind}>
+    {saved.kind === 'saved' ? <>
+      <p role="status">This is the cart saved to your account.</p>
+      <CartSummary owned={saved.cart}/>
+      <p>Review only. No order or payment has been submitted.</p>
+    </> : saved.kind === 'none' ? <p role="status">Your account has no saved cart.</p> : <>
+      <p role="alert">We couldn&apos;t load your saved cart right now.</p>
+      <form className={styles.actions} method="post" action={cartLookupPath}><PendingButton pending="Trying…">Try again</PendingButton></form>
+    </>}
+  </div>
+}
+
 export default async function AccountPage({searchParams}:{searchParams:Promise<{error?:string}>}) {
   const auth = buyerAuth()
   let session = auth && await auth.getSession()
   let state: EntryState | undefined
   let owned: Cart | undefined
+  let saved: SavedCartView | null = null
   if (ownershipEnabled()) {
     const browser = await readSession()
     const notice = await buyerAccountExpired(browser, session ? { sub: session.user.sub, sid: session.internal.sid } : undefined)
@@ -62,7 +79,12 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
     } else if (session) {
       // Only the buyer this browser session was linked to sees what it recorded.
       if (link && link.subject !== buyerSubject(session.user.sub)) state = 'denied'
-      else if (link) {
+      // One check per render, and before anything else that could show a cart.
+      else if (link && token && store) saved = await savedCartView(token, store, { sub: session.user.sub, email: session.user.email,
+        sid: session.internal.sid, createdAt: session.internal.createdAt })
+      // Revoked: this sign-in is over, from this very render.
+      if (saved?.kind === 'revoked') session = null
+      else if (!saved && !state && link) {
         const checked = token && store ? await ownedCart(token, store, { sub: session.user.sub, email: session.user.email,
           sid: session.internal.sid, createdAt: session.internal.createdAt }) : null
         if (checked === 'refused') state = 'denied'
@@ -84,6 +106,10 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
   const providers = auth ? (['google','apple'] as const).filter(provider => connections[provider]) : []
   const {error} = await searchParams
   const adopted = state === 'ready'
+  if (session && saved && saved.kind !== 'revoked') return <EntryPanel view={entryView('ready')} email={session.user.email}>
+    <SavedCart view={saved}/>
+    <a className={styles.secondary} href={buyerRoutes.logout}>Sign out</a>
+  </EntryPanel>
   if (session) return <EntryPanel view={entryView('ready')} email={session.user.email}
     notice={adopted ? 'Your cart is saved to your account. Prices were checked again, so review it before you continue.' : undefined}>
     <CartSummary owned={owned}/>
@@ -93,7 +119,7 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
   </EntryPanel>
   return <EntryPanel view={entryView(auth ? 'signed-out' : 'unavailable')}
     notice={auth && error === 'auth' ? 'Sign-in could not be completed. Try again or return to your cart.' : undefined}>
-    {auth ? <div className={styles.actions}>
+    {auth ? <div className={styles.actions} data-saved-cart={saved?.kind}>
       <a className={view.action} href={buyerRoutes.login}>Sign in</a>
       <a className={styles.secondary} href={buyerRoutes.login+'?mode=signup'}>Create an account</a>
     </div> : <div className={styles.actions}><button disabled>Sign in</button><button disabled>Create an account</button></div>}

@@ -75,11 +75,24 @@ export function checkCartOwner(cart: Cart, buyerId: string | undefined) {
   return cart
 }
 
+// F4: a guest pointer this browser kept while its saved-cart lookup could not be confirmed (cartLookup set).
+export const unconfirmedPointer = (session: Session) => Boolean(session.cartId && session.account?.cartLookup && !session.supplierBuyerId)
+
+// F4: the only native read an unconfirmed pointer may show or change: that exact cart, explicitly open, with a real line
+// list and no owner evidence at all (the 'lines' and 'empty' outcomes of pointerEvidence in account/ownership.ts).
+export function unconfirmedGuestCart(cart: Cart, pointer: string) {
+  const { customer, customer_id: customerId } = cart as Cart & { customer_id?: unknown }
+  return cart.id === pointer && cart.completed_at === null && Array.isArray(cart.items) && customer == null && customerId == null
+}
+
 export async function getSessionCart(session: Session, access?: BuyerAccess) {
   if (!session.cartId) throw new StoreFailure(404)
   // A cart owned by a buyer account is published only by the account page, after a current check.
-  if (session.account?.adopted) throw new StoreFailure(403)
+  // F4: a cart found for the account on another device is never read here, whoever owns it natively now.
+  if (session.account?.adopted || session.account?.retrieved) throw new StoreFailure(403)
   const cart = checkCartOwner(await getCart(session.cartId, access), session.supplierBuyerId)
   if (session.account?.customerId && cart.customer?.id === session.account.customerId) throw new StoreFailure(403)
+  // F4: a guest pointer kept while a saved-cart lookup is unconfirmed is shown or changed only as that same open guest cart.
+  if (unconfirmedPointer(session) && !unconfirmedGuestCart(cart, session.cartId)) throw new StoreFailure(403)
   return cart
 }

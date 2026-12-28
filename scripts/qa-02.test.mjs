@@ -27,6 +27,14 @@ test('the harness adapter edits exactly the two wiring anchors and refuses anyth
   assert.throws(() => adapt(old + old), /expected once/)
 })
 
+// QA-03: QA-02 takes the QA-01 harness from this checkout. No pinned commit and no wiring adapter.
+test('the runner takes the QA-01 harness from this checkout: no pinned commit, and no call to the adapter', () => {
+  const runner = readFileSync(new URL('qa-02-runner.mjs', import.meta.url), 'utf8')
+  assert.ok(!runner.includes('6af6aea'), 'no pinned harness commit')
+  assert.equal(runner.match(/adapt\(/g)?.length, 1, 'adapt is defined for f3-runner and never called here')
+  assert.ok(runner.includes("copyFileSync(join(cwd, 'scripts/qa-01-runner.mjs')"), 'the in-tree QA-01 runner is copied into the overlay')
+})
+
 test('the spec calls the current wiring with the configured address', () => {
   const spec = readFileSync(new URL('qa-02-browser.js', import.meta.url), 'utf8')
   assert.deepEqual(spec.match(/await wire\([^)]*\)/g), ['await wire(context, store)'])
@@ -54,4 +62,10 @@ test('signing out with an unreadable sign-in cookie is a mandatory privacy step,
   assert.match(spec, /Your cart is empty/)
   assert.match(spec, /F1 · Next shopper after an unreadable/)
   assert.match(spec, /Keep · Sign out after the sign-in cookie is gone/)
+})
+
+// QA-03: QA-02 runs the same two phases it always ran; the F4 rule phases are QA-01's alone.
+test('QA-02 runs the QA-01 harness with its account and ownership phases only', () => {
+  const runner = readFileSync(new URL('qa-02-runner.mjs', import.meta.url), 'utf8')
+  assert.ok(runner.includes("QA_MODES: 'account,ownership'"))
 })

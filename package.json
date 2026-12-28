@@ -29,9 +29,9 @@
     "@medusajs/eslint-plugin": "2.25.0",
     "eslint": "^9.39.4",
     "jiti": "^2.7.0",
-    "prettier": "^3.2.5",
+    "prettier": "^3.10.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "turbo": "^2.0.14"
+    "turbo": "^2.11.17"
   }
 }

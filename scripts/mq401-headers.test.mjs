@@ -1,5 +1,5 @@
 // MQ-401-0 W3: cache and robots headers per route, on the production builds. Runs only inside the worker that
-// scripts/mq401-runner.mjs starts, on profile "main". Row names are the IDs of the route table in
+// scripts/mq401-runner.mjs starts, on profiles "main", "main origin" (F4 B5 only) and "plain". Row names are the IDs of the route table in
 // docs/verification/MQ-401-0-AUDIT.md (section W3). A row's `rule` is the policy; `gap.seen` is a recorded residual. The
 // runner exit rule: a new gap or a vanished gap fails.
 import assert from 'node:assert/strict'
@@ -67,6 +67,12 @@ const rows = [
   ['B1 cross-origin', 'POST', '/store/cart/action', 'cookie', private_(403), elsewhere],
   ['B2 cross-origin', 'POST', '/store/checkout/action', 'cookie', private_(403), elsewhere],
   ['B3 cross-origin', 'POST', '/store/account/sign-in/action', 'none', private_(403), elsewhere],
+  // F4: without a configured storefront address the saved-cart retry refuses every POST before reading it. The configured
+  // answers are the originRows below, measured in profile "main origin".
+  ['B5 unconfigured retry', 'POST', '/store/account/cart-lookup', 'cookie', private_(403)],
+  ['B5 unconfigured oversized', 'POST', '/store/account/cart-lookup', 'cookie', private_(403), oversized],
+  ['B5 cross-origin', 'POST', '/store/account/cart-lookup', 'cookie', private_(403), elsewhere],
+  ['B5 GET', 'GET', '/store/account/cart-lookup', 'cookie', private_(405)],
   ['B4 supplier apply', 'POST', '/start/supplier/apply/action', 'none', private_(404)],
 
   ['C1', 'GET', '{api}/store/shop-presentation', 'store', { status:404, private:false, noStore:true, referrer:'no-referrer' }],
@@ -83,6 +89,7 @@ const rows = [
   ['C9', 'POST', '{api}/internal/buyer/session', 'none', private_(404)],
   ['C10', 'POST', '{api}/internal/buyer/transfer', 'none', private_(404)],
   ['C10 orders', 'POST', '{api}/internal/buyer/orders', 'none', private_(404)],
+  ['C10 cart', 'POST', '{api}/internal/buyer/cart', 'none', private_(404)],
   ['C22 supplier application', 'POST', '{api}/store/supplier-application', 'store', private_(404)],
   ['C11 list', 'GET', '{api}/store/orders', 'buyer', private_(200)],
   ['C11 one', 'GET', '{api}/store/orders/{order}', 'buyer', private_(200)],
@@ -142,10 +149,41 @@ function files(root, names, found = []) {
 const pattern = (file, root) => new RegExp('^' + (file.slice(root.length).replace(/\/[^/]+$/, '').replace(/\/\([^)]*\)/g, '')
   .replace(/\/\[\[\.\.\.[^\]]+\]\]/g, '(/.*)?').replace(/\[[^\]]+\]/g, '[^/]+') || '/') + '$')
 
-// The plain profile has no supplier buyer key, which is the only way to reach the sign-in handler's 404.
-const main = { skip:process.env.MQ401_PART === 'plain' }
+// F4 B5 in profile "main origin": the storefront address is configured (APP_BASE_URL and the loopback flag), so the retry is
+// reached. Same rules as before; only these rows run there.
+const originRows = [
+  ['B5 saved-cart retry', 'POST', '/store/account/cart-lookup', 'cookie', private_(303)],
+  ['B5 oversized', 'POST', '/store/account/cart-lookup', 'cookie', private_(413), oversized],
+  ['B5 cross-origin', 'POST', '/store/account/cart-lookup', 'cookie', private_(403), elsewhere],
+  ['B5 GET', 'GET', '/store/account/cart-lookup', 'cookie', private_(405)],
+]
 
-test('the buyer sign-in handler answers 404 privately where buyer sign-in is off', { skip:process.env.MQ401_PART !== 'plain' }, async () => {
+// Each profile runs its own tests and skips the others with a reason; an unknown profile fails instead of skipping all.
+const part = process.env.MQ401_PART ?? 'main'
+const only = name => ({ skip:part !== name && `runs in profile ${name}; this is ${part}` })
+test('the headers profile is a known one', () => { assert.ok(['main', 'origin', 'plain'].includes(part), part) })
+// The plain profile has no supplier buyer key, which is the only way to reach the sign-in handler's 404.
+const main = only('main')
+
+// The storefront's own session: sign in, then keep one line in a cart. Returns the browser's cookie jar.
+async function storefrontSession(h) {
+  const jar = new Map()
+  const post = async (path, form, origin = store) => {
+    const response = await fetch(store + path, { method:'POST', redirect:'manual', body:new URLSearchParams(form),
+      headers:{ origin, ...(jar.size && { cookie:[...jar].map(([k, v]) => `${k}=${v}`).join('; ') }) } })
+    for (const value of response.headers.getSetCookie()) { const [name, ...rest] = value.split(';')[0].split('='); jar.set(name, rest.join('=')) }
+    return response
+  }
+  const signed = await post('/store/account/sign-in/action', { email:h.facts.buyer.email, password:h.facts.buyer.password, next:'/store' })
+  assert.equal(signed.headers.get('location')?.includes('error='), false, 'the storefront sign-in failed')
+  const added = await post('/store/cart/action', { action:'add', handle:'organizer-pouch', variant_id:h.facts.variantId, quantity:'1' })
+  assert.equal(added.headers.get('location')?.includes('error='), false,
+    `the storefront add to cart answered ${added.status} ${added.headers.get('location')}`)
+  return jar
+}
+const cookieOf = jar => ({ cookie:[...jar].map(([k, v]) => `${k}=${v}`).join('; ') })
+
+test('the buyer sign-in handler answers 404 privately where buyer sign-in is off', only('plain'), async () => {
   const response = await fetch(store + '/store/account/sign-in/action', { method:'POST', redirect:'manual', body:'action=probe',
     headers:{ origin:store, 'content-type':'application/x-www-form-urlencoded' }, signal:AbortSignal.timeout(60000) })
   await response.body?.cancel()
@@ -175,23 +213,9 @@ test('cache and robots headers match the table', main, async () => {
     const reader = await h.openCart(buyer)
     const names = { order:order.orderId, cart:open_.cartId, reader:reader.cartId, session:order.session.id, import:run }
 
-    // The storefront's own session: sign in, then keep one line in a cart.
-    const jar = new Map()
-    const post = async (path, form, origin = store) => {
-      const response = await fetch(store + path, { method:'POST', redirect:'manual', body:new URLSearchParams(form),
-        headers:{ origin, ...(jar.size && { cookie:[...jar].map(([k, v]) => `${k}=${v}`).join('; ') }) } })
-      for (const value of response.headers.getSetCookie()) { const [name, ...rest] = value.split(';')[0].split('='); jar.set(name, rest.join('=')) }
-      return response
-    }
-    const signed = await post('/store/account/sign-in/action', { email:h.facts.buyer.email, password:h.facts.buyer.password, next:'/store' })
-    assert.equal(signed.headers.get('location')?.includes('error='), false, 'the storefront sign-in failed')
-    const added = await post('/store/cart/action', { action:'add', handle:'organizer-pouch', variant_id:h.facts.variantId, quantity:'1' })
-    assert.equal(added.headers.get('location')?.includes('error='), false,
-      `the storefront add to cart answered ${added.status} ${added.headers.get('location')}`)
-
+    const jar = await storefrontSession(h)
     const headersFor = {
-      none:{}, admin:h.admin, buyer, store:{ 'x-publishable-api-key':h.facts.publishableKey },
-      cookie:{ cookie:[...jar].map(([k, v]) => `${k}=${v}`).join('; ') },
+      none:{}, admin:h.admin, buyer, store:{ 'x-publishable-api-key':h.facts.publishableKey }, cookie:cookieOf(jar),
     }
     const secrets = [h.facts.buyer.email, h.facts.buyer.password, h.admin.authorization.slice(7), buyer.authorization.slice(7),
       process.env.DATABASE_URL, process.env.JWT_SECRET, process.env.COOKIE_SECRET, process.env.MERQLOOM_CHECKOUT_SECRET, '/run/c6/', ...jar.values()]
@@ -238,6 +262,25 @@ test('cache and robots headers match the table', main, async () => {
     assert.deepEqual(leaks, [], 'a secret, session or identity value appears in a public response')
     const table = { ...Object.fromEntries(rows.map(([row, , , , rule]) => [row, { rule, gap:gaps[row] }])), B4:{ rule:{} } }
     const problems = verdict(table, observed, { ignoreGaps:process.env.MQ401_IGNORE_GAPS === 'yes' })
+    assert.equal(problems.length, 0, '\n' + problems.join('\n'))
+  } finally { await h.close() }
+})
+
+test('the saved-cart retry with the storefront address configured matches the table', only('origin'), async () => {
+  const h = await harness()
+  try {
+    const jar = await storefrontSession(h)
+    const observed = {}
+    for (const [row, method, path, , , request = {}] of originRows) {
+      const response = await fetch(store + path, { method, redirect:'manual', signal:AbortSignal.timeout(60000),
+        headers:{ ...cookieOf(jar), ...(method === 'POST' && { origin:request.origin ?? store, 'content-type':'application/x-www-form-urlencoded' }) },
+        body:method === 'POST' ? request.body ?? 'action=probe' : undefined })
+      await response.body?.cancel()
+      const cache = response.headers.get('cache-control') ?? ''
+      observed[row] = { status:response.status, private:/\bprivate\b/.test(cache), noStore:/\bno-store\b/.test(cache), cache }
+    }
+    writeFileSync('/tmp/results/headers-origin.json', JSON.stringify(observed, null, 1))
+    const problems = verdict(Object.fromEntries(originRows.map(([row, , , , rule]) => [row, { rule }])), observed)
     assert.equal(problems.length, 0, '\n' + problems.join('\n'))
   } finally { await h.close() }
 })

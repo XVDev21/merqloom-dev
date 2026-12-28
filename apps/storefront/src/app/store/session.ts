@@ -43,6 +43,11 @@ export type BuyerLink = {
   customerId?: string
   // Kept so that a later sign-in can repeat the same transfer intent after a lost response.
   transfer?: { cartId: string; intent: string; reference: string }
+  // F4. The cart pointer was found for this account on another device. It is owner-only: never read as a guest cart, and
+  // shown only after a signed lookup and a native check in the same request.
+  retrieved?: true
+  // F4. The latest lookup, when no saved cart is held: confirmed none, or not confirmable now (the account offers a retry).
+  cartLookup?: 'none' | 'unavailable'
 }
 
 export const sessionCookie = 'merqloom_session'

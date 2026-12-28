@@ -60,7 +60,14 @@ export async function POST(request: NextRequest) {
       if (session.phase === 'completing') return '/store/checkout?error=uncertain'
       if (session.phase === 'complete') return '/store/confirmation'
       // An adopted cart belongs to the account and cannot be changed from the storefront yet.
-      if (session.account?.adopted && session.cartId) return '/store/cart?error=account'
+      if ((session.account?.adopted || session.account?.retrieved) && session.cartId) return '/store/cart?error=account'
+      // F4-R1: while this account's saved-cart lookup is unavailable and the browser holds no cart (a foreign pointer was let go,
+      // or discovery could not answer), nothing is created, direct or supplier alike: Try again on the account page comes first.
+      // Nothing is saved and the marker stays.
+      if (action === 'add' && !session.cartId && session.account?.cartLookup === 'unavailable') return '/store/cart?error=account'
+      // F4: a kept, unconfirmed guest pointer stays marked (cartLookup) until a change succeeds, so every getSessionCart here,
+      // the source switch included, checks it before any line write. Once this browser's own cart changes, the lookup result
+      // no longer describes it and is cleared with that save.
       const product = action === 'add' ? await getProduct(handle) : undefined
       const variant = product?.variants?.find(item => item.id === variantId)
       const supplier = isSupplierProofProduct(product)
@@ -88,6 +95,7 @@ export async function POST(request: NextRequest) {
         session.cartId = cart.id
         session.supplierBuyerId = buyerId
         session.phase = 'open'
+        if (session.account?.cartLookup) delete session.account.cartLookup
         await saveSession(token, session)
         if (firstLine) return '/store/cart?notice=updated'
       }
@@ -108,10 +116,13 @@ export async function POST(request: NextRequest) {
             typeof variant.inventory_quantity !== 'number' || quantity! > variant.inventory_quantity) return '/store/cart?error=unavailable'
           await native(`carts/${session.cartId}/line-items/${line.id}`, { quantity }, 'POST', access)
         } else {
+          // The backend refuses removal while the proof-only cart transfer is on, and its refusal reads like a lost cart.
+          if (process.env.MERQLOOM_C1_CART_TRANSFER_PROOF === 'yes') return '/store/cart?error=remove'
           await native(`carts/${session.cartId}/line-items/${line.id}`, undefined, 'DELETE', access)
         }
       }
       session.phase = 'open'
+      if (session.account?.cartLookup) delete session.account.cartLookup
       await saveSession(token, session)
       return '/store/cart?notice=updated'
     })
