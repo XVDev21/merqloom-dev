@@ -12,6 +12,8 @@ const assertion = z.object({
   store: z.string().regex(/^store_[A-Za-z0-9]{1,100}$/),
   channel: z.string().regex(/^sc_[A-Za-z0-9]{1,100}$/),
   session: reference, nonce: reference, exp: z.number().int().safe(),
+  // v1.1: the empty guest cart a sign-in would replace, from the storefront's locked session only.
+  guestCart: z.string().regex(/^cart_[A-Za-z0-9]{1,100}$/).optional(),
 }).strict()
 
 function verified(header: string | undefined) {

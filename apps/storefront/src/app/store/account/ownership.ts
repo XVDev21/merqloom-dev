@@ -95,8 +95,18 @@ export async function ownedCart(token: string, session: Session, buyer: Verified
   return 'refused'
 }
 
-// F4: sessions whose cart adopt() read as open, empty and ordinary guest during this sign-in.
+// F4: sessions whose cart adopt() read as a possible empty guest cart during this sign-in.
 const emptyGuestCarts = new WeakSet<Session>()
+
+// F4 v1.1: a native read that may be an empty, ordinary guest cart. Medusa's default store fields omit the customer of a
+// guest cart, so an absent or null customer only makes it a candidate: the signed lookup confirms it (guestCart).
+function emptyGuestCandidate(cart: Cart | null, session: Session) {
+  const link = session.account
+  const owner = cart as (Cart & { customer_id?: unknown }) | null
+  return Boolean(cart && link && cart.id === session.cartId && cart.completed_at === null && Array.isArray(cart.items) &&
+    cart.items.length === 0 && cart.customer == null && owner!.customer_id == null && session.phase === 'open' &&
+    !session.supplierBuyerId && !link.adopted && !link.transfer && !link.retrieved)
+}
 
 // One signed attempt. A lost or unrecognised answer is left for the buyer's next sign-in.
 async function adopt(config: NonNullable<ReturnType<typeof settings>>, token: string, session: Session, buyer: VerifiedBuyer) {
@@ -108,10 +118,8 @@ async function adopt(config: NonNullable<ReturnType<typeof settings>>, token: st
   const cart = await getCart(session.cartId) as Awaited<ReturnType<typeof getCart>> & { region_id?: string }
   // An answer without a line list is not understood: no transfer, no discovery, and the pointer stays as it is.
   if (!Array.isArray(cart.items)) return 'linked'
-  // F4: an open, empty, ordinary guest cart was just read here, each shown affirmatively by Medusa's default store fields
-  // (completed_at null, an empty line list, customer null). It holds nothing, so sign-in may look for the saved cart.
-  if (cart.id === session.cartId && cart.completed_at === null && cart.items.length === 0 && cart.customer === null &&
-    session.phase === 'open' && !link.adopted && !link.transfer) emptyGuestCarts.add(session)
+  // F4: only a candidate. The backend confirms it is empty and ownerless in its snapshot before anything replaces it.
+  if (emptyGuestCandidate(cart, session)) emptyGuestCarts.add(session)
   if (cart.completed_at || !cart.items.length) return 'linked'
   if (link.transfer?.cartId !== session.cartId) link.transfer = { cartId: session.cartId, intent: newToken(), reference: newToken() }
   // Saved before the call, so a lost response can be repeated with the same intent.
@@ -248,20 +256,31 @@ export async function buyerCancelled(request: NextRequest, response: NextRespons
 
 // ---- F4: the cart an account saved on another device ----
 
-type CartAnswer = { state: 'found'; cart: string; region: string; currency: 'php' | 'usd'; channel: string } |
-  { state: 'none' } | { state: 'unavailable' } | { state: 'revoked' }
+type CartAnswer = { state: 'found'; cart: string; region: string; currency: 'php' | 'usd'; channel: string; guest?: true } |
+  { state: 'none'; guest?: true } | { state: 'unavailable' } | { state: 'revoked' }
 
 // One signed, read-only lookup. Anything but a well-formed answer for this store's channel is unavailable.
-async function lookupCart(config: NonNullable<ReturnType<typeof settings>>, buyer: VerifiedBuyer): Promise<CartAnswer> {
+// guestCart (v1.1): the empty guest cart this lookup may replace, from the locked server session only. Its found or none
+// answer must then carry exactly guest: 'empty'; a guest marker anywhere else makes the answer unavailable.
+async function lookupCart(config: NonNullable<ReturnType<typeof settings>>, buyer: VerifiedBuyer, guestCart?: string):
+  Promise<CartAnswer> {
   try {
-    const response = await call(config, 'cart', { sub: buyer.sub, purpose: 'cart', session: newToken() }, 2000)
+    const response = await call(config, 'cart', { sub: buyer.sub, purpose: 'cart', session: newToken(), ...(guestCart && { guestCart }) },
+      2000)
     if (!response.ok) return { state: 'unavailable' }
     const body = await response.json() as Record<string, unknown> | null
-    if (body?.state === 'none' || body?.state === 'revoked' || body?.state === 'unavailable') return { state: body.state }
+    const marked = body?.guest === 'empty'
+    if (body && 'guest' in body && (!marked || !guestCart || (body.state !== 'found' && body.state !== 'none'))) {
+      return { state: 'unavailable' }
+    }
+    if (guestCart && !marked && (body?.state === 'found' || body?.state === 'none')) return { state: 'unavailable' }
+    const guest = marked ? { guest: true as const } : {}
+    if (body?.state === 'none') return { state: 'none', ...guest }
+    if (body?.state === 'revoked' || body?.state === 'unavailable') return { state: body.state }
     if (body?.state === 'found' && typeof body.cart === 'string' && /^cart_[A-Za-z0-9]{1,100}$/.test(body.cart) &&
-      typeof body.region === 'string' && /^reg_[A-Za-z0-9]{1,100}$/.test(body.region) &&
+      body.cart !== guestCart && typeof body.region === 'string' && /^reg_[A-Za-z0-9]{1,100}$/.test(body.region) &&
       (body.currency === 'php' || body.currency === 'usd') && body.channel === config.channel) {
-      return { state: 'found', cart: body.cart, region: body.region, currency: body.currency, channel: body.channel }
+      return { state: 'found', cart: body.cart, region: body.region, currency: body.currency, channel: body.channel, ...guest }
     }
   } catch {}
   return { state: 'unavailable' }
@@ -277,8 +296,9 @@ async function revokeCurrent(token: string | undefined, session: Session, buyer:
   await buyerRevoke(buyer.sid)
 }
 
-// Applies a lookup to a session that holds no cart, or only an empty guest one (left in the store as it is). The pointer is
-// marked owner-only; it is shown only after its check. The backend's revoked ends the current sign-in.
+// Applies a lookup to a session that holds no cart, or a candidate guest cart the lookup confirmed empty (left in the store as
+// it is). Only a found answer replaces a pointer; none and unavailable keep it. The pointer is marked owner-only; it is shown
+// only after its check. The backend's revoked ends the current sign-in and takes priority.
 async function applyLookup(token: string | undefined, session: Session, answer: CartAnswer, buyer: VerifiedBuyer) {
   const link = session.account!
   delete link.cartLookup
@@ -292,16 +312,17 @@ async function applyLookup(token: string | undefined, session: Session, answer: 
     disconnect(session)
     await revokeCurrent(token, session, buyer)
   } else if (answer.state === 'unavailable') {
-    // Not confirmable now: an empty guest pointer gives way, so the account can offer the retry.
-    disconnect(session)
+    // Not confirmable now. Any guest pointer stays; the account offers the retry.
     link.cartLookup = 'unavailable'
   } else if (!session.cartId) link.cartLookup = 'none'
 }
 
 async function discoverSavedCart(config: NonNullable<ReturnType<typeof settings>>, session: Session, buyer: VerifiedBuyer) {
   if (!session.account?.customerId) return
+  const guestCart = session.cartId && emptyGuestCarts.has(session) ? session.cartId : undefined
+  if (session.cartId && !guestCart) return
   // A failed lookup never fails sign-in itself: it leaves the account with a retry.
-  await applyLookup(undefined, session, await lookupCart(config, buyer), buyer)
+  await applyLookup(undefined, session, await lookupCart(config, buyer, guestCart), buyer)
 }
 
 export type SavedCartView = { kind: 'saved'; cart: Cart } | { kind: 'none' } | { kind: 'unavailable' } | { kind: 'revoked' }
@@ -315,7 +336,10 @@ export async function savedCartView(token: string, session: Session, buyer: Veri
   const config = settings()
   const link = session.account
   if (!config || !link || link.subject !== hash(buyer.sub)) return null
-  if (!link.retrieved) return link.cartLookup && !session.cartId && link.signIn === hash(buyer.sid) ? { kind: link.cartLookup } : null
+  if (!link.retrieved) {
+    const shown = link.cartLookup === 'unavailable' || (link.cartLookup === 'none' && !session.cartId)
+    return shown && link.signIn === hash(buyer.sid) ? { kind: link.cartLookup! } : null
+  }
   const drop = async (view: SavedCartView) => {
     disconnect(session)
     if (view.kind === 'none' || view.kind === 'unavailable') link.cartLookup = view.kind
@@ -351,9 +375,18 @@ export async function retrySavedCart(token: string, buyer: VerifiedBuyer) {
     const current = await stored(token)
     const link = current?.account
     if (!current || !link || link.subject !== hash(buyer.sub) || link.signIn !== hash(buyer.sid) || link.retrieved ||
-      link.cartLookup !== 'unavailable' || current.cartId || current.supplierBuyerId || current.phase !== 'open' ||
-      !link.customerId) return
-    await applyLookup(token, current, await lookupCart(config, buyer), buyer)
+      link.cartLookup !== 'unavailable' || current.supplierBuyerId || current.phase !== 'open' || !link.customerId) return
+    // A guest pointer is checked again now: one that gained lines, or is no longer a candidate, is never replaced.
+    if (current.cartId) {
+      const cart = await getCart(current.cartId).catch(() => null)
+      if (!cart) return
+      if (!emptyGuestCandidate(cart, current)) {
+        delete link.cartLookup
+        await saveSession(token, current)
+        return
+      }
+    }
+    await applyLookup(token, current, await lookupCart(config, buyer, current.cartId), buyer)
     await saveSession(token, current)
   })
 }

@@ -61,6 +61,8 @@ export async function POST(request: NextRequest) {
       if (session.phase === 'complete') return '/store/confirmation'
       // An adopted cart belongs to the account and cannot be changed from the storefront yet.
       if ((session.account?.adopted || session.account?.retrieved) && session.cartId) return '/store/cart?error=account'
+      // F4: a saved-cart lookup result no longer describes this browser once its own cart changes.
+      if (session.account?.cartLookup) delete session.account.cartLookup
       const product = action === 'add' ? await getProduct(handle) : undefined
       const variant = product?.variants?.find(item => item.id === variantId)
       const supplier = isSupplierProofProduct(product)

@@ -126,11 +126,11 @@ async function transferDatabase(container: MedusaContainer) {
   return db
 }
 
-type SavedCartIdentity = { store: string; channel: string; iss: string; sub: string; nonce: string; exp: number }
+type SavedCartIdentity = { store: string; channel: string; iss: string; sub: string; nonce: string; exp: number; guestCart?: string }
 export type SavedCartReason = 'ambiguous' | 'pending' | 'unresolved' | 'ineligible' | 'error'
 export type SavedCartAnswer =
-  | { state: 'found'; cart: string; region: string; currency: 'php' | 'usd'; channel: string }
-  | { state: 'none' }
+  | { state: 'found'; cart: string; region: string; currency: 'php' | 'usd'; channel: string; guest?: 'empty' }
+  | { state: 'none'; guest?: 'empty' }
   | { state: 'unavailable'; reason: SavedCartReason }
   | { state: 'revoked' }
 
@@ -173,13 +173,16 @@ async function savedCartIn(db: Database, identity: SavedCartIdentity): Promise<S
   if (!customer || !await live(db, 'customer').where({ id: customer, created_by: 'merqloom:c1-buyer:' + id }).first('id')) {
     return unavailableBecause('ineligible')
   }
+  // v1.1: the browser's own cart, named by the storefront's locked session, is replaced only if it is confirmed empty here.
+  if (identity.guestCart && !await emptyGuestCart(db, identity.guestCart, identity.channel)) return unavailableBecause('ineligible')
+  const guest = identity.guestCart ? { guest: 'empty' as const } : {}
   // Every transfer record, deleted ones included: a deleted record is not proof that no adoption happened.
   const intents = await db('guest_transfer_intent').where({ store_id: identity.store, binding_id: id }).limit(2)
     .select('cart_id', 'channel_id', 'region_id', 'currency', 'customer_id', 'completed_at', 'unresolved_at', 'deleted_at')
   const open = await live(db, 'cart').where({ customer_id: customer, sales_channel_id: identity.channel }).whereNull('completed_at')
     .limit(2).select('id', 'region_id', 'currency_code', 'sales_channel_id', 'customer_id')
   // none only with no transfer evidence at all and nothing open.
-  if (!intents.length) return open.length ? unavailableBecause('ineligible') : { state: 'none' }
+  if (!intents.length) return open.length ? unavailableBecause('ineligible') : { state: 'none', ...guest }
   if (intents.length > 1) return unavailableBecause('ambiguous')
   const [intent] = intents
   if (intent.deleted_at) return unavailableBecause('ineligible')
@@ -193,7 +196,15 @@ async function savedCartIn(db: Database, identity: SavedCartIdentity): Promise<S
   if (cart.id !== intent.cart_id) return unavailableBecause('ambiguous')
   if (cart.region_id !== intent.region_id || cart.currency_code !== intent.currency ||
     !['php', 'usd'].includes(cart.currency_code)) return unavailableBecause('ineligible')
-  return { state: 'found', cart: cart.id, region: cart.region_id, currency: cart.currency_code, channel: cart.sales_channel_id }
+  return { state: 'found', cart: cart.id, region: cart.region_id, currency: cart.currency_code, channel: cart.sales_channel_id, ...guest }
+}
+
+// A live, open, ordinary guest cart in this channel with no lines and no transfer evidence at all (deleted records included).
+async function emptyGuestCart(db: Database, cart: string, channel: string) {
+  if (!await live(db, 'cart').where({ id: cart, sales_channel_id: channel }).whereNull('customer_id').whereNull('completed_at')
+    .first('id')) return false
+  if (await live(db, 'cart_line_item').where({ cart_id: cart }).first('id')) return false
+  return !await db('guest_transfer_intent').where({ cart_id: cart }).first('cart_id')
 }
 
 export async function guardTransferCartMutation(container: MedusaContainer, id: string) {

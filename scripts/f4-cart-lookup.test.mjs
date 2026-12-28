@@ -126,6 +126,8 @@ test('a missing, tampered, expired, misdirected or other-purpose assertion reads
     'an email':sign(claims({ email:'a@example.test' })),
     'a cart id':sign(claims({ cart:'cart_2' })),
     'a malformed session':sign(claims({ session:'x' })),
+    'a malformed guest cart':sign(claims({ guestCart:'cart_g/../x' })),
+    'a guest alias':sign(claims({ guest:'cart_g' })),
   }
   for (const [name, header] of Object.entries(cases)) {
     const { run, calls } = cartRoute()
@@ -158,6 +160,11 @@ test('the route passes found, none and revoked through, and hides every unavaila
     assert.equal(calls[0].purpose, 'cart')
     assert.deepEqual(res.lines, ['[merqloom] buyer cart lookup: ' + line])
   }
+  const guest = cartRoute(async () => ({ ...found, guest:'empty' }))
+  const marked = await guest.run(sign(claims({ guestCart:'cart_g' })))
+  assert.deepEqual(marked.body, { ...found, guest:'empty' })
+  assert.equal(guest.calls[0].guestCart, 'cart_g')
+  assert.deepEqual(marked.lines, ['[merqloom] buyer cart lookup: found'], 'the guest cart never reaches the log')
   const failing = cartRoute(async () => { throw new Error('database gone cus_secret cart_secret') })
   const failed = await failing.run(sign(claims()))
   assert.deepEqual([failed.statusCode, failed.body], [200, { state:'unavailable' }])
@@ -213,6 +220,7 @@ function database(changes = {}) {
     cart:[{ id:'cart_1', customer_id:'cus_a', sales_channel_id:'sc_1', region_id:'reg_1', currency_code:'php', completed_at:null,
       deleted_at:null }],
     buyer_binding_nonce:[],
+    cart_line_item:[{ id:'li_1', cart_id:'cart_1', deleted_at:null }],
   }
   const { databaseName = 'c1_buyer_binding_fresh', disposable = 'enabled', during, ...rows } = changes
   for (const [name, change] of Object.entries(rows)) tables[name] = typeof change === 'function' ? change(tables[name]) : change
@@ -348,6 +356,41 @@ test('every saved-cart state is told apart, and anything uncertain is unavailabl
     assert.deepEqual(await find(fake), expected, name)
     assert.deepEqual(fake.writes.map(([table]) => table), ['buyer_binding_nonce'], name)
   }
+})
+
+test('a named guest cart is confirmed empty, ownerless and untransferred in the same snapshot before any answer', async () => {
+  const guest = changes => ({ id:'cart_g', customer_id:null, sales_channel_id:'sc_1', region_id:'reg_1', currency_code:'php',
+    completed_at:null, deleted_at:null, ...changes })
+  const withGuest = (changes = {}, extra = {}) => ({ cart:rows => [...rows, guest(changes)], ...extra })
+  const who = changes => identity({ guestCart:'cart_g', ...changes })
+  const done = new Date('2026-12-28T01:00:00Z')
+  const marked = { state:'found', cart:'cart_1', region:'reg_1', currency:'php', channel:'sc_1', guest:'empty' }
+  const cases = {
+    'confirmed, saved cart found':[withGuest(), marked],
+    'confirmed, nothing saved':[withGuest({}, { guest_transfer_intent:[], cart:[guest()] }), { state:'none', guest:'empty' }],
+    'a deleted line only':[withGuest({}, { cart_line_item:[{ id:'li_g', cart_id:'cart_g', deleted_at:done }] }), marked],
+    'missing':[{}, unavailable('ineligible')],
+    'deleted':[withGuest({ deleted_at:done }), unavailable('ineligible')],
+    'owned (relation omitted in the Store API)':[withGuest({ customer_id:'cus_b' }), unavailable('ineligible')],
+    'completed':[withGuest({ completed_at:done }), unavailable('ineligible')],
+    'another channel':[withGuest({ sales_channel_id:'sc_2' }), unavailable('ineligible')],
+    'a live line (added between reads)':[withGuest({}, { cart_line_item:[{ id:'li_g', cart_id:'cart_g', deleted_at:null }] }), unavailable('ineligible')],
+    'pending transfer evidence':[withGuest({}, { guest_transfer_intent:rows => [...rows, { store_id:'store_1', binding_id:'bby_2',
+      cart_id:'cart_g', completed_at:null, unresolved_at:null, deleted_at:null }] }), unavailable('ineligible')],
+    'deleted transfer evidence':[withGuest({}, { guest_transfer_intent:rows => [...rows, { store_id:'store_1', binding_id:'bby_2',
+      cart_id:'cart_g', completed_at:done, unresolved_at:null, deleted_at:done }] }), unavailable('ineligible')],
+    'revoked binding wins':[withGuest({ customer_id:'cus_b' }, { buyer_binding:[] }), { state:'revoked' }],
+  }
+  for (const [name, [changes, expected]] of Object.entries(cases)) {
+    const fake = database(changes)
+    assert.deepEqual(await find(fake, who()), expected, name)
+    assert.deepEqual(fake.writes.map(([table]) => table), ['buyer_binding_nonce'], name)
+    assert.ok(fake.via.filter(([, table]) => table === 'cart_line_item').every(([kind]) => kind === 'snapshot'), name)
+  }
+  // Without a guest cart named, the answer carries no marker and no guest table is read.
+  const plain = database()
+  assert.deepEqual(await find(plain), { state:'found', cart:'cart_1', region:'reg_1', currency:'php', channel:'sc_1' })
+  assert.ok(!plain.reads.includes('cart_line_item'))
 })
 
 test('the lookup reads one repeatable-read, read-only snapshot after an autocommitted nonce', async () => {
@@ -577,6 +620,37 @@ test('a signed-out or expired browser session shows nothing and makes no lookup'
   })
 })
 
+test('retry over a guest pointer checks the cart again, under the lock, and never replaces one that gained lines', async () => {
+  await environment(settings, async () => {
+    const held = () => ({ phase:'open', cartId:'cart_g', account:account({ cartLookup:'unavailable' }) })
+    const cases = {
+      'still empty, found confirmed':[emptyGuest(), { ...found, guest:'empty' }, ['cart'], { cartId:'cart_1', retrieved:true, cartLookup:undefined }],
+      'still empty, none confirmed':[emptyGuest(), { state:'none', guest:'empty' }, ['cart'], { cartId:'cart_g', retrieved:undefined, cartLookup:undefined }],
+      'still empty, unconfirmed':[emptyGuest(), found, ['cart'], { cartId:'cart_g', retrieved:undefined, cartLookup:'unavailable' }],
+      'still empty, lines added before the snapshot':[emptyGuest(), { state:'unavailable' }, ['cart'], { cartId:'cart_g', retrieved:undefined, cartLookup:'unavailable' }],
+      'gained lines':[nativeCart({ id:'cart_g', customer:null }), found, [], { cartId:'cart_g', retrieved:undefined, cartLookup:undefined }],
+      'gained an owner':[emptyGuest({ customer:{ id:'cus_b' } }), found, [], { cartId:'cart_g', retrieved:undefined, cartLookup:undefined }],
+      'unreadable':[null, found, [], { cartId:'cart_g', retrieved:undefined, cartLookup:'unavailable' }],
+    }
+    for (const [name, [native, answer, routes, expected]] of Object.entries(cases)) {
+      const { ownership, store, token, requests, reads, fetching, saved } = await storefrontFixture({ replies:{ cart:() => json(200, answer) },
+        carts:() => { if (!native) throw new Error('404'); return native } })
+      await store.saveSession(token, held())
+      await fetching(() => ownership.retrySavedCart(token, buyer))
+      assert.deepEqual(requests.map(({ route }) => route), routes, name)
+      if (routes.length) assert.equal(requests[0].claims.guestCart, 'cart_g', name)
+      assert.deepEqual(reads, ['cart_g'], name + ': one fresh native read of the guest cart')
+      const after = saved()
+      assert.deepEqual({ cartId:after.cartId, retrieved:after.account.retrieved, cartLookup:after.account.cartLookup }, expected, name)
+    }
+    // While unconfirmed, the account shows unavailable over the guest pointer, with no lookup and no native read.
+    const view = await storefrontFixture()
+    const session = held()
+    assert.deepEqual(await view.fetching(() => view.ownership.savedCartView(view.token, session, buyer)), { kind:'unavailable' })
+    assert.equal(view.requests.length + view.reads.length, 0)
+  })
+})
+
 test('retry makes exactly one lookup, only from an unconfirmed state, and saves its answer', async () => {
   await environment(settings, async () => {
     const answers = [[found, { cartId:'cart_1', retrieved:true, cartLookup:undefined }],
@@ -597,7 +671,6 @@ test('retry makes exactly one lookup, only from an unconfirmed state, and saves 
     }
     const ignored = [
       { phase:'open', account:account() }, { phase:'open', account:account({ cartLookup:'none' }) },
-      { phase:'open', cartId:'cart_g', account:account({ cartLookup:'unavailable' }) },
       { phase:'open', cartId:'cart_1', account:account({ retrieved:true }) },
       { phase:'open', supplierBuyerId:'cus_s', account:account({ cartLookup:'unavailable' }) },
       { phase:'completing', account:account({ cartLookup:'unavailable' }) },
@@ -656,25 +729,50 @@ test('signing in where the browser holds no cart looks once for the saved cart',
   })
 })
 
-test('signing in over an empty ordinary guest cart looks for the saved cart, with no native write', async () => {
-  const outcomes = [[found, { cartId:'cart_1', retrieved:true, cartLookup:undefined }],
-    [{ state:'none' }, { cartId:'cart_g', retrieved:undefined, cartLookup:undefined }],
-    [{ state:'unavailable' }, { cartId:undefined, retrieved:undefined, cartLookup:'unavailable' }]]
+// The native shape of a real empty guest cart (Q's probe on the disposable stack): items [], completed_at null, no customer key.
+const emptyGuest = (changes = {}) => {
+  const cart = nativeCart({ id:'cart_g', items:[], ...changes })
+  if (!('customer' in changes)) delete cart.customer
+  return cart
+}
+
+test('signing in over an empty guest cart asks the signed lookup to confirm it, and only a marked found replaces it', async () => {
+  const marked = { guest:'empty' }
+  const outcomes = {
+    'found, confirmed':[{ ...found, ...marked }, { cartId:'cart_1', retrieved:true, cartLookup:undefined }],
+    'none, confirmed':[{ state:'none', ...marked }, { cartId:'cart_g', retrieved:undefined, cartLookup:undefined }],
+    'found, unmarked':[found, { cartId:'cart_g', retrieved:undefined, cartLookup:'unavailable' }],
+    'none, unmarked':[{ state:'none' }, { cartId:'cart_g', retrieved:undefined, cartLookup:'unavailable' }],
+    'found, another marker':[{ ...found, guest:'other' }, { cartId:'cart_g', retrieved:undefined, cartLookup:'unavailable' }],
+    'unavailable':[{ state:'unavailable' }, { cartId:'cart_g', retrieved:undefined, cartLookup:'unavailable' }],
+    'unavailable, marked':[{ state:'unavailable', ...marked }, { cartId:'cart_g', retrieved:undefined, cartLookup:'unavailable' }],
+    'found, the guest cart itself':[{ ...found, cart:'cart_g', ...marked }, { cartId:'cart_g', retrieved:undefined, cartLookup:'unavailable' }],
+    'timeout':[null, { cartId:'cart_g', retrieved:undefined, cartLookup:'unavailable' }],
+  }
   await environment(settings, async () => {
-    for (const [answer, expected] of outcomes) {
-      const { ownership, store, token, requests, reads, fetching, values } = await storefrontFixture({
-        replies:{ session:() => json(200, { customerId:'cus_a' }), cart:() => json(200, answer) },
-        carts:id => nativeCart({ id, items:[], customer:null }) })
-      await store.saveSession(token, { phase:'open', cartId:'cart_g' })
-      const res = signInResponse()
-      assert.equal(await fetching(() => ownership.buyerSignedIn(signInRequest(token), res, buyer)), 'linked', answer.state)
-      assert.deepEqual(requests.map(({ route }) => route), ['session', 'cart'], answer.state)
-      // adopt reads the guest cart once. When it stays (none), the existing ownedCart check reads it again; the saved cart is
-      // never read at sign-in. Neither path writes.
-      assert.deepEqual(reads, answer.state === 'none' ? ['cart_g', 'cart_g'] : ['cart_g'], answer.state)
-      const after = JSON.parse(values.get(store.sessionKey(res.set[0][1])))
-      assert.deepEqual({ cartId:after.cartId, retrieved:after.account.retrieved, cartLookup:after.account.cartLookup }, expected, answer.state)
+    for (const customer of ['absent', null]) {
+      for (const [name, [answer, expected]] of Object.entries(outcomes)) {
+        const label = `${name} (customer ${customer})`
+        const { ownership, store, token, requests, reads, fetching, values } = await storefrontFixture({
+          replies:{ session:() => json(200, { customerId:'cus_a' }), cart:() => { if (!answer) throw new Error('timeout'); return json(200, answer) } },
+          carts:() => emptyGuest(customer === null ? { customer:null } : {}) })
+        await store.saveSession(token, { phase:'open', cartId:'cart_g' })
+        const res = signInResponse()
+        assert.equal(await fetching(() => ownership.buyerSignedIn(signInRequest(token), res, buyer)), 'linked', label)
+        assert.deepEqual(requests.map(({ route }) => route), ['session', 'cart'], label)
+        assert.equal(requests[1].claims.guestCart, 'cart_g', label + ': the claim names the locked session cart')
+        assert.ok(!reads.includes('cart_1'), label + ': the saved cart is never read at sign-in')
+        const after = JSON.parse(values.get(store.sessionKey(res.set[0][1])))
+        assert.deepEqual({ cartId:after.cartId, retrieved:after.account.retrieved, cartLookup:after.account.cartLookup }, expected, label)
+      }
     }
+    // Without a guest pointer the claim is absent, and a guest marker makes the answer unavailable.
+    const plain = await storefrontFixture({ replies:{ session:() => json(200, { customerId:'cus_a' }), cart:() => json(200, { ...found, guest:'empty' }) } })
+    const res = signInResponse()
+    await plain.fetching(() => plain.ownership.buyerSignedIn(signInRequest(undefined), res, buyer))
+    assert.equal('guestCart' in plain.requests[1].claims, false)
+    const after = JSON.parse(plain.values.get(plain.store.sessionKey(res.set[0][1])))
+    assert.deepEqual([after.cartId, after.account.cartLookup], [undefined, 'unavailable'])
   })
 })
 
@@ -702,12 +800,12 @@ test('signing in where the browser holds its own cart, or outside the proof, mak
       if (state) assert.equal(answer, state, name)
       assert.deepEqual(cartCalls(requests), [], name)
     }
-    // Emptiness is shown, never assumed: a missing or malformed line list, an omitted customer or completion, or a cart other
-    // than the pointer's starts neither the transfer nor discovery, and the pointer stays.
+    // Emptiness is shown, never assumed: a missing or malformed line list, an omitted completion, owner evidence, or a cart
+    // other than the pointer's starts neither the transfer nor discovery, and the pointer stays.
     const unclear = {
       'items omitted':{ items:undefined }, 'items null':{ items:null }, 'items an object':{ items:{} }, 'items a string':{ items:'x' },
-      'items a number':{ items:0 }, 'customer omitted':{ customer:undefined }, 'completion omitted':{ completed_at:undefined },
-      'another cart answered':{ id:'cart_x' },
+      'items a number':{ items:0 }, 'completion omitted':{ completed_at:undefined }, 'another cart answered':{ id:'cart_x' },
+      'an owner id':{ customer_id:'cus_b' }, 'an owner relation':{ customer:{ id:'cus_b' } },
     }
     for (const [name, change] of Object.entries(unclear)) {
       const { ownership, store, token, requests, values, fetching } = await storefrontFixture({
@@ -761,12 +859,15 @@ test('the guest cart reader refuses a retrieved pointer before any native read',
   assert.deepEqual(reads, [])
 })
 
-test('the cart and checkout actions refuse a retrieved pointer like an adopted one', () => {
+test('the cart and checkout actions refuse a retrieved pointer like an adopted one, and a cart change clears a lookup result', () => {
   // Structural: both handlers need a full request harness; Q's browser journey exercises them end to end.
   const cartAction = readFileSync(storeFile('cart/action/route.ts'), 'utf8')
   const checkoutAction = readFileSync(storeFile('checkout/action/route.ts'), 'utf8')
   assert.ok(cartAction.includes("if ((session.account?.adopted || session.account?.retrieved) && session.cartId) return '/store/cart?error=account'"))
   assert.ok(checkoutAction.includes("if (session.account?.adopted || session.account?.retrieved) return '/store/account'"))
+  // A cart change clears a lookup result before any save, so a stale "unavailable" never hides the guest cart's lines.
+  assert.ok(cartAction.indexOf('delete session.account.cartLookup') > cartAction.indexOf('session.account?.retrieved'))
+  assert.ok(cartAction.indexOf('delete session.account.cartLookup') < cartAction.indexOf('saveSession(token, session)'))
   // The guard comes before the first native cart write in each handler.
   assert.ok(cartAction.indexOf('session.account?.retrieved') < cartAction.indexOf('line-items'))
   assert.ok(checkoutAction.indexOf('session.account?.retrieved') < checkoutAction.indexOf('prepareCart('))
