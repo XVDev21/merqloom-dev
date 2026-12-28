@@ -14,6 +14,8 @@ const assertion = z.object({
   session: reference, nonce: reference, exp: z.number().int().safe(),
   // v1.1: the empty guest cart a sign-in would replace, from the storefront's locked session only.
   guestCart: z.string().regex(/^cart_[A-Za-z0-9]{1,100}$/).optional(),
+  // F4-R1: the kept pointer a retry classifies (foreign or guest owner); never together with guestCart.
+  pointer: z.string().regex(/^cart_[A-Za-z0-9]{1,100}$/).optional(),
 }).strict()
 
 function verified(header: string | undefined) {
@@ -30,6 +32,7 @@ function verified(header: string | undefined) {
     const result = assertion.safeParse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(decoded)))
     if (!result.success) return null
     const value = result.data
+    if (value.guestCart && value.pointer) return null
     const now = Math.floor(Date.now() / 1000)
     if (value.iss !== process.env.MERQLOOM_C1_BINDING_ISSUER ||
       value.store !== process.env.MERQLOOM_C1_BINDING_STORE || value.channel !== process.env.MERQLOOM_C1_BINDING_CHANNEL ||
@@ -59,7 +62,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       record('unavailable', answer.reason)
       return res.json({ state: 'unavailable' })
     }
-    record(answer.state)
+    record(answer.state, answer.state === 'pointer' ? answer.owner : undefined)
     return res.json(answer)
   } catch {
     record('unavailable', 'error')

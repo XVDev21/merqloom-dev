@@ -139,7 +139,18 @@ async function adopt(config: NonNullable<ReturnType<typeof settings>>, token: st
   const body = await response.json().catch(() => null) as { state?: string; code?: string } | null
   if (response.status === 200 && body?.state === 'adopted') return 'adopted'
   if (response.status === 409 && body?.code === 'BUYER_CART_CONFLICT') return 'conflict'
+  // F4-R1: the backend confirmed a registered account other than this buyer's owns the pointer. Nothing was written.
+  if (response.status === 409 && body?.code === 'BUYER_CART_FOREIGN') return 'foreign'
   return 'denied'
+}
+
+// F4-R1: a refused sign-in keeps a pointer that shows an owner, or cannot be read, fenced (cartLookup) until a retry
+// classifies it. An ownerless guest cart is left in ordinary use.
+async function fenceRefused(session: Session) {
+  const link = session.account
+  if (!link || !session.cartId || session.supplierBuyerId || link.adopted || link.retrieved) return
+  const evidence = pointerEvidence(await getCart(session.cartId).catch(() => null), session.cartId)
+  if (evidence === 'owned' || evidence === 'uncertain') link.cartLookup = 'unavailable'
 }
 
 async function stored(token: string | undefined) {
@@ -172,14 +183,24 @@ export async function buyerSignedIn(request: NextRequest, response: NextResponse
     const next = link(session.account && previous)
     session.account = next
     const token = newToken()
+    let adoption: Awaited<ReturnType<typeof adopt>>
     try {
-      next.state = await adopt(config, old && !leave && await stored(old) ? old : token, session, buyer)
+      adoption = await adopt(config, old && !leave && await stored(old) ? old : token, session, buyer)
     } catch {
-      next.state = 'denied'
+      adoption = 'denied'
     }
+    // F4-R1: another registered account owns the pointer. Only the local reference goes: nothing is written natively, the
+    // sign-in stays, and nothing is looked up now. The account offers Try again without the pointer.
+    const foreignOwned = adoption === 'foreign'
+    if (foreignOwned) {
+      disconnect(session)
+      next.cartLookup = 'unavailable'
+    }
+    next.state = adoption === 'foreign' ? 'linked' : adoption
+    if (next.state === 'denied') await fenceRefused(session)
     if (next.state === 'adopted') next.adopted = true
     // F4: an account signing in where this browser holds no cart looks for the cart it saved on another device.
-    if (next.state === 'linked' && (!session.cartId || emptyGuestCarts.has(session)) && !session.supplierBuyerId &&
+    if (next.state === 'linked' && !foreignOwned && (!session.cartId || emptyGuestCarts.has(session)) && !session.supplierBuyerId &&
       session.phase === 'open' && !next.retrieved && !next.adopted) {
       await discoverSavedCart(config, session, buyer)
     }
@@ -296,6 +317,21 @@ async function lookupCart(config: NonNullable<ReturnType<typeof settings>>, buye
   return { state: 'unavailable' }
 }
 
+// F4-R1: a retry's classification of a kept pointer. One signed, read-only lookup; only foreign or guest is an answer.
+async function classifyPointer(config: NonNullable<ReturnType<typeof settings>>, buyer: VerifiedBuyer, pointer: string):
+  Promise<'foreign' | 'guest' | 'revoked' | 'unavailable'> {
+  try {
+    const response = await call(config, 'cart', { sub: buyer.sub, purpose: 'cart', session: newToken(), pointer }, 2000)
+    if (!response.ok) return 'unavailable'
+    const body = await response.json() as Record<string, unknown> | null
+    if (body?.state === 'revoked' && Object.keys(body).length === 1) return 'revoked'
+    if (body?.state === 'pointer' && Object.keys(body).length === 2 && (body.owner === 'foreign' || body.owner === 'guest')) {
+      return body.owner
+    }
+  } catch {}
+  return 'unavailable'
+}
+
 // Ends this browser's current sign-in only, and only while this session still belongs to it: never another device's sign-in, a
 // newer sign-in, or the Auth0 session. Every page then shows this browser as signed out (buyerRevoked), across reloads.
 // token undefined: the session is being created by this very sign-in and is not saved yet.
@@ -392,17 +428,17 @@ export async function retrySavedCart(token: string, buyer: VerifiedBuyer) {
       const evidence = pointerEvidence(cart, current.cartId)
       // Unreadable, malformed or completed: nothing changes, and the pointer stays guarded (getSessionCart, the actions).
       if (evidence === 'uncertain') return
-      if (evidence === 'owned') {
-        // Someone's cart now, perhaps this account's without adoption evidence: no longer this browser's guest cart. Only the
-        // local reference goes; nothing is written natively and the sign-in stays.
-        disconnect(current)
-        link.cartLookup = 'unavailable'
-        await saveSession(token, current)
-        return
-      }
-      if (evidence === 'lines' || !emptyGuestCandidate(cart, current)) {
-        // A guest cart this browser filled: it is in ordinary use again.
-        delete link.cartLookup
+      if (evidence !== 'empty' || !emptyGuestCandidate(cart, current)) {
+        // F4-R1: only the backend's positive classification changes anything; a retry never transfers. foreign: the local
+        // reference goes (no native write, the sign-in stays). guest: ordinary use again. Anything else: still fenced.
+        const owner = await classifyPointer(config, buyer, current.cartId)
+        if (owner === 'revoked') {
+          await revokeCurrent(token, current, buyer)
+          return
+        }
+        if (owner === 'unavailable') return
+        if (owner === 'foreign') disconnect(current)
+        else delete link.cartLookup
         await saveSession(token, current)
         return
       }

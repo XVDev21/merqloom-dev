@@ -47,6 +47,8 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   try {
     const { result } = await adoptGuestCartWorkflow(req.scope).run({ input: identity })
     if (result.state === 'conflict') return res.status(409).json({ code: 'BUYER_CART_CONFLICT' })
+    // F4-R1: for the trusted storefront only (signed internal channel); it never reaches a browser.
+    if (result.state === 'foreign') return res.status(409).json({ code: 'BUYER_CART_FOREIGN' })
     return result.state === 'adopted' ? res.json(result) : deny()
   } catch {
     return deny()
