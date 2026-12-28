@@ -691,9 +691,14 @@ test('transfer survives interruption, revocation and refresh failure', { timeout
         for (const changes of [
           { sub: context.buyer.sub + '-unbound' }, { currency: otherRegionCurrency }, { region: 'reg_different' },
           { channel: 'sc_different' }, { store: 'store_different' }, { exp: 0 }, { cart: 'cart_different' },
-          // The buyer's own account cart, and a cart that belongs to another account.
-          { cart: owned, intent: ref() }, { sub: context.other.sub, cart: owned, intent: ref() },
+          // The buyer's own account cart.
+          { cart: owned, intent: ref() },
         ]) await denied(await context.transfer(changes))
+        // F4-R1: a cart that belongs to another registered account is answered as such to the storefront, writing nothing.
+        const foreign = await context.transfer({ sub: context.other.sub, cart: owned, intent: ref() })
+        assert.equal(foreign.status, 409)
+        assert.equal(foreign.headers.get('cache-control'), 'private, no-store')
+        assert.deepEqual(await foreign.json(), { code: 'BUYER_CART_FOREIGN' })
         await query('update cart set completed_at=now() where id=$1', [context.cart])
         await denied(await context.transfer())
         await query('update cart set completed_at=null where id=$1', [context.cart])
