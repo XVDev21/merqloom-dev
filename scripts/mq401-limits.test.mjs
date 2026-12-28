@@ -1,5 +1,5 @@
 // MQ-401-0 W2: what each POST route does with an oversized body, and whether anything limits the request rate. Runs only
-// inside the worker that scripts/mq401-runner.mjs starts, on profile "main". `rule` is the expected behaviour of the row's
+// inside the worker that scripts/mq401-runner.mjs starts, on profiles "main", "main origin" (F4 only) and "binding". `rule` is the expected behaviour of the row's
 // class; `gap.seen` is what a recorded defect shows today. The runner exit rule: a new gap or a vanished gap fails.
 import assert from 'node:assert/strict'
 import { createHmac, randomBytes } from 'node:crypto'
@@ -40,8 +40,9 @@ const forms = [
   ['/store/cart/action', 'action=probe', '303 invalid'],
   ['/store/checkout/action', 'action=probe', '303 expired'],
   ['/store/account/sign-in/action', 'email=mq401-nobody%40example.test&password=wrong-password', '303 credentials'],
-  // F4: the saved-cart retry answers the account page for anyone; without a signed-in buyer in a retry state it does nothing.
-  ['/store/account/cart-lookup', 'probe=1', '303 null'],
+  // F4: without a configured storefront address the saved-cart retry refuses every POST (403) before reading its body. Its
+  // cap is measured in profile "main origin" (originForms).
+  ['/store/account/cart-lookup', 'probe=1', '403 null', 403],
   // Off outside the supplier application proof (DX-P): it answers 404 before reading a body of any size.
   ['/start/supplier/apply/action', 'requestKey=probe', '404 null', 404],
 ]
@@ -70,20 +71,59 @@ const gaps = {
   'request rate':{ id:'G-W2-3', seen:{ limited:false } },
 }
 
+// A storefront form's rule: the answer once parsed, whole or streamed, and the answer past the shared cap.
+const formRule = ([, , under, over = 413]) => ({ rule:{ under, chunkedUnder:under, over, chunkedOver:over, large:over } })
+
 const rows = Object.fromEntries([
   ...declared.map(([path]) => {
     const over = notExercised.includes(path) || masked.includes(path) ? 404 : 413
     return [path, { rule:{ over, at1536kb:over, underRefused:false } }]
   }),
   ...framework.map(([path]) => [path, { rule:recorded[path] }]),
-  ...forms.map(([path, , under, over = 413]) => [path, { rule:{ under, chunkedUnder:under, over, chunkedOver:over, large:over } }]),
+  ...forms.map(form => [form[0], formRule(form)]),
   ['merchant server action', { rule:{ '50kb':200, '70kb':413, '1536kb':413 } }],
   ['request rate', { rule:{ limited:true } }],
   ['side effects', { rule:{ changed:['public.payment_proof_refusal 1'] } }],
 ])
 for (const [name, gap] of Object.entries(gaps)) rows[name].gap = gap
 
-const main = { skip:process.env.MQ401_PART === 'binding' }
+// F4 in profile "main origin" (APP_BASE_URL and the loopback flag set): the saved-cart retry answers the account page for
+// anyone; without a signed-in buyer in a retry state it does nothing. Only this row runs there.
+const originForms = [['/store/account/cart-lookup', 'probe=1', '303 null']]
+
+// Each profile runs its own tests and skips the others with a reason; an unknown profile fails instead of skipping all.
+const part = process.env.MQ401_PART ?? 'main'
+const only = name => ({ skip:part !== name && `runs in profile ${name}; this is ${part}` })
+test('the limits profile is a known one', () => { assert.ok(['main', 'origin', 'binding'].includes(part), part) })
+const main = only('main')
+
+// A storefront form padded to a size, sent whole or as a stream with no declared length (a reader that only trusts
+// Content-Length is seen), and what it answered.
+const chunked = text => new ReadableStream({ start(controller) {
+  const bytes = new TextEncoder().encode(text)
+  for (let at = 0; at < bytes.length; at += KB) controller.enqueue(bytes.subarray(at, at + KB))
+  controller.close()
+} })
+const post = async (path, fields, bytes, streamed) => {
+  const prefix = fields + '&pad='
+  const text = prefix + 'x'.repeat(bytes - prefix.length)
+  try {
+    const response = await fetch(store + path, { method:'POST', redirect:'manual', signal:AbortSignal.timeout(60000),
+      headers:{ origin:store, 'content-type':'application/x-www-form-urlencoded' },
+      ...(streamed ? { body:chunked(text), duplex:'half' } : { body:text }) })
+    await response.body?.cancel()
+    return { status:response.status, location:response.headers.get('location') }
+  } catch { return { status:'connection closed' } }
+}
+const measureForm = async (path, fields) => {
+  const parsed = async streamed => {
+    const answer = await post(path, fields, formCap - 16, streamed)
+    return `${answer.status} ${answer.location && new URL(answer.location).searchParams.get('error')}`
+  }
+  return { under:await parsed(false), chunkedUnder:await parsed(true),
+    over:(await post(path, fields, formCap + 16, false)).status, chunkedOver:(await post(path, fields, 2 * formCap, true)).status,
+    large:(await post(path, fields, 6144 * KB, false)).status }
+}
 
 test('every POST route of the source has a row', main, () => {
   const walk = root => readdirSync(root, { withFileTypes:true }).flatMap(entry =>
@@ -131,32 +171,7 @@ test('oversized bodies and request rate match the table', main, async () => {
       observed[path] = {}
       for (const size of sizes) observed[path][`${size / KB}kb`] = await status(api + path, headers, json(size))
     }
-    // A declared length and, as a stream, none: a reader that only trusts Content-Length is seen.
-    const chunked = text => new ReadableStream({ start(controller) {
-      const bytes = new TextEncoder().encode(text)
-      for (let at = 0; at < bytes.length; at += KB) controller.enqueue(bytes.subarray(at, at + KB))
-      controller.close()
-    } })
-    const post = async (path, fields, bytes, streamed) => {
-      const prefix = fields + '&pad='
-      const text = prefix + 'x'.repeat(bytes - prefix.length)
-      try {
-        const response = await fetch(store + path, { method:'POST', redirect:'manual', signal:AbortSignal.timeout(60000),
-          headers:{ origin:store, 'content-type':'application/x-www-form-urlencoded' },
-          ...(streamed ? { body:chunked(text), duplex:'half' } : { body:text }) })
-        await response.body?.cancel()
-        return { status:response.status, location:response.headers.get('location') }
-      } catch { return { status:'connection closed' } }
-    }
-    for (const [path, fields] of forms) {
-      const parsed = async streamed => {
-        const answer = await post(path, fields, formCap - 16, streamed)
-        return `${answer.status} ${answer.location && new URL(answer.location).searchParams.get('error')}`
-      }
-      observed[path] = { under:await parsed(false), chunkedUnder:await parsed(true),
-        over:(await post(path, fields, formCap + 16, false)).status, chunkedOver:(await post(path, fields, 2 * formCap, true)).status,
-        large:(await post(path, fields, 6144 * KB, false)).status }
-    }
+    for (const [path, fields] of forms) observed[path] = await measureForm(path, fields)
     // A server action is addressed by the ID in the build's manifest.
     const manifest = 'apps/storefront/.next/server/server-reference-manifest.json'
     assert.ok(existsSync(manifest), 'the storefront build has no server action manifest')
@@ -186,7 +201,7 @@ test('oversized bodies and request rate match the table', main, async () => {
 // The internal binding route's status cannot show its limit, so a request that would succeed is padded past it. `{}` with
 // spaces still parses as `{}`: an applied limit refuses it with the uniform 404, an ignored one answers with the customer.
 test('the 1 KB limit of /internal/buyer/session holds against a request that would otherwise succeed',
-  { skip:process.env.MQ401_PART !== 'binding' }, async () => {
+  only('binding'), async () => {
     const send = async bytes => {
       const encoded = Buffer.from(JSON.stringify({ iss:process.env.MERQLOOM_C1_BINDING_ISSUER, sub:'mq401|' + randomBytes(8).toString('hex'),
         aud:'merqloom:buyer', purpose:'resolve', store:process.env.MERQLOOM_C1_BINDING_STORE,
@@ -203,3 +218,11 @@ test('the 1 KB limit of /internal/buyer/session holds against a request that wou
     const problems = verdict({ '500 bytes':{ rule:{ status:200, resolved:true } }, '2 KB':{ rule:{ status:404, resolved:false } } }, observed)
     assert.equal(problems.length, 0, '\n' + problems.join('\n'))
   })
+
+test('the saved-cart retry form cap with the storefront address configured matches the table', only('origin'), async () => {
+  const observed = {}
+  for (const [path, fields] of originForms) observed[path] = await measureForm(path, fields)
+  writeFileSync('/tmp/results/limits-origin.json', JSON.stringify(observed, null, 1))
+  const problems = verdict(Object.fromEntries(originForms.map(form => [form[0], formRule(form)])), observed)
+  assert.equal(problems.length, 0, '\n' + problems.join('\n'))
+})

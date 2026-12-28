@@ -177,10 +177,16 @@ async function main() {
     }
     await group('limits', async () => {
       await step('profile', 'main')
-      await step('suite', 'scripts/mq401-limits.test.mjs', mode === 'red' ? 'yes' : 'no')
-      if (mode === 'red') return
-      await step('profile', 'binding')
-      await step('suite', 'scripts/mq401-limits.test.mjs', 'no')
+      if (mode === 'red') return step('suite', 'scripts/mq401-limits.test.mjs', 'yes')
+      // Every profile runs even when one fails, so one run shows every row. "main origin" (F4) is main with the storefront
+      // address configured, for the saved-cart retry.
+      let failure
+      await step('suite', 'scripts/mq401-limits.test.mjs', 'no').catch(error => { failure ??= error })
+      for (const profile of [['main', 'origin'], ['binding']]) {
+        await step('profile', ...profile)
+        await step('suite', 'scripts/mq401-limits.test.mjs', 'no').catch(error => { failure ??= error })
+      }
+      if (failure) throw failure
     })
     await group('headers', async () => {
       // Both profiles run even when the first fails, so one red run shows every row.
