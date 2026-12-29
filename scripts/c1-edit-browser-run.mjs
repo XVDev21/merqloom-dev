@@ -5,12 +5,13 @@ import { injectWire } from './c1-edit-wire.mjs'
 // The phase names scripts/c1-edit-browser.js declares (its header). A phase outside this list is refused before any run.
 export const phases = ['before', 'edit', 'fixture-setup', 'pending', 'unknown', 'other-device', 'unknown-resolved', 'read-failed', 'visual']
 
-// Source for run-code: sets globalThis.QA = { phase, run } first (the body reads phase; the login stand-in reads run), then
-// the body with its /* @wire */ marker replaced. The body is a single async page => { ... } function.
+// Source for run-code: one async page => { ... } expression that sets globalThis.QA = { phase, run } and then calls the body (its
+// /* @wire */ marker replaced). It must compile as "(" + source + ")", which is how run-code evaluates it.
 export function browserSource(body, { phase, run }) {
   if (!phases.includes(phase)) throw new Error(`unknown phase ${phase}; the body declares: ${phases.join(', ')}`)
   if (typeof run !== 'string' || !/^[A-Za-z0-9_.-]{1,64}$/.test(run)) throw new Error('the run id must be a short plain token')
-  return `globalThis.QA = ${JSON.stringify({ phase, run })};\n` + injectWire(body)
+  // One expression, as playwright-cli run-code compiles it: "(" + source + ")". A leading statement would make that a SyntaxError.
+  return `async page => {\n  globalThis.QA = ${JSON.stringify({ phase, run })}\n  return await (${injectWire(body)})(page)\n}\n`
 }
 
 // The result the body returns must carry steps and problems. A run with no steps reports nothing and is refused.

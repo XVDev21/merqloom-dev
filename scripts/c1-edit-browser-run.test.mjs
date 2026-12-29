@@ -2,16 +2,19 @@
 // without steps is refused. No browser runs here.
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import vm from 'node:vm'
 import { browserSource, checkResult, phases } from './c1-edit-browser-run.mjs'
 
 const body = 'async page => {\n  const { phase } = globalThis.QA\n  /* @wire */\n  return { steps: [], problems: [] }\n}'
 
-test('the composed source sets QA first, injects the stand-in, and parses as a script', () => {
+test('the composed source is one expression: playwright-cli run-code compiles it as (source), so it must parse that way', () => {
   const source = browserSource(body, { phase: 'edit', run: 'run-1' })
-  assert.ok(source.startsWith('globalThis.QA = {"phase":"edit","run":"run-1"};'))
   assert.ok(!source.includes('/* @wire */'))
-  assert.ok(source.includes('async function wire(context)'))
-  assert.doesNotThrow(() => new Function(source))
+  assert.ok(source.includes('globalThis.QA = {"phase":"edit","run":"run-1"}'), 'QA is set inside the function, per phase')
+  // The runner evaluates "(" + file + ")" in a vm: a leading statement makes that a SyntaxError. Compile exactly that form.
+  assert.doesNotThrow(() => new vm.Script('(' + source + ')'))
+  const fn = new vm.Script('(' + source + ')').runInNewContext({ globalThis: {} })
+  assert.equal(typeof fn, 'function')
 })
 
 test('an unknown phase or a bad run id is refused before any source is built', () => {
