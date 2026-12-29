@@ -19,6 +19,7 @@ import { acquireLock, guard as runnerGuard } from './c1-edit-runner.mjs'
 import { assertStages, labels, RUNTIME_ADMISSION_MIB, stages } from './c1-edit-stack.mjs'
 
 export const admissionEnv = 'MERQLOOM_C1_EDIT_ADMITTED'
+const envArgs = env => Object.entries(env).flatMap(([key, value]) => ['-e', `${key}=${value}`])
 export const dbName = 'c1_buyer_binding_fresh' // the only name S's migration accepts with the marker
 export const phaseOrder = phases.filter(phase => phase !== 'visual')
 const basePhases = ['before']
@@ -144,17 +145,28 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
   if (migrate.status !== 0) return finish(c, `migrate-seed exited ${migrate.status}`)
 
   // Runtime stage: compiled backend and storefront, then the browser. Health is checked before any phase.
+  // The fixture driver belongs to the candidate only. Order: backend, backend healthy, driver start (it needs the backend
+  // container and its DATABASE_URL), then storefront with the driver's env, then browser, storefront healthy, open.
+  const fixtures = sha === ctx.candidate ? deps.fixtures : undefined
+  c.fixtures = Boolean(fixtures)
   await ledger.start(names.backend, ['--network', network, '--network-alias', 'backend', ...memory(1024), ...runLabels,
-    '-e', `DATABASE_URL=${ctx.databaseUrl}`, '-e', 'REDIS_URL=redis://redis:6379', '-w', '/workspace/apps/backend/.medusa/server',
+    ...envArgs({ DATABASE_URL: ctx.databaseUrl, REDIS_URL: 'redis://redis:6379', ...(fixtures?.backendEnv?.() ?? {}) }),
+    '-w', '/workspace/apps/backend/.medusa/server',
     ctx.images.deps, 'node', '../../node_modules/@medusajs/cli/cli.js', 'start', '--host', '0.0.0.0', '--port', '19000'])
   runtimeNames.push(names.backend)
+  if (!await healthy(ledger, names.backend, 'http://127.0.0.1:19000/health', deps)) return finish(c, 'backend did not become healthy')
+  if (fixtures) {
+    c.fixtureStarted = true
+    const started = await fixtures.start({ backend: names.backend })
+    if (!started?.ok) return finish(c, `fixture driver did not start: ${started?.error ?? 'unknown'}`)
+  }
+  const storefrontEnv = fixtures ? fixtures.storefrontEnv() : { MEDUSA_BACKEND_URL: 'http://backend:19000' }
   await ledger.start(names.storefront, ['--network', network, '--network-alias', 'storefront', ...memory(512), ...runLabels,
-    '-e', 'MEDUSA_BACKEND_URL=http://backend:19000', '-e', 'APP_BASE_URL=http://127.0.0.1:8000', '-e', 'MERQLOOM_LOOPBACK_HTTP=true',
+    ...envArgs({ ...storefrontEnv, APP_BASE_URL: 'http://127.0.0.1:8000', MERQLOOM_LOOPBACK_HTTP: 'true' }),
     '-w', '/workspace/apps/storefront', ctx.images.deps, 'node_modules/.bin/next', 'start', '-p', '8000'])
   runtimeNames.push(names.storefront)
   await ledger.start(names.browser, ['--network', `container:${names.storefront}`, ...memory(1024), ...runLabels, ctx.images.browser, 'sleep', 'infinity'])
   runtimeNames.push(names.browser)
-  if (!await healthy(ledger, names.backend, 'http://127.0.0.1:19000/health', deps)) return finish(c, 'backend did not become healthy')
   if (!await healthy(ledger, names.storefront, 'http://127.0.0.1:8000/store', deps)) return finish(c, 'storefront did not become healthy')
   // The body reads the storefront from the browser's own loopback, so the browser must open that URL before run-code.
   const opened = await ledger.docker(['exec', names.browser, 'playwright-cli', 'open', 'http://127.0.0.1:8000/store'], { allowFailure: true, timeout: 120000 })
@@ -169,7 +181,7 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
   for (const phase of plannedPhases) {
     await sample(ledger, runtimeNames, c.peaks, oom)
     try {
-      await deps.fixtures?.beforePhase?.(phase, { ...phaseCtx, phase })
+      await fixtures?.beforePhase?.(phase, { ...phaseCtx, phase })
       const source = browserSource(body, { phase, run: ctx.run })
       const file = `scripts/phase-${phase}.js`
       const written = await ledger.docker(['exec', '-i', names.browser, 'sh', '-c', `cat > /work/${file}`], { input: source })
@@ -183,7 +195,7 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
     } catch (error) {
       c.phases[phase] = { ok: false, error: error.message }
     } finally {
-      try { await deps.fixtures?.afterPhase?.(phase, { ...phaseCtx, phase }) } catch (error) { c.phases[phase] = { ...c.phases[phase], ok: false, teardown: error.message } }
+      try { await fixtures?.afterPhase?.(phase, { ...phaseCtx, phase }) } catch (error) { c.phases[phase] = { ...c.phases[phase], ok: false, teardown: error.message } }
       await sample(ledger, runtimeNames, c.peaks, oom)
     }
   }
@@ -228,6 +240,12 @@ export async function runLive(input) {
       databaseUrl: `postgres://c1:${secrets.password}@postgres:5432/${dbName}` }
     for (const sha of [base, candidate]) {
       const candidate = await runCandidate(sha, ctx, deps, ledger, report)
+      if (candidate.fixtureStarted && deps.fixtures) {
+        // The driver stops before any container is removed: its sessions, lock and adapter die with the backend container anyway.
+        const stopped = await deps.fixtures.stop().catch(error => ({ ok: false, errors: [error.message] }))
+        candidate.fixtureStop = stopped
+        if (!stopped?.ok) candidate.ok = false
+      }
       if (candidate.browserContainer && deps.copyOut) {
         const copied = await deps.copyOut(candidate.browserContainer, sha).then(() => true, () => false)
         candidate.copiedOut = copied
@@ -240,6 +258,13 @@ export async function runLive(input) {
   } catch (error) {
     report.error = error.message
   } finally {
+    // A driver that started but was never stopped (an exception mid-run) is stopped here, before any container is removed.
+    for (const candidate of report.candidates) {
+      if (candidate.fixtureStarted && !candidate.fixtureStop && deps.fixtures) {
+        candidate.fixtureStop = await deps.fixtures.stop().catch(error => ({ ok: false, errors: [error.message] }))
+        if (!candidate.fixtureStop?.ok) candidate.ok = false
+      }
+    }
     if (!report.cleanup) report.cleanup = await ledger.teardown()
     report.ok = report.ok && report.cleanup.clean
     release()
