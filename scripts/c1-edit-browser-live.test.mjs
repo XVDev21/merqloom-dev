@@ -2,7 +2,7 @@
 // partial failures, OOM, cleanup and the admission refusal are exercised without docker, a lock file or a browser.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { admitted, lastJson, mibOf, phaseOrder, runLive } from './c1-edit-browser-live.mjs'
+import { admitted, mibOf, phaseOrder, resultBlock, runLive } from './c1-edit-browser-live.mjs'
 
 const token = 'admission-test-token'
 const body = 'async page => {\n  /* @wire */\n  return { steps: [{ title: "t", pass: true }], problems: [] }\n}'
@@ -21,8 +21,8 @@ function fake({ fail = {}, badPhase, oomName, cleanupFails = false, guardThrows 
     if (argv[1] === 'inspect') return { status: 0, stdout: 'false\n', stderr: '', signal: null }
     if (argv[1] === 'ps') return { status: 0, stdout: '', stderr: '', signal: null }
     if (text.includes('run-code')) {
-      if (badPhase && text.includes(`phase-${badPhase}.js`)) return { status: 0, stdout: 'no json here\n', stderr: '', signal: null }
-      return { status: 0, stdout: JSON.stringify({ steps: [{ title: 'ok', pass: true }], problems: [] }) + '\n', stderr: '', signal: null }
+      if (badPhase && text.includes(`phase-${badPhase}.js`)) return { status: 0, stdout: 'no block here\n', stderr: '', signal: null }
+      return { status: 0, stdout: '### Result\n' + JSON.stringify({ steps: [{ title: 'ok', pass: true }], problems: [] }, null, 2) + '\n### Ran\n', stderr: '', signal: null }
     }
     if (cleanupFails && argv[1] === 'rm') return { status: 1, stdout: '', stderr: '', signal: null }
     return { status: 0, stdout: '', stderr: '', signal: null }
@@ -48,6 +48,12 @@ test('the admission token must match the environment; without it, nothing runs',
   await assert.rejects(runLive(input(f.deps)), /no supervised admission/)
   assert.equal(f.calls.length, 0)
   assert.equal(admitted({ MERQLOOM_C1_EDIT_ADMITTED: 'x' }, 'y'), false)
+})
+
+test('an empty stock list is refused rather than passing the check trivially', async () => {
+  const f = fake()
+  await assert.rejects(runLive(input(f.deps, { requiredSkus: [] })), /requiredSkus is required/)
+  assert.equal(f.calls.length, 0)
 })
 
 test('a bad namespace, run id or SHA is refused before anything runs', async () => {
@@ -96,7 +102,7 @@ test('a phase that returns no result is recorded as failed, and the later phases
   const report = await runLive(input(f.deps))
   const phases = report.candidates[1].phases
   assert.equal(phases.pending.ok, false)
-  assert.match(phases.pending.error, /printed no result object/)
+  assert.match(phases.pending.error, /no result block/)
   assert.ok(phases['unknown-resolved'], 'a later phase still ran')
   assert.equal(phases['unknown-resolved'].ok, true)
   assert.equal(report.ok, false)
@@ -133,9 +139,11 @@ test('short stock stops the candidate before any phase runs', async () => {
   assert.equal(report.ok, false)
 })
 
-test('the result must be a JSON object, and memory figures are read only in known units', () => {
-  assert.throws(() => lastJson('plain text only\n'), /printed no result object/)
-  assert.deepEqual(lastJson('noise\n{"steps":[],"problems":[]}\n'), { steps: [], problems: [] })
+test('the result block must parse, error blocks are refused, and memory figures are read only in known units', () => {
+  assert.throws(() => resultBlock('plain text only\n'), /no result block/)
+  assert.throws(() => resultBlock('### Error\nboom\n'), /error block/)
+  assert.throws(() => resultBlock('### Result\nnot json\n'), /JSON/)
+  assert.deepEqual(resultBlock('noise\n### Result\n{\n  "steps": [],\n  "problems": []\n}\n### Done\n'), { steps: [], problems: [] })
   assert.equal(mibOf('512.0MiB'), 512)
   assert.equal(mibOf('1GiB'), 1024)
   assert.throws(() => mibOf('lots'), /unreadable/)

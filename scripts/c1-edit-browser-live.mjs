@@ -1,8 +1,10 @@
 // C1-EDIT-1 · the live browser run, as code. NOT READY FOR A RUN. Still unimplemented, and the offline tests do not cover them:
-// (1) staging the candidate source into the stack (the runner copies it with docker cp; this module assumes it is in the image);
-// (2) the remaining backend env (JWT and cookie secrets, store CORS, the owner-edit and fixture flags) beyond DATABASE_URL and REDIS_URL;
-// (3) S's fixture driver (deps.fixtures) and the read-failed native-read adapter, so read-failed still hits the backend directly;
-// (4) U's browser image (input.images.browser is taken as given; nothing here builds it); (5) the measured peaks and stock are not known yet.
+// Still open: (1) staging the candidate source into the stack (the runner copies it with docker cp; this module assumes it is in the image);
+// (2) the storefront's buyer issuer env (MERQLOOM_C1_BINDING_ISSUER, MERQLOOM_C1_BINDING_SECRET, NODE_EXTRA_CA_CERTS for the synthetic
+// issuer, the owner-edit and fixture flags) and the backend's JWT and cookie secrets; (3) S's fixture driver (deps.fixtures) and the
+// read-failed adapter; (4) U's browser image is taken as given (images.browser), not built here; (5) measured peaks and stock are not known yet.
+// Done: database created and marked as the runner does; storefront on 8000 with the browser in its network namespace;
+// playwright-cli open before run-code; screenshots copied out before teardown; Result block parsed, Error block refused.
 // The offline tests check ordering, failures, cleanup and admission only. Paths follow the runner: /workspace/apps/... in the deps image. Every subprocess goes through deps.exec(argv), so the whole lifecycle can be
 // exercised offline with fakes. Live invocation is refused unless deps.env carries the admission token the caller supplies.
 // Order: for base, then candidate, one stack at a time: build (serialized, one worker), migrate-seed (worker removed first),
@@ -17,6 +19,7 @@ import { acquireLock, guard as runnerGuard } from './c1-edit-runner.mjs'
 import { assertStages, labels, RUNTIME_ADMISSION_MIB, stages } from './c1-edit-stack.mjs'
 
 export const admissionEnv = 'MERQLOOM_C1_EDIT_ADMITTED'
+export const dbName = 'c1_buyer_binding_fresh' // the only name S's migration accepts with the marker
 export const phaseOrder = phases.filter(phase => phase !== 'visual')
 const basePhases = ['before']
 const candidatePhases = phaseOrder.filter(phase => phase !== 'before')
@@ -101,6 +104,7 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
     browser: `${ctx.namespace}-browser-${ctx.run.slice(0, 8)}`, postgres: `${ctx.namespace}-pg-${ctx.run.slice(0, 8)}`,
     redis: `${ctx.namespace}-redis-${ctx.run.slice(0, 8)}`, runner: `${ctx.namespace}-runner-${ctx.run.slice(0, 8)}` }
   const network = `${ctx.namespace}-net-${ctx.run.slice(0, 8)}`
+  c.browserContainer = names.browser
   const oom = new Set()
   const runtimeNames = []
   const runLabels = labels(ctx.namespace, ctx.run).flatMap(entry => ['--label', entry])
@@ -121,6 +125,16 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
   await ledger.start(names.postgres, ['--network', network, '--network-alias', 'postgres', ...memory(512), ...runLabels,
     '-e', 'POSTGRES_USER=c1', '-e', `POSTGRES_PASSWORD=${ctx.secrets.password}`, '-e', 'POSTGRES_DB=postgres', 'postgres:16-alpine'])
   await ledger.start(names.redis, ['--network', network, '--network-alias', 'redis', ...memory(128), ...runLabels, 'redis:7-alpine'])
+  let ready = false
+  for (let waited = 0; waited < 60000 && !ready; waited += 2000) {
+    ready = (await ledger.docker(['exec', names.postgres, 'pg_isready', '-U', 'c1'], { allowFailure: true })).status === 0
+    if (!ready) await deps.sleep(2000)
+  }
+  if (!ready) return finish(c, 'postgres did not become ready')
+  for (const sql of [`create database ${dbName}`, `alter database ${dbName} set merqloom.c1_buyer_binding = 'enabled'`]) {
+    const r = await ledger.docker(['exec', names.postgres, 'psql', '-U', 'c1', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', sql], { allowFailure: true })
+    if (r.status !== 0) return finish(c, `database setup exited ${r.status}`)
+  }
   await ledger.start(names.runner, ['--network', network, ...memory(buildMiB), ...runLabels, '--entrypoint', 'sleep', ctx.images.deps, 'infinity'])
   const migrate = await ledger.docker(['exec', '-w', '/workspace/apps/backend', '-e', `DATABASE_URL=${ctx.databaseUrl}`, '-e', 'REDIS_URL=redis://redis:6379',
     names.runner, 'node_modules/.bin/medusa', 'db:migrate'], { allowFailure: true, timeout: 900000 })
@@ -135,17 +149,21 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
     ctx.images.deps, 'node', '../../node_modules/@medusajs/cli/cli.js', 'start', '--host', '0.0.0.0', '--port', '19000'])
   runtimeNames.push(names.backend)
   await ledger.start(names.storefront, ['--network', network, '--network-alias', 'storefront', ...memory(512), ...runLabels,
-    '-e', 'MEDUSA_BACKEND_URL=http://backend:19000', '-w', '/workspace/apps/storefront', ctx.images.deps, 'node_modules/.bin/next', 'start', '-p', '3000'])
+    '-e', 'MEDUSA_BACKEND_URL=http://backend:19000', '-e', 'APP_BASE_URL=http://127.0.0.1:8000', '-e', 'MERQLOOM_LOOPBACK_HTTP=true',
+    '-w', '/workspace/apps/storefront', ctx.images.deps, 'node_modules/.bin/next', 'start', '-p', '8000'])
   runtimeNames.push(names.storefront)
-  await ledger.start(names.browser, ['--network', network, '--network-alias', 'browser', ...memory(1024), ...runLabels, ctx.images.browser, 'sleep', 'infinity'])
+  await ledger.start(names.browser, ['--network', `container:${names.storefront}`, ...memory(1024), ...runLabels, ctx.images.browser, 'sleep', 'infinity'])
   runtimeNames.push(names.browser)
   if (!await healthy(ledger, names.backend, 'http://127.0.0.1:19000/health', deps)) return finish(c, 'backend did not become healthy')
-  if (!await healthy(ledger, names.storefront, 'http://127.0.0.1:3000/store', deps)) return finish(c, 'storefront did not become healthy')
+  if (!await healthy(ledger, names.storefront, 'http://127.0.0.1:8000/store', deps)) return finish(c, 'storefront did not become healthy')
+  // The body reads the storefront from the browser's own loopback, so the browser must open that URL before run-code.
+  const opened = await ledger.docker(['exec', names.browser, 'playwright-cli', 'open', 'http://127.0.0.1:8000/store'], { allowFailure: true, timeout: 120000 })
+  if (opened.status !== 0) return finish(c, `playwright-cli open exited ${opened.status}`)
 
   // Stock is read from the disposable fixture and must cover the phases before any phase runs.
   try { assertStock(await deps.stockRows(names.postgres), ctx.requiredSkus) } catch (error) { return finish(c, `stock: ${error.message}`) }
   // Fixtures are the driver's: it arms and disarms per phase, through the hooks. The base run has none.
-  const phaseCtx = { namespace: ctx.namespace, run: ctx.run, backendUrl: 'http://backend:19000', storefrontUrl: 'http://storefront:3000' }
+  const phaseCtx = { namespace: ctx.namespace, run: ctx.run, backendUrl: 'http://backend:19000', storefrontUrl: 'http://127.0.0.1:8000' }
   const plannedPhases = sha === ctx.base ? basePhases : candidatePhases
   const body = await deps.bodyFor(sha)
   for (const phase of plannedPhases) {
@@ -158,7 +176,7 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
       if (written.status !== 0) throw new Error(`writing the phase file exited ${written.status}`)
       const exec = await ledger.docker(['exec', names.browser, 'playwright-cli', 'run-code', `--filename=${file}`], { allowFailure: true, timeout: 900000 })
       if (exec.status !== 0) throw new Error(`run-code exited ${exec.status}`)
-      const result = lastJson(exec.stdout)
+      const result = resultBlock(exec.stdout)
       const summary = checkResult(result)
       await deps.save(sha, phase, result)
       c.phases[phase] = { ok: summary.failed.length === 0 && summary.problems === 0, ...summary }
@@ -182,11 +200,14 @@ function finish(c, error, ok = false) {
   return c
 }
 
-// The body's result is the last JSON object the run printed. Output that is not JSON is refused, never guessed at.
-export function lastJson(stdout) {
-  const lines = String(stdout).split('\n').map(line => line.trim()).filter(line => line.startsWith('{'))
-  if (!lines.length) throw new Error('the run printed no result object')
-  return JSON.parse(lines.at(-1))
+// The CLI prints a "### Result" block that can span lines, and "### Error" on failure (qa-01-runner.mjs). Parse the block; an
+// error block, a missing block, or a block that is not JSON is refused, never guessed at.
+export function resultBlock(stdout) {
+  const text = String(stdout)
+  if (text.includes('### Error')) throw new Error('the run reported an error block')
+  const match = /### Result\n([\s\S]*?)(?:\n### |$)/.exec(text)
+  if (!match) throw new Error('the run printed no result block')
+  return JSON.parse(match[1].trim())
 }
 
 export async function runLive(input) {
@@ -195,6 +216,7 @@ export async function runLive(input) {
   labels(namespace, run)
   for (const sha of [base, candidate]) if (!/^[0-9a-f]{7,40}$/.test(sha ?? '')) throw new Error('a commit SHA is required for base and candidate')
   if (!input.images?.deps || !input.images?.browser) throw new Error('pinned images are required for the deps and browser stages')
+  if (!Array.isArray(input.requiredSkus) || input.requiredSkus.length === 0) throw new Error('requiredSkus is required: an empty list would pass the stock check trivially')
   assertStages(stages, RUNTIME_ADMISSION_MIB)
   const ledger = new Ledger(deps, run)
   const report = { namespace, run, admissionMiB: RUNTIME_ADMISSION_MIB, candidates: [], ok: false, cleanup: null }
@@ -203,9 +225,14 @@ export async function runLive(input) {
     await deps.guard(input.images.deps, { label: `merqloom.c1-edit=${namespace}`, run: `merqloom.c1-edit-run=${run}` })
     const secrets = deps.secrets()
     const ctx = { namespace, run, base, candidate, images: input.images, secrets, requiredSkus: input.requiredSkus ?? [],
-      databaseUrl: `postgres://c1:${secrets.password}@postgres:5432/c1_buyer_binding_${run.slice(0, 8)}` }
+      databaseUrl: `postgres://c1:${secrets.password}@postgres:5432/${dbName}` }
     for (const sha of [base, candidate]) {
-      await runCandidate(sha, ctx, deps, ledger, report)
+      const candidate = await runCandidate(sha, ctx, deps, ledger, report)
+      if (candidate.browserContainer && deps.copyOut) {
+        const copied = await deps.copyOut(candidate.browserContainer, sha).then(() => true, () => false)
+        candidate.copiedOut = copied
+        if (!copied) candidate.ok = false
+      }
       report.cleanup = await ledger.teardown()
       if (!report.cleanup.clean) break
     }
@@ -254,6 +281,12 @@ export function realDeps({ env, candidate, outDir, repoRoot, database = 'c1_buye
       writeFileSync(path.join(dir, `result-${phase}.json`), JSON.stringify(result, null, 2) + '\n')
     },
     secrets: () => ({ password: randomBytes(16).toString('hex') }),
+    copyOut: async (container, sha) => {
+      const dir = path.join(outDir, sha, 'screenshots')
+      mkdirSync(dir, { recursive: true })
+      const r = await execReal(['docker', 'cp', `${container}:/work/out/.`, dir])
+      if (r.status !== 0) throw new Error(`copying screenshots exited ${r.status}`)
+    },
     stockRows: async postgres => {
       const sql = "select ii.sku, il.stocked_quantity - il.reserved_quantity from inventory_level il join inventory_item ii on ii.id = il.inventory_item_id where il.deleted_at is null and ii.deleted_at is null"
       const r = await execReal(['docker', 'exec', postgres, 'psql', '-U', 'c1', '-d', database, '-At', '-F', '|', '-c', sql])
