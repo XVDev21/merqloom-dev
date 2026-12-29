@@ -65,7 +65,8 @@ const cases = [
   ['L11 (S lifecycle) the edit flag set without the transfer proof: medusa-config refuses startup'],
   ['L12 (S lifecycle) transfer-only, then enabled: normal db:migrate applies the module; then disabled: the module is unregistered, nothing is dropped, and history stays as it was'],
   // Addendum A (approved): one disposable DB, one sequence, plus mismatch, partial-schema and concurrent-revoke cases.
-  ['LC1 one disposable DB: pristine transfer-only, then enable and migrate, then pending, then disable, then re-enable; no duplicate migration, no history edit, no pending loss'],
+  ['LC1 one disposable DB: pristine transfer-only, then enable and migrate, then pending, then disable, then re-enable; no duplicate migration, no history edit, no pending loss; complete requires the history row Migration20261229000100 in mikro_orm_migrations (name unobserved on the stack, to confirm here)'],
+  ['R2 (S) lease and reason codes are exactly stock, stale, unavailable, cart, busy, replay, unconfirmed and expired'],
   ['LC2 both flag mismatches (binding off with edit on; transfer off with edit on) refuse before startup, or fail closed'],
   ['LC3 partial schema or a disabled fence trigger is incomplete: no edit route and no job; it never counts as pristine'],
   ['LC4 partial, unreadable or inconsistent migration history never counts as pristine'],
