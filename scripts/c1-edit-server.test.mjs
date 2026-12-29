@@ -552,19 +552,35 @@ test('a cancelled sign-in writes its one-time view only through the lock on a fr
     assert.deepEqual([quiet.response.set, idle.saved().entry, idle.saved().cartId, idle.saved().account.pendingEdit?.cart],
       [[], 'cancelled', 'cart_1', 'cart_1'])
 
-    // An action that takes the lock while the cancellation reads: its change is never overwritten by an older snapshot.
-    const raced = await fixture()
-    await raced.put(retrieved())
-    let action
-    raced.state.onRead = async () => {
-      action = await raced.store.withSessionLock(raced.token, async () => {
-        const current = raced.saved()
-        current.account.pendingEdit = pendingEdit()
-        await raced.store.saveSession(raced.token, current)
-      })
+    // An action that takes the lock while the cancellation reads: before the lock it wins and its change is kept; inside the
+    // lock it is refused. Either way no older snapshot overwrites it.
+    for (const [label, reads] of [['before the lock', 1], ['inside the lock', 2]]) {
+      const raced = await fixture()
+      await raced.put(retrieved())
+      let action, seen = 0
+      const hook = async () => {
+        if (++seen < reads) { raced.state.onRead = hook; return }
+        action = await raced.store.withSessionLock(raced.token, async () => {
+          const current = raced.saved()
+          current.account.pendingEdit = pendingEdit()
+          await raced.store.saveSession(raced.token, current)
+        })
+      }
+      raced.state.onRead = hook
+      await cancel(raced, raced.token)
+      assert.deepEqual([action.busy, Boolean(raced.saved().account.pendingEdit), raced.saved().entry],
+        reads === 1 ? [false, true, 'cancelled'] : [true, false, 'cancelled'], label)
     }
-    await cancel(raced, raced.token)
-    assert.ok(action.busy || raced.saved().account.pendingEdit, 'a change made by a lock holder survives the cancellation')
+    // Run in the other order, the action's change stays and the view is added beside it.
+    const ordered = await fixture()
+    await ordered.put(retrieved())
+    const first = await ordered.store.withSessionLock(ordered.token, async () => {
+      const current = ordered.saved()
+      current.account.pendingEdit = pendingEdit()
+      await ordered.store.saveSession(ordered.token, current)
+    })
+    await cancel(ordered, ordered.token)
+    assert.deepEqual([first.busy, ordered.saved().entry, ordered.saved().account.pendingEdit?.cart], [false, 'cancelled', 'cart_1'])
 
     // Held lock: nothing is written and nothing is published.
     const held = await fixture()
@@ -573,12 +589,18 @@ test('a cancelled sign-in writes its one-time view only through the lock on a fr
     const busy = await cancel(held, held.token)
     assert.deepEqual([busy.done, busy.response.set, held.saved()], [true, [], before])
 
-    // An ended session (signed out, rotated or revoked) is never written, and no new session replaces this browser's cookie.
+    // An ended session (signed out, or rotated: both leave the detached marker) is never written, and no new session replaces this browser's cookie.
     const ended = await fixture()
     const detached = await ended.put(retrieved())
     await ended.store.disconnectSession(ended.token)
     const gone = await cancel(ended, ended.token)
     assert.deepEqual([gone.done, gone.response.set, ended.saved()], [true, [], detached])
+    // Revoked (this sign-in ended elsewhere): the same, and the session is never written.
+    const revokedSignIn = await fixture()
+    const kept = await revokedSignIn.put(retrieved())
+    await revokedSignIn.store.sessionRedis().set(revokedSignIn.store.revokedBuyerKey(digest(buyer.sid)), '1')
+    const refused = await cancel(revokedSignIn, revokedSignIn.token)
+    assert.deepEqual([refused.done, refused.response.set, revokedSignIn.saved()], [true, [], kept])
 
     // Expiry wins: an expired sign-in keeps its expiry notice; the cancellation does not replace the session or its view.
     const late = await fixture()
