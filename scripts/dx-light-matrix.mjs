@@ -7,5 +7,7 @@ export function matrix() {
   const grid = widths.flatMap(width => themes.map(theme => ({ kind: 'grid', width, theme })))
   const text200 = [320, 1280].map(width => ({ kind: 'text200', width, theme: 'light' }))
   const motion = [{ kind: 'reduced-motion', width: 1280, theme: 'light' }]
-  return [...grid, ...text200, ...motion]
+  // Header wrapping between 850 and 1100 px, where the navigation icons sit beside the links.
+  const header = [850, 1000, 1100].map(width => ({ kind: 'header', width, theme: 'light' }))
+  return [...grid, ...text200, ...motion, ...header]
 }

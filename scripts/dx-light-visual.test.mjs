@@ -42,3 +42,8 @@ test('no case repeats, so each screenshot in the gallery is a distinct state', (
   const keys = matrix().map(item => `${item.kind}|${item.width}|${item.theme ?? ''}`)
   assert.equal(new Set(keys).size, keys.length)
 })
+
+test('the header is also rendered at 850, 1000 and 1100 px, where the navigation wraps once the icons are in', () => {
+  const header = matrix().filter(item => item.kind === 'header').map(item => item.width).sort((a, b) => a - b)
+  assert.deepEqual(header, [850, 1000, 1100])
+})
