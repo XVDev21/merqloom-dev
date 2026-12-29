@@ -35,11 +35,13 @@ test('the agent checks both sessions, listens once, finds exactly one fixture li
   assert.deepEqual(await handle('ready'), { database:'c1_buyer_binding_fresh', adapter:'http://0.0.0.0:19100' })
   await handle('ready')
   assert.equal(adapter.listens, 1)
-  assert.deepEqual(await handle('discover', { variant:'Walnut' }), one[0])
+  assert.deepEqual(await handle('discover', { variant:'Walnut', subject:'r1|c1edit-fixture' }), one[0])
+  await assert.rejects(handle('discover', { variant:'Walnut' }), /needs the fixture subject/)
+  await assert.rejects(handle('discover', { variant:'Walnut', subject:'r1-c1edit-fixture@example.test' }), /needs the fixture subject/)
   await assert.rejects(handle('nope'), /unknown fixture operation/)
   for (const found of [[], [...one, { ...one[0], cart:'cart_2' }]]) {
     const other = createAgent({ client:session({ rows:{ 'join customer cu':found } }), holder:session(), adapter:fakeAdapter() })
-    await assert.rejects(other('discover', { variant:'Walnut' }), new RegExp(`found ${found.length}`))
+    await assert.rejects(other('discover', { variant:'Walnut', subject:'r1|c1edit-fixture' }), new RegExp(`found ${found.length}`))
   }
   const refused = createAgent({ client:session(), holder:session({ name:'medusa' }), adapter:fakeAdapter() })
   await assert.rejects(refused('ready'), /not a marked disposable database/, 'the holder is checked too')
@@ -99,7 +101,7 @@ test('the driver starts one agent in the backend container and drives every fixt
   const handle = async (op, args) => {
     seen.push([op, args])
     if (op === 'ready') return { database:'c1_buyer_binding_fresh', adapter:'http://0.0.0.0:19100' }
-    if (op === 'discover') return { cart:'cart_1', line:'cali_w', quantity:2 }
+    if (op === 'discover') { assert.equal(args.subject, 'r1|c1edit-fixture'); return { cart:'cart_1', line:'cali_w', quantity:2 } }
     if (op === 'pendingFired' || op === 'waitHeld' || op === 'release') return true
     if (op === 'state') return state
     if (op === 'restore') return { hidden:1, passed:5 }
@@ -118,7 +120,7 @@ test('the driver starts one agent in the backend container and drives every fixt
   assert.deepEqual(docker.calls.spawn, [['docker', 'exec', '-i', 'c1e-q-backend-abc', 'node', `${agentDirectory}/c1-edit-fixture-driver.mjs`, 'agent']])
   await assert.rejects(driver.beforePhase('pending'), /fixture-setup did not find the saved cart/)
 
-  const run = async phase => { await driver.beforePhase(phase, { phase }); await driver.afterPhase(phase, { phase }) }
+  const run = async phase => { await driver.beforePhase(phase, { phase, run:'r1' }); await driver.afterPhase(phase, { phase, run:'r1' }) }
   await run('edit')
   await run('fixture-setup')
   assert.deepEqual(driver.fixture(), { cart:'cart_1', line:'cali_w' })
@@ -132,7 +134,7 @@ test('the driver starts one agent in the backend container and drives every fixt
   await run('visual')
   assert.deepEqual(seen.map(([op]) => op), ['ready', 'discover', 'armPending', 'pendingFired', 'state', 'armUnknown', 'waitHeld', 'waitHeld',
     'release', 'state', 'hide', 'restore'])
-  assert.deepEqual(seen.find(([op]) => op === 'armUnknown')[1], { cartId:'cart_1', key:7310001, label:'unknown', holdSeconds:240 })
+  assert.deepEqual(seen.find(([op]) => op === 'armUnknown')[1], { cartId:'cart_1', key:7310001, label:'unknown', holdSeconds:300 })
   assert.deepEqual(await driver.stop(), { ok:true, errors:[] })
   assert.equal(seen.at(-1)[0], 'cleanup')
 })
@@ -144,7 +146,8 @@ test('a failed post-state check throws a fixed message, and an ended agent fails
   const docker = fakeDocker(handle)
   const driver = createFixtureDriver({ exec:docker.exec, spawn:docker.spawn })
   await driver.start({ backend:'c1e-q-backend-abc' })
-  await driver.afterPhase('fixture-setup')
+  await assert.rejects(driver.afterPhase('fixture-setup', {}), /needs ctx.run/)
+  await driver.afterPhase('fixture-setup', { run:'r1' })
   await assert.rejects(driver.afterPhase('pending'), /fixture check failed: the armed refresh failure did not fire/)
   state = { quantity:4, keyed:true, lease_quantity:4, used:false, cancelled:true }
   await assert.rejects(driver.afterPhase('unknown-resolved'), /fixture check failed: the line agrees with the outcome/)
@@ -175,4 +178,25 @@ test('pg is taken from the storefront package first, as the pinned workspace res
   assert.deepEqual(loadPg(['/workspace/apps/backend/package.json', '/workspace/apps/storefront/package.json'], fake), { Client:'pg' })
   assert.deepEqual(tried, ['/workspace/apps/backend/package.json', '/workspace/apps/storefront/package.json'])
   assert.throws(() => loadPg(['/nowhere/package.json'], () => () => { throw new Error('x') }), /not resolvable/)
+})
+
+// U's review: the edit phase leaves c1edit-owner's saved cart open in the same database. Discovery must pick the fixture
+// buyer by binding subject, so a second buyer's open Walnut cart is not counted. A stand-in that applies the query's filters.
+test('discovery takes only the fixture buyer by binding subject, with another buyer’s open cart present', async () => {
+  const carts = [
+    { cart:'cart_owner', line:'cali_o', quantity:2, subject:'r1|c1edit-owner', revoked:false },
+    { cart:'cart_fix', line:'cali_f', quantity:2, subject:'r1|c1edit-fixture', revoked:false },
+    { cart:'cart_old', line:'cali_x', quantity:2, subject:'r0|c1edit-fixture', revoked:false },
+    { cart:'cart_rev', line:'cali_r', quantity:2, subject:'r2|c1edit-fixture', revoked:true },
+  ]
+  let text = ''
+  const client = session({ rows:{ 'join customer cu':(params) => carts.filter(c => c.subject === params[1] && !c.revoked)
+    .map(({ cart, line, quantity }) => ({ cart, line, quantity })) } })
+  const original = client.query
+  client.query = async (sql, params) => { if (sql.includes('join customer cu')) text = sql; return original(sql, params) }
+  const handle = createAgent({ client, holder:session(), adapter:fakeAdapter() })
+  assert.deepEqual(await handle('discover', { variant:'Walnut', subject:'r1|c1edit-fixture' }), { cart:'cart_fix', line:'cali_f', quantity:2 })
+  assert.match(text, /join buyer_binding b on b\.customer_id = cu\.id and b\.subject = \$2 and b\.revoked_at is null and b\.deleted_at is null/)
+  assert.doesNotMatch(text, /email/, 'never by email')
+  await assert.rejects(handle('discover', { variant:'Walnut', subject:'r2|c1edit-fixture' }), /found 0/, 'a revoked binding is not the fixture')
 })
