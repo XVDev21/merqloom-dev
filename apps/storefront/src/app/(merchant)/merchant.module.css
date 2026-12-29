@@ -93,9 +93,10 @@
   text-decoration:none;
 }
 .panel a.primary { display:inline-flex; gap:.4em; }
-.panel button:not(:disabled):hover, .panel .primary:hover { filter:brightness(1.08); }
-.panel button:not(:disabled):active, .panel .primary:active { filter:brightness(.92); }
-.panel button:disabled { cursor:wait; }
+.panel button, .panel .primary { box-shadow:var(--elevation-1); }
+.panel button:not(:disabled):hover, .panel .primary:hover { filter:brightness(1.08); box-shadow:var(--elevation-2); }
+.panel button:not(:disabled):active, .panel .primary:active { filter:brightness(.92); box-shadow:var(--elevation-pressed); }
+.panel button:disabled { cursor:wait; box-shadow:var(--elevation-flat); }
 .nameForm .primary { margin-top:.35rem; }
 .buttonWidth, .buttonLabel { grid-area:1 / 1; }
 .buttonWidth { visibility:hidden; }

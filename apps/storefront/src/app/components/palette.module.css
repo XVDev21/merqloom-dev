@@ -18,6 +18,16 @@
   --alert-surface: light-dark(#ffe7df, #452b31);
   --focus-color: var(--accent);
 
+  /* DX-LIGHT in palette B: the same overhead light, its depth tinted deep teal. Declared again here so every level reads these. */
+  --shade-edge: light-dark(rgb(255 255 255 / .72), rgb(238 244 230 / .07));
+  --shade-contact: light-dark(rgb(15 77 70 / .14), rgb(0 0 0 / .5));
+  --shade-diffuse: light-dark(rgb(15 77 70 / .16), rgb(0 0 0 / 0));
+  --elevation-flat: none;
+  --elevation-1: inset 0 1px 0 var(--shade-edge), 0 1px 2px var(--shade-contact), 0 6px 14px -8px var(--shade-diffuse);
+  --elevation-2: inset 0 1px 0 var(--shade-edge), 0 2px 4px var(--shade-contact), 0 14px 28px -12px var(--shade-diffuse);
+  --elevation-pressed: inset 0 1px 2px var(--shade-contact);
+  --elevation-section: 0 1px 0 var(--shade-edge);
+
   /* The hero band is deep teal in both appearances. Its text colours are fixed against these three stops. */
   --hero-stop-1: light-dark(#0b3a35, #07211d);
   --hero-stop-2: light-dark(#0f4d46, #0d3a35);
@@ -51,4 +61,8 @@
   color: var(--ink);
   font: var(--step-0)/1.6 var(--font);
   min-height: 100vh;
+}
+
+@media (forced-colors: active) {
+  .site { --elevation-flat: none; --elevation-1: none; --elevation-2: none; --elevation-pressed: none; --elevation-section: none; }
 }
