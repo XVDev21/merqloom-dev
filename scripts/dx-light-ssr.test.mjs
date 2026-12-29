@@ -75,3 +75,12 @@ test('cards are never hidden on first paint: the default filter is off', () => {
   assert.ok(html.includes('<li data-handle="desk-tray">'), 'shown')
   assert.ok(!html.includes('hidden'), 'no hidden attribute on first paint')
 })
+
+test('the quick-add button holds its icon beside the label, so no control has neither', () => {
+  const decision = actions().quickAdd(oneVariant, 'php')
+  const html = renderToStaticMarkup(React.createElement(actions().CatalogActions, { product, decision, chooseHref: '/store/desk-tray' }))
+  const button = /<button[^>]*>([\s\S]*?)<\/button>/.exec(html)
+  assert.ok(button, 'a quick-add button renders')
+  assert.ok(button[1].includes('<svg'), 'the icon is inside the button')
+  assert.ok(button[1].includes('Add to cart'), 'the label is inside the button')
+})

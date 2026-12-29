@@ -32,9 +32,7 @@ export function quickAdd(product: ListProduct, currency: string): QuickAdd {
 export function CatalogActions({ product, decision, chooseHref }: { product: { handle: string; title: string }; decision: QuickAdd; chooseHref: string }) {
   const title = product.title
   return <div className={styles.actions}>
-    {decision.mode === "add" && <QuickAddForm handle={product.handle} variantId={decision.variantId} title={title}>
-      <ActionIcon name="add-to-cart" />Add to cart
-    </QuickAddForm>}
+    {decision.mode === "add" && <QuickAddForm handle={product.handle} variantId={decision.variantId} title={title} icon={<ActionIcon name="add-to-cart" />} />}
     {decision.mode === "choose" && <Link className={styles.choose} href={chooseHref} aria-label={`Choose finish, ${title}`}>
       <ActionIcon name="options" />Choose finish
     </Link>}
