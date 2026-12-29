@@ -191,16 +191,20 @@ if (step === 'prepare') {
   const r = medusa(['db:migrate'], 900000)
   check('migrate', r.status === 0, 'db:migrate with the edit flag ' + flag + ' exit ' + r.status + (r.status === 0 ? '' : ' (see the run log)'))
 } else if (step === 'migrate-schema') {
-  // Schema only: --skip-scripts leaves out db:migrate:scripts, which is what loads the full app. Expected to apply nothing and succeed.
-  const r = medusa(['db:migrate', '--skip-scripts'], 900000)
-  check('migrate-schema-' + expect, (r.status === 0) === (expect === 'ok'), 'db:migrate --skip-scripts with the edit flag ' + flag +
-    ' exit ' + r.status + ', expected ' + expect)
+  // Schema only. Run 2: --skip-scripts alone exits 1 on the incomplete schema, so the ok variant also skips links and search
+  // (run 3: exit 0). A refusal must be exactly exit 1 with no signal, never a timeout or a kill.
+  const args = ['db:migrate', '--skip-scripts']
+  if (expect === 'ok') args.push('--skip-links', '--skip-search')
+  const r = medusa(args, 900000)
+  check('migrate-schema-' + expect, r.status === (expect === 'ok' ? 0 : 1) && !r.signal,
+    args.join(' ') + ' with the edit flag ' + flag + ' exit ' + r.status + ' signal ' + (r.signal ?? 'none') + ', expected ' + expect)
 } else if (step === 'migrate-full') {
   // The full command, which loads the app through db:migrate:scripts. expect=refused: the loader refuses the incomplete schema,
   // shown by a non-zero exit and only the fixed safe log line (no logger change). expect=ok: the same state with the switch off succeeds.
   const r = medusa(['db:migrate'], 900000)
   const safeLines = ((r.stdout || '') + (r.stderr || '')).split('\n').filter(line => line.includes('"event":"medusa_internal"')).length
-  const pass = expect === 'refused' ? r.status !== 0 && safeLines > 0 : r.status === 0
+  // A refusal is exactly exit 1 with no signal, plus the safe line; the switch-off control must exit 0.
+  const pass = expect === 'refused' ? r.status === 1 && !r.signal && safeLines > 0 : r.status === 0 && !r.signal
   check('migrate-full-' + expect, pass, 'db:migrate with the edit flag ' + flag + ' exit ' + r.status + ', safe log lines ' + safeLines)
 } else if (step === 'dropfence') {
   await query(url, 'drop trigger merqloom_owner_edit_fence on cart_line_item')
@@ -245,7 +249,7 @@ if (step === 'prepare') {
   const end = await exited
   const safeLines = out.split('\n').filter(line => line.includes('"event":"medusa_internal"')).length
   const pass = expect === 'refused'
-    ? !ready && !stoppedByProbe && end.code !== 0 && safeLines > 0
+    ? !ready && !stoppedByProbe && end.code === 1 && end.signal === null && safeLines > 0
     : ready && stoppedByProbe
   check('boot-' + expect, pass, 'ready ' + (ready ? 'yes' : 'no') + ', exit ' + (end.code ?? 'none') + ', signal ' + (end.signal ?? 'none') +
     ', safe log lines ' + safeLines + ', stopped by probe ' + (stoppedByProbe ? 'yes' : 'no'))
@@ -286,7 +290,8 @@ export const plan = validatePlan([
   ['migrate', 'no'], ['inspect', 'no', 'complete'],          // LC1 disable: module absent, nothing dropped, history kept
   ['migrate', 'yes'], ['inspect', 'no', 'complete'],         // LC1 re-enable: history and tables intact
   ['dropfence'],
-  ['migrate-schema', 'yes', 'ok'],                     // LD2 schema only: --skip-scripts applies nothing and succeeds on the incomplete schema
+  ['migrate-schema', 'yes', 'ok'],                     // LD2 schema only: --skip-links --skip-search --skip-scripts applies nothing, exit 0
+  ['migrate-schema', 'yes', 'refused'],                // --skip-scripts alone exits 1 on the incomplete schema (run 2): exactly 1, no signal
   ['migrate-full', 'yes', 'refused'],                  // the full command loads the app (db:migrate:scripts) and refuses the incomplete schema
   ['migrate-full', 'no', 'ok'],                        // same incomplete schema, switch off: the full command succeeds (control)
   ['inspect', 'no', 'incomplete'],
