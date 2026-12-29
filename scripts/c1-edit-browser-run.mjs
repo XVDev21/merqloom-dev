@@ -26,3 +26,18 @@ export function checkResult(result) {
     problems: result.problems.length,
   }
 }
+
+// Stock the browser phases need, read from the disposable fixture at run time (never trusted from the seed alone). Each
+// required SKU must have at least `minimum` units available and fewer than 999, or the run stops before any phase.
+export function assertStock(rows, required, { minimum = 4, ceiling = 999 } = {}) {
+  const found = new Map(rows.map(row => [row.sku, row.available]))
+  const short = []
+  for (const sku of required) {
+    const available = found.get(sku)
+    if (typeof available !== 'number') short.push(`${sku} has no inventory level`)
+    else if (available < minimum) short.push(`${sku} has ${available} available, needs at least ${minimum}`)
+    else if (available >= ceiling) short.push(`${sku} has ${available} available, must be under ${ceiling}`)
+  }
+  if (short.length) throw new Error('stock is not ready for the browser phases: ' + short.join('; '))
+  return Object.fromEntries(required.map(sku => [sku, found.get(sku)]))
+}
