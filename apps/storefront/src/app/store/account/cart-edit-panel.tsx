@@ -107,9 +107,11 @@ export default function CartEditPanel({ view, amounts }: { view: View; amounts?:
   const shown = verified && amounts
   const fixed = view.state === 'ready' && view.notice?.action === 'edit' && view.notice.code === 'cart'
   const editable = view.state === 'ready' && !fixed
+  // An unconfirmed change can outlive the lines that could be read: then only what is known is said.
+  const listed = view.lines.length > 0
   return <div className={styles.panel} data-saved-cart="saved" data-totals={view.state === 'ready' ? view.totals : 'unknown'}>
     {status}
-    <ul className={layout.receiptLines}>{view.lines.map(item => <li key={item.id}>
+    {listed && <ul className={layout.receiptLines}>{view.lines.map(item => <li key={item.id}>
       <CartThumbnail sku={item.sku}/>
       <span><strong>{item.title}</strong><small>{editable ? item.variantTitle : `${item.variantTitle} · Qty ${item.quantity}`}</small></span>
       {shown && <b><Amount text={shown.lines[item.id]} value={verified.lines.find(priced => priced.id === item.id)!.total}/></b>}
@@ -123,10 +125,10 @@ export default function CartEditPanel({ view, amounts }: { view: View; amounts?:
           <Submit pending="Updating…">Update<span className={layout.srOnly}> {item.title} {item.variantTitle}</span></Submit>
         </form>
       </div>}
-    </li>)}</ul>
+    </li>)}</ul>}
     {editable && <p className={styles.fixed}>Items can’t be removed here. You can change quantities.</p>}
-    <dl className={layout.totals}><div><dt>Item subtotal</dt>
-      <dd>{shown ? <Amount text={shown.subtotal} value={verified.subtotal}/> : 'Not confirmed'}</dd></div></dl>
+    {listed && <dl className={layout.totals}><div><dt>Item subtotal</dt>
+      <dd>{shown ? <Amount text={shown.subtotal} value={verified.subtotal}/> : 'Not confirmed'}</dd></div></dl>}
     {view.state === 'unknown' && <div className={styles.recover}>
       <p>Check again doesn’t send your change again.</p>
       <form className={styles.check} action={checkCartEdit}><Submit pending="Checking…">Check again</Submit></form>

@@ -127,6 +127,13 @@ test('unknown, same session: nothing can change the cart; Check again asks for t
   assert.doesNotMatch(text(markup), /Items can’t be removed here/)
 })
 
+test('unknown with no readable lines: the message and Check again, not an empty list or subtotal', () => {
+  const markup = render({ state:'unknown', lines:[] })
+  assert.doesNotMatch(markup, /<ul|<dl|Item subtotal/)
+  assert.match(text(markup), /We couldn’t confirm whether that change was saved\./)
+  assert.deepEqual(forms(markup).map(form => form.action), ['/action/check'])
+})
+
 test('unknown, another device: a neutral updating view with a read-only reload', () => {
   const markup = render(updating)
   assert.doesNotMatch(markup, printed)
