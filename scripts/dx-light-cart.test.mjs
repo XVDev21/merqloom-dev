@@ -1,0 +1,86 @@
+// DX-LIGHT · the cart summary for a signed-in buyer. It drops the account hand-off they have already done and shows what is in
+// the cart. Guests, simulation checkout and the protected states read as before. The sign-in signal is the header's, and it
+// only chooses the words: nothing here grants or checks access.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import test from 'node:test'
+
+const storefront = new URL('../apps/storefront/', import.meta.url)
+const load = createRequire(new URL('package.json', storefront))
+const ts = load('typescript'), React = load('react'), { renderToStaticMarkup } = load('react-dom/server')
+const h = React.createElement
+
+class StoreFailure extends Error { constructor(status) { super('store'); this.status = status } }
+const line = (id, quantity, total) => ({ id, title:'Desk tray', variant_title:id, variant_sku:id, quantity, total })
+
+async function cartPage({ email = null, simulation = false, items = [line('walnut', 3, 1710), line('birch', 1, 570)],
+  session = { phase:'open', cartId:'cart_1' } } = {}) {
+  let asked = 0
+  const component = name => () => h('i', { 'data-stub':name })
+  const money = (amount, currency) => new Intl.NumberFormat('en-PH', { style:'currency', currency, currencyDisplay:'code' }).format(amount)
+  const cart = { id:'cart_1', currency_code:'php', completed_at:null, items, item_subtotal:items.reduce((sum, item) => sum + item.total, 0) }
+  const stubs = {
+    'react/jsx-runtime':load('react/jsx-runtime'),
+    'next/link':{ __esModule:true, default:({ prefetch:_, ...props }) => h('a', props) },
+    'next/image':{ __esModule:true, default:() => null },
+    '../../components/action-icon':{ __esModule:true, default:() => null },
+    '../checkout-mode':{ isSimulationCheckout:() => simulation },
+    '../order-totals':{ __esModule:true, default:component('order-totals') },
+    '../product-image':{ CartThumbnail:component('thumb') },
+    '../pending-button':{ __esModule:true, default:({ children }) => h('button', null, children) },
+    '../cart-native':{ isStoreCurrency:() => true, money, StoreFailure },
+    '../buyer-session':{ buyerForCart:async () => undefined, getSessionCart:async () => cart, signInPath:() => '/sign-in' },
+    '../session':{ readSession:async () => ({ session, token:'t' }), browserSessionActive:async () => true },
+    '../account/identity':{ shopperEmail:async () => { asked++; return email } },
+  }
+  const source = readFileSync(new URL('src/app/store/cart/page.tsx', storefront), 'utf8')
+  const js = ts.transpileModule(source, { compilerOptions:{ module:ts.ModuleKind.CommonJS, jsx:ts.JsxEmit.ReactJSX, esModuleInterop:true } }).outputText
+  const loaded = { exports:{} }
+  new Function('require', 'module', 'exports', js)(id => {
+    if (id.endsWith('.module.css')) return { __esModule:true, default:new Proxy({}, { get:(_, name) => String(name) }) }
+    assert.ok(id in stubs, 'unexpected import ' + id)
+    return stubs[id]
+  }, loaded, loaded.exports)
+  const html = renderToStaticMarkup(await loaded.exports.default({ searchParams:Promise.resolve({}) }))
+  const aside = /<aside[^>]*>([\s\S]*?)<\/aside>/.exec(html)?.[1] ?? ''
+  const words = aside.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+  return { html, aside, words, asked }
+}
+
+test('signed in: the account hand-off is gone and the summary says what is in the cart', async () => {
+  const { html, aside, words } = await cartPage({ email:'buyer@example.test' })
+  assert.doesNotMatch(html, /Continue to your account|Sign in or create an account|href="\/store\/account"/)
+  assert.doesNotMatch(aside, /<a |<button|<form/, 'nothing replaces the removed action')
+  assert.equal(words, 'Cart summary 4 items in 2 lines Item subtotal PHP 2,280.00 Review your items and quantities here. No payment is taken.')
+  assert.match(aside, /<p class="summaryCount">4 items in 2 lines<\/p>/)
+  assert.doesNotMatch(words, /\b(saved|order|checkout|shipping|tax|total)\b|buyer@/i)
+  assert.match(html, /href="\/store">Continue browsing/)
+})
+
+test('signed in: one of each is singular', async () => {
+  const { words } = await cartPage({ email:'buyer@example.test', items:[line('walnut', 1, 570)] })
+  assert.match(words, /\b1 item in 1 line\b/)
+})
+
+test('guests, and a merchant who is not signed in as a buyer, keep the sign-in step', async () => {
+  const { aside, words, asked } = await cartPage()
+  assert.equal(asked, 1)
+  assert.match(aside, /<a class="action" href="\/store\/account">Continue to your account<\/a>/)
+  assert.equal(words, 'Cart summary Item subtotal PHP 2,280.00 Continue to your account Sign in or create an account to review this cart. No payment is taken.')
+})
+
+test('simulation checkout is unchanged, signed in or not, and never asks who is signed in', async () => {
+  const { aside, asked } = await cartPage({ simulation:true, email:'buyer@example.test' })
+  assert.equal(asked, 0)
+  assert.match(aside, /<h2>Order summary<\/h2><i data-stub="order-totals"><\/i><a class="action" href="\/store\/checkout">Continue to checkout<\/a>/)
+  assert.doesNotMatch(aside, /<p/)
+})
+
+test('empty and protected states do not ask who is signed in', async () => {
+  for (const [name, options] of [['empty', { items:[] }], ['complete', { session:{ phase:'complete', cartId:'cart_1' } }],
+    ['completing', { session:{ phase:'completing', cartId:'cart_1' } }], ['retrieved', { session:{ phase:'open', account:{ retrieved:true } } }]]) {
+    const { asked } = await cartPage({ ...options, email:'buyer@example.test' })
+    assert.equal(asked, 0, name)
+  }
+})

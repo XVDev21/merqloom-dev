@@ -6,6 +6,7 @@ import { isSimulationCheckout } from '../checkout-mode'
 import OrderTotals from '../order-totals'
 import { CartThumbnail } from '../product-image'
 import view from '../transaction.module.css'
+import { shopperEmail } from '../account/identity'
 import { isStoreCurrency, money, StoreFailure } from '../cart-native'
 import { buyerForCart, getSessionCart, signInPath } from '../buyer-session'
 import PendingButton from '../pending-button'
@@ -68,6 +69,9 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
   if (current.expired || cart?.completed_at) return <div className={recovery}><h1>Cart unavailable</h1><p>This cart has expired or is no longer available.</p><Reset /></div>
   const currency = cart?.currency_code
   if (cart && !isStoreCurrency(currency)) return <div className={recovery}><h1>Cart currency unavailable</h1><a href="/store/cart">Retry cart</a></div>
+  // The header's sign-in signal. It only chooses the summary's words; it grants and checks nothing.
+  const signedIn = !simulation && Boolean(cart?.items?.length) && Boolean(await shopperEmail())
+  const count = (amount: number, word: string) => `${amount} ${word}${amount === 1 ? '' : 's'}`
   return <section className={view.journey}>
     {search.error && messages[search.error] && !(unverified && search.error === 'account') && <p className={styles.error} role="alert">{messages[search.error]}</p>}
     {search.notice === 'updated' && <p role="status" className={styles.notice}>Cart updated.</p>}
@@ -88,9 +92,12 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
         </li>)}</ul>
         <aside className={view.paper}>
           <h2>{simulation ? 'Order summary' : 'Cart summary'}</h2>
+          {signedIn && <p className={view.summaryCount}>{`${count(cart.items.reduce((units, item) => units + item.quantity, 0), 'item')} in ${count(cart.items.length, 'line')}`}</p>}
           {simulation ? <OrderTotals currency={currency} items={cart.item_subtotal} shipping={cart.shipping_methods?.length ? cart.shipping_total : 'Calculated at checkout'} tax={cart.tax_total} total={cart.total} /> : <dl className={view.totals}><div><dt>Item subtotal</dt><dd>{money(cart.item_subtotal, currency)}</dd></div></dl>}
-          <Link className={view.action} href={simulation ? '/store/checkout' : '/store/account'}><ActionIcon name="forward"/>{simulation ? 'Continue to checkout' : 'Continue to your account'}</Link>
-          {!simulation && <p>Sign in or create an account to review this cart. No payment is taken.</p>}
+          {signedIn ? <p>Review your items and quantities here. No payment is taken.</p> : <>
+            <Link className={view.action} href={simulation ? '/store/checkout' : '/store/account'}><ActionIcon name="forward"/>{simulation ? 'Continue to checkout' : 'Continue to your account'}</Link>
+            {!simulation && <p>Sign in or create an account to review this cart. No payment is taken.</p>}
+          </>}
         </aside>
       </div>
       <Link className={view.back} href="/store">Continue browsing</Link>
