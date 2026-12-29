@@ -8,7 +8,7 @@ Base: local integration 4902ab662374dc72ec51dc2fde449b4a522e8353 (main 7d4ca72 p
   Facebook and Instagram are plain text marked "Coming soon": no link, button, address, badge or data.
 - `store/store.module.css` (header and hero selectors only): the header spans the screen, with a divider and the shared soft
   shadow; its rows use the page's content rail; the browser's 8px body margin is removed on store pages; the first catalog
-  section gets 20px of air on a phone, up to 32px on a desktop.
+  section gets 20px of air on a phone and 28–32px above 650px wide.
 - `components/action-icon.tsx`: bell, facebook, instagram (original line drawings).
 
 ## Checked (offline, networkless image; node 22.23.4)

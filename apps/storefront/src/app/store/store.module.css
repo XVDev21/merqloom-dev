@@ -35,7 +35,7 @@
 }
 .headerRail .brand > span:first-child { font-size: 1.4rem; }
 /* Air between the header and the first band of the catalog. */
-.browse > section:first-child { margin-top: clamp(1.25rem, 2.5vw, 2rem); }
+.browse > section:first-child { margin-top: clamp(1.75rem, 2.5vw, 2rem); }
 .brand { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 .35rem; max-width: 100%; }
 .store .brand { min-height: 44px; text-decoration: none; color: var(--ink); }
 .brandSuffix { font: 700 .9rem var(--font); }
@@ -157,6 +157,7 @@
 @media (max-width: 650px) {
   .headerRail { gap: .25rem .75rem; padding: .5rem 0; }
   .headerRail .brand > span:first-child { font-size: 1.15rem; }
+  .browse > section:first-child { margin-top: 1.25rem; }
   .header nav { flex-basis: 100%; align-items: center; gap: .75rem; font-size: .85rem; }
   .header nav > :last-child { margin-inline-start: auto; }
   .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; gap: .7rem; }
