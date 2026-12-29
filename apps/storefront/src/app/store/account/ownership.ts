@@ -720,7 +720,9 @@ export async function submitCartEdit(token: string, buyer: VerifiedBuyer, fields
       }
     } catch {}
     if (answer && answer.outcome !== 'unknown') delete link.pendingEdit
-    notice = answer ? { action: 'edit', ...answer } : { action: 'edit', outcome: 'unknown', code: 'unknown' }
+    // An unknown outcome keeps the pending edit, and the unresolved view says so; it gets no answer of its own, so a reload
+    // after it is resolved elsewhere cannot repeat it.
+    if (answer && answer.outcome !== 'unknown') notice = { action: 'edit', ...answer }
     await saveSession(token, current)
   })
   // Another request of this session holds it (a second tab): nothing was sent, and nothing is said about the other edit.

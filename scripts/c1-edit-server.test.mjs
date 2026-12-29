@@ -294,6 +294,7 @@ async function fixture({ replies = {}, carts = () => nativeCart() } = {}) {
 }
 // A submission's stored answer, read without taking it (the view's taking is proven in the R1 tests).
 const toldBy = (f, correlation) => JSON.parse(f.values.get(f.store.sessionKey(f.token) + ':feedback:' + digest(correlation)) ?? 'null')?.notice
+const feedbackKeysOf = f => [...f.values.keys()].filter(key => key.includes(':feedback:'))
 const pendingEdit = changes => ({ lease:hex(), reference:hex(), cart:'cart_1', line:'cali_1', shown:2, quantity:3, revision:'4', ...changes })
 const retrieved = changes => ({ phase:'open', cartId:'cart_1', account:account({ retrieved:true, ...changes }) })
 const adopted = changes => ({ phase:'open', cartId:'cart_1', account:account({ adopted:true, state:'adopted', ...changes }) })
@@ -439,7 +440,8 @@ test('an edit saves its pending edit before the one call, and only a definitive 
       await lost.put(retrieved())
       const unsure = await lost.fetching(() => lost.ownership.submitCartEdit(lost.token, buyer, { line:'cali_1', shown:'2', revision:'4', quantity:'3' }))
       assert.ok(lost.saved().account.pendingEdit, 'kept: unknown')
-      assert.deepEqual(toldBy(lost, unsure), { action:'edit', outcome:'unknown', code:'unknown' })
+      assert.equal(unsure, undefined, 'an unknown outcome stores no answer: the unresolved view says it, and a reload after it is\n        resolved elsewhere must not repeat it')
+      assert.deepEqual(feedbackKeysOf(lost), [])
       assert.equal(await lost.fetching(() => lost.ownership.submitCartEdit(lost.token, buyer, { line:'cali_1', shown:'2', revision:'4', quantity:'4' })),
         undefined, 'a pending edit already held: no answer of its own')
       assert.equal(lost.requests.length, 1, 'never replaced or repeated while unresolved')
