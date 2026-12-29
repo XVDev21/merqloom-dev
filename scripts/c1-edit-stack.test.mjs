@@ -6,16 +6,17 @@ import { assertStages, browserRecipe, labels, RUNTIME_ADMISSION_MIB, serviceArgs
 
 const runtime = stages.find(stage => stage.name === 'runtime')
 
-test('the runtime stage is exactly the decided 3200 MiB: 512 + 128 + 1024 + 512 + 1024', () => {
-  assert.equal(stagePeak(runtime), 3200)
+test('the runtime stage is 3456 MiB with the issuer: 512 + 128 + 1024 + 256 + 512 + 1024, over the decided 3200 admission', () => {
+  assert.equal(stagePeak(runtime), 3456)
   assert.equal(RUNTIME_ADMISSION_MIB, 3200)
+  assert.throws(() => assertStages(stages, RUNTIME_ADMISSION_MIB), /over the 3200 MiB admission/)
 })
 
 test('every stage fits the admission; the migrate-seed stage is 2500 + 512 + 128', () => {
-  const { peaks } = assertStages()
+  const { peaks } = assertStages(stages, 3456)
   assert.equal(peaks.build, 2500)
   assert.equal(peaks['migrate-seed'], 3140)
-  assert.equal(peaks.runtime, 3200)
+  assert.equal(peaks.runtime, 3456)
 })
 
 test('the build worker and the migration runner never run in runtime', () => {
@@ -29,7 +30,7 @@ test('a stage over the admission is refused, not trimmed', () => {
 })
 
 test('stages must run build, then migrate-seed, then runtime', () => {
-  assert.throws(() => assertStages([stages[1], stages[0], runtime]), /build, then migrate-seed, then runtime/)
+  assert.throws(() => assertStages([stages[1], stages[0], runtime], 3456), /build, then migrate-seed, then runtime/)
 })
 
 test('dependencies start before their dependants inside runtime, and the browser last', () => {
@@ -51,9 +52,9 @@ test('labels carry the namespace and the run id; malformed values are refused', 
 })
 
 test('every runtime service gets an internal network, its memory cap, both labels and its image, in start order', () => {
-  const images = { postgres: 'postgres:16-alpine', redis: 'redis:7-alpine', medusa: 'c1e-q:deps', storefront: 'c1e-q:deps', browser: 'c1e-q:browser' }
+  const images = { postgres: 'postgres:16-alpine', redis: 'redis:7-alpine', medusa: 'c1e-q:deps', issuer: 'c1e-q:built', storefront: 'c1e-q:deps', browser: 'c1e-q:browser' }
   const args = serviceArgs(runtime, { namespace: 'c1e-q', run: 'a1b2c3d4e5f60708', network: 'c1e-q-net', images })
-  assert.equal(args.length, 5)
+  assert.equal(args.length, 6)
   for (const line of args) {
     assert.ok(line.includes('--network') && line.includes('c1e-q-net'))
     assert.ok(line.includes('--label') && line.includes('merqloom.c1-edit-run=a1b2c3d4e5f60708'))

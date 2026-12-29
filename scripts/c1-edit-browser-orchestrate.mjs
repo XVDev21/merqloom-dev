@@ -4,7 +4,7 @@
 //                     for each runtime service, the browser recipe, the phase order and the pins. Starts nothing.
 //   --live:           refused. Live orchestration needs the admitted supervised slot and is not built or verified here.
 // The plan reads only the repository; it takes no lock, starts no container and reads no secret.
-import { browserRecipe, RUNTIME_ADMISSION_MIB, assertStages, serviceArgs, stages } from './c1-edit-stack.mjs'
+import { browserRecipe, RUNTIME_ADMISSION_MIB, serviceArgs, stagePeak, stages } from './c1-edit-stack.mjs'
 import { phases } from './c1-edit-browser-run.mjs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
@@ -19,15 +19,19 @@ export const plannedImages = {
   medusa: 'merqloom-c1e:deps',
   storefront: 'merqloom-c1e:deps',
   browser: 'merqloom-c1e:browser',
+  issuer: 'merqloom-c1e:built',
 }
 
 export function plan({ namespace = 'c1e-q', run = '0000000000000000' } = {}) {
-  const { peaks, admission } = assertStages(stages, RUNTIME_ADMISSION_MIB)
+  // A plan reports the peaks and whether they fit; it does not refuse. The live path refuses an overrun (assertStages).
+  const peaks = Object.fromEntries(stages.map(stage => [stage.name, stagePeak(stage)]))
+  const fitsAdmission = Object.values(peaks).every(peak => peak <= RUNTIME_ADMISSION_MIB)
   const runtime = stages.find(stage => stage.name === 'runtime')
   return {
     mode: 'plan',
-    admissionMiB: admission,
+    admissionMiB: RUNTIME_ADMISSION_MIB,
     peaksMiB: peaks,
+    fitsAdmission,
     stages: stages.map(stage => ({ name: stage.name, serialized: Boolean(stage.serialized), services: stage.services })),
     runtimeArgs: serviceArgs(runtime, { namespace, run, network: `${namespace}-net`, images: plannedImages }),
     browserRecipe: browserRecipe(plannedImages.medusa),

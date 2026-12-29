@@ -11,8 +11,7 @@ import path from 'node:path'
 import { assertStock, browserSource, checkResult, phases } from './c1-edit-browser-run.mjs'
 import { acquireLock, guard as runnerGuard } from './c1-edit-runner.mjs'
 import { assertStages, browserRecipe, labels, RUNTIME_ADMISSION_MIB, stages } from './c1-edit-stack.mjs'
-import { builtTag, dbName, deriveBinding, faultHook, hookPresenceArgs, issuerArgs, issuerCertArgs, issuerHost, issuerUrl, migrationEnv, pinCommands,
-  runtimeEnrichment, sourceWriteArgs, stageName, storefrontAuthEnv } from './c1-edit-stage.mjs'
+import { builtTag, caCertPath, caDirName, caMountArgs, dbName, deriveBinding, faultHook, hookPresenceArgs, issuerArgs, issuerCertArgs, issuerDirName, issuerHost, issuerUrl, migrationEnv, pinCommands, runtimeEnrichment, sourceWriteArgs, stageName, storefrontAuthEnv } from './c1-edit-stage.mjs'
 
 export const admissionEnv = 'MERQLOOM_C1_EDIT_ADMITTED'
 export const phaseOrder = phases.filter(phase => phase !== 'visual')
@@ -20,7 +19,6 @@ const basePhases = ['before']
 const candidatePhases = phaseOrder.filter(phase => phase !== 'before')
 const buildMiB = 2500
 const healthBudgetMs = 120000
-const caPath = '/issuer/issuer.pem'
 const envArgs = env => Object.entries(env).flatMap(([key, value]) => ['-e', `${key}=${value}`])
 const memory = mib => ['--memory', `${mib}m`, '--memory-swap', `${mib}m`]
 
@@ -106,7 +104,6 @@ async function healthy(ledger, container, url, deps) {
 }
 
 const exists = async (ledger, container, flag, target) => (await ledger.docker(['exec', container, 'test', flag, target], { allowFailure: true })).status === 0
-const caMount = scratch => ['-v', `${scratch}:/issuer:ro`]
 
 function finish(c, error, ok = false) {
   if (error) c.error = error
@@ -213,8 +210,8 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
 
   let runtimeEnv
   try {
-    runtimeEnv = { ...migration, ...runtimeEnrichment({ candidate, secret: ctx.secrets.bindingSecret, issuer: issuerUrl, store: binding.store,
-      channel: binding.channel, caCertPath: caPath }), NODE_EXTRA_CA_CERTS: caPath }
+    runtimeEnv = { ...migration, ...runtimeEnrichment({ secret: ctx.secrets.bindingSecret, issuer: issuerUrl, store: binding.store,
+      channel: binding.channel, caCertPath }) }
   } catch (error) { return finish(c, error.message) }
   c.binding = { store: binding.store, channel: binding.channel }
 
@@ -223,7 +220,7 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
   runtimeNames.push(names.issuer)
 
   // Runtime: backend (image, runtime env, CA mount), its health, the issuer's discovery seen from the backend, the driver, storefront, browser.
-  await ledger.start(names.backend, ['--network', network, '--network-alias', 'backend', ...memory(1024), ...runLabels, ...caMount(ctx.scratch),
+  await ledger.start(names.backend, ['--network', network, '--network-alias', 'backend', ...memory(1024), ...runLabels, ...caMountArgs(ctx.scratch),
     ...envArgs({ ...runtimeEnv, ...(fixtures?.backendEnv?.() ?? {}) }),
     '-w', '/workspace/apps/backend/.medusa/server', tag, 'node', '../../node_modules/@medusajs/cli/cli.js', 'start', '--host', '0.0.0.0', '--port', '19000'])
   runtimeNames.push(names.backend)
@@ -235,7 +232,7 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
     try { c.fixtureReady = await fixtures.start({ backend: names.backend }) } catch (error) { return finish(c, `fixture driver did not start: ${error.message}`) }
   }
   const storefrontEnv = fixtures ? fixtures.storefrontEnv() : { MEDUSA_BACKEND_URL: 'http://backend:19000' }
-  await ledger.start(names.storefront, ['--network', network, '--network-alias', 'storefront', ...memory(512), ...runLabels, ...caMount(ctx.scratch),
+  await ledger.start(names.storefront, ['--network', network, '--network-alias', 'storefront', ...memory(512), ...runLabels, ...caMountArgs(ctx.scratch),
     ...envArgs({ ...runtimeEnv, ...storefrontEnv, ...storefrontAuthEnv({ domain: issuerHost, clientId: ctx.secrets.authClientId,
       clientSecret: ctx.secrets.authClientSecret, authSecret: ctx.secrets.authSecret, appBaseUrl: 'http://127.0.0.1:8000/' }) }),
     '-w', '/workspace/apps/storefront', tag, 'node_modules/.bin/next', 'start', '-p', '8000'])
@@ -304,11 +301,12 @@ export async function runLive(input) {
   labels(namespace, run)
   for (const sha of [base, candidate]) if (!/^[0-9a-f]{7,40}$/.test(sha ?? '')) throw new Error('a commit SHA is required for base and candidate')
   if (!Array.isArray(input.requiredSkus) || input.requiredSkus.length === 0) throw new Error('requiredSkus is required: an empty list would pass the stock check trivially')
-  assertStages(stages, RUNTIME_ADMISSION_MIB)
+  const admissionMiB = input.admissionMiB ?? RUNTIME_ADMISSION_MIB
+  assertStages(stages, admissionMiB)
   await checkPins({ base, candidate, expectedPins: input.expectedPins, exec: deps.exec, repoRoot: deps.repoRoot })
   const ledger = new Ledger(deps, run)
   const drivers = new Map()
-  const report = { namespace, run, admissionMiB: RUNTIME_ADMISSION_MIB, pins: { base, candidate }, candidates: [], ok: false, cleanup: null,
+  const report = { namespace, run, admissionMiB, pins: { base, candidate }, candidates: [], ok: false, cleanup: null,
     preflight: preflightGaps, guard: null, browserImage: null }
   const release = deps.lock(namespace)
   let scratch = null
@@ -387,7 +385,8 @@ export function realDeps({ env, outDir, repoRoot, browserImage }) {
     browserImage,
     scratchDir: () => {
       const dir = path.join(outDir, 'issuer-scratch')
-      mkdirSync(dir, { recursive: true, mode: 0o700 })
+      mkdirSync(path.join(dir, issuerDirName), { recursive: true, mode: 0o700 })
+      mkdirSync(path.join(dir, caDirName), { recursive: true, mode: 0o755 })
       return dir
     },
     cleanScratch: dir => rmSync(dir, { recursive: true, force: true }),

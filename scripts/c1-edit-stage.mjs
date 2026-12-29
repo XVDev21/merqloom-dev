@@ -45,15 +45,15 @@ export function migrationEnv({ candidate, databaseUrl, redisUrl, bootSecrets }) 
   }
   const shared = { DATABASE_URL: databaseUrl, REDIS_URL: redisUrl, MERQLOOM_LOOPBACK_HTTP: 'true', NODE_ENV: 'production',
     JWT_SECRET: bootSecrets.jwt, COOKIE_SECRET: bootSecrets.cookie }
-  if (!candidate) return shared
   checkDatabase(databaseUrl)
-  return { ...shared, MERQLOOM_C1_BINDING_PROOF: 'yes', MERQLOOM_C1_BINDING_DATABASE_URL: databaseUrl,
-    MERQLOOM_C1_CART_TRANSFER_PROOF: 'yes', MERQLOOM_C1_OWNER_EDIT_PROOF: 'yes' }
+  // Both runs carry the binding and transfer proofs (base needs them so its savedCart can adopt). Only the candidate turns the owner edit on.
+  const proofs = { MERQLOOM_C1_BINDING_PROOF: 'yes', MERQLOOM_C1_BINDING_DATABASE_URL: databaseUrl, MERQLOOM_C1_CART_TRANSFER_PROOF: 'yes' }
+  return candidate ? { ...shared, ...proofs, MERQLOOM_C1_OWNER_EDIT_PROOF: 'yes' } : { ...shared, ...proofs }
 }
 
 // Runtime enrichment, added only after the seed has been read. The store and channel are required: the candidate refuses without them.
-export function runtimeEnrichment({ candidate, secret, issuer, store, channel, caCertPath }) {
-  if (!candidate) return {}
+// Both runs get the binding values (base adopts too); the CA is read by the storefront and backend processes.
+export function runtimeEnrichment({ secret, issuer, store, channel, caCertPath }) {
   if (!/^[0-9a-f]{64}$/.test(secret ?? '')) throw new Error('the binding secret must be 64 hex characters')
   if (!issuerPattern.test(issuer ?? '')) throw new Error('the binding issuer must be an https URL with a trailing slash')
   if (!store || !channel) throw new Error('the binding store and channel are required: they are read from the seeded database')
@@ -74,16 +74,24 @@ export function deriveBinding(storeIds, channelIds) {
 
 // The synthetic buyer issuer runs from the built image, from the same source as the candidate (scripts/c1-buyer-ownership.test.mjs).
 // It is reachable only as buyer.example.test on the internal network; its key and certificate come from a read-only mount.
+// The key and the certificate live in separate directories. Only the issuer mounts the key directory; everything else (backend,
+// storefront) mounts the CA directory, which holds the public certificate alone.
+export const caDirName = 'ca'
+export const issuerDirName = 'issuer'
+export const caCertPath = '/ca/issuer.pem'
+export const caMountArgs = scratch => ['-v', `${scratch}/${caDirName}:/ca:ro`]
+
 export function issuerArgs({ network, scratch, image, labels, memory }) {
   return ['--network', network, '--network-alias', issuerHost, '--memory', `${memory}m`, '--memory-swap', `${memory}m`, ...labels,
-    '-v', `${scratch}:/issuer:ro`, '-w', '/workspace', image, 'node', 'scripts/c1-buyer-ownership.test.mjs', 'issuer',
-    '/issuer/issuer.key', '/issuer/issuer.pem']
+    '-v', `${scratch}/${issuerDirName}:/issuer:ro`, '-v', `${scratch}/${caDirName}:/ca:ro`, '-w', '/workspace', image,
+    'node', 'scripts/c1-buyer-ownership.test.mjs', 'issuer', '/issuer/issuer.key', caCertPath]
 }
 
 // The host-side certificate, the same shape as the existing runner's (self-signed, the hostname as its SAN, one day).
 export function issuerCertArgs(scratch) {
-  return ['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-keyout', `${scratch}/issuer.key`,
-    '-out', `${scratch}/issuer.pem`, '-subj', `/CN=${issuerHost}`, '-addext', `subjectAltName=DNS:${issuerHost}`]
+  return ['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+    '-keyout', `${scratch}/${issuerDirName}/issuer.key`, '-out', `${scratch}/${caDirName}/issuer.pem`,
+    '-subj', `/CN=${issuerHost}`, '-addext', `subjectAltName=DNS:${issuerHost}`]
 }
 
 // Pins, checked before any container exists. Each check says what it asserts; a mismatch refuses the run.

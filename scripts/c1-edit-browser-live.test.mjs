@@ -142,7 +142,10 @@ function deps(w, { fixtures, storeIds = ['store_synthetic_1'], channelIds = ['sc
     ...rest,
   }
 }
-const input = (d, extra = {}) => ({ namespace, run, base, candidate, admissionToken: token, images, requiredSkus, expectedPins, deps: d, ...extra })
+// 3456 is the revised cap Astra asked to be proposed (issuer adds 128 MiB over 3200 + headroom). It is NOT approved: the live path
+// refuses 3200 and every lifecycle test runs against this proposed value only so the offline flow can be exercised.
+const PROPOSED_CAP = 3456
+const input = (d, extra = {}) => ({ namespace, run, base, candidate, admissionToken: token, images, requiredSkus, expectedPins, deps: d, admissionMiB: PROPOSED_CAP, ...extra })
 
 // A fake fixture driver: its calls join the docker order list, so ordering is checked across both.
 function driver(order, { failStart = false, failStop = false } = {}) {
@@ -230,7 +233,7 @@ test('the migration gets the proof inputs only; the runtime adds the seeded bind
   assert.ok(backendEnv.includes('MERQLOOM_C1_BINDING_CHANNEL=sc_synthetic_1'))
   assert.ok(backendEnv.includes(`MERQLOOM_C1_BINDING_SECRET=${SECRET}`))
   assert.ok(backendEnv.includes('MERQLOOM_C1_BINDING_ISSUER=https://buyer.example.test/'))
-  assert.ok(backendEnv.includes('NODE_EXTRA_CA_CERTS=/issuer/issuer.pem'))
+  assert.ok(backendEnv.includes('NODE_EXTRA_CA_CERTS=/ca/issuer.pem'))
   for (const pair of migrateEnv.filter(pair => pair.startsWith('MERQLOOM_C1_'))) assert.ok(backendEnv.includes(pair), `migration flag agrees with runtime: ${pair.split('=')[0]}`)
 })
 
@@ -245,14 +248,21 @@ test('the migration and the runtime run from the committed candidate image; the 
   assert.ok(envPairs(storefront.argv).includes(`MERQLOOM_C1_BINDING_SECRET=${SECRET}`))
 })
 
-test('base carries no C1 flag in migration or runtime; its runtime still gets the issuer CA and the boot secrets', async () => {
+test('base has the binding and transfer proofs and the seeded binding (so savedCart can adopt), the owner edit off, no edit fixtures', async () => {
   const w = world()
-  await runLive(input(deps(w)))
+  const d = driver(w.order)
+  await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d } })))
   const baseEnv = w.calls.flatMap(call => call.argv.includes('--detach') && call.argv.join(' ').includes(tagBase) ? envPairs(call.argv) : [])
-  const execEnv = w.calls.flatMap(call => call.argv.join(' ').includes('db:migrate') && call.argv.includes(runnerName) ? envPairs(call.argv) : [])
-  for (const pair of [...baseEnv, ...execEnv]) assert.doesNotMatch(pair, /^MERQLOOM_C1_/, `base has no C1 flag: ${pair.split('=')[0]}`)
-  assert.ok(baseEnv.includes('NODE_EXTRA_CA_CERTS=/issuer/issuer.pem'))
+  // Base runs first, so its migration is the first db:migrate exec (exec calls do not carry the image tag).
+  const execEnv = envPairs(w.calls.find(call => call.argv.join(' ').includes('db:migrate')).argv)
+  for (const pair of [...baseEnv, ...execEnv]) assert.notEqual(pair, 'MERQLOOM_C1_OWNER_EDIT_PROOF=yes', 'base never turns the owner edit on')
+  assert.ok(execEnv.includes('MERQLOOM_C1_BINDING_PROOF=yes') && execEnv.includes('MERQLOOM_C1_CART_TRANSFER_PROOF=yes'))
+  assert.ok(baseEnv.includes('MERQLOOM_C1_BINDING_STORE=store_synthetic_1'), 'base adopts against the seeded store')
+  assert.ok(baseEnv.some(pair => pair.startsWith('MERQLOOM_C1_BINDING_SECRET=')))
+  assert.ok(baseEnv.includes('NODE_EXTRA_CA_CERTS=/ca/issuer.pem'))
   assert.ok(baseEnv.includes(`JWT_SECRET=${JWT}`))
+  assert.equal(baseEnv.some(pair => pair.startsWith('MERQLOOM_C1_EDIT_FIXTURES')), false, 'no edit fixtures on base')
+  assert.equal(w.calls.some(call => call.argv.join(' ').includes(`--name ${storefrontName}`) && call.argv.includes(tagBase) && envPairs(call.argv).includes('MERQLOOM_C1_EDIT_FIXTURES=yes')), false)
 })
 
 test('the seed-derived binding: two live stores refuse the candidate before any runtime container starts', async () => {
@@ -279,8 +289,9 @@ test('the synthetic issuer runs as buyer.example.test from the candidate image, 
   await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d }, scratch: '/tmp/c1e-issuer-x' })))
   const issuer = lastCall(w, call => call.argv.includes('--name') && call.argv.includes(issuerName))
   assert.ok(issuer.argv.includes('buyer.example.test') && issuer.argv.includes('--network-alias'))
-  assert.ok(issuer.argv.includes('/tmp/c1e-issuer-x:/issuer:ro'))
-  assert.ok(issuer.argv.join(' ').includes('scripts/c1-buyer-ownership.test.mjs issuer /issuer/issuer.key /issuer/issuer.pem'))
+  assert.ok(issuer.argv.includes('/tmp/c1e-issuer-x/issuer:/issuer:ro'), 'the key directory goes to the issuer only')
+  assert.ok(issuer.argv.includes('/tmp/c1e-issuer-x/ca:/ca:ro'))
+  assert.ok(issuer.argv.join(' ').includes('scripts/c1-buyer-ownership.test.mjs issuer /issuer/issuer.key /ca/issuer.pem'))
   assert.equal(issuer.argv.includes('-p') || issuer.argv.includes('--publish'), false)
 })
 
@@ -451,6 +462,22 @@ test('the storefront gets the sign-in settings in both runs: the domain is the i
     assert.ok(pairs.includes(`AUTH0_SECRET=${AUTH}`))
     assert.ok(pairs.includes('APP_BASE_URL=http://127.0.0.1:8000/'))
     assert.ok(pairs.includes('AUTH0_CLIENT_ID=c1e-synthetic-client'))
+    assert.ok(pairs.includes('NODE_EXTRA_CA_CERTS=/ca/issuer.pem'), 'the storefront process trusts the issuer CA too')
+    assert.ok(start.argv.join(' ').includes('/tmp/c1e-issuer-test/ca:/ca:ro'), 'the CA directory reaches the storefront')
+    assert.equal(start.argv.join(' ').includes('/tmp/c1e-issuer-test/issuer'), false, 'the issuer key directory never reaches the storefront')
   }
+})
+
+test('the approved 3200 MiB admission refuses the live run before any container: the runtime peaks at 3456 with the issuer', async () => {
+  const w = world()
+  await assert.rejects(runLive(input(deps(w), { admissionMiB: 3200 })), /over the 3200 MiB admission/)
+  assert.equal(w.calls.some(call => call.argv[0] === 'docker' && call.argv.includes('--detach')), false, 'no container is created')
+})
+
+test('the report records the cap it ran under, so a proposed cap is never mistaken for the approved one', async () => {
+  const w = world()
+  const d = driver(w.order)
+  const report = await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d } })))
+  assert.equal(report.admissionMiB, PROPOSED_CAP)
 })
 

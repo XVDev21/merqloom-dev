@@ -8,7 +8,7 @@ const run = 'a1b2c3d4e5f60708'
 const sha = '1234567890abcdef1234567890abcdef12345678'
 const databaseUrl = `postgres://c1:${'p'.repeat(16)}@postgres:5432/${dbName}`
 const boot = { jwt: 'a'.repeat(64), cookie: 'b'.repeat(64) }
-const runtimeInput = { candidate: true, secret: 'ab'.repeat(32), issuer: 'https://buyer.example.test/', store: 'store_synthetic_1', channel: 'sc_synthetic_1', caCertPath: '/issuer/issuer.pem' }
+const runtimeInput = { candidate: true, secret: 'ab'.repeat(32), issuer: 'https://buyer.example.test/', store: 'store_synthetic_1', channel: 'sc_synthetic_1', caCertPath: '/ca/issuer.pem' }
 
 test('stage and built-image names are per run and per commit', () => {
   assert.equal(stageName('c1e-q', run, sha), 'c1e-q-stage-a1b2c3d4-1234567')
@@ -41,15 +41,18 @@ test('migration inputs: the proof flags and the database, and nothing that exist
     assert.equal(key in env, false, `${key} is runtime, not migration`)
   }
   const base = migrationEnv({ candidate: false, databaseUrl, redisUrl: 'redis://redis:6379', bootSecrets: boot })
-  for (const key of Object.keys(base)) assert.doesNotMatch(key, /^MERQLOOM_C1_/, `base migration has no C1 flag: ${key}`)
+  assert.equal(base.MERQLOOM_C1_BINDING_PROOF, 'yes', 'base carries the binding proof so its savedCart can adopt')
+  assert.equal(base.MERQLOOM_C1_CART_TRANSFER_PROOF, 'yes', 'base carries the transfer proof')
+  assert.equal(base.MERQLOOM_C1_OWNER_EDIT_PROOF, undefined, 'base has the owner edit off')
+  assert.equal(base.MERQLOOM_C1_BINDING_SECRET, undefined, 'the secret is runtime only, base included')
 })
 
-test('runtime enrichment: the binding values from the seed, the secret and the CA; base gets none', () => {
+test('runtime enrichment: the binding values from the seed, the secret and the CA, for both runs', () => {
   const env = runtimeEnrichment(runtimeInput)
   assert.equal(env.MERQLOOM_C1_BINDING_STORE, 'store_synthetic_1')
   assert.equal(env.MERQLOOM_C1_BINDING_CHANNEL, 'sc_synthetic_1')
-  assert.equal(env.NODE_EXTRA_CA_CERTS, '/issuer/issuer.pem')
-  assert.deepEqual(runtimeEnrichment({ ...runtimeInput, candidate: false }), {})
+  assert.equal(env.NODE_EXTRA_CA_CERTS, '/ca/issuer.pem')
+  assert.equal(env.MERQLOOM_C1_OWNER_EDIT_PROOF, undefined, 'the owner edit is not part of the runtime enrichment')
 })
 
 test('migration and runtime proof flags agree: the same three flags, the same database', () => {
@@ -78,15 +81,17 @@ test('deriving the binding from the seeded database: exactly one live store and 
 test('the synthetic issuer: a network alias for its hostname, the key and certificate mounted read-only, no published port', () => {
   const args = issuerArgs({ network: 'c1e-q-net-a1b2c3d4', scratch: '/tmp/c1e-issuer-x', image: 'merqloom-c1e-built:a1b2c3d4-1234567', labels: ['--label', 'merqloom.c1-edit=c1e-q'], memory: 256 })
   assert.ok(args.includes('buyer.example.test') && args.includes('--network-alias'))
-  assert.ok(args.includes('/tmp/c1e-issuer-x:/issuer:ro'))
+  assert.ok(args.includes('/tmp/c1e-issuer-x/issuer:/issuer:ro'), 'the key directory is mounted into the issuer only')
+  assert.ok(args.includes('/tmp/c1e-issuer-x/ca:/ca:ro'))
   assert.equal(args.includes('-p') || args.includes('--publish'), false, 'nothing is published')
-  assert.ok(args.join(' ').includes('scripts/c1-buyer-ownership.test.mjs issuer /issuer/issuer.key /issuer/issuer.pem'))
+  assert.ok(args.join(' ').includes('scripts/c1-buyer-ownership.test.mjs issuer /issuer/issuer.key /ca/issuer.pem'))
 })
 
 test('the synthetic certificate is generated on the host with the hostname as its subject alternative name', () => {
   const args = issuerCertArgs('/tmp/c1e-issuer-x')
   assert.equal(args[0], 'openssl')
-  assert.ok(args.includes('/tmp/c1e-issuer-x/issuer.key') && args.includes('/tmp/c1e-issuer-x/issuer.pem'))
+  assert.ok(args.includes('/tmp/c1e-issuer-x/issuer/issuer.key'), 'the key goes to the issuer directory')
+  assert.ok(args.includes('/tmp/c1e-issuer-x/ca/issuer.pem'), 'the certificate goes to the CA directory')
   assert.ok(args.includes('subjectAltName=DNS:buyer.example.test'))
 })
 

@@ -12,6 +12,9 @@ export const services = {
   medusa: { memory: 1024, alias: 'backend', needs: ['postgres', 'redis'] },
   storefront: { memory: 512, alias: 'storefront', needs: ['medusa'] },
   browser: { memory: 1024, alias: 'browser', needs: ['storefront'] },
+  // The synthetic buyer issuer, in runtime. 256 MiB is the same cap the live run gives it, so the budget and the run agree:
+  // 512 + 128 + 1024 + 256 + 512 + 1024 = 3456, over the approved 3200 admission and equal to the proposed revised cap.
+  issuer: { memory: 256, alias: 'buyer.example.test' },
   builder: { memory: 2500, alias: 'builder' },
   runner: { memory: 2500, alias: 'runner' },
 }
@@ -20,7 +23,7 @@ export const services = {
 export const stages = [
   { name: 'build', serialized: true, services: ['builder'] },
   { name: 'migrate-seed', services: ['runner', 'postgres', 'redis'] },
-  { name: 'runtime', services: ['postgres', 'redis', 'medusa', 'storefront', 'browser'] },
+  { name: 'runtime', services: ['postgres', 'redis', 'medusa', 'issuer', 'storefront', 'browser'] },
 ]
 
 // The peak of one stage: the sum of the caps of every service it runs at once, helpers included.

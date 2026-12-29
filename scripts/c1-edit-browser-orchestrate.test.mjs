@@ -8,17 +8,19 @@ import { phaseOrder, plan } from './c1-edit-browser-orchestrate.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
-test('the plan reports the staged peaks against the 3200 MiB admission', () => {
+test('the plan reports the staged peaks against the 3200 MiB admission; the runtime overruns it by the issuer (3456)', () => {
   const p = plan()
   assert.equal(p.admissionMiB, 3200)
-  assert.deepEqual(p.peaksMiB, { build: 2500, 'migrate-seed': 3140, runtime: 3200 })
+  assert.deepEqual(p.peaksMiB, { build: 2500, 'migrate-seed': 3140, runtime: 3456 })
+  assert.equal(p.fitsAdmission, false, 'the plan says it does not fit; a cap must be approved before live')
   assert.deepEqual(p.stages.map(stage => stage.name), ['build', 'migrate-seed', 'runtime'])
   assert.equal(p.stages[0].serialized, true)
 })
 
-test('the runtime arguments cover exactly the five runtime services, labelled and memory-capped', () => {
+test('the runtime arguments cover exactly the six runtime services, the issuer included, labelled and memory-capped', () => {
   const p = plan({ namespace: 'c1e-q', run: 'a1b2c3d4e5f60708' })
-  assert.equal(p.runtimeArgs.length, 5)
+  assert.equal(p.runtimeArgs.length, 6)
+  assert.ok(p.runtimeArgs.some(args => args.includes('buyer.example.test')), 'the issuer is planned')
   assert.ok(p.runtimeArgs.every(args => args.includes('merqloom.c1-edit-run=a1b2c3d4e5f60708')))
 })
 
