@@ -54,7 +54,7 @@ const cases = [
   // Astra's Interface v1.1 switch-off and migration disposition.
   ['L1 lifecycle: a transfer-only DB later enabled runs the gated migration; no silent enable and no history edit'],
   ['L2 lifecycle: never-installed and previously-enabled-now-switched-off are distinguished; switch-off drops and clears no state'],
-  ['L3 an edit-enabled startup against an absent or incomplete schema is a hard refusal'],
+  ['L3 (S v1.2, deviation from a boot refusal, flagged to Astra) registered and never migrated: edit routes 404, legacy reads unchanged; drop the fence trigger only, or drop one table: incomplete, edit 404 and GET 409 CART_TOTALS_UNCONFIRMED; restore and migrate: complete, edit works'],
   ['L4 a 409 CART_TOTALS_UNCONFIRMED keeps the retrieved pointer and pendingEdit (totals-only failure)'],
   ['L5 disabled or mismatched reads show a safe read-failed panel with plain retry and sign-out, and no mutating form'],
   ['L6 enabled with pending totals still renders quantities and Update totals; a coherent verified read cannot race a new pending generation'],
@@ -64,6 +64,14 @@ const cases = [
   ['L10 retry and normal enabled recovery after switch-on both work; proof-off controls are unchanged'],
   ['L11 (S lifecycle) the edit flag set without the transfer proof: medusa-config refuses startup'],
   ['L12 (S lifecycle) transfer-only, then enabled: normal db:migrate applies the module; then disabled: the module is unregistered, nothing is dropped, and history stays as it was'],
+  // Addendum A (approved): one disposable DB, one sequence, plus mismatch, partial-schema and concurrent-revoke cases.
+  ['LC1 one disposable DB: pristine transfer-only, then enable and migrate, then pending, then disable, then re-enable; no duplicate migration, no history edit, no pending loss'],
+  ['LC2 both flag mismatches (binding off with edit on; transfer off with edit on) refuse before startup, or fail closed'],
+  ['LC3 partial schema or a disabled fence trigger is incomplete: no edit route and no job; it never counts as pristine'],
+  ['LC4 partial, unreadable or inconsistent migration history never counts as pristine'],
+  ['LC5 exactly CART_TOTALS_UNCONFIRMED 409 is handled as a totals-only failure; an unrelated failure is not treated the same way'],
+  ['LC6 enabled startup with a missing schema refuses service after the migration phase and never blocks db:migrate'],
+  ['LC7 a concurrent edit and revoke while pending: access loss wins before the pendingEdit shortcut; no outcome is shown in the access state'],
 ]
 
 for (const [name] of cases) {
