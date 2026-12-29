@@ -18,6 +18,8 @@ const SECRET = 'cc'.repeat(32)
 const JWT = 'dd'.repeat(32)
 const COOKIE = 'ee'.repeat(32)
 const PASSWORD = 'pw-synthetic-16'
+const AUTH = 'ff'.repeat(32)
+const AUTH_CLIENT = 'gc-synthetic-client-secret'
 const body = 'async page => {\n  /* @wire */\n  return { steps: [{ title: "t", pass: true }], problems: [] }\n}'
 const stageBase = stageName(namespace, run, base)
 const stageCand = stageName(namespace, run, candidate)
@@ -131,7 +133,7 @@ function deps(w, { fixtures, storeIds = ['store_synthetic_1'], channelIds = ['sc
     copyOut: async () => {},
     scratchDir: () => scratch,
     cleanScratch: cleanScratch ?? (dir => removed.push(dir)),
-    secrets: () => ({ password: PASSWORD, bindingSecret: SECRET, bootJwt: JWT, bootCookie: COOKIE }),
+    secrets: () => ({ password: PASSWORD, bindingSecret: SECRET, bootJwt: JWT, bootCookie: COOKIE, authSecret: AUTH, authClientId: 'c1e-synthetic-client', authClientSecret: AUTH_CLIENT }),
     storeRows: async () => storeIds,
     channelRows: async () => channelIds,
     stockRows: stock ?? (async () => [{ sku: 'MQ-DIRECT-TRAY', available: 12 }, { sku: 'MQ-DIRECT-TRAY-WALNUT', available: 6 }]),
@@ -418,7 +420,7 @@ test('the report never carries the secret values', async () => {
   const d = driver(w.order)
   const report = await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d } })))
   const text = JSON.stringify(report)
-  for (const secret of [SECRET, JWT, COOKIE, PASSWORD]) assert.equal(text.includes(secret), false, 'a secret value is not in the report')
+  for (const secret of [SECRET, JWT, COOKIE, PASSWORD, AUTH, AUTH_CLIENT]) assert.equal(text.includes(secret), false, 'a secret value is not in the report')
 })
 
 test('the result block must parse, error blocks are refused, and memory figures are read only in known units', () => {
@@ -436,3 +438,19 @@ test('the candidate and base tags are per commit, and the database is the fresh 
   assert.equal(dbName, 'c1_buyer_binding_fresh')
   assert.equal(admitted({ [admissionEnv]: 'x' }, 'y'), false)
 })
+
+test('the storefront gets the sign-in settings in both runs: the domain is the issuer host, the auth secret is the run value', async () => {
+  const w = world()
+  const d = driver(w.order)
+  await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d } })))
+  const storefrontStarts = w.calls.filter(call => call.argv.includes('--name') && call.argv.includes(storefrontName))
+  assert.equal(storefrontStarts.length, 2, 'base and candidate each start a storefront')
+  for (const start of storefrontStarts) {
+    const pairs = envPairs(start.argv)
+    assert.ok(pairs.includes('AUTH0_DOMAIN=buyer.example.test'))
+    assert.ok(pairs.includes(`AUTH0_SECRET=${AUTH}`))
+    assert.ok(pairs.includes('APP_BASE_URL=http://127.0.0.1:8000/'))
+    assert.ok(pairs.includes('AUTH0_CLIENT_ID=c1e-synthetic-client'))
+  }
+})
+

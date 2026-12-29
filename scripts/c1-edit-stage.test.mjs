@@ -96,3 +96,24 @@ test('pins: each SHA is a commit, the candidate carries the browser body and the
   assert.ok(checks.some(check => check.label === 'candidate carries the browser body' && check.argv.includes('2222222:scripts/c1-edit-browser.js')))
   assert.ok(checks.some(check => check.label === 'candidate carries the fixture driver' && check.argv.includes('2222222:scripts/c1-edit-fixture-driver.mjs')))
 })
+
+import { storefrontAuthEnv } from './c1-edit-stage.mjs'
+
+const authInput = { domain: 'buyer.example.test', clientId: 'c1e-synthetic-client', clientSecret: 'cs-synthetic', authSecret: 'ab'.repeat(32), appBaseUrl: 'http://127.0.0.1:8000/' }
+
+test('storefront auth env: the domain is the issuer host, the secret is 64 hex, the base URL is a loopback origin with a slash', () => {
+  const env = storefrontAuthEnv(authInput)
+  assert.equal(env.AUTH0_DOMAIN, 'buyer.example.test')
+  assert.equal(env.AUTH0_SECRET, 'ab'.repeat(32))
+  assert.equal(env.APP_BASE_URL, 'http://127.0.0.1:8000/')
+  assert.equal(env.AUTH0_CLIENT_ID, 'c1e-synthetic-client')
+  assert.equal(env.AUTH0_CLIENT_SECRET, 'cs-synthetic')
+})
+
+test('storefront auth env refuses a domain other than the issuer host, a short secret, missing client values, and a non-loopback base URL', () => {
+  assert.throws(() => storefrontAuthEnv({ ...authInput, domain: 'other.example.test' }), /domain must be the issuer host/)
+  assert.throws(() => storefrontAuthEnv({ ...authInput, authSecret: 'abc' }), /64 hex/)
+  assert.throws(() => storefrontAuthEnv({ ...authInput, clientId: '' }), /client id and secret/)
+  assert.throws(() => storefrontAuthEnv({ ...authInput, clientSecret: '' }), /client id and secret/)
+  assert.throws(() => storefrontAuthEnv({ ...authInput, appBaseUrl: 'https://example.test/' }), /loopback origin/)
+})

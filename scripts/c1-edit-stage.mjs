@@ -97,3 +97,17 @@ export function pinCommands({ base, candidate }) {
   checks.push({ label: 'candidate carries the owner-edit server', argv: ['git', 'cat-file', '-e', `${candidate}:apps/backend/src/modules/buyer-owner-edit/index.ts`], expect: 0 })
   return checks
 }
+
+// Storefront sign-in settings, the same for base and candidate (both runs sign in). The domain must be the issuer's host, because
+// the storefront refuses adoption unless MERQLOOM_C1_BINDING_ISSUER is https://<AUTH0_DOMAIN>/. The base URL is a loopback origin
+// with its trailing slash, as the storefront requires for APP_BASE_URL under MERQLOOM_LOOPBACK_HTTP.
+export function storefrontAuthEnv({ domain, clientId, clientSecret, authSecret, appBaseUrl }) {
+  if (domain !== issuerHost) throw new Error('the auth domain must be the issuer host')
+  if (!/^[a-f0-9]{64}$/i.test(authSecret ?? '')) throw new Error('the auth secret must be 64 hex characters')
+  if (!clientId || !clientSecret) throw new Error('the auth client id and secret are required')
+  const url = new URL(appBaseUrl ?? '')
+  if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(url.hostname) || url.href !== `${url.origin}/`) {
+    throw new Error('the app base URL must be a loopback origin with a trailing slash')
+  }
+  return { AUTH0_DOMAIN: domain, AUTH0_CLIENT_ID: clientId, AUTH0_CLIENT_SECRET: clientSecret, AUTH0_SECRET: authSecret, APP_BASE_URL: appBaseUrl }
+}

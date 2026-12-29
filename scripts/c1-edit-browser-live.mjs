@@ -12,7 +12,7 @@ import { assertStock, browserSource, checkResult, phases } from './c1-edit-brows
 import { acquireLock, guard as runnerGuard } from './c1-edit-runner.mjs'
 import { assertStages, browserRecipe, labels, RUNTIME_ADMISSION_MIB, stages } from './c1-edit-stack.mjs'
 import { builtTag, dbName, deriveBinding, faultHook, hookPresenceArgs, issuerArgs, issuerCertArgs, issuerHost, issuerUrl, migrationEnv, pinCommands,
-  runtimeEnrichment, sourceWriteArgs, stageName } from './c1-edit-stage.mjs'
+  runtimeEnrichment, sourceWriteArgs, stageName, storefrontAuthEnv } from './c1-edit-stage.mjs'
 
 export const admissionEnv = 'MERQLOOM_C1_EDIT_ADMITTED'
 export const phaseOrder = phases.filter(phase => phase !== 'visual')
@@ -27,7 +27,7 @@ const memory = mib => ['--memory', `${mib}m`, '--memory-swap', `${mib}m`]
 // What is still not executable before a live run. Reported with every run so nobody mistakes the module for ready.
 export const preflightGaps = [
   'the candidate SHA must carry the fixture driver and the browser body together: they are on different branches today (feat/c1-edit-server at da308e7, feat/c1-edit-account at d7e5b25); an integration commit is needed, and it is for U and S to make',
-  'the OIDC flow: this module starts the synthetic issuer for both runs; whether the storefront needs it at all, given the wire-injected login route, is for U and S to confirm',
+  'the sign-out in the edit phase looks up the issuer discovery document (S, static read): the synthetic issuer serves it for both runs, reached through the mounted CA; not exercised live',
   'the browser image: the caller supplies deps.browserImage (U\'s ensureBrowserImage from feat/c1-edit-account); nothing in this worktree imports it',
   'stock: the required SKUs are read live after the seed; the live read has not run',
   'peaks and RSS: sampled during builds and phases; not measured on this host; calibration outputs',
@@ -236,7 +236,8 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
   }
   const storefrontEnv = fixtures ? fixtures.storefrontEnv() : { MEDUSA_BACKEND_URL: 'http://backend:19000' }
   await ledger.start(names.storefront, ['--network', network, '--network-alias', 'storefront', ...memory(512), ...runLabels, ...caMount(ctx.scratch),
-    ...envArgs({ ...runtimeEnv, ...storefrontEnv, APP_BASE_URL: 'http://127.0.0.1:8000' }),
+    ...envArgs({ ...runtimeEnv, ...storefrontEnv, ...storefrontAuthEnv({ domain: issuerHost, clientId: ctx.secrets.authClientId,
+      clientSecret: ctx.secrets.authClientSecret, authSecret: ctx.secrets.authSecret, appBaseUrl: 'http://127.0.0.1:8000/' }) }),
     '-w', '/workspace/apps/storefront', tag, 'node_modules/.bin/next', 'start', '-p', '8000'])
   runtimeNames.push(names.storefront)
   await ledger.start(names.browser, ['--network', `container:${names.storefront}`, ...memory(1024), ...runLabels, ctx.images.browser, 'sleep', 'infinity'])
@@ -416,7 +417,8 @@ export function realDeps({ env, outDir, repoRoot, browserImage }) {
       if (r.status !== 0) throw new Error(`copying screenshots exited ${r.status}`)
     },
     // Fresh per-run values; none is printed or reported.
-    secrets: () => ({ password: randomBytes(16).toString('hex'), bindingSecret: hex(), bootJwt: hex(), bootCookie: hex() }),
+    secrets: () => ({ password: randomBytes(16).toString('hex'), bindingSecret: hex(), bootJwt: hex(), bootCookie: hex(), authSecret: hex(),
+      authClientId: 'c1e-synthetic-client', authClientSecret: hex() }),
     storeRows: async postgres => lines(await execReal(['docker', 'exec', postgres, 'psql', '-U', 'c1', '-d', dbName, '-At', '-c', 'select id from store'])),
     channelRows: async postgres => lines(await execReal(['docker', 'exec', postgres, 'psql', '-U', 'c1', '-d', dbName, '-At', '-c', 'select default_sales_channel_id from store'])),
     stockRows: async postgres => {
