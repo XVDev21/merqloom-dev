@@ -16,7 +16,7 @@ const repoRoot = path.resolve(here, '..')
 // The approved pins for this run, from Opus's decision. A different pair is refused here, not only by the live module.
 export const approved = {
   base: 'e8d170641e9e36ed7099fe9e4d3669895b31f54f',
-  candidate: '6bab0a6dd21879cb7d2f18c9c25eee77e1320dcf',
+  candidate: 'c4c8f5a59cc31a3dfb5cb4240656f2e2446da6f9',
   helperPath: 'scripts/c1-edit-browser-image.mjs',
   helperBlob: 'b773e5a14ef0a36044ee1afba5b7dafb991f186c',
   bodyPath: 'scripts/c1-edit-browser.js',
