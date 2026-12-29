@@ -32,7 +32,6 @@ export const migrateEnvGaps = [
   'migrate env vs transfer-matrix environment(): MERQLOOM_C1_BINDING_ISSUER and MERQLOOM_C1_BINDING_SECRET are missing at migrate time here',
   'migrate env vs transfer-matrix environment(): STORE_CORS, ADMIN_CORS and AUTH_CORS are missing here',
   'migrate env vs transfer-matrix environment(): MEDUSA_DISABLE_TELEMETRY=true is missing here',
-  'migrate env vs transfer-matrix environment(): DATABASE_URL has no ?sslmode=disable here (the proven URL has it)',
 ]
 
 // Redaction for anything a report keeps from a container: every generated value is replaced, not only the token.
@@ -373,7 +372,8 @@ export async function runLive(input) {
     if (cert.status !== 0) throw new Error(`the synthetic certificate exited ${cert.status}`)
     const secrets = deps.secrets()
     const ctx = { namespace, run, base, candidate, drivers, images, secrets, scratch, requiredSkus: input.requiredSkus, stopAfter: input.stopAfter,
-      databaseUrl: `postgres://c1:${secrets.password}@postgres:5432/${dbName}` }
+      // sslmode=disable: @medusajs/utils 2.25.1 asks for SSL on any URL it doesn't recognise as local, and this Postgres has none.
+      databaseUrl: `postgres://c1:${secrets.password}@postgres:5432/${dbName}?sslmode=disable` }
     for (const sha of [base, candidate]) {
       const result = await runCandidate(sha, ctx, deps, ledger, report)
       if (result.fixtureStarted && drivers.get(sha)) {

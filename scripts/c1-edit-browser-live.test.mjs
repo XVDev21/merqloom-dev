@@ -579,8 +579,24 @@ test('the diagnostic stop after base migrate-seed stops the base whatever the re
 test('the preflight lists each migrate env difference from the proven transfer-matrix environment, so the log can be matched', async () => {
   const w = world()
   const report = await runLive(input(deps(w), { stopAfter: 'base-migrate-seed' }))
-  for (const item of ['NODE_ENV=production', 'MERQLOOM_CHECKOUT_SECRET', 'MERQLOOM_C1_BINDING_ISSUER', 'STORE_CORS', 'MEDUSA_DISABLE_TELEMETRY', 'sslmode=disable']) {
+  for (const item of ['NODE_ENV=production', 'MERQLOOM_CHECKOUT_SECRET', 'MERQLOOM_C1_BINDING_ISSUER', 'STORE_CORS', 'MEDUSA_DISABLE_TELEMETRY']) {
     assert.ok(report.preflight.some(line => line.includes(item)), `preflight names ${item}`)
   }
+})
+
+test('every database URL the live path passes carries sslmode=disable, and the binding URL is identical', async () => {
+  const w = world()
+  const d = driver(w.order)
+  await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d } })))
+  const pairs = w.calls.flatMap(call => envPairs(call.argv))
+  const urls = pairs.filter(pair => pair.startsWith('DATABASE_URL='))
+  assert.ok(urls.length >= 4, 'the migrate runner and the backend carry it, in both runs')
+  for (const pair of urls) assert.ok(pair.endsWith('?sslmode=disable'), `no sslmode=disable: ${pair.split('@')[1]}`)
+  const bindingUrls = pairs.filter(pair => pair.startsWith('MERQLOOM_C1_BINDING_DATABASE_URL='))
+  assert.ok(bindingUrls.length >= 1)
+  for (const pair of bindingUrls) assert.equal(pair.slice('MERQLOOM_C1_BINDING_DATABASE_URL='.length), urls[0].slice('DATABASE_URL='.length), 'the binding URL matches DATABASE_URL exactly')
+  const storefronts = w.calls.filter(call => call.argv.includes('--name') && call.argv.includes(storefrontName))
+  // The storefront receives the whole runtime env, so it carries the same URL; if it does, it carries the same flag.
+  for (const start of storefronts) for (const pair of envPairs(start.argv).filter(pair => pair.startsWith('DATABASE_URL='))) assert.ok(pair.endsWith('?sslmode=disable'), 'the storefront URL has the flag too')
 })
 
