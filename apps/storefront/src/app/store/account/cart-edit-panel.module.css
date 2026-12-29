@@ -1,0 +1,18 @@
+/* CART-EDIT: the quantity forms and recovery controls inside the account panel. */
+.edit { flex-basis:100%; margin-top:.15rem; }
+.edit form { max-width:100%; }
+/* The summary's text-column rules are for the item; the button's spans must not inherit them. */
+.panel li .edit span { flex:none; min-width:0; }
+.panel .edit button[type=submit] { min-width:5.5rem; padding-inline:1.1rem; background:var(--wash-1); color:var(--ink); text-decoration:none; }
+.panel .edit button[type=submit]:hover { background:var(--action); color:var(--on-action); filter:none; }
+.panel p.fixed { margin-top:0; font-size:.88rem; }
+.panel p.problem { color:var(--ink); }
+.panel p.result { scroll-margin-top:1rem; }
+.panel p.result:focus-visible { outline:var(--focus-width) solid var(--focus-color); outline-offset:3px; }
+.recover { margin:1rem 0 1.25rem; }
+.check { display:flex; flex-wrap:wrap; margin-top:.7rem; }
+.panel .check button[type=submit] { border:1px solid var(--edge); background:var(--canvas); color:var(--ink); text-decoration:none; }
+.panel .check button[type=submit]:hover { background:var(--wash-1); filter:none; }
+/* An amount stays whole at any text size: nothing is capped or clipped. */
+.panel .amount { white-space:nowrap; overflow-wrap:normal; }
+.panel li b:has(.amount), .panel dd:has(.amount) { min-width:min-content; overflow-wrap:normal; }

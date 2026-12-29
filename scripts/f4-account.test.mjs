@@ -52,10 +52,12 @@ async function account({ view = null, session = { phase:'open', account:link() }
   const stubs = {
     ...common,
     '../product-image':{ CartThumbnail:() => null },
+    // C1-EDIT-1: the editable-cart panel has its own tests; here the view answers that the cart is not editable.
+    './cart-edit-panel':{ __esModule:true, default:() => null },
     './auth0':{ buyerAuth:() => ({ getSession:async () => ({ user:{ sub:'sub', email:'owner@example.test' }, internal:{ sid:'sid', createdAt:1 } }) }),
       buyerRoutes:{ login:'/login', logout:'/logout' }, socialConnections:() => ({}) },
     './ownership':{ ownershipEnabled:() => true, buyerAccountExpired:async () => false, buyerRevoke:async () => {}, buyerRevoked:async () => false,
-      buyerSubject:sub => sub, ownedCart:async () => { calls.push('ownedCart'); return checked },
+      buyerSubject:sub => sub, ownerCartEditView:async () => null, ownedCartState:async () => { calls.push('ownedCart'); return checked },
       savedCartView:async () => { calls.push('savedCartView'); return view }, cartLookupPath:'/store/account/cart-lookup' },
     '../session':{ readSession:async () => ({ token:'t', session }), saveSession:async () => {}, disconnectSession:async () => {} },
     '../buyer-session':{ getSessionCart:async () => { calls.push('guestRead'); return cart } },
