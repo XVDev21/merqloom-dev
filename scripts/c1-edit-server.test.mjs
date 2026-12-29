@@ -351,6 +351,11 @@ test('verified amounts come only from a native read between two lookups that agr
         { state:'read-failed', pendingEdit:false, notice:undefined }, label)
       assert.deepEqual(raced.saved(), session, label + ': pointer kept')
     }
+    const revoked = await fixture({ replies:{ cart:(_claims, count) => json(200, count === 1 ? found() : { state:'revoked' }) } })
+    const before = await revoked.put(retrieved())
+    assert.deepEqual(await revoked.fetching(() => revoked.ownership.ownerCartEditView(revoked.token, before, buyer)), { state:'access' })
+    assert.equal(await revoked.store.browserSessionActive(revoked.token), false,
+      'a revoked second lookup ends this browser session (its pointer is never read again), as the first does')
     const drift = await fixture({ replies:{ cart:() => json(200, found()) }, carts:() => nativeCart({ items:[{ ...nativeCart().items[0], quantity:3 }] }) })
     const kept = await drift.put(retrieved())
     assert.equal((await drift.fetching(() => drift.ownership.ownerCartEditView(drift.token, kept, buyer))).state, 'read-failed',
