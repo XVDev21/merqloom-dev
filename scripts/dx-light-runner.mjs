@@ -79,6 +79,24 @@ export function options(argv) {
 
 export const totalCap = () => CAPS.postgres + CAPS.redis + CAPS.worker
 
+// Addendum G: swap is capped at the memory cap, so a container can't push the Docker VM into swap; it is killed instead, and reported.
+export function memoryArgs(name) {
+  if (!Object.hasOwn(CAPS, name)) throw new Error('memoryArgs: unknown container ' + name)
+  return ['--memory', CAPS[name] + 'm', '--memory-swap', CAPS[name] + 'm']
+}
+
+// Each container's cgroup v2 peak and whether the kernel killed it for memory. An unreadable value is unknown (null), never zero.
+export function readMemory(containers, exec = args => spawnSync('docker', args, { encoding:'utf8', timeout:30_000 })) {
+  return Object.entries(containers).map(([name, container]) => {
+    const inspected = exec(['inspect', '-f', '{{.State.OOMKilled}}', container])
+    const flag = inspected.status === 0 ? String(inspected.stdout).trim() : ''
+    const peak = exec(['exec', container, 'cat', '/sys/fs/cgroup/memory.peak'])
+    const bytes = peak.status === 0 ? Number(String(peak.stdout).trim()) : Number.NaN
+    return { name, container, cap:CAPS[name], peakMiB:Number.isFinite(bytes) && bytes > 0 ? Math.round(bytes / 1048576) : null,
+      oom:flag === 'true' ? true : flag === 'false' ? false : null }
+  })
+}
+
 // The spec is one function expression, like scripts/dx-a-browser.js. Comment lines are dropped and the rest must be the function.
 export function loadSpec(source) {
   const body = String(source).split('\n').filter(line => !line.trimStart().startsWith('//')).join('\n').trim()
@@ -248,6 +266,7 @@ async function main() {
   const handoffs = path.join(git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'merqloom-handoffs')
   const release = acquireLock(path.join(handoffs, 'c5-heavy.lock'), `${n.namespace} S DX-LIGHT from ${cwd}`)
   let child, interrupted = false, scratch, shots
+  const oomed = []
   const stop = () => { interrupted = true; child?.kill('SIGTERM') }
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
@@ -292,7 +311,7 @@ async function main() {
     // The guard runs after the image builds and before any service: two samples a minute apart, both must pass.
     const sample = async () => {
       const host = kib(fs.readFileSync('/proc/meminfo', 'utf8'), 'MemAvailable') / 1048576
-      const guestText = spawnSync('docker', ['run', '--rm', '--label', n.label, '--memory', CAPS.probe + 'm', '--network', 'none',
+      const guestText = spawnSync('docker', ['run', '--rm', '--label', n.label, ...memoryArgs('probe'), '--network', 'none',
         n.browser, 'grep', 'MemAvailable', '/proc/meminfo'], { encoding:'utf8', timeout:60_000 }).stdout
       const guest = kib(guestText, 'MemAvailable') / 1048576
       const psi = Number(/^some avg10=([\d.]+)/m.exec(fs.readFileSync('/proc/pressure/memory', 'utf8'))?.[1] ?? Number.NaN)
@@ -321,10 +340,11 @@ async function main() {
       // Fresh secrets, database, cache and browser profile per side.
       fs.writeFileSync(envFile, Object.entries(environment()).map(([key, value]) => `${key}=${value}\n`).join(''), { mode:0o600 })
       const common = ['--detach', '--network', n.network, '--label', n.label]
-      docker(['run', ...common, '--name', c.postgres, '--network-alias', 'postgres', '--memory', CAPS.postgres + 'm',
+      try {
+      docker(['run', ...common, '--name', c.postgres, '--network-alias', 'postgres', ...memoryArgs('postgres'),
         '--tmpfs', '/var/lib/postgresql/data', '--env-file', envFile, POSTGRES])
-      docker(['run', ...common, '--name', c.redis, '--network-alias', 'redis', '--memory', CAPS.redis + 'm', REDIS])
-      docker(['run', ...common, '--name', c.worker, '--memory', CAPS.worker + 'm', '--add-host', 'buyer.example.test:127.0.0.1',
+      docker(['run', ...common, '--name', c.redis, '--network-alias', 'redis', ...memoryArgs('redis'), REDIS])
+      docker(['run', ...common, '--name', c.worker, ...memoryArgs('worker'), '--add-host', 'buyer.example.test:127.0.0.1',
         '--env-file', envFile, '--entrypoint', 'sleep', n.browser, 'infinity'])
       docker(['cp', '-', c.worker + ':/workspace'], { input:archive(ref, []), timeout:120_000 })
       for (const name of ['issuer.key', 'issuer.pem', 'dxl.sh']) docker(['cp', path.join(scratch, name), c.worker + ':/tmp/' + name])
@@ -344,8 +364,15 @@ async function main() {
       fs.mkdirSync(path.join(shots, side))
       const copied = spawnSync('docker', ['cp', c.worker + ':/work/out/.', path.join(shots, side)], { encoding:'utf8', timeout:120_000 })
       console.log(copied.status === 0 ? `${side} screenshots copied to ${path.join(shots, side)}` : `${side}: no screenshots to copy`)
-      removeSide(side)
+      } finally {
+        const memory = readMemory(c)
+        for (const item of memory) console.log(`${side} memory ${item.name}: peak ${item.peakMiB ?? 'unknown'} MiB of ${item.cap}; OOM ${item.oom ?? 'unknown'}`)
+        const killed = memory.filter(item => item.oom === true).map(item => item.name)
+        if (killed.length) { oomed.push(`${side}: ${killed.join(', ')}`); console.error(`${side}: oom killed ${killed.join(', ')}`); process.exitCode = 1 }
+        removeSide(side)
+      }
     }
+    if (oomed.length) throw new Error(`a container was oom killed (${oomed.join('; ')}); the run does not pass`)
     console.log(`\nPASS DX-LIGHT paired gallery: ${o.sides.join(' and ')}, phases ${o.phases.join(', ')}.`)
   } catch (error) {
     console.error(error.message)

@@ -67,9 +67,7 @@ test('caps: fixed per container and below the 5 GiB guard; build heaps fit insid
   assert.equal(totalCap(), 4224)
   assert.ok(totalCap() < GUARD.guestGiB * 1024)
   assert.ok(Math.max(HEAPS.backendBuild, HEAPS.storefrontBuild) + 512 <= CAPS.worker)
-  for (const [name, cap] of [['postgres', 'CAPS.postgres'], ['redis', 'CAPS.redis'], ['worker', 'CAPS.worker'], ['probe', 'CAPS.probe']]) {
-    assert.ok(source.includes(`'--memory', ${cap} + 'm'`), name + ' is started with its cap')
-  }
+  for (const name of ['postgres', 'redis', 'worker', 'probe']) assert.ok(source.includes(`...memoryArgs('${name}')`), name + ' is started with its cap')
   assert.ok(workerScript.includes(`max-old-space-size=${HEAPS.backendBuild} pnpm --dir apps/backend build`))
   assert.ok(workerScript.includes(`max-old-space-size=${HEAPS.storefrontBuild} pnpm --dir apps/storefront build`))
   assert.doesNotMatch(workerScript, /\$\{/, 'no unexpanded placeholder reaches bash')
@@ -142,4 +140,24 @@ test('the plan names every pin, cap, guard figure and the lock', () => {
   }
   assert.match(source, /if \(o\.mode === 'plan'\) return\n/)
   assert.ok(source.indexOf("if (o.mode === 'plan') return") < source.indexOf('acquireLock(path.join'), '--plan returns before the lock')
+})
+
+test('addendum G: swap equals each memory cap, and each side reports its peaks and any OOM kill before removal', async () => {
+  const { memoryArgs, readMemory } = await import('./dx-light-runner.mjs')
+  for (const name of ['postgres', 'redis', 'worker', 'probe']) assert.deepEqual(memoryArgs(name), ['--memory', CAPS[name] + 'm', '--memory-swap', CAPS[name] + 'm'])
+  assert.throws(() => memoryArgs('other'))
+  assert.doesNotMatch(source, /'--memory', CAPS\.\w+ \+ 'm'(?!, '--memory-swap')/, 'no container without its swap cap')
+  for (const name of ['c.postgres', 'c.redis', 'c.worker']) assert.ok(source.includes(`...memoryArgs('${name.slice(2)}')`), name)
+  const calls = []
+  const fake = (args) => {
+    calls.push(args)
+    if (args[0] === 'inspect') return { status:0, stdout:args.at(-1).endsWith('-pg') ? 'true\n' : 'false\n' }
+    return { status:0, stdout:args.at(-1) === '/sys/fs/cgroup/memory.peak' ? String(300 * 1048576) + '\n' : '' }
+  }
+  const report = readMemory({ postgres:'x-pg', redis:'x-redis', worker:'x-worker' }, fake)
+  assert.deepEqual(report.map(item => [item.name, item.peakMiB, item.oom]), [['postgres', 300, true], ['redis', 300, false], ['worker', 300, false]])
+  const unknown = readMemory({ postgres:'x-pg', redis:'x-redis', worker:'x-worker' }, () => ({ status:1, stdout:'' }))
+  assert.ok(unknown.every(item => item.peakMiB === null && item.oom === null), 'an unreadable value is reported unknown, never as zero')
+  // Read on every side, after success or failure, before the side's containers are removed; an OOM kill fails the run.
+  assert.match(source, /finally \{\n\s*const memory = readMemory\(c\)[\s\S]*oom killed[\s\S]*removeSide\(side\)/)
 })
