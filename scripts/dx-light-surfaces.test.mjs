@@ -211,6 +211,8 @@ test('catalog actions: the contract classes exist with 44px targets and state fr
     const rule = all.find(rule => parts(rule.selector).includes(name) && declared(rule.body, 'min-height').length)
     assert.ok(rule && /^(44px|2\.75rem)$/.test(declared(rule.body, 'min-height')[0]), `${name}: 44px`)
   }
+  // The count's live region is always mounted; while empty it takes no space, so turning the filter on moves nothing above the grid.
+  assert.ok(all.some(rule => rule.selector === '.savedCount:empty' && declared(rule.body, 'margin')[0] === '0'), '.savedCount:empty takes no space')
   assert.ok(all.some(rule => rule.selector.includes('.favorite[aria-pressed="true"]')))
   assert.ok(all.some(rule => rule.selector.includes('.savedFilter[aria-pressed="true"]') || rule.selector.includes('.savedFilter[aria-current')))
   assert.ok(all.some(rule => /\.quickAdd:(disabled|is\(:disabled)/.test(rule.selector) || rule.selector.includes('.quickAdd[aria-disabled="true"]')))

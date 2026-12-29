@@ -21,6 +21,7 @@
 .savedFilter[aria-pressed="true"], .savedFilter[aria-current="page"] { border-color:var(--action); background:var(--action); color:var(--on-action); box-shadow:var(--elevation-1); }
 /* The filtered count: a plain status line, like the catalog's result count. */
 .savedCount { margin-block:.75rem 0; color:var(--muted); font-size:.9rem; }
+.savedCount:empty { margin:0; }
 .savedEmpty { margin-top:1rem; padding:1.25rem; border-radius:var(--radius-l); background:var(--wash-1); color:var(--ink); }
 :is(.quickAdd, .choose, .favorite, .savedFilter):focus-visible { outline:var(--focus-width) solid var(--focus-color); outline-offset:3px; }
 @media (prefers-reduced-motion: no-preference) {
