@@ -221,6 +221,10 @@ test('catalog actions: the contract classes exist with 44px targets and state fr
   assert.equal(declared(noScript?.body ?? '', 'display')[0], 'none', 'no dead favourite controls without script')
 })
 
-test('cart summary count line class for U', () => {
-  assert.ok(rules('store/transaction.module.css').some(rule => rule.selector === '.summaryCount'))
+test('cart summary classes for U: the count line, and the issue line whose link is a 44px target', () => {
+  const all = rules('store/transaction.module.css')
+  assert.ok(all.some(rule => rule.selector === '.summaryCount'))
+  assert.ok(all.some(rule => rule.selector === '.summaryIssue'))
+  const link = all.find(rule => rule.selector === '.summaryIssue a')
+  assert.ok(link && declared(link.body, 'min-height')[0] === '44px' && /inline-flex/.test(declared(link.body, 'display')[0]), 'issue link: 44px')
 })
