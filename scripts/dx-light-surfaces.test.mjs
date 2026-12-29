@@ -166,8 +166,17 @@ test('menus: the dropdown indicator is spaced from the words and turns only with
   for (const file of ['components/account-menu.module.css', 'components/appearance.module.css']) {
     const all = rules(file)
     const chevron = all.find(rule => /summary > \[data-action-icon="chevron"\]$/.test(rule.selector) && !rule.at.length)
-    assert.ok(chevron && /^\.\d+em$/.test(declared(chevron.body, 'margin-inline')[0]?.split(' ')[0] ?? declared(chevron.body, 'margin-inline-start')[0]),
-      `${file}: the chevron has its own space`)
+    assert.ok(chevron && declared(chevron.body, 'margin-inline').length, `${file}: the chevron sets its own space`)
+    // Words to chevron: 8px in both menus, by the chevron's margin or the summary's gap, never both.
+    const [start] = declared(chevron.body, 'margin-inline')[0].split(' ')
+    const summaryGap = all.filter(rule => /summary$/.test(parts(rule.selector).find(part => /summary$/.test(part)) ?? '') && !rule.at.length)
+      .flatMap(rule => declared(rule.body, 'gap'))[0]
+    const space = (start === '0' ? 0 : parseFloat(start) * 16) + (summaryGap ? parseFloat(summaryGap) * 16 : 0)
+    assert.equal(space, 8, `${file}: words to chevron ${space}px`)
+    // After the chevron, 12–16px before the control's edge.
+    const end = all.find(rule => rule.selector.includes(':has(> [data-action-icon="chevron"])') && declared(rule.body, 'padding-inline-end').length)
+    const inset = end && parseFloat(declared(end.body, 'padding-inline-end')[0]) * 16
+    assert.ok(inset >= 12 && inset <= 16, `${file}: chevron to edge ${inset}px`)
     // Open or closed is state, so the chevron always shows it; only the turning is motion.
     const turn = all.find(rule => /\[open\] summary > \[data-action-icon="chevron"\]/.test(rule.selector) && declared(rule.body, 'transform').length)
     assert.ok(turn, `${file}: the chevron shows the menu is open`)
@@ -187,6 +196,7 @@ test('icon alignment: buttons that hold an icon keep it beside the words', () =>
   const holder = site.find(rule => rule.selector === '.button:has(> [data-action-icon])')
   assert.ok(holder && declared(holder.body, 'justify-content')[0] === 'flex-start' && declared(holder.body, 'column-gap').length,
     '.button with an icon: start-aligned, the gap spaces icon and words')
+  assert.equal(declared(holder.body, 'flex-wrap')[0], 'nowrap', 'a long label wraps beside its icon, never under it')
   assert.ok(site.some(rule => rule.selector.includes('.button > [data-action-icon]') && declared(rule.body, 'margin-inline-end')[0] === '0'))
 })
 
