@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { buyerAuth, buyerRoutes, socialConnections } from './auth0'
 import { buyerAccountExpired, buyerRevoke, buyerRevoked, buyerSubject, cartLookupPath, ownedCart, ownershipEnabled,
-  savedCartView, ownerCartEditView, ownerEditEnabled, type OwnerCartEditView, type SavedCartView } from './ownership'
+  savedCartView, ownerCartEditView, type OwnerCartEditView, type SavedCartView } from './ownership'
 import CartEditPanel from './cart-edit-panel'
 import { disconnectSession, readSession, saveSession } from '../session'
 import { getSessionCart } from '../buyer-session'
@@ -48,7 +48,7 @@ async function CartSummary({ owned }: { owned?: Cart }) {
 const PRICES_CHECKED = 'Your cart is saved to your account. Prices were checked again, so review it before you continue.'
 
 // F4: the cart this account saved on another device. Each answer has its own words; none of them falls back to the guest cart.
-function SavedCart({ view: saved }: { view: Exclude<SavedCartView, { kind: 'revoked' }> }) {
+function SavedCart({ view: saved }: { view: Exclude<SavedCartView, { kind: 'revoked' } | { kind: 'unconfirmed' }> }) {
   return <div data-saved-cart={saved.kind}>
     {saved.kind === 'saved' ? <>
       <p role="status">This is the cart saved to your account.</p>
@@ -87,9 +87,12 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
       // One check per render, and before anything else that could show a cart.
       else if (link && token && store) {
         const buyer = { sub: session.user.sub, email: session.user.email, sid: session.internal.sid, createdAt: session.internal.createdAt }
-        // An editable saved cart has one view, which does the ownership checks itself.
-        if (ownerEditEnabled()) edit = await ownerCartEditView(token, store, buyer)
+        // An editable saved cart has one view, which does the ownership checks itself. Asked even with editing off: the view
+        // decides what a switched-off cart may show.
+        edit = await ownerCartEditView(token, store, buyer)
         if (!edit) saved = await savedCartView(token, store, buyer)
+        // Totals that cannot be confirmed: a legacy read gives no amounts, and the same read-only view answers.
+        if (saved?.kind === 'unconfirmed') { edit = { state:'read-failed', pendingEdit:false }; saved = null }
       }
       // Revoked: this sign-in is over, from this very render.
       if (saved?.kind === 'revoked') session = null
@@ -97,6 +100,7 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
         const checked = token && store ? await ownedCart(token, store, { sub: session.user.sub, email: session.user.email,
           sid: session.internal.sid, createdAt: session.internal.createdAt }) : null
         if (checked === 'refused') state = 'denied'
+        else if (checked === 'unconfirmed') edit = { state:'read-failed', pendingEdit:false }
         else {
           owned = checked?.cart
           if (link.state !== 'linked') state = link.state === 'adopted' ? 'ready' : link.state

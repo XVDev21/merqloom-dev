@@ -202,17 +202,18 @@ test('an adopted cart is introduced by the page, not a second time by the panel'
 })
 
 // ---- The account page: which view it asks for, what it prints around the panel ----
-function accountPage({ view = null, enabled = true, linkState = 'adopted' } = {}) {
+function accountPage({ view = null, saved = null, owned = null, linkState = 'adopted' } = {}) {
   const calls = []
   const link = { subject:'subject', expiresAt:9e9, state:linkState }
   const Page = loader({
     './auth0':{ buyerAuth:() => ({ getSession:async () => ({ user:{ sub:'sub', email:'shopper@example.test' }, internal:{ sid:'sid', createdAt:1 } }) }),
       buyerRoutes:{ login:'/login', logout:'/logout' }, socialConnections:() => ({}) },
-    './ownership':{ ownershipEnabled:() => true, ownerEditEnabled:() => enabled, buyerAccountExpired:async () => false, buyerRevoked:async () => false,
+    // The page has no edit switch of its own: the view decides, so that a switched-off cart stays guarded.
+    './ownership':{ ownershipEnabled:() => true, buyerAccountExpired:async () => false, buyerRevoked:async () => false,
       buyerRevoke:async () => {}, buyerSubject:() => 'subject', cartLookupPath:'/store/account/cart-lookup',
       ownerCartEditView:async () => { calls.push('edit'); return view },
-      savedCartView:async () => { calls.push('saved'); return null },
-      ownedCart:async () => { calls.push('owned'); return null } },
+      savedCartView:async () => { calls.push('saved'); return saved },
+      ownedCart:async () => { calls.push('owned'); return owned } },
     '../session':{ readSession:async () => ({ token:'t', session:{ cartId:'cart_1', phase:'open', account:link } }), saveSession:async () => {},
       disconnectSession:async () => {} },
     '../buyer-session':{ getSessionCart:async () => null },
@@ -265,10 +266,21 @@ test('page: access lost shows the signed-out panel, with no cart and nothing abo
 })
 
 test('page: without an editable cart, today’s reads run unchanged', async () => {
-  const off = accountPage({ view:verified, enabled:false })
-  assert.doesNotMatch(await off.markup(), /<pre>/)
-  assert.deepEqual(off.calls, ['saved', 'owned'])
-  const none = accountPage({ view:null })
-  assert.doesNotMatch(await none.markup(), /<pre>/)
-  assert.deepEqual(none.calls, ['edit', 'saved', 'owned'])
+  const run = accountPage()
+  assert.doesNotMatch(await run.markup(), /<pre>/)
+  assert.deepEqual(run.calls, ['edit', 'saved', 'owned'])
+})
+
+test('page: a legacy read that may not give amounts shows the read-only failed view', async () => {
+  for (const [name, options, calls] of [
+    ['cart saved on another device', { saved:{ kind:'unconfirmed' }, linkState:'linked' }, ['edit', 'saved']],
+    ['cart adopted at sign-in', { owned:'unconfirmed' }, ['edit', 'saved', 'owned']],
+  ]) {
+    const run = accountPage(options)
+    const markup = await run.markup()
+    assert.deepEqual(run.calls, calls, name)
+    assert.deepEqual(given(markup), { view:{ state:'read-failed', pendingEdit:false } }, name)
+    assert.match(markup, /href="\/logout"[^>]*>Sign out</, name)
+    assert.doesNotMatch(markup, /PHP|Prices were checked|<form/, name)
+  }
 })
