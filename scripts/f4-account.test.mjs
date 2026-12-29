@@ -124,6 +124,7 @@ async function cartPage({ session, search = {}, read = async () => cart }) {
   const stubs = {
     ...common,
     '../checkout-mode':{ isSimulationCheckout:() => false },
+    '../account/identity':{ shopperEmail:async () => null }, // DX-LIGHT: the cart summary asks who is signed in; these cases are a guest
     '../order-totals':{ __esModule:true, default:() => null },
     '../product-image':{ CartThumbnail:() => null },
     '../buyer-session':{ buyerForCart:async () => { calls.push('buyer') }, getSessionCart:async () => { calls.push('cartRead'); return read() }, signInPath:() => '/sign-in' },

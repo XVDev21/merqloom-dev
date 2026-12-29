@@ -94,7 +94,7 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
           <h2>{simulation ? 'Order summary' : 'Cart summary'}</h2>
           {signedIn && <p className={view.summaryCount}>{`${count(cart.items.reduce((units, item) => units + item.quantity, 0), 'item')} in ${count(cart.items.length, 'line')}`}</p>}
           {simulation ? <OrderTotals currency={currency} items={cart.item_subtotal} shipping={cart.shipping_methods?.length ? cart.shipping_total : 'Calculated at checkout'} tax={cart.tax_total} total={cart.total} /> : <dl className={view.totals}><div><dt>Item subtotal</dt><dd>{money(cart.item_subtotal, currency)}</dd></div></dl>}
-          {signedIn ? <p>Review your items and quantities here. No payment is taken.</p> : <>
+          {signedIn ? <p>You can change quantities here. No payment is taken.</p> : <>
             <Link className={view.action} href={simulation ? '/store/checkout' : '/store/account'}><ActionIcon name="forward"/>{simulation ? 'Continue to checkout' : 'Continue to your account'}</Link>
             {!simulation && <p>Sign in or create an account to review this cart. No payment is taken.</p>}
           </>}

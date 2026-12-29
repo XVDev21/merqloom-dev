@@ -52,7 +52,7 @@ test('signed in: the account hand-off is gone and the summary says what is in th
   const { html, aside, words } = await cartPage({ email:'buyer@example.test' })
   assert.doesNotMatch(html, /Continue to your account|Sign in or create an account|href="\/store\/account"/)
   assert.doesNotMatch(aside, /<a |<button|<form/, 'nothing replaces the removed action')
-  assert.equal(words, 'Cart summary 4 items in 2 lines Item subtotal PHP 2,280.00 Review your items and quantities here. No payment is taken.')
+  assert.equal(words, 'Cart summary 4 items in 2 lines Item subtotal PHP 2,280.00 You can change quantities here. No payment is taken.')
   assert.match(aside, /<p class="summaryCount">4 items in 2 lines<\/p>/)
   assert.doesNotMatch(words, /\b(saved|order|checkout|shipping|tax|total)\b|buyer@/i)
   assert.match(html, /href="\/store">Continue browsing/)
@@ -82,5 +82,24 @@ test('empty and protected states do not ask who is signed in', async () => {
     ['completing', { session:{ phase:'completing', cartId:'cart_1' } }], ['retrieved', { session:{ phase:'open', account:{ retrieved:true } } }]]) {
     const { asked } = await cartPage({ ...options, email:'buyer@example.test' })
     assert.equal(asked, 0, name)
+  }
+})
+
+// Signed in from the header, or after a sign-in that could not link: the cart is still a local one. The summary neither
+// sends them to the account nor says anything is stored or linked there; the header menu keeps "Your account".
+test('signed in with a cart that is not linked to the account: no hand-off and no storage claim', async () => {
+  for (const [name, account] of [['never linked', undefined], ['conflict', { state:'conflict' }], ['refused', { state:'denied' }]]) {
+    const { html, words } = await cartPage({ email:'buyer@example.test', session:{ phase:'open', cartId:'cart_1', account } })
+    assert.doesNotMatch(html, /Continue to your account|Sign in or create an account|href="\/store\/account"/, name)
+    assert.match(words, /You can change quantities here\. No payment is taken\./, name)
+    assert.doesNotMatch(words, /saved|linked|your account/i, name)
+  }
+})
+
+test('retrieved and unverified carts keep their explicit way to the account, signed in', async () => {
+  for (const [name, session] of [['retrieved', { phase:'open', account:{ retrieved:true } }],
+    ['unverified', { phase:'open', account:{ cartLookup:'unavailable' } }]]) {
+    const { html } = await cartPage({ email:'buyer@example.test', session })
+    assert.match(html, /<a href="\/store\/account">Go to your account<\/a>/, name)
   }
 })
