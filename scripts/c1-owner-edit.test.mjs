@@ -67,6 +67,9 @@ const cases = [
   // Addendum A (approved): one disposable DB, one sequence, plus mismatch, partial-schema and concurrent-revoke cases.
   ['LC1 one disposable DB: pristine transfer-only, then enable and migrate, then pending, then disable, then re-enable; no duplicate migration, no history edit, no pending loss; complete requires the history row Migration20261229000100 in mikro_orm_migrations (name unobserved on the stack, to confirm here)'],
   ['R2 (S) lease and reason codes are exactly stock, stale, unavailable, cart, busy, replay, unconfirmed and expired'],
+  // Addendum B: prove the actual loader refusal, not only the 404.
+  ['LD1 (Addendum B) medusa start with the module registered and the schema absent or incomplete: the module loader refuses startup (its own error, not a 404 on a route)'],
+  ['LD2 (Addendum B) db:migrate (migrationOnly) never runs the module loader, so it still applies the migration on a fresh or transfer-only target and does not refuse'],
   ['LC2 both flag mismatches (binding off with edit on; transfer off with edit on) refuse before startup, or fail closed'],
   ['LC3 partial schema or a disabled fence trigger is incomplete: no edit route and no job; it never counts as pristine'],
   ['LC4 partial, unreadable or inconsistent migration history never counts as pristine'],
