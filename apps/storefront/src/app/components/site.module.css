@@ -40,7 +40,7 @@
 .outline { background: transparent; color: inherit; border: 2px solid currentColor; box-shadow: var(--elevation-flat); }
 .outline:hover { box-shadow: var(--elevation-flat); }
 /* A button holding an icon keeps it beside the words; the gap spaces them. */
-.button:has(> [data-action-icon]) { justify-content: flex-start; column-gap: .5rem; }
+.button:has(> [data-action-icon]) { justify-content: flex-start; flex-wrap: nowrap; column-gap: .5rem; }
 .button > [data-action-icon], .textLink > [data-action-icon] { margin-inline-end: 0; }
 .textLink { position: relative; display: inline-flex; align-items: center; gap: .4em; min-height: 44px; font-weight: 750; }
 .textLink [role=status]:not(:empty) { position: absolute; top: 100%; left: 0; white-space: nowrap; font-size: .75rem; }

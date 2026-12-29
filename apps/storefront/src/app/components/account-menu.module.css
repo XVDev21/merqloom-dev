@@ -10,7 +10,8 @@
 .panel a { display: flex; align-items: center; gap: .55rem; min-height: 44px; border-radius: var(--radius-s); }
 .panel a > [data-action-icon] { margin-inline-end: 0; }
 /* The dropdown indicator: its own space after the words; it turns over while the menu is open. */
-.menu summary > [data-action-icon="chevron"] { margin-inline: .4em 0; }
+.menu summary > [data-action-icon="chevron"] { margin-inline: .5rem 0; }
+.menu summary:has(> [data-action-icon="chevron"]) { padding-inline-end: .8rem; }
 .menu[open] summary > [data-action-icon="chevron"] { transform: rotate(180deg); }
 .panel a:hover { background: var(--wash-1); }
 .panel .work { border-top: 1px solid var(--line); border-radius: 0; }
