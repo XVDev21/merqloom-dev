@@ -159,5 +159,39 @@ test('addendum G: swap equals each memory cap, and each side reports its peaks a
   const unknown = readMemory({ postgres:'x-pg', redis:'x-redis', worker:'x-worker' }, () => ({ status:1, stdout:'' }))
   assert.ok(unknown.every(item => item.peakMiB === null && item.oom === null), 'an unreadable value is reported unknown, never as zero')
   // Read on every side, after success or failure, before the side's containers are removed; an OOM kill fails the run.
-  assert.match(source, /finally \{\n\s*const memory = readMemory\(c\)[\s\S]*oom killed[\s\S]*removeSide\(side\)/)
+  assert.match(source, /\} finally \{\n\s*const kept = collectShots[\s\S]*?const memory = readMemory\(c\)[\s\S]*oom killed[\s\S]*removeSide\(side\)/)
+})
+
+test('run 74989d54b345: a failed side still keeps its screenshots, marked incomplete, and the first failure stays the reported one', async () => {
+  const { collectShots } = await import('./dx-light-runner.mjs')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dxl-shots-'))
+  try {
+    const calls = []
+    const ok = args => { calls.push(args); return { status:0 } }
+    const done = collectShots({ worker:'w-after', dest:dir, side:'after', failure:null, exec:ok })
+    assert.deepEqual(done, { dir:path.join(dir, 'after'), copied:true, complete:true })
+    assert.deepEqual(calls[0], ['cp', 'w-after:/work/out/.', path.join(dir, 'after')])
+    assert.equal(fs.existsSync(path.join(dir, 'after', 'INCOMPLETE.txt')), false)
+
+    const failure = { stage:'phase favorites', message:"strict mode violation: locator('p[role=status]') resolved to 2 elements\n  at line 2" }
+    const partial = collectShots({ worker:'w-after', dest:dir, side:'after-retry', failure, exec:ok })
+    assert.equal(partial.dir, path.join(dir, 'after-retry-incomplete'))
+    assert.equal(partial.complete, false)
+    const note = fs.readFileSync(path.join(partial.dir, 'INCOMPLETE.txt'), 'utf8')
+    assert.match(note, /^INCOMPLETE: after-retry stopped at phase favorites\./)
+    assert.match(note, /strict mode violation/)
+    assert.doesNotMatch(note, /at line 2/, 'the first line of the reason only')
+    assert.match(note, /only the screenshots taken before the stop/)
+
+    // A failed or throwing copy never throws, and the marker is still written.
+    const refused = collectShots({ worker:'w', dest:dir, side:'before', failure, exec:() => ({ status:1 }) })
+    assert.equal(refused.copied, false)
+    assert.ok(fs.existsSync(path.join(dir, 'before-incomplete', 'INCOMPLETE.txt')))
+    assert.doesNotThrow(() => collectShots({ worker:'w', dest:dir, side:'zoom', failure, exec:() => { throw new Error('docker gone') } }))
+    assert.doesNotThrow(() => collectShots({ worker:'w', dest:path.join(dir, 'missing', 'deeper'), side:'after', failure, exec:ok }))
+  } finally { fs.rmSync(dir, { recursive:true, force:true }) }
+  // In the side loop: the failure is recorded and rethrown unchanged, and the copy runs in finally, before the memory read and removal.
+  assert.match(source, /\} catch \(error\) \{\n\s*failure = \{ stage, message:String\(error\?\.message \?\? error\) \}\n\s*throw error\n\s*\} finally \{\n\s*const kept = collectShots\(\{ worker:c\.worker, dest:shots, side, failure \}\)[\s\S]*readMemory\(c\)[\s\S]*removeSide\(side\)/)
+  assert.doesNotMatch(source, /fs\.mkdirSync\(path\.join\(shots, side\)\)/, 'no copy only on success')
+  for (const stage of ["stage = 'build'", "stage = 'stack'", "stage = 'storefront'", "stage = 'open'", 'stage = `phase ${phase}`']) assert.ok(source.includes(stage), stage)
 })

@@ -223,6 +223,23 @@ export function environment() {
   }
 }
 
+// Copies a side's screenshots before its containers are removed, on success or failure. A failed side's folder is named
+// <side>-incomplete and carries INCOMPLETE.txt with the stage it stopped at. It never throws: the run's first failure stays the reported one.
+export function collectShots({ worker, dest, side, failure, exec = args => spawnSync('docker', args, { encoding:'utf8', timeout:120_000 }) }) {
+  const dir = path.join(dest, failure ? `${side}-incomplete` : side)
+  let copied = false
+  try {
+    fs.mkdirSync(dir, { recursive:true })
+    if (failure) {
+      const reason = String(failure.message ?? '').split('\n')[0].slice(0, 200)
+      fs.writeFileSync(path.join(dir, 'INCOMPLETE.txt'), `INCOMPLETE: ${side} stopped at ${failure.stage}. ${reason}\n` +
+        'This folder holds only the screenshots taken before the stop; the remaining phases did not run.\n')
+    }
+    copied = exec(['cp', worker + ':/work/out/.', dir]).status === 0
+  } catch { copied = false }
+  return { dir, copied, complete:!failure }
+}
+
 export function planText(o, pins) {
   return [
     'DX-LIGHT paired gallery run plan (nothing started)',
@@ -340,6 +357,7 @@ async function main() {
       // Fresh secrets, database, cache and browser profile per side.
       fs.writeFileSync(envFile, Object.entries(environment()).map(([key, value]) => `${key}=${value}\n`).join(''), { mode:0o600 })
       const common = ['--detach', '--network', n.network, '--label', n.label]
+      let stage = 'containers', failure = null
       try {
       docker(['run', ...common, '--name', c.postgres, '--network-alias', 'postgres', ...memoryArgs('postgres'),
         '--tmpfs', '/var/lib/postgresql/data', '--env-file', envFile, POSTGRES])
@@ -350,21 +368,28 @@ async function main() {
       for (const name of ['issuer.key', 'issuer.pem', 'dxl.sh']) docker(['cp', path.join(scratch, name), c.worker + ':/tmp/' + name])
       const step = name => stream(['exec', c.worker, 'bash', '/tmp/dxl.sh', name])
       console.log(`\n== ${side}: ${ref}`)
+      stage = 'build'
       await step('build')
+      stage = 'stack'
       await step('stack')
+      stage = 'storefront'
       await step('storefront')
       const cli = (...rest) => stream(['exec', '-w', '/work', c.worker, 'playwright-cli', ...rest], { timeout:900_000 })
+      stage = 'open'
       await cli('open', 'http://127.0.0.1:8000/store')
       for (const phase of o.phases) {
+        stage = `phase ${phase}`
         fs.writeFileSync(path.join(scratch, 'phase.js'), phaseScript(spec, { phase, side, ref }))
         docker(['cp', path.join(scratch, 'phase.js'), c.worker + ':/work/phase.js'])
         console.log(`\n== ${side} browser: ${phase}`)
         if (!phasePassed(await cli('run-code', '--filename=phase.js'))) throw new Error(`${side} phase ${phase} failed`)
       }
-      fs.mkdirSync(path.join(shots, side))
-      const copied = spawnSync('docker', ['cp', c.worker + ':/work/out/.', path.join(shots, side)], { encoding:'utf8', timeout:120_000 })
-      console.log(copied.status === 0 ? `${side} screenshots copied to ${path.join(shots, side)}` : `${side}: no screenshots to copy`)
+      } catch (error) {
+        failure = { stage, message:String(error?.message ?? error) }
+        throw error
       } finally {
+        const kept = collectShots({ worker:c.worker, dest:shots, side, failure })
+        console.log(kept.copied ? `${side} screenshots${kept.complete ? '' : ' (INCOMPLETE, stopped at ' + failure.stage + ')'} copied to ${kept.dir}` : `${side}: no screenshots to copy`)
         const memory = readMemory(c)
         for (const item of memory) console.log(`${side} memory ${item.name}: peak ${item.peakMiB ?? 'unknown'} MiB of ${item.cap}; OOM ${item.oom ?? 'unknown'}`)
         const killed = memory.filter(item => item.oom === true).map(item => item.name)
