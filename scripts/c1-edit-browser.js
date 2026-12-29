@@ -14,7 +14,12 @@
 //   unknown-resolved release the writer
 //   read-failed      make the store read of that cart fail for the whole phase (the signed lookup keeps working)
 //   visual           any of the above states, for captures of the state it finds
-// The runner also sets globalThis.QA.run, fills the wire marker in the body and saves the returned { steps, problems } as JSON.
+// The runner also sets globalThis.QA.run and fills the wire marker in the body. One browser session runs every candidate phase.
+//
+// Results. The runner saves each phase's returned { steps, problems } as /work/out/result-<phase>.json, next to the
+// screenshots: <phase>-NN.png for steps and <view>-<width>-<look>.png for captures. Order: before (base stack), then edit,
+// fixture-setup, pending, unknown, other-device, unknown-resolved, read-failed. A phase that throws leaves no result file.
+// The run passes only if every phase left a result, every step passed, problems is empty and no capture is missing.
 async page => {
   const { phase } = globalThis.QA
   const store = 'http://127.0.0.1:8000'
