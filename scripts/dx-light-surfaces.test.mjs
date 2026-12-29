@@ -109,7 +109,7 @@ test('raised and pressed states: controls, cards and menus take the levels; hove
   uses('store/store.module.css', '.filters button:active', 'pressed')
   uses('store/store.module.css', '.addToCart :is(button, .supplierSignIn)', 1)
   uses('store/store.module.css', '.store .variants a[aria-current]', 1)
-  uses('store/store.module.css', '.store .header', 'section')
+  uses('store/store.module.css', '.store .header', 1)
   uses('store/transaction.module.css', '.journey .action', 1)
   uses('store/transaction.module.css', '.paper', 1)
   uses('store/account/account.module.css', '.body', 1)

@@ -106,6 +106,7 @@ test('a waiting button keeps its icon and says only what it is doing', () => {
 // Which icon each file uses, in source order. A new action control is caught by the rule below.
 const USES = {
   'store/layout.tsx':['home', 'cart'],
+  'store/store-utilities.tsx':['help', 'restore', 'bell', 'facebook', 'instagram'],
   'components/account-menu-panel.tsx':['account', 'chevron', 'sign-in', 'user-plus', 'account', 'orders', 'sign-out', 'setup', 'shop', 'supplier'],
   'components/appearance.tsx':['chevron'],
   'components/site-header.tsx':['store', 'setup', 'sign-in', 'shop'],
