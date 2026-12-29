@@ -16,14 +16,14 @@ export const dynamic = 'force-dynamic'
 export const metadata = { title:'Shopper account | Merqloom Store', robots:{index:false, follow:false} }
 
 // The one-time view is cleared from a fresh read under the session lock, never by saving this render's older copy. Signed out,
-// replaced, expired or showing another view by then: nothing is written. Lock held: the view stays for the next render.
+// replaced, expired or showing another view by then: nothing is written. Lock held or store failing: the view stays.
 async function consumeEntry(token: string, shown: NonNullable<Session['entry']>) {
   await withSessionLock(token, async () => {
     const current = await browserSession(token)
     if (current.expired || current.session?.entry !== shown) return
     delete current.session.entry
     await saveSession(token, current.session)
-  })
+  }).catch(() => {})
 }
 
 async function readCartSummary() {

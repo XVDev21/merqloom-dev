@@ -300,11 +300,12 @@ function entryPage(initial) {
   const values = new Map(), revoked = []
   const redis = { on() {},
     get:async key => values.get(key) ?? null, mget:async (...keys) => keys.map(key => values.get(key) ?? null),
-    set:async (key, value, ...options) => { if (options.includes('NX') && values.has(key)) return null; values.set(key, value); return 'OK' },
+    set:async (key, value, ...options) => { if (world.fail === 'lock') throw new Error('store down'); if (options.includes('NX') && values.has(key)) return null; values.set(key, value); return 'OK' },
     del:async key => Number(values.delete(key)), exists:async key => Number(values.has(key)),
     // The two scripts the store runs: release the lock if still owned, and save a session.
     eval:async (script, _count, key, _second, value) => {
       if (script.includes("redis.call('get'")) return values.get(key) === _second ? Number(values.delete(key)) : 0
+      if (world.fail === 'save') throw new Error('store down')
       values.set(key, value)
       return 1
     } }
@@ -389,4 +390,15 @@ test('entry: a session signed out, replaced or expired during the render is neve
   assert.deepEqual(expired.stored(), ended)
   // Expiry still wins on the next render.
   assert.match(await expired.render(), EXPIRED)
+})
+
+test('entry: a store failure while clearing still shows the view and writes nothing', async () => {
+  const initial = { phase:'open', entry:'cancelled', account:signedInAccount() }
+  for (const fail of ['lock', 'save']) {
+    const world = entryPage(initial)
+    world.fail = fail
+    assert.match(await world.render(), CANCELLED, fail)
+    assert.deepEqual(world.stored(), initial, fail)
+    assert.equal(world.values.has(world.lock), false, fail)
+  }
 })
