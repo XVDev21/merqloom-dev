@@ -138,10 +138,21 @@ if (group) {
     ['--dir', 'apps/backend', 'exec', 'medusa', 'exec', './src/scripts/mq203a-routing-fixture.ts'],
     { env:{ ...process.env, ...settings, MQ203A_FIXTURE_ACTION:action }, encoding:'utf8', timeout:150000, maxBuffer:16 * 1024 ** 2 },
     (error, stdout, stderr) => resolve({ ok:!error, output:(stdout + stderr).slice(-600) })))
+  // A failed worker action reports the order's request, attempt and operation rows as they stand, because the worker's own
+  // error text is hidden by Medusa's safe logger and the output tail alone cannot say what state the failure left.
   async function run(action, settings) {
     const result = await exec(action, settings)
-    assert.ok(result.ok, `${action} failed: ${result.output}`)
+    if (result.ok) return
+    const orderId = settings?.MQ203B_PROOF_ORDER_ID
+    const state = orderId ? await snapshot(orderId).catch(error => `snapshot failed: ${error.message}`) : 'no order id'
+    assert.fail(`${action} failed: ${result.output}\nstate: ${state}`)
   }
+  const snapshot = async orderId => JSON.stringify({
+    requests: await requests(orderId),
+    attempts: await rows(`select request_key, number, outcome from supplier_proof_dispatch_attempt
+      where request_key in (select request_key from supplier_proof_dispatch where order_id = $1) order by request_key, number`, [orderId]),
+    operations: await rows('select kind, target from supplier_proof_operation'),
+  })
   const dispatch = (orderId, expect, failure, settings) => run('dispatch', { MQ203B_PROOF_ORDER_ID:orderId, MQ203B_EXPECT_STATE:expect,
     ...(failure && { MQ203B_DISPATCH_FAILURE:failure }), ...settings })
 
