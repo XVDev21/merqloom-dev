@@ -34,17 +34,24 @@ test('no top gap above the header', () => {
   assert.equal(checks.topGapFree({ y: 12 }), false)
 })
 
-test('the gap to the featured section is clamp(20px, 2.5vw, 32px), with tablet widths included', () => {
-  assert.equal(checks.headerGapTarget(768), 20)
-  assert.equal(checks.headerGapTarget(850), 21.25)
-  assert.equal(checks.headerGapTarget(1000), 25)
+test('the gap is 1.25rem at 650 px and below, and clamp(1.75rem, 2.5vw, 2rem) above', () => {
+  assert.equal(checks.headerGapTarget(650), 20)
+  assert.equal(checks.headerGapTarget(651), 28)
+  assert.equal(checks.headerGapTarget(768), 28)
+  assert.equal(checks.headerGapTarget(1100), 28)
   assert.equal(checks.headerGapTarget(1280), 32)
-  assert.equal(checks.headerGapTarget(1920), 32)
-  assert.equal(checks.headerGapOk(21, 850), true)
-  assert.equal(checks.headerGapOk(30, 850), false)
-  assert.equal(checks.headerGapOk(32, 390), false)
+  assert.equal(checks.headerGapOk(28, 768), true)
+  assert.equal(checks.headerGapOk(20, 768), false)
 })
 
+test('the superseded clamp disagrees with the decision at 651, 768 and 1100 px, and agrees at 650 and 1280 px', () => {
+  for (const width of [651, 768]) assert.ok(Math.abs(checks.legacyHeaderGapTarget(width) - checks.headerGapTarget(width)) >= 1, `mismatch at ${width}`)
+  assert.equal(checks.legacyHeaderGapTarget(650), checks.headerGapTarget(650))
+  assert.equal(checks.legacyHeaderGapTarget(1280), checks.headerGapTarget(1280))
+  // At 1100 px the two differ by only 0.5 px, which the one-pixel tolerance accepts: the old rule is not caught there.
+  assert.equal(checks.legacyHeaderGapTarget(1100), 27.5)
+  assert.equal(checks.headerGapTarget(1100), 28)
+})
 test('every visible control is at least 44 by 44 px', () => {
   assert.equal(checks.targetOk({ width: 44, height: 44 }), true)
   assert.equal(checks.targetOk({ width: 40, height: 44 }), false)

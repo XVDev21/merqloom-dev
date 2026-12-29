@@ -7,7 +7,7 @@ async page => {
   const findings = [], seen = {}
   const widths = [320, 390, 768, 1280, 1440]
   const themes = ['light', 'dark']
-  const heights = { 320: 700, 390: 844, 768: 1024, 1280: 800, 1440: 900 }
+  const heights = { 320: 700, 390: 844, 650: 900, 651: 900, 768: 1024, 850: 1024, 1000: 1024, 1100: 1024, 1280: 800, 1440: 900, 1920: 1000 }
   const check = (value, message) => { if (!value) { if (before) findings.push(message); else throw new Error(message) } }
   // Waits 2 s at most for a control; an absent control is recorded and the journey skips it, so the baseline never waits 30 s.
   const present = async (locator, message) => {
@@ -41,7 +41,7 @@ async page => {
     })
   }
   const open = async ({ width = 390, theme = 'light', javaScriptEnabled = true, refuseStorage = false } = {}) => {
-    const context = await browser.newContext({ viewport: { width, height: heights[width] }, javaScriptEnabled })
+    const context = await browser.newContext({ viewport: { width, height: heights[width] ?? 900 }, javaScriptEnabled })
     await context.addInitScript(value => localStorage.setItem('merqloom-appearance', value), theme)
     if (refuseStorage) await context.addInitScript(() => { Storage.prototype.setItem = () => { throw new Error('quota') } })
     await wire(context)
@@ -58,7 +58,7 @@ async page => {
   const choose = async (surface, name) => { await summary(surface).click(); await menu(surface).getByRole('link', { name, exact: true }).click() }
   // Header amendment F, by geometry. Class names are CSS-module hashes in a built app, so only structure and attributes are used.
   // The header is the one whose navigation is the store nav; its outer edges are flush and it has no top gap. The utility band is the
-  // header's first block and holds the Help link. The full header box sits clamp(20px, 2.5vw, 32px) above the featured desk tray section.
+  // header's first block and holds the Help link. The full header box sits 1.25rem (650 px and below) or clamp(1.75rem, 2.5vw, 2rem) above the featured desk tray section.
   const headerGeometry = async (surface, width) => {
     const header = await surface.locator('header:has(nav[aria-label="Store"])').first().boundingBox()
     check(header && Math.abs(header.x) < 0.5 && Math.abs(header.x + header.width - width) < 0.5, `header is not edge to edge at ${width} px`)
@@ -70,8 +70,9 @@ async page => {
     const featured = await surface.locator('section[aria-label="Featured desk tray"]').first().boundingBox()
     check(featured, `no featured desk tray section at ${width} px`)
     const gap = header && featured ? featured.y - (header.y + header.height) : Number.NaN
-    const expected = Math.min(Math.max(20, width * 0.025), 32)
-    check(Math.abs(gap - expected) <= 1.5, `gap ${gap} px is not clamp(20px, 2.5vw, 32px), ${expected.toFixed(1)} px, at ${width} px`)
+    const rem = await surface.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
+    const expected = width <= 650 ? 1.25 * rem : Math.min(Math.max(1.75 * rem, width * 0.025), 2 * rem)
+    check(Math.abs(gap - expected) <= 1, `gap ${gap} px is not 1.25rem at 650 px and below or clamp(1.75rem, 2.5vw, 2rem), ${expected.toFixed(1)} px, at ${width} px`)
     for (const target of await surface.locator('header a:visible, header button:visible, header summary:visible').all()) {
       const box = await target.boundingBox()
       check(!box || (box.width >= 44 && box.height >= 44), `a header control is under 44 px at ${width} px`)
@@ -99,9 +100,9 @@ async page => {
       const { context, surface } = await open({ width, theme })
       await run(`guest ${width} ${theme}`, async () => {
         await catalog(surface, width, theme)
+        await shoot(surface, `guest-${width}-${theme}`)
         if (!await present(saveButtons(surface), 'no Save control')) return
         await headerGeometry(surface, width)
-        await shoot(surface, `guest-${width}-${theme}`)
       })
       await context.close()
     }
@@ -111,6 +112,7 @@ async page => {
     const { context, surface } = await open({ width: 390 })
     await run('favorites: save persists across reload', async () => {
       await catalog(surface)
+      await shoot(surface, 'favorites-390-light')
       const first = saveButtons(surface).first()
       if (!await present(first, 'no Save control')) return
       await first.click()
@@ -152,6 +154,7 @@ async page => {
     const { context, surface } = await open({ width: 1280 })
     await run('keyboard: Save is reachable, shows focus and toggles with Enter', async () => {
       await catalog(surface, 1280)
+      await shoot(surface, 'keyboard-1280-light')
       if (!await present(saveButtons(surface), 'no Save control')) return
       let reached = false
       for (let step = 0; step < 60 && !reached; step++) {
@@ -162,7 +165,6 @@ async page => {
       check(await surface.evaluate(() => getComputedStyle(document.activeElement).outlineStyle !== 'none'), 'focused Save has no visible outline')
       await surface.keyboard.press('Enter')
       check(await surface.evaluate(() => document.activeElement.getAttribute('aria-pressed')) === 'true', 'Enter does not press Save')
-      await shoot(surface, 'keyboard-1280-light')
     })
     await context.close()
   }
@@ -171,6 +173,7 @@ async page => {
     const { context, surface } = await open({ width: 390, javaScriptEnabled: false })
     await run('no-js: Save and Saved hidden, quick add still posts as a plain form', async () => {
       await surface.goto(store + '/store')
+      await shoot(surface, 'no-js-390-light')
       if (!await present(surface.locator('ul li[data-handle]'), 'no product cards')) return
       for (const control of [saveButtons(surface).first(), surface.getByRole('button', { name: 'Saved on this page', exact: true })]) {
         check(await control.count() === 0 || !(await control.isVisible()), 'a favourite control shows without script')
@@ -178,7 +181,6 @@ async page => {
       const form = surface.locator('form[action="/store/cart/action"][method="post"]').first()
       if (await form.count()) check(await form.locator('input[name="quantity"]').inputValue() === '1', 'quick add form does not post quantity 1')
       else findings.push('no-js: no quick add form renders for this catalog')
-      await shoot(surface, 'no-js-390-light')
     })
     await context.close()
   }
@@ -202,9 +204,9 @@ async page => {
       const { context, surface } = await open({ width })
       await run(`desktop ${width}: header wraps without overflow`, async () => {
         await catalog(surface, width)
+        await shoot(surface, `desktop-${width}-light`)
         check(!(await surface.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)), `overflow at ${width} px`)
         await headerGeometry(surface, width)
-        await shoot(surface, `desktop-${width}-light`)
       })
       await context.close()
     }
@@ -219,12 +221,12 @@ async page => {
       context.identity = 'a'
       await choose(surface, 'Sign in')
       await surface.goto(store + '/store/cart')
+      await shoot(surface, 'signed-in-390-light')
       await surface.getByRole('heading', { name: 'Your cart' }).waitFor()
       check(await surface.getByText('You can change quantities here. No payment is taken.').count() === 1, 'signed-in summary lacks its copy')
       check(await surface.getByRole('link', { name: 'Continue to your account' }).count() === 0, 'signed-in summary still offers Continue to your account')
       await summary(surface).click()
       check(await menu(surface).getByRole('link', { name: 'Your account', exact: true }).isVisible(), 'Your account is not reachable from the menu')
-      await shoot(surface, 'signed-in-390-light')
     })
     await context.close()
   }
@@ -247,6 +249,7 @@ async page => {
       if (await add.count()) { await add.click(); await second.surface.waitForLoadState() }
       second.context.identity = 'a'
       await choose(second.surface, 'Sign in')
+      await shoot(second.surface, 'conflict-390-light')
       if (!await present(second.surface.getByRole('heading', { name: 'Your account already has an open cart' }), 'no conflict view')) return
       check(await second.surface.getByRole('heading', { name: 'This account view is not available' }).count() === 0, 'conflict shows the denied view')
       await second.surface.goto(store + '/store/cart')
@@ -254,7 +257,6 @@ async page => {
       const review = second.surface.getByRole('link', { name: 'Review cart issue', exact: true })
       check(await review.count() === 1, 'conflict cart lacks Review cart issue')
       check(await review.getAttribute('href') === '/store/account', 'review link does not go to the account page')
-      await shoot(second.surface, 'conflict-390-light')
     })
     // Denied is not driven here: the access-denied answer does not make a signed-in session, so the Addendum D link cannot show.
     note('denied', 'not driven: no verified trigger for a signed-in denied state')

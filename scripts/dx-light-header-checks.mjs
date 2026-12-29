@@ -23,9 +23,12 @@ const near = (a, b) => Math.abs(a - b) < 0.5
 
 export const edgeFlush = (box, viewport) => near(box.x, 0) && near(box.x + box.width, viewport)
 export const topGapFree = box => near(box.y, 0)
-// The gap from the full header box to the featured section: clamp(20px, 2.5vw, 32px), within half a pixel of rounding.
-export const headerGapTarget = width => Math.min(Math.max(20, width * 0.025), 32)
-export const headerGapOk = (gap, width) => Math.abs(gap - headerGapTarget(width)) <= 1.5
+// Astra's decision: the gap from the full header box to the featured section is 1.25rem at 650 px and below, and
+// clamp(1.75rem, 2.5vw, 2rem) above, using the root font size and the viewport. One pixel covers rounding.
+export const headerGapTarget = (width, rem = 16) => (width <= 650 ? 1.25 * rem : Math.min(Math.max(1.75 * rem, width * 0.025), 2 * rem))
+export const headerGapOk = (gap, width, rem = 16) => Math.abs(gap - headerGapTarget(width, rem)) <= 1
+// The superseded clamp(20px, 2.5vw, 32px), kept only to prove where it disagrees with the decision.
+export const legacyHeaderGapTarget = width => Math.min(Math.max(20, width * 0.025), 32)
 export const targetOk = box => box.width >= 44 && box.height >= 44
 // An inert placeholder shows that it is coming soon, has no address, and cannot take focus.
 export const inertOk = control => control.href === null && control.focusable === false && /coming soon/i.test(control.label)
