@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // C1-EDIT-1 · sibling runner for the owner-edit lifecycle, backend only: LC1 (migration lifecycle on one disposable
-// database), LD2 (db:migrate skips the module loader) and LD1 (a started service refuses an incomplete schema, with a
+// database), LD2 (the schema-only db:migrate --skip-scripts succeeds on an incomplete schema, while the full db:migrate, which
+// loads the app through db:migrate:scripts, refuses it) and LD1 (a started service refuses an incomplete schema, with a
 // complete-schema control). It reuses the transfer runner's provisioning, image validation, labels, network, services,
 // environment, secrets, run wrappers and cleanup from scripts/c1-transfer-matrix-runner.mjs, and adds its own lifecycle,
 // the shared heavy lock (c5-heavy.lock) and the host/VM guard.
@@ -189,6 +190,18 @@ if (step === 'prepare') {
 } else if (step === 'migrate') {
   const r = medusa(['db:migrate'], 900000)
   check('migrate', r.status === 0, 'db:migrate with the edit flag ' + flag + ' exit ' + r.status + (r.status === 0 ? '' : ' (see the run log)'))
+} else if (step === 'migrate-schema') {
+  // Schema only: --skip-scripts leaves out db:migrate:scripts, which is what loads the full app. Expected to apply nothing and succeed.
+  const r = medusa(['db:migrate', '--skip-scripts'], 900000)
+  check('migrate-schema-' + expect, (r.status === 0) === (expect === 'ok'), 'db:migrate --skip-scripts with the edit flag ' + flag +
+    ' exit ' + r.status + ', expected ' + expect)
+} else if (step === 'migrate-full') {
+  // The full command, which loads the app through db:migrate:scripts. expect=refused: the loader refuses the incomplete schema,
+  // shown by a non-zero exit and only the fixed safe log line (no logger change). expect=ok: the same state with the switch off succeeds.
+  const r = medusa(['db:migrate'], 900000)
+  const safeLines = ((r.stdout || '') + (r.stderr || '')).split('\n').filter(line => line.includes('"event":"medusa_internal"')).length
+  const pass = expect === 'refused' ? r.status !== 0 && safeLines > 0 : r.status === 0
+  check('migrate-full-' + expect, pass, 'db:migrate with the edit flag ' + flag + ' exit ' + r.status + ', safe log lines ' + safeLines)
 } else if (step === 'dropfence') {
   await query(url, 'drop trigger merqloom_owner_edit_fence on cart_line_item')
   check('dropfence', true, 'fence trigger dropped on cart_line_item (incomplete schema for LD1 and LD2)')
@@ -246,6 +259,8 @@ if (step === 'prepare') {
 const shapes = {
   prepare: [], build: [], database: [], dropfence: [], reset: [],
   migrate: [['yes', 'no']],
+  'migrate-schema': [['yes', 'no'], ['ok', 'refused']],
+  'migrate-full': [['yes', 'no'], ['ok', 'refused']],
   inspect: [['yes', 'no'], ['absent', 'complete', 'incomplete']],
   boot: [['yes', 'no'], ['refused', 'runs']],
 }
@@ -270,7 +285,11 @@ export const plan = validatePlan([
   ['migrate', 'yes'], ['inspect', 'no', 'complete'],         // LC1 repeat: still one row, no duplicate migration
   ['migrate', 'no'], ['inspect', 'no', 'complete'],          // LC1 disable: module absent, nothing dropped, history kept
   ['migrate', 'yes'], ['inspect', 'no', 'complete'],         // LC1 re-enable: history and tables intact
-  ['dropfence'], ['migrate', 'yes'], ['inspect', 'no', 'incomplete'], // LD2: db:migrate applies nothing and does not run the loader
+  ['dropfence'],
+  ['migrate-schema', 'yes', 'ok'],                     // LD2 schema only: --skip-scripts applies nothing and succeeds on the incomplete schema
+  ['migrate-full', 'yes', 'refused'],                  // the full command loads the app (db:migrate:scripts) and refuses the incomplete schema
+  ['migrate-full', 'no', 'ok'],                        // same incomplete schema, switch off: the full command succeeds (control)
+  ['inspect', 'no', 'incomplete'],
   ['boot', 'yes', 'refused'],                          // LD1: a started service refuses the incomplete schema
   ['boot', 'no', 'runs'],                              // same state, switch off: starts, so the module loader is the cause
   ['reset'], ['migrate', 'no'], ['inspect', 'no', 'absent'], ['boot', 'yes', 'refused'], // LD1 absent schema: the loader refuses too
@@ -363,7 +382,7 @@ async function main() {
     for (const [name, flag = 'no', expect = ''] of plan) {
       index += 1
       const args = ['exec', '-i', '--env-file', envFile, target.runner, 'node', '--input-type=module', '-', name, flag, expect]
-      const timeout = name === 'build' ? 900 : name === 'migrate' ? 900 : 300
+      const timeout = name === 'build' || name.startsWith('migrate') ? 900 : 300
       const result = await runAsync('docker', args, { input: inside, allowFailure: true, timeout })
       const text = redact(`${result.stdout}\n${result.stderr ? '# stderr\n' + result.stderr : ''}`, values)
       fs.appendFileSync(path.join(logs, 'lifecycle.log'), `### ${index} ${name} ${flag} ${expect}\n${text}\n`)

@@ -32,3 +32,20 @@ test('importing the runner starts nothing: the plan and the validator are plain 
   assert.equal(typeof validatePlan, 'function')
   assert.ok(Array.isArray(plan) && plan.length > 0)
 })
+
+test('LD2 is split: schema-only succeeds, full refuses, flag-off full succeeds, all on the incomplete state', () => {
+  const at = plan.findIndex(entry => entry[0] === 'dropfence')
+  assert.ok(at >= 0, 'the fence is dropped before LD2')
+  assert.deepEqual(plan.slice(at + 1, at + 5), [
+    ['migrate-schema', 'yes', 'ok'],
+    ['migrate-full', 'yes', 'refused'],
+    ['migrate-full', 'no', 'ok'],
+    ['inspect', 'no', 'incomplete'],
+  ])
+})
+
+test('ordinary migrations are still the full command, not the schema-only one', () => {
+  const full = plan.filter(entry => entry[0] === 'migrate').length
+  assert.ok(full >= 5, `ordinary migrate steps remain: ${full}`)
+  assert.ok(!plan.some(entry => entry[0] === 'migrate-schema' && entry[1] === 'yes' && entry[2] === 'refused'))
+})
