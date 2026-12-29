@@ -291,3 +291,102 @@ test('page: a legacy read that may not give amounts shows the read-only failed v
     assert.doesNotMatch(markup, /PHP|Prices were checked|<form/, name)
   }
 })
+
+// ---- The one-time account view: shown from this render's read, cleared from a fresh read under the session lock ----
+// The real page over the real session store, with an in-memory Redis. `during` is another request of the same browser that
+// lands after this render read the session and before it clears the view; it runs once.
+const TOKEN = 'a'.repeat(64)
+function entryPage(initial) {
+  const values = new Map(), revoked = []
+  const redis = { on() {},
+    get:async key => values.get(key) ?? null, mget:async (...keys) => keys.map(key => values.get(key) ?? null),
+    set:async (key, value, ...options) => { if (options.includes('NX') && values.has(key)) return null; values.set(key, value); return 'OK' },
+    del:async key => Number(values.delete(key)), exists:async key => Number(values.has(key)),
+    // The two scripts the store runs: release the lock if still owned, and save a session.
+    eval:async (script, _count, key, _second, value) => {
+      if (script.includes("redis.call('get'")) return values.get(key) === _second ? Number(values.delete(key)) : 0
+      values.set(key, value)
+      return 1
+    } }
+  delete globalThis.merqloomRedis
+  process.env.MERQLOOM_REDIS_URL = 'redis://in-memory.invalid'
+  const store = loader({ 'next/headers':{ cookies:async () => ({ get:() => ({ value:TOKEN }) }) },
+    ioredis:{ __esModule:true, default:class { constructor() { return redis } } } })('app/store/session.ts')
+  const key = store.sessionKey(TOKEN)
+  values.set(key, JSON.stringify(initial))
+  const world = { values, revoked, key, lock:key + ':lock', detached:key + ':detached', during:undefined,
+    stored:() => JSON.parse(values.get(key) ?? 'null'), write:session => values.set(key, JSON.stringify(session)) }
+  const Page = loader({ '../session':store, './cart-edit':actions, '../buyer-session':{ getSessionCart:async () => null },
+    './cart-edit-panel':{ __esModule:true, default:() => null },
+    './auth0':{ buyerAuth:() => ({ getSession:async () => ({ user:{ sub:'sub', email:'shopper@example.test' }, internal:{ sid:'sid', createdAt:1 } }) }),
+      buyerRoutes:{ login:'/login', logout:'/logout' }, socialConnections:() => ({}) },
+    './ownership':{ ownershipEnabled:() => true, buyerSubject:() => 'subject', cartLookupPath:'/store/account/cart-lookup',
+      buyerAccountExpired:async browser => { const other = world.during; world.during = undefined; other?.(); return Boolean(browser.expiredAccount) },
+      buyerRevoke:async sid => { revoked.push(sid) }, buyerRevoked:async sid => revoked.includes(sid),
+      ownerCartEditView:async () => null, savedCartView:async () => null, ownedCartState:async () => null },
+  })('app/store/account/page.tsx').default
+  world.render = async () => text(renderToStaticMarkup(await resolve(await Page({ searchParams:Promise.resolve({}) }))))
+  return world
+}
+const signedInAccount = extra => ({ subject:'subject', signIn:'signin', expiresAt:9e9, state:'linked', ...extra })
+const CANCELLED = /Sign-in was cancelled/, EXPIRED = /Your sign-in expired/
+
+test('entry: the one-time view shows once and is cleared, leaving no lock behind', async () => {
+  const world = entryPage({ phase:'open', cartId:'cart_1', entry:'cancelled', account:signedInAccount() })
+  assert.match(await world.render(), CANCELLED)
+  assert.deepEqual(world.stored(), { phase:'open', cartId:'cart_1', account:signedInAccount() })
+  assert.equal(world.values.has(world.lock), false)
+  assert.doesNotMatch(await world.render(), CANCELLED)
+})
+
+test('entry: a change saved during the render survives the clear', async () => {
+  const world = entryPage({ phase:'open', cartId:'cart_1', entry:'cancelled', account:signedInAccount() })
+  const pendingEdit = { lease:'lease', reference:'reference', cart:'cart_2', line:'line', shown:1, quantity:2, revision:'3' }
+  const newer = { phase:'open', cartId:'cart_2', entry:'cancelled', account:signedInAccount({ pendingEdit }) }
+  world.during = () => world.write(newer)
+  assert.match(await world.render(), CANCELLED)
+  assert.deepEqual(world.stored(), { phase:'open', cartId:'cart_2', account:signedInAccount({ pendingEdit }) })
+})
+
+test('entry: a different view written during the render is left for the next one', async () => {
+  const world = entryPage({ phase:'open', entry:'expired' })
+  world.during = () => world.write({ phase:'open', entry:'cancelled' })
+  assert.match(await world.render(), EXPIRED)
+  assert.deepEqual(world.stored(), { phase:'open', entry:'cancelled' })
+})
+
+test('entry: a held lock writes nothing; the view shows again and the sign-in stays ended', async () => {
+  const world = entryPage({ phase:'open', entry:'expired' })
+  world.values.set(world.lock, 'another request')
+  // The second render already sees the sign-in revoked, so it does not end it again.
+  for (let renders = 0; renders < 2; renders++) {
+    assert.match(await world.render(), EXPIRED)
+    assert.deepEqual(world.stored(), { phase:'open', entry:'expired' })
+    assert.equal(world.values.get(world.lock), 'another request')
+    assert.deepEqual(world.revoked, ['sid'])
+  }
+  world.values.delete(world.lock)
+  assert.match(await world.render(), EXPIRED)
+  assert.deepEqual(world.stored(), { phase:'open' })
+})
+
+test('entry: a session signed out, replaced or expired during the render is never written back', async () => {
+  const initial = { phase:'open', cartId:'cart_1', entry:'cancelled', account:signedInAccount() }
+  const signedOut = entryPage(initial)
+  signedOut.during = () => signedOut.values.set(signedOut.detached, '1')
+  await signedOut.render()
+  assert.deepEqual(signedOut.stored(), initial)
+
+  const rotated = entryPage(initial)
+  rotated.during = () => rotated.values.delete(rotated.key)
+  await rotated.render()
+  assert.equal(rotated.values.has(rotated.key), false)
+
+  const expired = entryPage(initial)
+  const ended = { ...initial, account:signedInAccount({ expiresAt:1 }) }
+  expired.during = () => expired.write(ended)
+  await expired.render()
+  assert.deepEqual(expired.stored(), ended)
+  // Expiry still wins on the next render.
+  assert.match(await expired.render(), EXPIRED)
+})

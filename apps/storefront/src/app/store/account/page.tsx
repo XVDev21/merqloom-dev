@@ -3,7 +3,7 @@ import { buyerAuth, buyerRoutes, socialConnections } from './auth0'
 import { buyerAccountExpired, buyerRevoke, buyerRevoked, buyerSubject, cartLookupPath, ownedCartState, ownershipEnabled,
   savedCartView, ownerCartEditView, type OwnerCartEditView, type SavedCartView } from './ownership'
 import CartEditPanel from './cart-edit-panel'
-import { disconnectSession, readSession, saveSession } from '../session'
+import { browserSession, disconnectSession, readSession, saveSession, withSessionLock, type Session } from '../session'
 import { getSessionCart } from '../buyer-session'
 import { isStoreCurrency, money, type Cart } from '../cart-native'
 import { CartThumbnail } from '../product-image'
@@ -14,6 +14,17 @@ import EntryPanel, { entryView, type EntryState } from './entry-panel'
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title:'Shopper account | Merqloom Store', robots:{index:false, follow:false} }
+
+// The one-time view is cleared from a fresh read under the session lock, never by saving this render's older copy. Signed out,
+// replaced, expired or showing another view by then: nothing is written. Lock held: the view stays for the next render.
+async function consumeEntry(token: string, shown: NonNullable<Session['entry']>) {
+  await withSessionLock(token, async () => {
+    const current = await browserSession(token)
+    if (current.expired || current.session?.entry !== shown) return
+    delete current.session.entry
+    await saveSession(token, current.session)
+  })
+}
 
 async function readCartSummary() {
     const {session, expired} = await readSession()
@@ -79,8 +90,7 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
       // A one-time view. An expired link also ends the sign-in that created it.
       state = store.entry
       if (state === 'expired' && session) await buyerRevoke(session.internal.sid)
-      delete store.entry
-      if (token) await saveSession(token, store)
+      if (token) await consumeEntry(token, store.entry)
     } else if (session) {
       // Only the buyer this browser session was linked to sees what it recorded.
       if (link && link.subject !== buyerSubject(session.user.sub)) state = 'denied'
