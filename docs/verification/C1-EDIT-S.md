@@ -78,3 +78,21 @@ Evidence, executed:
   - removal leaving the state complete.
 
 Not run here: the hook inside Medusa and the adapter in front of the real backend. Those belong to Q's live browser stack.
+
+### Fixture driver (Addendum E)
+
+`scripts/c1-edit-fixture-driver.mjs` and its test connect the fixtures to Q's per-phase lifecycle (`beforePhase` and `afterPhase`), with no new service.
+- **Agent:** one `docker exec -i <backend> node … agent` in the candidate backend container holds the runner and holder database sessions, the held lock and the native-read adapter (`0.0.0.0:19100` on the internal network, forwarding to `127.0.0.1:19000`). The storefront's `MEDUSA_BACKEND_URL` points at the adapter.
+- **Phases:**
+  - `fixture-setup` finds the single open saved C1 buyer cart line;
+  - `pending` arms and then checks the line, grant and totals;
+  - `unknown` and `other-device` hold the writer (240 s);
+  - `unknown-resolved` releases it and waits for the writer's transaction to end, then checks the terminal outcome;
+  - `read-failed` hides and then restores the read.
+- **`pg`:** taken from the storefront package; under pnpm the backend package doesn't resolve it (checked in the pinned image).
+
+Evidence, executed (networkless deps image):
+- offline tests 8/8, and 33/33 together with the fixture and server tests;
+- the agent mode loads and resolves `pg`, and fails closed without a `DATABASE_URL` or a reachable database.
+
+Not run: the live stack, which needs a supervised slot.
