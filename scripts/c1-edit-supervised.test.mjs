@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test, { after } from 'node:test'
 import { admissionEnv } from './c1-edit-browser-live.mjs'
-import { approved, outputDirFor, parseArgs, prepare, redact } from './c1-edit-supervised.mjs'
+import { approved, isCleanStatus, outputDirFor, parseArgs, prepare, redact } from './c1-edit-supervised.mjs'
 
 const token = 'per-run-admission-token-synthetic'
 const tokenSha = createHash('sha256').update(token).digest('hex')
@@ -148,3 +148,11 @@ test('a fixed output directory is read back as written: the report path is exact
   assert.equal(result.outDir, outDir('run-readback'))
   assert.equal(readFileSync(path.join(outDir('run-readback'), 'helper', 'c1-edit-browser-image.mjs'), 'utf8').includes('ensureBrowserImage'), true)
 })
+
+test('a failed git status is not a clean tree; only a successful, empty status is', () => {
+  assert.equal(isCleanStatus({ status: 0, stdout: '' }), true)
+  assert.equal(isCleanStatus({ status: 0, stdout: ' M scripts/x.mjs\n' }), false)
+  assert.equal(isCleanStatus({ status: 128, stdout: '' }), false, 'a failed status is refused')
+  assert.equal(isCleanStatus({ status: null, stdout: '' }), false)
+})
+

@@ -102,12 +102,15 @@ export function prepare({ argv, env, io }) {
   }
 }
 
+// A tree is clean only when git status succeeded and printed nothing. A failed status is not clean.
+export const isCleanStatus = result => result.status === 0 && result.stdout.trim() === ''
+
 // The real environment: git and docker through spawnSync, the helper loaded from the output directory, and the real dependencies.
 export const realIo = () => ({
   home: os.homedir(),
   tmp: os.tmpdir(),
   headSha: root => spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim(),
-  cleanTree: root => spawnSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).stdout.trim() === '',
+  cleanTree: root => isCleanStatus(spawnSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' })),
   blobSha: (sha, file) => spawnSync('git', ['rev-parse', `${sha}:${file}`], { cwd: repoRoot, encoding: 'utf8' }).stdout.trim(),
   showFile: (sha, file) => spawnSync('git', ['show', `${sha}:${file}`], { cwd: repoRoot, encoding: 'utf8' }).stdout,
   imageExists: image => spawnSync('docker', ['image', 'inspect', image], { encoding: 'utf8' }).status === 0,

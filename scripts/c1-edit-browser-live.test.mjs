@@ -538,3 +538,13 @@ test('the storefront gets its publishable key and Redis URL on both runs; the ba
   }
 })
 
+test('the runner guard runs under a finite deadline: a docker-style call with no timeout does not ask for an infinite one', async () => {
+  const { run } = await import('./c1-transfer-matrix-runner.mjs')
+  const { guardWithDeadline } = await import('./c1-edit-browser-live.mjs')
+  // Without the deadline the shared helper derives Infinity and Node rejects it (the failed run of 73a526820298bd3e).
+  assert.throws(() => run(process.execPath, ['-e', '0'], { quiet: true }), /out of range|Infinity/)
+  // Wrapped, the guard sets the deadline first, so the same call runs and exits 0.
+  const status = await guardWithDeadline(async () => run(process.execPath, ['-e', '0'], { quiet: true }).status)('tag', {})
+  assert.equal(status, 0)
+})
+

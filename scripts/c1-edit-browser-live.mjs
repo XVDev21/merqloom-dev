@@ -10,6 +10,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { assertStock, browserSource, checkResult, phases } from './c1-edit-browser-run.mjs'
 import { acquireLock, guard as runnerGuard } from './c1-edit-runner.mjs'
+import { setDeadline } from './c1-transfer-matrix-runner.mjs'
 import { assertStages, browserRecipe, labels, RUNTIME_ADMISSION_MIB, services, stages } from './c1-edit-stack.mjs'
 import { backendCorsEnv, builtTag, caCertPath, caDirName, caMountArgs, dbName, deriveBinding, faultHook, hookPresenceArgs, issuerArgs, issuerCertArgs, issuerDirName, issuerHost, issuerUrl, migrationEnv, pinCommands, runtimeEnrichment, sourceWriteArgs, stageName, storefrontAuthEnv } from './c1-edit-stage.mjs'
 
@@ -396,6 +397,15 @@ export function execReal(argv, { input, timeout = 300000, cwd } = {}) {
 }
 
 // Real dependencies for --live. Nothing here runs unless runLive is reached with the admission token.
+// The runner's docker helpers take their timeout from a deadline that the runner's own main sets. The live path has no main, so
+// without this the guard's docker call asks for an infinite timeout and Node rejects it (run 73a526820298bd3e, before any container).
+export function guardWithDeadline(guardFn, now = Date.now) {
+  return (tag, target) => {
+    setDeadline(now() + 300000)
+    return guardFn(tag, target)
+  }
+}
+
 export function realDeps({ env, outDir, repoRoot, browserImage }) {
   const hex = () => randomBytes(32).toString('hex')
   return {
@@ -404,7 +414,7 @@ export function realDeps({ env, outDir, repoRoot, browserImage }) {
     exec: execReal,
     sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
     lock: acquireLock,
-    guard: (tag, target) => runnerGuard(tag, target),
+    guard: guardWithDeadline((tag, target) => runnerGuard(tag, target)),
     browserImage,
     scratchDir: () => {
       const dir = path.join(outDir, 'issuer-scratch')
