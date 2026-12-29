@@ -252,6 +252,7 @@ async function fixture({ replies = {}, carts = () => nativeCart() } = {}) {
     },
     set:async (key, value, ...options) => { if (options.includes('NX') && values.has(key)) return null; values.set(key, value); return 'OK' },
     del:async key => Number(values.delete(key)), exists:async key => Number(values.has(key)),
+    getdel:async key => { const value = values.get(key) ?? null; values.delete(key); return value },
     eval:async (script, _count, key, second, value) => {
       if (script.includes("redis.call('get'")) return values.get(key) === second ? Number(values.delete(key)) : 0
       if (fixtureState.failSave) throw new Error('store down')
@@ -623,5 +624,149 @@ test('a cancelled sign-in writes its one-time view only through the lock on a fr
       assert.equal(name, 'merqloom_session')
       assert.deepEqual(JSON.parse(fresh.values.get(fresh.store.sessionKey(published))), { phase:'open', entry:'cancelled' })
     }
+  })
+})
+
+// ---------------------------------------------------------------- edit-12 R1: per-submission feedback (two tabs, one session)
+
+const hexValue = /^[a-f0-9]{64}$/
+const feedbackKeys = f => [...f.values.keys()].filter(key => key.includes(':feedback:'))
+const sharedFallbacks = f => [[...f.values.keys()].filter(key => key.endsWith(':edit-busy')), f.saved()?.account?.editNotice]
+const busyEdit = { action:'edit', outcome:'no-write', code:'busy' }
+const holdLock = f => f.store.sessionRedis().set(f.store.sessionKey(f.token) + ':lock', 'tab-a', 'EX', 120, 'NX')
+const freeLock = f => f.store.sessionRedis().del(f.store.sessionKey(f.token) + ':lock')
+const edit = quantity => ({ line:'cali_1', shown:'2', revision:'4', quantity })
+
+test('R1 order 1: a tab refused by the lock while the other tab\'s edit is in flight is told busy, not unknown', async () => {
+  await environment(settings, async () => {
+    const f = await fixture({ replies:{ cart:() => json(200, found()) } })
+    const inFlight = pendingEdit()
+    const session = await f.put(retrieved({ pendingEdit:inFlight }))
+    await holdLock(f)
+    const correlation = await f.fetching(() => f.ownership.submitCartEdit(f.token, buyer, edit('3')))
+    assert.match(String(correlation), hexValue, 'a fresh opaque value for this submission')
+    assert.equal(f.requests.length, 0, 'nothing sent')
+    assert.deepEqual(await f.fetching(() => f.ownership.ownerCartEditView(f.token, session, buyer, correlation)),
+      { state:'unknown', lines:[line()], notice:busyEdit }, 'the refused tab renders while the other edit is still pending')
+    assert.deepEqual(f.saved().account.pendingEdit, inFlight, 'the other tab\'s pending edit is untouched')
+    assert.deepEqual(await f.fetching(() => f.ownership.ownerCartEditView(f.token, session, buyer)), { state:'unknown', lines:[line()] },
+      'the other tab never acquires the busy answer')
+    assert.equal((await f.fetching(() => f.ownership.ownerCartEditView(f.token, session, buyer, correlation))).notice, undefined, 'once')
+    assert.deepEqual(sharedFallbacks(f), [[], undefined], 'no session-wide busy marker or notice')
+  })
+})
+
+test('R1 order 2: the tab that saved and the tab that was refused each see only their own answer, whichever renders first', async () => {
+  for (const first of ['saved', 'refused']) {
+    await environment(settings, async () => {
+      const f = await fixture({ replies:{ cart:() => json(200, found()),
+        'cart/edit':() => json(200, { outcome:'written', code:'updated', totals:'verified' }) } })
+      const session = await f.put(retrieved())
+      await holdLock(f)
+      const refused = await f.fetching(() => f.ownership.submitCartEdit(f.token, buyer, edit('3')))
+      await freeLock(f)
+      const saved = await f.fetching(() => f.ownership.submitCartEdit(f.token, buyer, edit('3')))
+      assert.equal(f.requests.length, 1, 'only the tab that held the lock sent its edit')
+      assert.ok(hexValue.test(refused) && hexValue.test(saved) && refused !== saved)
+      const views = {}
+      for (const tab of first === 'saved' ? ['saved', 'refused'] : ['refused', 'saved']) {
+        views[tab] = await f.fetching(() => f.ownership.ownerCartEditView(f.token, session, buyer, tab === 'saved' ? saved : refused))
+      }
+      assert.deepEqual([views.saved.state, views.saved.notice], ['ready', { action:'edit', outcome:'written', code:'updated' }], first)
+      assert.deepEqual([views.refused.state, views.refused.notice], ['ready', busyEdit], first)
+      assert.deepEqual(sharedFallbacks(f), [[], undefined])
+    })
+  }
+})
+
+test('R1: busy and stale are told apart deterministically; a pending edit already held is neither and stores nothing', async () => {
+  await environment(settings, async () => {
+    const f = await fixture({ replies:{ cart:() => json(200, found()), 'cart/edit':() => json(200, { outcome:'no-write', code:'stale' }) } })
+    const session = await f.put(retrieved())
+    await holdLock(f)
+    const busy = await f.fetching(() => f.ownership.submitCartEdit(f.token, buyer, edit('3')))
+    await freeLock(f)
+    const stale = await f.fetching(() => f.ownership.submitCartEdit(f.token, buyer, edit('3')))
+    assert.equal(f.requests.length, 1)
+    assert.deepEqual((await f.fetching(() => f.ownership.ownerCartEditView(f.token, session, buyer, busy))).notice, busyEdit)
+    assert.deepEqual((await f.fetching(() => f.ownership.ownerCartEditView(f.token, session, buyer, stale))).notice,
+      { action:'edit', outcome:'no-write', code:'stale' })
+
+    const held = await f.put(retrieved({ pendingEdit:pendingEdit() }))
+    const before = feedbackKeys(f).length
+    assert.equal(await f.fetching(() => f.ownership.submitCartEdit(f.token, buyer, edit('4'))), undefined, 'no feedback: a bare redirect')
+    assert.deepEqual([f.requests.filter(request => request.route === 'cart/edit').length, feedbackKeys(f).length], [1, before],
+      'nothing sent, nothing stored')
+    assert.deepEqual(await f.fetching(() => f.ownership.ownerCartEditView(f.token, held, buyer)), { state:'unknown', lines:[line()] },
+      'the existing unresolved state answers')
+  })
+})
+
+test('R1: another tab, a reload, an invalid or unknown value, another sign-in or a revoked session never acquire a result', async () => {
+  await environment(settings, async () => {
+    const f = await fixture({ replies:{ cart:() => json(200, found()),
+      'cart/edit':() => json(200, { outcome:'written', code:'updated', totals:'verified' }) } })
+    const session = await f.put(retrieved())
+    const correlation = await f.fetching(() => f.ownership.submitCartEdit(f.token, buyer, edit('3')))
+    const [key] = feedbackKeys(f)
+    assert.equal(key, f.store.sessionKey(f.token) + ':feedback:' + digest(correlation), 'stored under its digest only')
+    assert.deepEqual(Object.keys(JSON.parse(f.values.get(key))).sort(), ['notice', 'signIn', 'subject'],
+      'no lease, cart, reference or authorization')
+    for (const value of [undefined, '', 'x', correlation.toUpperCase(), correlation + '0', hex(), ['a']]) {
+      assert.equal((await f.fetching(() => f.ownership.ownerCartEditView(f.token, session, buyer, value))).notice, undefined, String(value))
+    }
+    const other = { ...buyer, sid:'sid-2' }
+    const reSigned = await f.put(retrieved({ signIn:digest('sid-2') }))
+    assert.equal((await f.fetching(() => f.ownership.ownerCartEditView(f.token, reSigned, other, correlation))).notice, undefined,
+      'a later sign-in on this browser does not acquire it')
+    assert.deepEqual(await f.fetching(() => f.ownership.ownerCartEditView(f.token, reSigned, buyer, correlation)), { state:'access' })
+    await f.put(retrieved())
+    await f.store.sessionRedis().set(f.store.revokedBuyerKey(digest(buyer.sid)), '1')
+    assert.deepEqual(await f.fetching(() => f.ownership.ownerCartEditView(f.token, session, buyer, correlation)), { state:'access' })
+    await f.store.sessionRedis().del(f.store.revokedBuyerKey(digest(buyer.sid)))
+    assert.deepEqual((await f.fetching(() => f.ownership.ownerCartEditView(f.token, session, buyer, correlation))).notice,
+      { action:'edit', outcome:'written', code:'updated' }, 'its own tab, once access holds')
+    assert.equal((await f.fetching(() => f.ownership.ownerCartEditView(f.token, session, buyer, correlation))).notice, undefined,
+      'a reload shows nothing again')
+  })
+})
+
+test('R1: feedback is never consumed by a view that would not show it', async () => {
+  await environment(settings, async () => {
+    const f = await fixture({ replies:{ cart:() => json(200, found()),
+      'cart/edit':() => json(200, { outcome:'written', code:'updated', totals:'verified' }) } })
+    const session = await f.put(retrieved())
+    const correlation = await f.fetching(() => f.ownership.submitCartEdit(f.token, buyer, edit('3')))
+    const kept = () => feedbackKeys(f).length === 1
+    const held = await f.put(retrieved({ pendingEdit:pendingEdit() }))
+    assert.deepEqual(await f.fetching(() => f.ownership.ownerCartEditView(f.token, held, buyer, correlation)), { state:'unknown', lines:[line()] },
+      'unknown carries only a busy answer')
+    assert.ok(kept(), 'not consumed by unknown')
+    assert.deepEqual(await f.fetching(async () => f.ownership.ownerCartEditView(f.token, await f.put(retrieved({ signIn:digest('sid-2') })), buyer,
+      correlation)), { state:'access' })
+    assert.ok(kept(), 'not consumed by access')
+    await environment(editOff, async () => {
+      assert.equal(await f.fetching(async () => f.ownership.ownerCartEditView(f.token, await f.put(retrieved()), buyer, correlation)), null)
+    })
+    assert.ok(kept(), 'not consumed by a null view')
+    assert.deepEqual((await f.fetching(async () => f.ownership.ownerCartEditView(f.token, await f.put(retrieved()), buyer, correlation))).notice,
+      { action:'edit', outcome:'written', code:'updated' })
+    assert.ok(!kept())
+    void session
+  })
+})
+
+test('R1: Update totals refused by the lock is told busy through its own submission only', async () => {
+  await environment(settings, async () => {
+    const f = await fixture({ replies:{ cart:() => json(200, found({ totals:'pending' })) } })
+    const session = await f.put(retrieved())
+    await holdLock(f)
+    const correlation = await f.fetching(() => f.ownership.refreshTotals(f.token, buyer, '4'))
+    await freeLock(f)
+    assert.equal(f.requests.filter(request => request.route === 'cart/totals').length, 0)
+    assert.equal((await f.fetching(() => f.ownership.ownerCartEditView(f.token, session, buyer))).notice, undefined)
+    assert.deepEqual((await f.fetching(() => f.ownership.ownerCartEditView(f.token, session, buyer, correlation))).notice,
+      { action:'totals', code:'busy' })
+    assert.deepEqual(sharedFallbacks(f), [[], undefined])
   })
 })
