@@ -156,7 +156,12 @@ function driver({ startOk = true, stopOk = true, throwOn } = {}) {
     events,
     backendEnv: () => ({ MERQLOOM_C1_EDIT_FIXTURES: 'yes' }),
     storefrontEnv: () => ({ MEDUSA_BACKEND_URL: 'http://backend:19100' }),
-    start: async ({ backend }) => { events.push(`start:${backend}`); return startOk ? { ok: true } : { ok: false, error: 'no agent' } },
+    fixture: () => ({ cart: 'cart_1', line: 'line_1' }),
+    start: async ({ backend }) => {
+      events.push(`start:${backend}`)
+      if (!startOk) throw new Error('pg is not resolvable in this container')
+      return { database: 'c1_buyer_binding_fresh', adapter: 'http://0.0.0.0:19100' }
+    },
     beforePhase: async phase => { events.push(`before:${phase}`); if (throwOn === phase) throw new Error(`hook ${phase} failed`) },
     afterPhase: async phase => { events.push(`after:${phase}`) },
     stop: async () => { events.push('stop'); return stopOk ? { ok: true, errors: [] } : { ok: false, errors: ['agent did not exit'] } },
@@ -165,7 +170,8 @@ function driver({ startOk = true, stopOk = true, throwOn } = {}) {
 
 test('the driver env reaches the candidate backend only, and the storefront takes the adapter URL', async () => {
   const f = fake()
-  f.deps.fixtures = driver()
+  const d = driver()
+  f.deps.fixtures = () => d
   const report = await runLive(input(f.deps))
   const backendStarts = f.calls.filter(call => call.argv.join(' ').includes('--name c1e-q-backend-'))
   assert.equal(backendStarts.length, 2)
@@ -178,12 +184,13 @@ test('the driver env reaches the candidate backend only, and the storefront take
 
 test('order: backend healthy, driver start, then storefront; hooks follow the phases and stop runs before removal', async () => {
   const f = fake()
-  f.deps.fixtures = driver()
+  const d = driver()
+  f.deps.fixtures = () => d
   const report = await runLive(input(f.deps))
   const backend = f.calls.map((call, index) => ({ call, index })).filter(({ call }) => call.argv.join(' ').includes('--name c1e-q-backend-')).at(-1).index
   const storefront = f.calls.map((call, index) => ({ call, index })).filter(({ call }) => call.argv.join(' ').includes('--name c1e-q-storefront-')).at(-1).index
   assert.ok(backend >= 0 && storefront > backend)
-  const events = f.deps.fixtures.events
+  const events = d.events
   assert.equal(events[0], 'start:c1e-q-backend-' + run.slice(0, 8))
   assert.equal(events.at(-1), 'stop')
   assert.ok(!events.some(event => event.includes('before:before')), 'the base-only phase is never hooked on the candidate')
@@ -194,7 +201,8 @@ test('order: backend healthy, driver start, then storefront; hooks follow the ph
 
 test('a hook that throws is recorded on its phase and the run is not ok', async () => {
   const f = fake()
-  f.deps.fixtures = driver({ throwOn: 'pending' })
+  const d = driver({ throwOn: 'pending' })
+  f.deps.fixtures = () => d
   const report = await runLive(input(f.deps))
   assert.equal(report.candidates[1].phases.pending.ok, false)
   assert.match(report.candidates[1].phases.pending.error, /hook pending failed/)
@@ -203,17 +211,31 @@ test('a hook that throws is recorded on its phase and the run is not ok', async 
 
 test('a driver that fails to start is still stopped, and the run is not ok', async () => {
   const f = fake()
-  f.deps.fixtures = driver({ startOk: false })
+  const d = driver({ startOk: false })
+  f.deps.fixtures = () => d
   const report = await runLive(input(f.deps))
-  assert.match(report.candidates[1].error, /fixture driver did not start/)
-  assert.equal(f.deps.fixtures.events.at(-1), 'stop')
+  assert.match(report.candidates[1].error, /fixture driver did not start: pg is not resolvable/)
+  assert.equal(d.events.at(-1), 'stop')
   assert.equal(report.ok, false)
 })
 
 test('a failed driver stop fails the run and is reported, not hidden', async () => {
   const f = fake()
-  f.deps.fixtures = driver({ stopOk: false })
+  const d = driver({ stopOk: false })
+  f.deps.fixtures = () => d
   const report = await runLive(input(f.deps))
   assert.deepEqual(report.candidates[1].fixtureStop.errors, ['agent did not exit'])
   assert.equal(report.ok, false)
+})
+
+test('the driver exec goes to docker with the word docker added once, and its input reaches stdin', async () => {
+  const f = fake()
+  f.deps.fixtures = exec => {
+    exec(['exec', '-i', 'c1e-q-backend-a1b2c3d4', 'sh', '-c', 'cat > /tmp/x'], { input: 'payload', allowFailure: true, timeout: 30000 })
+    return driver()
+  }
+  await runLive(input(f.deps))
+  const copy = f.calls.find(call => call.argv.join(' ') === 'docker exec -i c1e-q-backend-a1b2c3d4 sh -c cat > /tmp/x')
+  assert.ok(copy, 'the copy call reached docker exactly once with the docker word')
+  assert.equal(copy.input, 'payload')
 })

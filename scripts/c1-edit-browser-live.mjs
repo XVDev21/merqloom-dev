@@ -147,7 +147,9 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
   // Runtime stage: compiled backend and storefront, then the browser. Health is checked before any phase.
   // The fixture driver belongs to the candidate only. Order: backend, backend healthy, driver start (it needs the backend
   // container and its DATABASE_URL), then storefront with the driver's env, then browser, storefront healthy, open.
-  const fixtures = sha === ctx.candidate ? deps.fixtures : undefined
+  // deps.fixtures is a factory: exec => driver. The driver's exec takes docker args without the 'docker' word, as ledger.docker does.
+  const fixtures = sha === ctx.candidate && deps.fixtures ? deps.fixtures((args, options) => ledger.docker(args, options)) : undefined
+  if (fixtures) ctx.drivers.set(sha, fixtures)
   c.fixtures = Boolean(fixtures)
   await ledger.start(names.backend, ['--network', network, '--network-alias', 'backend', ...memory(1024), ...runLabels,
     ...envArgs({ DATABASE_URL: ctx.databaseUrl, REDIS_URL: 'redis://redis:6379', ...(fixtures?.backendEnv?.() ?? {}) }),
@@ -157,8 +159,8 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
   if (!await healthy(ledger, names.backend, 'http://127.0.0.1:19000/health', deps)) return finish(c, 'backend did not become healthy')
   if (fixtures) {
     c.fixtureStarted = true
-    const started = await fixtures.start({ backend: names.backend })
-    if (!started?.ok) return finish(c, `fixture driver did not start: ${started?.error ?? 'unknown'}`)
+    // The driver's start resolves with its ready report ({ database, adapter }) and throws on failure: no ok flag.
+    try { c.fixtureReady = await fixtures.start({ backend: names.backend }) } catch (error) { return finish(c, `fixture driver did not start: ${error.message}`) }
   }
   const storefrontEnv = fixtures ? fixtures.storefrontEnv() : { MEDUSA_BACKEND_URL: 'http://backend:19000' }
   await ledger.start(names.storefront, ['--network', network, '--network-alias', 'storefront', ...memory(512), ...runLabels,
@@ -200,6 +202,7 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
     }
   }
   c.oom = [...oom]
+  c.fixture = fixtures ? fixtures.fixture() : null
   c.peaks = Object.fromEntries(Object.entries(c.peaks).map(([name, mib]) => [name, Math.round(mib)]))
   const allPhases = Object.values(c.phases).every(phase => phase.ok)
   const covered = plannedPhases.every(phase => c.phases[phase])
@@ -231,18 +234,19 @@ export async function runLive(input) {
   if (!Array.isArray(input.requiredSkus) || input.requiredSkus.length === 0) throw new Error('requiredSkus is required: an empty list would pass the stock check trivially')
   assertStages(stages, RUNTIME_ADMISSION_MIB)
   const ledger = new Ledger(deps, run)
+  const drivers = new Map()
   const report = { namespace, run, admissionMiB: RUNTIME_ADMISSION_MIB, candidates: [], ok: false, cleanup: null }
   const release = deps.lock(namespace)
   try {
     await deps.guard(input.images.deps, { label: `merqloom.c1-edit=${namespace}`, run: `merqloom.c1-edit-run=${run}` })
     const secrets = deps.secrets()
-    const ctx = { namespace, run, base, candidate, images: input.images, secrets, requiredSkus: input.requiredSkus ?? [],
+    const ctx = { namespace, run, base, candidate, drivers, images: input.images, secrets, requiredSkus: input.requiredSkus ?? [],
       databaseUrl: `postgres://c1:${secrets.password}@postgres:5432/${dbName}` }
     for (const sha of [base, candidate]) {
       const candidate = await runCandidate(sha, ctx, deps, ledger, report)
-      if (candidate.fixtureStarted && deps.fixtures) {
+      if (candidate.fixtureStarted && ctx.drivers.get(sha)) {
         // The driver stops before any container is removed: its sessions, lock and adapter die with the backend container anyway.
-        const stopped = await deps.fixtures.stop().catch(error => ({ ok: false, errors: [error.message] }))
+        const stopped = await ctx.drivers.get(sha).stop().catch(error => ({ ok: false, errors: [error.message] }))
         candidate.fixtureStop = stopped
         if (!stopped?.ok) candidate.ok = false
       }
@@ -260,8 +264,8 @@ export async function runLive(input) {
   } finally {
     // A driver that started but was never stopped (an exception mid-run) is stopped here, before any container is removed.
     for (const candidate of report.candidates) {
-      if (candidate.fixtureStarted && !candidate.fixtureStop && deps.fixtures) {
-        candidate.fixtureStop = await deps.fixtures.stop().catch(error => ({ ok: false, errors: [error.message] }))
+      if (candidate.fixtureStarted && !candidate.fixtureStop && drivers.get(candidate.sha)) {
+        candidate.fixtureStop = await drivers.get(candidate.sha).stop().catch(error => ({ ok: false, errors: [error.message] }))
         if (!candidate.fixtureStop?.ok) candidate.ok = false
       }
     }
