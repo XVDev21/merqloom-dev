@@ -1,4 +1,9 @@
-// C1-EDIT-1 · the live browser run, as code. Every subprocess goes through deps.exec(argv), so the whole lifecycle can be
+// C1-EDIT-1 · the live browser run, as code. NOT READY FOR A RUN. Still unimplemented, and the offline tests do not cover them:
+// (1) staging the candidate source into the stack (the runner copies it with docker cp; this module assumes it is in the image);
+// (2) the remaining backend env (JWT and cookie secrets, store CORS, the owner-edit and fixture flags) beyond DATABASE_URL and REDIS_URL;
+// (3) S's fixture driver (deps.fixtures) and the read-failed native-read adapter, so read-failed still hits the backend directly;
+// (4) U's browser image (input.images.browser is taken as given; nothing here builds it); (5) the measured peaks and stock are not known yet.
+// The offline tests check ordering, failures, cleanup and admission only. Paths follow the runner: /workspace/apps/... in the deps image. Every subprocess goes through deps.exec(argv), so the whole lifecycle can be
 // exercised offline with fakes. Live invocation is refused unless deps.env carries the admission token the caller supplies.
 // Order: for base, then candidate, one stack at a time: build (serialized, one worker), migrate-seed (worker removed first),
 // runtime (PG, Redis, compiled backend, compiled storefront, one browser), phases, then teardown before the next candidate.
@@ -102,9 +107,9 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
   const memory = mib => ['--memory', `${mib}m`, '--memory-swap', `${mib}m`]
 
   // Build stage: serialized, one worker, removed before the next step starts.
-  for (const [name, command] of [['backend-build', ['node_modules/.bin/medusa', 'build']],
-    ['storefront-build', ['node_modules/.bin/next', 'build']]]) {
-    const r = await ledger.docker(['run', '--rm', ...memory(buildMiB), ...runLabels, '-w', '/work/apps/backend', ctx.images.deps, ...command],
+  for (const [name, cwd, command] of [['backend-build', '/workspace/apps/backend', ['node_modules/.bin/medusa', 'build']],
+    ['storefront-build', '/workspace/apps/storefront', ['node_modules/.bin/next', 'build']]]) {
+    const r = await ledger.docker(['run', '--rm', ...memory(buildMiB), ...runLabels, '-w', cwd, ctx.images.deps, ...command],
       { allowFailure: true, timeout: 900000 })
     c.stages.push({ name, exit: r.status })
     if (r.status !== 0) return finish(c, `${name} exited ${r.status}`)
@@ -117,18 +122,20 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
     '-e', 'POSTGRES_USER=c1', '-e', `POSTGRES_PASSWORD=${ctx.secrets.password}`, '-e', 'POSTGRES_DB=postgres', 'postgres:16-alpine'])
   await ledger.start(names.redis, ['--network', network, '--network-alias', 'redis', ...memory(128), ...runLabels, 'redis:7-alpine'])
   await ledger.start(names.runner, ['--network', network, ...memory(buildMiB), ...runLabels, '--entrypoint', 'sleep', ctx.images.deps, 'infinity'])
-  const migrate = await ledger.docker(['exec', names.runner, 'node_modules/.bin/medusa', 'db:migrate'], { allowFailure: true, timeout: 900000 })
+  const migrate = await ledger.docker(['exec', '-w', '/workspace/apps/backend', '-e', `DATABASE_URL=${ctx.databaseUrl}`, '-e', 'REDIS_URL=redis://redis:6379',
+    names.runner, 'node_modules/.bin/medusa', 'db:migrate'], { allowFailure: true, timeout: 900000 })
   c.stages.push({ name: 'migrate-seed', exit: migrate.status })
   await ledger.docker(['rm', '-f', '-v', names.runner], { allowFailure: true })
   ledger.containers = ledger.containers.filter(name => name !== names.runner)
   if (migrate.status !== 0) return finish(c, `migrate-seed exited ${migrate.status}`)
 
   // Runtime stage: compiled backend and storefront, then the browser. Health is checked before any phase.
-  await ledger.start(names.backend, ['--network', network, '--network-alias', 'backend', ...memory(1024), ...runLabels, '-w', '/work/apps/backend/.medusa/server',
+  await ledger.start(names.backend, ['--network', network, '--network-alias', 'backend', ...memory(1024), ...runLabels,
+    '-e', `DATABASE_URL=${ctx.databaseUrl}`, '-e', 'REDIS_URL=redis://redis:6379', '-w', '/workspace/apps/backend/.medusa/server',
     ctx.images.deps, 'node', '../../node_modules/@medusajs/cli/cli.js', 'start', '--host', '0.0.0.0', '--port', '19000'])
   runtimeNames.push(names.backend)
   await ledger.start(names.storefront, ['--network', network, '--network-alias', 'storefront', ...memory(512), ...runLabels,
-    '-e', 'MEDUSA_BACKEND_URL=http://backend:19000', '-w', '/work/apps/storefront', ctx.images.deps, 'node_modules/.bin/next', 'start', '-p', '3000'])
+    '-e', 'MEDUSA_BACKEND_URL=http://backend:19000', '-w', '/workspace/apps/storefront', ctx.images.deps, 'node_modules/.bin/next', 'start', '-p', '3000'])
   runtimeNames.push(names.storefront)
   await ledger.start(names.browser, ['--network', network, '--network-alias', 'browser', ...memory(1024), ...runLabels, ctx.images.browser, 'sleep', 'infinity'])
   runtimeNames.push(names.browser)
@@ -194,7 +201,9 @@ export async function runLive(input) {
   const release = deps.lock(namespace)
   try {
     await deps.guard(input.images.deps, { label: `merqloom.c1-edit=${namespace}`, run: `merqloom.c1-edit-run=${run}` })
-    const ctx = { namespace, run, base, candidate, images: input.images, secrets: deps.secrets(), requiredSkus: input.requiredSkus ?? [] }
+    const secrets = deps.secrets()
+    const ctx = { namespace, run, base, candidate, images: input.images, secrets, requiredSkus: input.requiredSkus ?? [],
+      databaseUrl: `postgres://c1:${secrets.password}@postgres:5432/c1_buyer_binding_${run.slice(0, 8)}` }
     for (const sha of [base, candidate]) {
       await runCandidate(sha, ctx, deps, ledger, report)
       report.cleanup = await ledger.teardown()
