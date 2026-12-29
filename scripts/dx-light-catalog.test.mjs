@@ -167,3 +167,12 @@ test('a successful write stores the toggled list', () => {
   assert.deepEqual(nextSavedState(['desk-tray'], 'felt-desk-mat', value => written.push(value)), ['desk-tray', 'felt-desk-mat'])
   assert.deepEqual(written, ['["desk-tray","felt-desk-mat"]'])
 })
+
+// Addendum G: the Saved control's accessible name is its visible label, so a voice user hears what is seen.
+test('the saved filter has no aria-label that differs from its visible text', () => {
+  const favorites = storeFile('catalog-favorites.tsx')
+  const filter = /<button[^>]*className=\{styles\.savedFilter\}[^>]*>([\s\S]*?)<\/button>/.exec(favorites)
+  assert.ok(filter, 'the saved filter button exists')
+  assert.ok(!/aria-label=/.test(filter[0]), 'no aria-label overrides the visible "Saved on this page"')
+  assert.ok(filter[1].includes('Saved on this page'))
+})
