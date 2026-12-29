@@ -136,8 +136,8 @@ async function guard(tag, target) {
 // Runs inside the runner container, from stdin, one step at a time. Each step prints exactly one CHECK line.
 const inside = String.raw`
 import { createRequire } from 'node:module'
-import { readFileSync, writeFileSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
 const require = createRequire('/workspace/apps/storefront/package.json')
 const { Client } = require('pg')
 const [step, flag = 'no', expect = ''] = process.argv.slice(2)
@@ -181,6 +181,11 @@ if (step === 'prepare') {
   await createFresh()
   const tables = (await query(url, "select count(*)::int as n from information_schema.tables where table_schema = 'public'"))[0].n
   check(step, tables === 0, 'fresh empty database ' + dbName + ' with the binding marker (tables ' + tables + ')')
+} else if (step === 'build') {
+  // The same build the published start command uses; the boot step starts from its output and nothing else.
+  const r = spawnSync('node_modules/.bin/medusa', ['build'], { cwd: '/workspace/apps/backend', encoding: 'utf8', timeout: 900000, maxBuffer: 64 * 1024 * 1024 })
+  check('build', r.status === 0 && existsSync('/workspace/apps/backend/.medusa/server'), 'medusa build exit ' + r.status +
+    (r.status === 0 ? ', output present' : ' (see the run log)'))
 } else if (step === 'migrate') {
   const r = medusa(['db:migrate'], 900000)
   check('migrate', r.status === 0, 'db:migrate with the edit flag ' + flag + ' exit ' + r.status + (r.status === 0 ? '' : ' (see the run log)'))
@@ -195,20 +200,42 @@ if (step === 'prepare') {
     : s.history === 1 && s.fence === 0
   check('inspect-' + expect, pass, detail)
 } else if (step === 'boot') {
-  // expect=refused: the module loader must refuse a started service on the incomplete schema.
-  // expect=runs: a complete schema starts and keeps running until the time limit stops it.
-  // medusa start, not develop: develop keeps its watcher alive after a failed boot, so it would never exit on a refusal.
-  const r = medusa(['start'], 180000)
-  const text = (r.stdout || '') + (r.stderr || '')
-  const refused = text.includes('Owner edit proof requires its migrated schema')
-  const ready = text.includes('Server is ready on port')
-  // The time limit ends the run by SIGTERM, which may exit 0, so the limit is read from the signal or ETIMEDOUT, not the status.
-  const killedByLimit = r.error?.code === 'ETIMEDOUT' || r.signal === 'SIGTERM'
+  // The published start command, from the built output: the logger is safe by design, so the loader's own text never reaches
+  // stdout. Refusal evidence is therefore behavioural and not text-based: no /health answer, a non-zero exit, and only the
+  // fixed safe log line. expect=runs: /health answers 200 within the bound; the probe then stops the service.
+  const cwd = '/workspace/apps/backend/.medusa/server'
+  if (!existsSync(cwd)) { check('boot-' + expect, false, 'no built output: the build step did not run'); process.exit(3) }
+  const child = spawn(process.execPath, ['../../node_modules/@medusajs/cli/cli.js', 'start', '--host', '127.0.0.1', '--port', '19000'], {
+    cwd, env: { ...process.env, MERQLOOM_LOOPBACK_HTTP: 'true', NODE_ENV: 'production', MERQLOOM_C1_OWNER_EDIT_PROOF: flag },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let out = ''
+  child.stdout.on('data', chunk => { out += chunk })
+  child.stderr.on('data', chunk => { out += chunk })
+  const exited = new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal })))
+  let ready = false
+  let stoppedByProbe = false
+  const deadline = Date.now() + 150000
+  while (Date.now() < deadline && child.exitCode === null && child.signalCode === null) {
+    try {
+      const response = await fetch('http://127.0.0.1:19000/health', { signal: AbortSignal.timeout(2000) })
+      if (response.status === 200) { ready = true; break }
+    } catch {
+      // Not answering yet: keep polling within the bound.
+    }
+    await new Promise(resolve => setTimeout(resolve, 2000))
+  }
+  if (child.exitCode === null && child.signalCode === null) {
+    stoppedByProbe = true
+    child.kill('SIGTERM')
+  }
+  const end = await exited
+  const safeLines = out.split('\n').filter(line => line.includes('"event":"medusa_internal"')).length
   const pass = expect === 'refused'
-    ? refused && !ready && !killedByLimit && r.status !== 0
-    : ready && !refused && killedByLimit
-  check('boot-' + expect, pass, 'message ' + (refused ? 'present' : 'absent') + ', ready ' + (ready ? 'yes' : 'no') +
-    ', exit ' + r.status + ', signal ' + (r.signal ?? 'none') + ', time limit ' + (killedByLimit ? 'reached' : 'not reached'))
+    ? !ready && !stoppedByProbe && end.code !== 0 && safeLines > 0
+    : ready && stoppedByProbe
+  check('boot-' + expect, pass, 'ready ' + (ready ? 'yes' : 'no') + ', exit ' + (end.code ?? 'none') + ', signal ' + (end.signal ?? 'none') +
+    ', safe log lines ' + safeLines + ', stopped by probe ' + (stoppedByProbe ? 'yes' : 'no'))
 } else {
   console.log('CHECK unknown FAIL step ' + step); process.exit(3)
 }
@@ -216,7 +243,7 @@ if (step === 'prepare') {
 
 // The lifecycle, in order. Every entry prints exactly one CHECK line; the run passes only if all of them pass.
 const plan = [
-  ['prepare'], ['database'],
+  ['prepare'], ['build'], ['database'],
   ['migrate', 'no'], ['inspect', 'absent'],            // LC1 pristine transfer-only: no schema, no history row
   ['migrate', 'yes'], ['inspect', 'complete'],         // LC1 enable and migrate: one history row, both tables, both triggers
   ['migrate', 'yes'], ['inspect', 'complete'],         // LC1 repeat: still one row, no duplicate migration
@@ -224,6 +251,7 @@ const plan = [
   ['migrate', 'yes'], ['inspect', 'complete'],         // LC1 re-enable: history and tables intact
   ['dropfence'], ['migrate', 'yes'], ['inspect', 'incomplete'], // LD2: db:migrate applies nothing and does not run the loader
   ['boot', 'yes', 'refused'],                          // LD1: a started service refuses the incomplete schema
+  ['reset'], ['migrate', 'no'], ['inspect', 'absent'], ['boot', 'yes', 'refused'], // LD1 absent schema: the loader refuses too
   ['reset'], ['migrate', 'yes'], ['inspect', 'complete'], ['boot', 'yes', 'runs'], // LD1 control: complete schema starts
 ]
 
@@ -310,7 +338,7 @@ async function main() {
     for (const [name, flag = 'no', expect = ''] of plan) {
       index += 1
       const args = ['exec', '-i', '--env-file', envFile, target.runner, 'node', '--input-type=module', '-', name, flag, expect]
-      const timeout = name === 'migrate' ? 900 : name === 'boot' ? 300 : 300
+      const timeout = name === 'build' ? 900 : name === 'migrate' ? 900 : 300
       const result = await runAsync('docker', args, { input: inside, allowFailure: true, timeout })
       const text = redact(`${result.stdout}\n${result.stderr ? '# stderr\n' + result.stderr : ''}`, values)
       fs.appendFileSync(path.join(logs, 'lifecycle.log'), `### ${index} ${name} ${flag} ${expect}\n${text}\n`)
