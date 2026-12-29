@@ -32,7 +32,7 @@ const issuerName = `${namespace}-issuer-${r8}`
 const admissionEnv = 'MERQLOOM_C1_EDIT_ADMITTED'
 
 // A fake docker and git with state. Options choose failures; everything else succeeds.
-function world({ failBuild, failMigrate, rmAlways = new Set(), archive = Buffer.from('TAR'), missingPins = new Set(), issuerDown = false, issuerDownFromCheck = 0, failCert = false, order = [] } = {}) {
+function world({ failBuild, failMigrate, rmAlways = new Set(), archive = Buffer.from('TAR'), missingPins = new Set(), issuerDown = false, issuerDownFromCheck = 0, failCert = false, order = [], migrateOut = {} } = {}) {
   let issuerChecks = 0
   const live = new Map()
   const staged = new Set()
@@ -94,7 +94,7 @@ function world({ failBuild, failMigrate, rmAlways = new Set(), archive = Buffer.
         return outputs.has(name) ? ok : bad(1)
       }
       if (text.includes('test -d /workspace/apps/storefront/.next')) return outputs.has(`${name}:next`) ? ok : bad(1)
-      if (text.includes('db:migrate')) return failMigrate ? bad(1) : ok
+      if (text.includes('db:migrate')) return { ...(failMigrate ? bad(1) : ok), stdout: migrateOut.stdout ?? '', stderr: migrateOut.stderr ?? '' }
       if (text.includes('node -e') && text.includes('buyer.example.test') && (issuerDown || (issuerDownFromCheck && ++issuerChecks >= issuerDownFromCheck))) return bad(1)
       if (text.includes('run-code')) return { ...ok, stdout: '### Result\n' + JSON.stringify({ steps: [{ title: 'ok', pass: true }], problems: [] }) + '\n### Ran\n' }
       return ok
@@ -546,5 +546,41 @@ test('the runner guard runs under a finite deadline: a docker-style call with no
   // Wrapped, the guard sets the deadline first, so the same call runs and exits 0.
   const status = await guardWithDeadline(async () => run(process.execPath, ['-e', '0'], { quiet: true }).status)('tag', {})
   assert.equal(status, 0)
+})
+
+test('the migrate tail keeps the last 60 lines and redacts every generated value: nothing secret survives into the report', async () => {
+  const stdout = Array.from({ length: 120 }, (_, i) => `migrate line ${i}`).join('\n') + `\nDATABASE_URL=postgres://c1:${PASSWORD}@postgres:5432/${dbName}`
+  const stderr = [`JWT_SECRET=${JWT}`, `COOKIE_SECRET=${COOKIE}`, `MERQLOOM_C1_BINDING_SECRET=${SECRET}`, `AUTH0_SECRET=${AUTH}`, `AUTH0_CLIENT_SECRET=${AUTH_CLIENT}`, 'migrate failed'].join('\n')
+  const w = world({ failMigrate: true, migrateOut: { stdout, stderr } })
+  const report = await runLive(input(deps(w)))
+  const migrate = report.candidates[0].stages.find(stage => stage.name === 'migrate-seed')
+  assert.ok(migrate.tail, 'the migrate stage keeps a tail')
+  assert.ok(migrate.tail.split('\n').length <= 60, 'at most the last 60 lines')
+  assert.match(migrate.tail, /migrate failed/, 'the last line is there')
+  for (const secret of [PASSWORD, SECRET, JWT, COOKIE, AUTH, AUTH_CLIENT, `postgres://c1:${PASSWORD}`]) {
+    assert.equal(migrate.tail.includes(secret), false, 'no generated value survives in the tail')
+  }
+  assert.equal(JSON.stringify(report).includes(PASSWORD) || JSON.stringify(report).includes(JWT), false, 'nor anywhere in the report')
+})
+
+test('the diagnostic stop after base migrate-seed stops the base whatever the result, and the candidate never runs', async () => {
+  const w = world()
+  let guards = 0
+  const report = await runLive(input(deps(w, { guard: async () => { guards += 1; return { samples: 2 } } }), { stopAfter: 'base-migrate-seed' }))
+  assert.equal(report.stopAfter, 'base-migrate-seed')
+  assert.equal(report.candidates.length, 1)
+  assert.match(report.candidates[0].error, /stopped after base migrate-seed by request/)
+  assert.equal(w.calls.some(call => call.argv.includes('--name') && call.argv.includes(backendName) && call.argv.includes(tagBase)), false, 'no base backend starts')
+  assert.equal(guards, 2, 'the start guard and the one before the base build; none before runtime')
+  assert.equal(report.cleanup.clean, true)
+  assert.equal(report.ok, false, 'a diagnostic stop is not a pass')
+})
+
+test('the preflight lists each migrate env difference from the proven transfer-matrix environment, so the log can be matched', async () => {
+  const w = world()
+  const report = await runLive(input(deps(w), { stopAfter: 'base-migrate-seed' }))
+  for (const item of ['NODE_ENV=production', 'MERQLOOM_CHECKOUT_SECRET', 'MERQLOOM_C1_BINDING_ISSUER', 'STORE_CORS', 'MEDUSA_DISABLE_TELEMETRY', 'sslmode=disable']) {
+    assert.ok(report.preflight.some(line => line.includes(item)), `preflight names ${item}`)
+  }
 })
 

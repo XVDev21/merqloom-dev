@@ -26,7 +26,7 @@ export const approved = {
 }
 
 export function parseArgs(argv) {
-  const known = new Set(['run', 'namespace', 'base', 'candidate', 'runner-pin', 'skus', 'admission-sha256', 'out'])
+  const known = new Set(['run', 'namespace', 'base', 'candidate', 'runner-pin', 'skus', 'admission-sha256', 'out', 'stop-after'])
   const args = {}
   for (let i = 0; i < argv.length; i += 2) {
     const key = argv[i]
@@ -67,6 +67,8 @@ export function prepare({ argv, env, io }) {
   if (args.base !== approved.base || args.candidate !== approved.candidate) {
     return { error: `the pins are not the approved pair (base ${approved.base}, candidate ${approved.candidate})` }
   }
+  // The only diagnostic stop: after the base's migrate-seed, whatever the result. It runs after every admission check above.
+  if (args['stop-after'] !== undefined && args['stop-after'] !== 'base-migrate-seed') return { error: '--stop-after accepts only base-migrate-seed' }
   const skus = (args.skus ?? '').split(',').map(sku => sku.trim()).filter(Boolean)
   if (skus.length === 0) return { error: '--skus must list the required SKUs' }
   const head = io.headSha(repoRoot)
@@ -97,7 +99,7 @@ export function prepare({ argv, env, io }) {
     input: {
       namespace, run, base: approved.base, candidate: approved.candidate, admissionToken: token,
       images: { deps: approved.depsImage }, requiredSkus: skus,
-      expectedPins: { base: approved.base, candidate: approved.candidate }, admissionMiB: approved.admissionMiB, deps,
+      expectedPins: { base: approved.base, candidate: approved.candidate }, admissionMiB: approved.admissionMiB, stopAfter: args['stop-after'], deps,
     },
   }
 }

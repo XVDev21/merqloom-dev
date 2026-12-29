@@ -24,7 +24,31 @@ const envArgs = env => Object.entries(env).flatMap(([key, value]) => ['-e', `${k
 const memory = mib => ['--memory', `${mib}m`, '--memory-swap', `${mib}m`]
 
 // What is still not executable before a live run. Reported with every run so nobody mistakes the module for ready.
+// The migrate env differences from the proven transfer-matrix environment() (scripts/c1-transfer-matrix-runner.mjs 155-175). Listed so the
+// migrate log can be matched to them. The env is NOT changed here: the diagnostic run first captures the log.
+export const migrateEnvGaps = [
+  'migrate env vs transfer-matrix environment(): NODE_ENV=production is set here and not there (suspected: migrate runs from apps/backend source, and production mode may change config and script loading)',
+  'migrate env vs transfer-matrix environment(): MERQLOOM_CHECKOUT_SECRET and MERQLOOM_CHECKOUT_MODE=simulation are missing here',
+  'migrate env vs transfer-matrix environment(): MERQLOOM_C1_BINDING_ISSUER and MERQLOOM_C1_BINDING_SECRET are missing at migrate time here',
+  'migrate env vs transfer-matrix environment(): STORE_CORS, ADMIN_CORS and AUTH_CORS are missing here',
+  'migrate env vs transfer-matrix environment(): MEDUSA_DISABLE_TELEMETRY=true is missing here',
+  'migrate env vs transfer-matrix environment(): DATABASE_URL has no ?sslmode=disable here (the proven URL has it)',
+]
+
+// Redaction for anything a report keeps from a container: every generated value is replaced, not only the token.
+export function redactSecrets(text, values) {
+  let out = String(text)
+  for (const value of values) if (typeof value === 'string' && value.length > 0) out = out.split(value).join('[redacted]')
+  return out
+}
+
+// The last lines of a container's output (stdout, then stderr).
+export function tailLines(text, count = 60) {
+  return String(text).split('\n').slice(-count).join('\n')
+}
+
 export const preflightGaps = [
+  ...migrateEnvGaps,
   'the candidate SHA must carry the fixture driver and the browser body together: they are on different branches today (feat/c1-edit-server at da308e7, feat/c1-edit-account at d7e5b25); an integration commit is needed, and it is for U and S to make',
   'the sign-out in the edit phase looks up the issuer discovery document (S, static read): the synthetic issuer serves it for both runs, reached through the mounted CA; not exercised live',
   'the browser image: the caller supplies deps.browserImage (U\'s ensureBrowserImage from feat/c1-edit-account); nothing in this worktree imports it',
@@ -210,8 +234,10 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
   await ledger.start(names.runner, ['--network', network, ...memory(buildMiB), ...runLabels, ...envArgs(migration), '--entrypoint', 'sleep', tag, 'infinity'])
   const migrate = await exec(['exec', '-w', '/workspace/apps/backend', ...envArgs(migration), names.runner, 'node_modules/.bin/medusa', 'db:migrate'],
     { allowFailure: true, timeout: 900000 })
-  c.stages.push({ name: 'migrate-seed', exit: migrate.status })
+  c.stages.push({ name: 'migrate-seed', exit: migrate.status, tail: redactSecrets(tailLines(`${migrate.stdout ?? ''}\n${migrate.stderr ?? ''}`), [...Object.values(ctx.secrets), ctx.databaseUrl]) })
   if (!await ledger.removeContainer(names.runner)) c.runnerKept = true
+  // Diagnostic stop: whatever the result, the base stops here and the run is cleaned up.
+  if (ctx.stopAfter === 'base-migrate-seed' && sha === ctx.base) return finish(c, `stopped after base migrate-seed by request (migrate exit ${migrate.status})`)
   if (migrate.status !== 0) return finish(c, `migrate-seed exited ${migrate.status}`)
 
   // Binding from the seed: exactly one live store and one default channel, as the transfer matrix runner reads them.
@@ -329,7 +355,7 @@ export async function runLive(input) {
   await checkPins({ base, candidate, expectedPins: input.expectedPins, exec: deps.exec, repoRoot: deps.repoRoot })
   const ledger = new Ledger(deps, run)
   const drivers = new Map()
-  const report = { namespace, run, admissionMiB, pins: { base, candidate }, candidates: [], ok: false, cleanup: null,
+  const report = { namespace, run, admissionMiB, stopAfter: input.stopAfter ?? null, pins: { base, candidate }, candidates: [], ok: false, cleanup: null,
     preflight: preflightGaps, guard: null, browserImage: null }
   const release = deps.lock(namespace)
   let scratch = null
@@ -346,7 +372,7 @@ export async function runLive(input) {
     const cert = await deps.exec(issuerCertArgs(scratch), { allowFailure: true, timeout: 120000 })
     if (cert.status !== 0) throw new Error(`the synthetic certificate exited ${cert.status}`)
     const secrets = deps.secrets()
-    const ctx = { namespace, run, base, candidate, drivers, images, secrets, scratch, requiredSkus: input.requiredSkus,
+    const ctx = { namespace, run, base, candidate, drivers, images, secrets, scratch, requiredSkus: input.requiredSkus, stopAfter: input.stopAfter,
       databaseUrl: `postgres://c1:${secrets.password}@postgres:5432/${dbName}` }
     for (const sha of [base, candidate]) {
       const result = await runCandidate(sha, ctx, deps, ledger, report)

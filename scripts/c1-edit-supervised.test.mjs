@@ -156,3 +156,13 @@ test('a failed git status is not a clean tree; only a successful, empty status i
   assert.equal(isCleanStatus({ status: null, stdout: '' }), false)
 })
 
+test('the diagnostic stop is accepted only as base-migrate-seed, after the admission checks, and is passed to the live run', () => {
+  const ok = prepare({ argv: argv({ '--out': outDir('run-stop'), '--stop-after': 'base-migrate-seed' }), env: env(), io: fakeIo() })
+  assert.equal(ok.error, undefined)
+  assert.equal(ok.input.stopAfter, 'base-migrate-seed')
+  const other = prepare({ argv: argv({ '--out': outDir('run-stop2'), '--stop-after': 'candidate' }), env: env(), io: fakeIo() })
+  assert.match(other.error, /accepts only base-migrate-seed/)
+  const noToken = prepare({ argv: argv({ '--stop-after': 'base-migrate-seed' }), env: {}, io: fakeIo() })
+  assert.match(noToken.error, /no admission token/, 'the diagnostic stop does not skip the admission checks')
+})
+
