@@ -96,3 +96,9 @@ Evidence, executed (networkless deps image):
 - the agent mode loads and resolves `pg`, and fails closed without a `DATABASE_URL` or a reachable database.
 
 Not run: the live stack, which needs a supervised slot.
+
+#### Fixture driver fix (U review of da308e7)
+- **Discovery:** it now finds the fixture buyer by its binding subject `<ctx.run>|c1edit-fixture` (buyer_binding, unrevoked and undeleted), not by any open C1 buyer cart. The edit phase leaves c1edit-owner's cart open in the same database. Email is never used.
+- **Hold:** 300 s, the fixture maximum, to cover two phases of captures.
+
+Evidence: offline 34/34 (driver, fixtures and server); the new test has two buyers plus an older run's cart and a revoked binding.

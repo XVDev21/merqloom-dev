@@ -8,7 +8,8 @@
 // the container ends, PostgreSQL drops its sessions and with them the held lock.
 //
 // Phases (U's browser body, scripts/c1-edit-browser.js):
-//   fixture-setup     after: find the one open saved C1 buyer cart and its line for `variant` (default Walnut)
+//   fixture-setup     after: find the one open saved cart of the fixture buyer (binding subject `<ctx.run>|c1edit-fixture`)
+//                     and its line for `variant` (default Walnut)
 //   pending           before: arm one post-commit refresh failure; after: it fired, and the line, lease and totals agree
 //   unknown           before: hold that cart's next writer after it used its grant; after: the writer is still held
 //   other-device      before: the writer is still held
@@ -25,12 +26,15 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 export const adapterPort = 19100
 export const agentDirectory = '/tmp/c1-edit-fixtures'
 const holdKey = 7_310_001
-const holdSeconds = 240 // unknown plus other-device; above the storefront's 20 s call and the 20 s grant
+const holdSeconds = 300 // unknown plus other-device with their captures; above the 20 s call and grant; the fixture maximum
 
 // ---- The agent: runs inside the backend container. ----
 
+// The fixture buyer is found by its binding subject (the wire stand-in signs in as `<run>|<identity>`), never by email: the
+// edit phase leaves another buyer's saved cart open in the same database.
 const cartQuery = `select c.id as cart, l.id as line, l.quantity::int as quantity from cart c
   join customer cu on cu.id = c.customer_id and cu.deleted_at is null and cu.created_by like 'merqloom:c1-buyer:%'
+  join buyer_binding b on b.customer_id = cu.id and b.subject = $2 and b.revoked_at is null and b.deleted_at is null
   join cart_line_item l on l.cart_id = c.id and l.deleted_at is null and l.variant_title = $1
   where c.deleted_at is null and c.completed_at is null`
 const stateQuery = `select l.quantity::int as quantity, coalesce(l.metadata ? 'merqloom_owner_edit', false) as keyed,
@@ -55,7 +59,8 @@ export function createAgent({ client, holder, adapter }) {
         return { database, adapter: listening }
       }
       case 'discover': {
-        const { rows } = await client.query(cartQuery, [args.variant])
+        if (typeof args.subject !== 'string' || !/^[^|\s]+\|[a-z0-9-]+$/.test(args.subject)) throw new Error('discover needs the fixture subject')
+        const { rows } = await client.query(cartQuery, [args.variant, args.subject])
         if (rows.length !== 1) throw new Error(`expected one open saved C1 buyer cart line, found ${rows.length}`)
         return rows[0]
       }
@@ -136,7 +141,8 @@ async function agentMain() {
 
 // exec(args, { input, allowFailure, timeout }) → { status, stdout } runs `docker <args>` (the runner's ledger.docker).
 // spawn(command, args) → a child process with stdin/stdout streams (node:child_process by default).
-export function createFixtureDriver({ exec, spawn = nodeSpawn, log = () => {}, variant = 'Walnut', requestTimeoutMs = 60000 } = {}) {
+export function createFixtureDriver({ exec, spawn = nodeSpawn, log = () => {}, variant = 'Walnut', identity = 'c1edit-fixture',
+  requestTimeoutMs = 60000 } = {}) {
   if (typeof exec !== 'function') throw new Error('the fixture driver needs exec')
   let child = null
   let pending = new Map()
@@ -167,8 +173,9 @@ export function createFixtureDriver({ exec, spawn = nodeSpawn, log = () => {}, v
     async 'read-failed'() { needCart(); await request('hide', { cartId: fixture.cart }) },
   }
   const after = {
-    async 'fixture-setup'() {
-      const found = await request('discover', { variant })
+    async 'fixture-setup'(ctx) {
+      if (typeof ctx?.run !== 'string' || !ctx.run) throw new Error('fixture-setup needs ctx.run')
+      const found = await request('discover', { variant, subject: `${ctx.run}|${identity}` })
       fixture.cart = found.cart
       fixture.line = found.line
       log(`fixture cart found (line quantity ${found.quantity})`)
@@ -241,7 +248,7 @@ export function createFixtureDriver({ exec, spawn = nodeSpawn, log = () => {}, v
     },
 
     async beforePhase(phase) { await before[phase]?.() },
-    async afterPhase(phase) { await after[phase]?.() },
+    async afterPhase(phase, ctx) { await after[phase]?.(ctx) },
 
     async stop() {
       if (!child) return { ok: true, errors: [] }
