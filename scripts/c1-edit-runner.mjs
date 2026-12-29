@@ -111,10 +111,11 @@ const kib = (text, key) => {
 
 // The host/VM guard: host available memory, the Docker VM's memory read from a throwaway networkless container, PSI and
 // swap-out. It must pass at two samples a minute apart; any failure refuses the run before anything heavy starts.
-async function guard(tag) {
+async function guard(tag, target) {
   const sample = async () => {
     const host = kib(fs.readFileSync('/proc/meminfo', 'utf8'), 'MemAvailable') / 1048576
-    const guestText = docker(['run', '--rm', '--network', 'none', tag, 'grep', 'MemAvailable', '/proc/meminfo'], { allowFailure: true, quiet: true }).stdout
+    const guestText = docker(['run', '--rm', '--label', target.label, '--label', target.run, '--memory', '64m', '--network', 'none', tag,
+      'grep', 'MemAvailable', '/proc/meminfo'], { allowFailure: true, quiet: true }).stdout
     const guest = kib(guestText, 'MemAvailable') / 1048576
     const psi = Number(/^some avg10=([\d.]+)/m.exec(fs.readFileSync('/proc/pressure/memory', 'utf8'))?.[1] ?? Number.NaN)
     const swapBefore = Number(/^pswpout (\d+)/m.exec(fs.readFileSync('/proc/vmstat', 'utf8'))?.[1] ?? Number.NaN)
@@ -196,12 +197,18 @@ if (step === 'prepare') {
 } else if (step === 'boot') {
   // expect=refused: the module loader must refuse a started service on the incomplete schema.
   // expect=runs: a complete schema starts and keeps running until the time limit stops it.
-  const r = medusa(['develop'], 180000)
+  // medusa start, not develop: develop keeps its watcher alive after a failed boot, so it would never exit on a refusal.
+  const r = medusa(['start'], 180000)
   const text = (r.stdout || '') + (r.stderr || '')
   const refused = text.includes('Owner edit proof requires its migrated schema')
-  const killedByLimit = r.signal === 'SIGTERM' || (r.error && r.error.code === 'ETIMEDOUT')
-  const pass = expect === 'refused' ? refused && !killedByLimit && r.status !== 0 : !refused && killedByLimit
-  check('boot-' + expect, pass, 'message ' + (refused ? 'present' : 'absent') + ', exit ' + r.status + ', signal ' + (r.signal ?? 'none'))
+  const ready = text.includes('Server is ready on port')
+  // The time limit ends the run by SIGTERM, which may exit 0, so the limit is read from the signal or ETIMEDOUT, not the status.
+  const killedByLimit = r.error?.code === 'ETIMEDOUT' || r.signal === 'SIGTERM'
+  const pass = expect === 'refused'
+    ? refused && !ready && !killedByLimit && r.status !== 0
+    : ready && !refused && killedByLimit
+  check('boot-' + expect, pass, 'message ' + (refused ? 'present' : 'absent') + ', ready ' + (ready ? 'yes' : 'no') +
+    ', exit ' + r.status + ', signal ' + (r.signal ?? 'none') + ', time limit ' + (killedByLimit ? 'reached' : 'not reached'))
 } else {
   console.log('CHECK unknown FAIL step ' + step); process.exit(3)
 }
@@ -273,7 +280,7 @@ async function main() {
     const tag = await image()
     checkpoint('image')
     created = true
-    await guard(tag)
+    await guard(tag, target)
     checkpoint('guard')
     docker(['network', 'create', '--internal', '--label', target.label, '--label', target.run, target.network])
     checkpoint('network')
