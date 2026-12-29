@@ -3,7 +3,7 @@
 import { injectWire } from './c1-edit-wire.mjs'
 
 // The phase names scripts/c1-edit-browser.js declares (its header). A phase outside this list is refused before any run.
-export const phases = ['edit', 'fixture-setup', 'pending', 'unknown', 'other-device', 'unknown-resolved', 'read-failed', 'visual']
+export const phases = ['before', 'edit', 'fixture-setup', 'pending', 'unknown', 'other-device', 'unknown-resolved', 'read-failed', 'visual']
 
 // Source for run-code: sets globalThis.QA = { phase, run } first (the body reads phase; the login stand-in reads run), then
 // the body with its /* @wire */ marker replaced. The body is a single async page => { ... } function.
@@ -28,8 +28,9 @@ export function checkResult(result) {
 }
 
 // Stock the browser phases need, read from the disposable fixture at run time (never trusted from the seed alone). Each
-// required SKU must have at least `minimum` units available and fewer than 999, or the run stops before any phase.
-export function assertStock(rows, required, { minimum = 4, ceiling = 999 } = {}) {
+// required SKU must have at least `minimum` units available (5: the phases request up to 5 of a line) and fewer than 999, or the
+// run stops before any phase. The seed's Natural tray is 12 and the Walnut tray is 6 (initial-data-seed.ts, mq102-catalog.ts).
+export function assertStock(rows, required, { minimum = 5, ceiling = 999 } = {}) {
   const found = new Map(rows.map(row => [row.sku, row.available]))
   const short = []
   for (const sku of required) {

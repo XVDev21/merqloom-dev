@@ -20,6 +20,11 @@ test('an unknown phase or a bad run id is refused before any source is built', (
   assert.throws(() => browserSource(body, { phase: 'edit', run: '' }), /short plain token/)
 })
 
+test('before is a declared phase, and the phase list matches the agreed order', () => {
+  assert.equal(phases[0], 'before')
+  assert.ok(phases.includes('unknown-resolved') && phases.includes('read-failed'))
+})
+
 test('every declared phase builds', () => {
   for (const phase of phases) assert.doesNotThrow(() => browserSource(body, { phase, run: 'r' }))
 })
@@ -36,7 +41,7 @@ test('the stock check passes at the seeded levels and refuses short, missing and
   const { assertStock } = await import('./c1-edit-browser-run.mjs')
   assert.deepEqual(assertStock([{ sku: 'MQ-DIRECT-TRAY', available: 12 }, { sku: 'MQ-DIRECT-TRAY-WALNUT', available: 6 }],
     ['MQ-DIRECT-TRAY', 'MQ-DIRECT-TRAY-WALNUT']), { 'MQ-DIRECT-TRAY': 12, 'MQ-DIRECT-TRAY-WALNUT': 6 })
-  assert.throws(() => assertStock([{ sku: 'A', available: 3 }], ['A']), /has 3 available, needs at least 4/)
+  assert.throws(() => assertStock([{ sku: 'A', available: 4 }], ['A']), /has 4 available, needs at least 5/)
   assert.throws(() => assertStock([], ['A']), /no inventory level/)
   assert.throws(() => assertStock([{ sku: 'A', available: 999 }], ['A']), /must be under 999/)
 })
