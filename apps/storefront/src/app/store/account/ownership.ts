@@ -295,15 +295,25 @@ export async function buyerAccountExpired(
 // A cancelled sign-in changes no cart. It only leaves a one-time view behind.
 export async function buyerCancelled(request: NextRequest, response: NextResponse) {
   if (!settings()) return false
-  let token = request.cookies.get(sessionCookie)?.value
-  let session = await stored(token)
-  if (!token || !session) {
-    token = newToken()
-    session = { phase: 'open' }
-    publish(response, token)
+  const token = request.cookies.get(sessionCookie)?.value
+  const browser = await browserSession(token)
+  // An ended session (signed out, rotated, revoked or expired) is never written, and no new session replaces this browser's
+  // cookie: a newer session may hold it, and an expiry notice outranks this view.
+  if (browser.detached) return true
+  if (validSessionToken(token) && browser.session) {
+    // Through the lock on a fresh read, so an action's newer change (a pending edit, the cart) is never overwritten. Held,
+    // or ended meanwhile: nothing is written.
+    await withSessionLock(token, async () => {
+      const current = await stored(token)
+      if (!current || current.entry === 'expired') return
+      current.entry = 'cancelled'
+      await saveSession(token, current)
+    }).catch(() => {})
+    return true
   }
-  session.entry = 'cancelled'
-  await saveSession(token, session)
+  const fresh = newToken()
+  await saveSession(fresh, { phase: 'open', entry: 'cancelled' })
+  publish(response, fresh)
   return true
 }
 

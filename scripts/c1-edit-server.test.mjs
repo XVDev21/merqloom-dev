@@ -244,7 +244,12 @@ async function fixture({ replies = {}, carts = () => nativeCart() } = {}) {
   const token = 'b'.repeat(64)
   const values = new Map(), requests = [], reads = []
   const redis = {
-    get:async key => values.get(key) ?? null, mget:async (...keys) => keys.map(key => values.get(key) ?? null),
+    get:async key => values.get(key) ?? null, mget:async (...keys) => {
+      const found = keys.map(key => values.get(key) ?? null)
+      const during = fixtureState.onRead; fixtureState.onRead = null
+      if (during) await during()
+      return found
+    },
     set:async (key, value, ...options) => { if (options.includes('NX') && values.has(key)) return null; values.set(key, value); return 'OK' },
     del:async key => Number(values.delete(key)), exists:async key => Number(values.has(key)),
     eval:async (script, _count, key, second, value) => {
@@ -254,7 +259,7 @@ async function fixture({ replies = {}, carts = () => nativeCart() } = {}) {
       return 1
     },
   }
-  const fixtureState = { failSave:false }
+  const fixtureState = { failSave:false, onRead:null }
   const name = '__c1EditFixture' + Math.random().toString(36).slice(2)
   globalThis[name] = { redis, token, getCart:async id => { reads.push(id); return carts(id) } }
   const executable = (await readFile(storeFile('session.ts'), 'utf8')).replace("import 'server-only'", '')
@@ -530,5 +535,71 @@ test('a held session lock sends nothing and leaves a one-time busy notice; edit 
     assert.equal(await fetching(async () => ownership.ownerCartEditView(token, await put(retrieved({ signIn:digest('sid-2') })), buyer)),
       null, 'the F4 path decides, as before')
     assert.equal(requests.length, 0)
+  })
+})
+
+test('a cancelled sign-in writes its one-time view only through the lock on a fresh read of a session that is still active', async () => {
+  await environment(settings, async () => {
+    const cookie = token => ({ cookies:{ get:name => (name === 'merqloom_session' && token ? { value:token } : undefined) } })
+    const reply = () => { const set = []; return { set, cookies:{ set:(...args) => set.push(args) } } }
+    const cancel = async (f, token) => { const response = reply(); return { done:await f.ownership.buyerCancelled(cookie(token), response), response } }
+
+    // Idle and active: the view is added; the cart, the pending edit and the account stay as they are; no cookie changes.
+    const idle = await fixture()
+    await idle.put({ ...retrieved(), account:{ ...retrieved().account, pendingEdit:pendingEdit() } })
+    const quiet = await cancel(idle, idle.token)
+    assert.equal(quiet.done, true)
+    assert.deepEqual([quiet.response.set, idle.saved().entry, idle.saved().cartId, idle.saved().account.pendingEdit?.cart],
+      [[], 'cancelled', 'cart_1', 'cart_1'])
+
+    // An action that takes the lock while the cancellation reads: its change is never overwritten by an older snapshot.
+    const raced = await fixture()
+    await raced.put(retrieved())
+    let action
+    raced.state.onRead = async () => {
+      action = await raced.store.withSessionLock(raced.token, async () => {
+        const current = raced.saved()
+        current.account.pendingEdit = pendingEdit()
+        await raced.store.saveSession(raced.token, current)
+      })
+    }
+    await cancel(raced, raced.token)
+    assert.ok(action.busy || raced.saved().account.pendingEdit, 'a change made by a lock holder survives the cancellation')
+
+    // Held lock: nothing is written and nothing is published.
+    const held = await fixture()
+    const before = await held.put(retrieved())
+    await held.store.sessionRedis().set(held.store.sessionKey(held.token) + ':lock', 'other', 'EX', 120, 'NX')
+    const busy = await cancel(held, held.token)
+    assert.deepEqual([busy.done, busy.response.set, held.saved()], [true, [], before])
+
+    // An ended session (signed out, rotated or revoked) is never written, and no new session replaces this browser's cookie.
+    const ended = await fixture()
+    const detached = await ended.put(retrieved())
+    await ended.store.disconnectSession(ended.token)
+    const gone = await cancel(ended, ended.token)
+    assert.deepEqual([gone.done, gone.response.set, ended.saved()], [true, [], detached])
+
+    // Expiry wins: an expired sign-in keeps its expiry notice; the cancellation does not replace the session or its view.
+    const late = await fixture()
+    await late.put(retrieved({ expiresAt:Math.floor(Date.now() / 1000) - 1 }))
+    const expired = await cancel(late, late.token)
+    assert.deepEqual([expired.done, expired.response.set, late.saved().entry], [true, [], undefined])
+    assert.ok((await late.store.browserSession(late.token)).expired)
+    const marked = await fixture()
+    await marked.put({ ...retrieved(), entry:'expired' })
+    await cancel(marked, marked.token)
+    assert.equal(marked.saved().entry, 'expired', 'a one-time expiry view is not replaced')
+
+    // Fresh: no session (or none stored for this token) gets a new one with only the cancelled view, as before.
+    for (const token of [undefined, 'c'.repeat(64)]) {
+      const fresh = await fixture()
+      const { done, response } = await cancel(fresh, token)
+      assert.equal(done, true)
+      assert.equal(response.set.length, 1)
+      const [name, published] = response.set[0]
+      assert.equal(name, 'merqloom_session')
+      assert.deepEqual(JSON.parse(fresh.values.get(fresh.store.sessionKey(published))), { phase:'open', entry:'cancelled' })
+    }
   })
 })
