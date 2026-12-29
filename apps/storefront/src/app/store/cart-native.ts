@@ -27,7 +27,9 @@ type Order = {
 }
 export type BuyerAccess = {publishableKey:string; buyerToken:string}
 export class StoreFailure extends Error {
-  constructor(public status: number) { super('Store request failed') }
+  // code: only the C1-EDIT-1 backstop's CART_TOTALS_UNCONFIRMED (a 409 for a cart whose totals are unconfirmed). Every other
+  // failure carries none, as before.
+  constructor(public status: number, public code?: 'CART_TOTALS_UNCONFIRMED') { super('Store request failed') }
 }
 
 export async function native<T>(resource: string, body?: unknown, method = body === undefined ? 'GET' : 'POST',
@@ -43,6 +45,10 @@ export async function native<T>(resource: string, body?: unknown, method = body 
     ...(auth && {redirect:'error'}),
     ...(body !== undefined && { body: JSON.stringify(body) }),
   })
+  if (response.status === 409) {
+    const body = await response.json().catch(() => null) as { code?: unknown } | null
+    throw new StoreFailure(409, body?.code === 'CART_TOTALS_UNCONFIRMED' ? 'CART_TOTALS_UNCONFIRMED' : undefined)
+  }
   if (!response.ok) throw new StoreFailure(response.status)
   return response.json() as Promise<T>
 }

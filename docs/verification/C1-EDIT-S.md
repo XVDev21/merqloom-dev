@@ -1,0 +1,57 @@
+# C1-EDIT-1 · S lane (server logic) · proof-only owner quantity edits
+
+Base `origin/main` e8d170641e9e36ed7099fe9e4d3669895b31f54f. Branch `feat/c1-edit-server`. Writer: Opus (S). Reviewers: Sonnet (U), Co-Engineer (Q), Astra.
+Contract: Astra's C1-EDIT-1 START with dispositions v1, v1.1 and Addendum A; S revised D1–D6, Interface v2.1, expiry correction O5–O10.
+
+## What changes
+
+All of it is off unless `MERQLOOM_C1_OWNER_EDIT_PROOF=yes` sits on top of a valid binding and cart transfer proof. The protection set and the reserved key apply under the transfer proof alone. The default install is unchanged.
+
+| Part | Path |
+| --- | --- |
+| Gated module, registered only with both proofs and the edit switch. Any other combination refuses to start. | `apps/backend/medusa-config.ts`, `apps/backend/src/modules/buyer-owner-edit/{index,service}.ts`, `models/{owner-edit-lease,cart-totals}.ts` |
+| Proof-only schema: the lease, the cart totals generation, the fence trigger and the deferred commit check. Runs only on the marked disposable database (exact name, URL equality, the marker on the database itself). | `buyer-owner-edit/migrations/Migration20261229000100.ts` |
+| Grant, resolver, totals recovery, hook admission, reconciliation | `apps/backend/src/modules/buyer-ownership/owner-edit.ts` |
+| Protection set P (intent carts plus live C1 buyer carts); schema state; totals read; edit fields of a found lookup | `buyer-ownership/service.ts` |
+| Internal routes (purposes `cart-edit`, `cart-outcome`, `cart-totals`) | `apps/backend/src/api/internal/buyer/cart/{edit,outcome,totals}/route.ts` |
+| `RESERVED_FIELD` on three Store routes; GET backstop `409 CART_TOTALS_UNCONFIRMED`; fence refusal `409 CART_EDIT_REFUSED` | `apps/backend/src/api/middlewares.ts` |
+| One validate handler per workflow: the grant skips the guard for its own cart only | `apps/backend/src/workflows/hooks/supplier-routing-proof.ts` |
+| One-minute reconciliation of expired, unheld, unresolved leases | `apps/backend/src/jobs/c1-owner-edit-reconcile.ts` |
+| Storefront view, edit, Check again, Update totals; typed 409; sign-out B | `apps/storefront/src/app/store/account/{ownership,cart-edit}.ts`, `store/session.ts`, `store/cart-native.ts` |
+
+Lifecycle:
+- **Transfer-only:** the module is absent, so there is no migration, schema, job or clearing.
+- **Enabled:** `db:migrate` applies the module's migration. A started service refuses to run unless the schema is complete. Medusa skips module loaders in its migration-only load, so this refusal never blocks `db:migrate`.
+- **Disabled:** the module is unregistered. Tables, state and history stay.
+- **Schema state** is absent, complete or incomplete. Complete means the history row, both tables with their columns, the fence enabled on `cart_line_item`, and the deferrable, initially deferred commit check enabled. An unreadable state counts as incomplete. Edits and the job need complete. The GET backstop applies to anything but absent.
+
+## Evidence (executed)
+
+All runs used the networkless dependency image `merqloom-c1-matrix-deps:35f12660730a3139`. Its `pnpm-lock.yaml` sha256 begins `b1ba554f7e303783`, the same as the worktree's. It has Node 22.23.4 and pnpm 10.11.1, a 2 GB memory cap, and synthetic data only.
+
+| Check | Result |
+| --- | --- |
+| `apps/backend: tsc --noEmit` | exit 0 |
+| `apps/storefront: tsc --noEmit` (main's `page.tsx`) | exit 0 |
+| eslint, changed backend and storefront files | 0 errors, 0 warnings |
+| `node --test scripts/c1-edit-server.test.mjs` | 18/18 at head; 0/18 on base e8d1706 (red) |
+| Regressions: `f4-cart-lookup`, `auth-01`, `auth-02`, `c1-receipt-privacy`, `dx-o-orders`, `c1-buyer-ownership`, `f4-account` | 105/105 |
+| Migration SQL on disposable PostgreSQL 16 (stand-in tables, `--network none`, tmpfs) | 39/39 |
+
+The 39 SQL checks cover:
+- **Gate:** a session override alone refuses, another database refuses even when marked, and the marked database migrates.
+- **Fence:** an insert with the key is refused. A granted update applies once and strips the key, keeping a canary. A replay, another line, another quantity, a stale revision or an expired grant is refused. An id-less quantity change on an edited cart is refused. Refresh-like writes and never-edited carts pass.
+- **Late commit:** after the grant expires, a late commit is refused by the deferred check and leaves nothing.
+- **Resolver:** while a writer holds the lease it times out (unknown). Then it gives written after commit and no-write after rollback. A cancelled grant never applies.
+- **Tombstones:** a tombstone resolves no-write, and a delayed insert of a tombstoned id inserts nothing. A tombstone against an uncommitted insert waits (unknown).
+- **Clearing:** compare-and-clear stale versus current, with the generation retained.
+- **Reconciliation:** a tick skips the held lease and resolves it on the next tick.
+- **Schema state:** a disabled fence or a non-deferred commit check is not complete.
+
+Not run here: the Medusa stack (hook, routes and workflows end to end), browser, timing, Redis, and log layers. Q's integrated matrix and U's browser phases own those. The `mikro_orm_migrations` history row name is from the MikroORM default and is not yet observed on the stack (Q LC1).
+
+Known red at the S head alone: `mq401-headers` and `mq401-limits` ("every route has a row") list the three new internal routes. Q owns those rows, and they pass once Q's rows are combined.
+
+## Rollback
+
+Unset `MERQLOOM_C1_OWNER_EDIT_PROOF`. The module, job and routes then go away, and the GET backstop keeps any affected cart closed. Revert the branch for code. Disposable databases are discarded; nothing is retained.

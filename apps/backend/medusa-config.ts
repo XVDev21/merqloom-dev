@@ -15,6 +15,14 @@ if (bindingProof) {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Buyer binding proof requires an explicit disposable database')
   }
 }
+// C1-EDIT-1: the owner edit module (and its guarded migration) loads only on top of the binding and transfer proofs. Asking for it
+// in any other combination refuses to start. Without the switch the module and its migration are absent; switching it off later
+// keeps its tables and history as they are.
+const ownerEditProof = process.env.MERQLOOM_C1_OWNER_EDIT_PROOF === 'yes'
+if (ownerEditProof && (!bindingProof || process.env.MERQLOOM_C1_CART_TRANSFER_PROOF !== 'yes' ||
+    process.env.MERQLOOM_SUPPLIER_ROUTING_PROOF === 'true')) {
+  throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Owner edit proof requires the binding and cart transfer proofs')
+}
 
 // C2-P v1: the private presentation draft module (and its guarded migration) loads only alongside the disposable
 // setup proof. Requesting it on any other database refuses to start; without both flags the module and table are absent.
@@ -73,6 +81,7 @@ module.exports = defineConfig({
     { resolve:'./src/modules/supplier' },
     { resolve:'./src/modules/merchant-applicant' },
     ...(bindingProof ? [{ resolve:'./src/modules/buyer-ownership' }] : []),
+    ...(ownerEditProof ? [{ resolve:'./src/modules/buyer-owner-edit' }] : []),
     ...(presentationProof ? [{ resolve:'./src/modules/merchant-presentation' }] : []),
     ...(publicationProof ? [{ resolve:'./src/modules/merchant-publication' }] : []),
     ...(quoteRequested ? [{ resolve:'./src/modules/merchant-quote' }] : []),

@@ -48,7 +48,20 @@ export type BuyerLink = {
   retrieved?: true
   // F4. The latest lookup, when no saved cart is held: confirmed none, or not confirmable now (the account offers a retry).
   cartLookup?: 'none' | 'unavailable'
+  // C1-EDIT-1. An owner edit whose outcome is not yet definitive. Saved before its call and kept until the backend answers
+  // written or no-write; never replaced while it stands. lease and reference are server-generated and never leave the server.
+  pendingEdit?: PendingEdit
+  // C1-EDIT-1. The answer to this session's last edit action, shown once.
+  editNotice?: EditNotice
 }
+export type PendingEdit = { lease: string; reference: string; cart: string; line: string; shown: number; quantity: number; revision: string }
+export type EditOutcome = 'written' | 'no-write' | 'unknown'
+export type EditCode = 'updated' | 'saved' | 'unchanged' | 'quantity' | 'stock' | 'stale' | 'unavailable' | 'cart' | 'busy' | 'unknown'
+export type TotalsCode = 'refreshed' | 'pending' | 'busy' | 'unknown'
+export type EditNotice =
+  | { action: 'edit'; outcome: EditOutcome; code: EditCode }
+  | { action: 'check'; outcome: 'written' | 'no-write' }
+  | { action: 'totals'; code: TotalsCode }
 
 export const sessionCookie = 'merqloom_session'
 const ttl = 60 * 60 * 24 * 30
