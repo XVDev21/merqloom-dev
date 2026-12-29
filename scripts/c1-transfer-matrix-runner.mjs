@@ -42,9 +42,11 @@ function options(argv) {
 const started = Date.now()
 let deadline = Infinity
 const remaining = () => Math.max(1, Math.floor((deadline - Date.now()) / 1000))
+// Shared with scripts/c1-edit-runner.mjs: the sibling sets its own deadline before it provisions anything.
+export function setDeadline(value) { deadline = value }
 
 // Arguments are passed as an array. Nothing goes through a shell on the host.
-function run(command, args, { input, allowFailure = false, timeout, quiet = false } = {}) {
+export function run(command, args, { input, allowFailure = false, timeout, quiet = false } = {}) {
   const limit = Math.min(timeout ?? remaining(), remaining())
   const result = spawnSync(command, args, {
     cwd: root, input, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: limit * 1000, killSignal: 'SIGTERM',
@@ -57,11 +59,11 @@ function run(command, args, { input, allowFailure = false, timeout, quiet = fals
   }
   return result
 }
-const docker = (args, extra) => run('docker', args, extra)
+export const docker = (args, extra) => run('docker', args, extra)
 
 // Long steps run asynchronously, so SIGINT and SIGTERM handlers can clean up while they are in flight.
 let active
-function runAsync(command, args, { input, allowFailure = false, timeout } = {}) {
+export function runAsync(command, args, { input, allowFailure = false, timeout } = {}) {
   const limit = Math.min(timeout ?? remaining(), remaining())
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd: root, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -99,7 +101,7 @@ function names(namespace) {
   }
 }
 
-function owned(label) {
+export function owned(label) {
   const list = kind => docker([kind, 'ls', ...(kind === 'container' ? ['-a'] : []), '--filter', `label=${label}`,
     '--format', kind === 'container' ? '{{.Names}}' : '{{.Name}}'])
     .stdout.split('\n').map(line => line.trim()).filter(Boolean)
@@ -131,7 +133,7 @@ function preflight(target, namespace) {
 }
 
 // The dependency image is built from committed manifests and tagged by their hash, so it matches HEAD.
-async function image() {
+export async function image() {
   const manifests = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'apps/backend/package.json', 'apps/storefront/package.json']
   const digest = createHash('sha256')
   for (const file of manifests) digest.update(file).update(run('git', ['show', `HEAD:${file}`]).stdout)
@@ -147,12 +149,12 @@ async function image() {
   return tag
 }
 
-function secrets() {
+export function secrets() {
   const hex = bytes => randomBytes(bytes).toString('hex')
   return { password: hex(24), binding: hex(32), checkout: hex(32), jwt: hex(32), cookie: hex(32) }
 }
 
-function environment(secret) {
+export function environment(secret) {
   const database = `postgres://c1:${secret.password}@postgres:5432/c1_buyer_binding_fresh?sslmode=disable`
   return {
     DATABASE_URL: database,
@@ -319,8 +321,11 @@ async function main() {
   }
 }
 
-main().catch(error => {
-  console.error(`[c1-matrix] refused: ${error.message}`)
-  console.log('C1_MATRIX_RESULT REFUSED nothing was created')
-  process.exitCode = 2
-})
+// Direct invocation only: importing the helpers must not start a matrix run.
+if (path.resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
+  main().catch(error => {
+    console.error(`[c1-matrix] refused: ${error.message}`)
+    console.log('C1_MATRIX_RESULT REFUSED nothing was created')
+    process.exitCode = 2
+  })
+}

@@ -1,0 +1,331 @@
+#!/usr/bin/env node
+// C1-EDIT-1 · sibling runner for the owner-edit lifecycle, backend only: LC1 (migration lifecycle on one disposable
+// database), LD2 (db:migrate skips the module loader) and LD1 (a started service refuses an incomplete schema, with a
+// complete-schema control). It reuses the transfer runner's provisioning, image validation, labels, network, services,
+// environment, secrets, run wrappers and cleanup from scripts/c1-transfer-matrix-runner.mjs, and adds its own lifecycle,
+// the shared heavy lock (c5-heavy.lock) and the host/VM guard.
+//
+// It runs the HEAD of the checkout it is started from, so the checkout must contain the owner-edit module
+// (apps/backend/src/modules/buyer-owner-edit). It never reads or writes a host database and publishes no port.
+//
+// Usage: node scripts/c1-edit-runner.mjs [--namespace c1e-q] [--timeout 1800] [--fail-after <step>]
+import { spawnSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { docker, environment, image, owned, run, runAsync, secrets, setDeadline } from './c1-transfer-matrix-runner.mjs'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const LOCK = path.join(os.homedir(), 'merqloom-dev/.git/merqloom-handoffs/c5-heavy.lock')
+const checkpoints = ['preflight', 'lock', 'image', 'guard', 'network', 'services', 'source', 'lifecycle']
+const MODULE = 'apps/backend/src/modules/buyer-owner-edit/index.ts'
+const started = Date.now()
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+const say = line => console.log(`[c1-edit ${Math.round((Date.now() - started) / 1000)}s] ${line}`)
+
+function options(argv) {
+  const result = { namespace: 'c1e-q', timeout: 1800, failAfter: undefined }
+  for (let index = 0; index < argv.length; index++) {
+    const flag = argv[index]
+    const value = () => {
+      if (index + 1 >= argv.length) throw new Error(`${flag} needs a value`)
+      return argv[++index]
+    }
+    if (flag === '--namespace') result.namespace = value()
+    else if (flag === '--timeout') result.timeout = Number(value())
+    else if (flag === '--fail-after') result.failAfter = value()
+    else throw new Error(`Unknown option ${flag}`)
+  }
+  if (!/^c1e[a-z0-9]*-[a-z0-9-]{1,22}$/.test(result.namespace)) throw new Error('The namespace must look like c1e-q')
+  if (!Number.isSafeInteger(result.timeout) || result.timeout < 60 || result.timeout > 3600) throw new Error('--timeout must be 60-3600 seconds')
+  if (result.failAfter !== undefined && !checkpoints.includes(result.failAfter)) throw new Error(`--fail-after must be one of ${checkpoints.join(', ')}`)
+  return result
+}
+
+// Redacts every known secret value from anything this runner prints or logs.
+const redact = (text, values) => values.filter(Boolean).reduce((out, value) => out.split(value).join('[redacted]'), String(text))
+
+function names(namespace) {
+  return {
+    label: `merqloom.c1-edit=${namespace}`,
+    // Cleanup only ever touches this run's own resources, even if another run shares the namespace.
+    run: `merqloom.c1-edit-run=${randomBytes(8).toString('hex')}`,
+    network: `${namespace}-net`,
+    postgres: `${namespace}-pg`,
+    redis: `${namespace}-redis`,
+    runner: `${namespace}-runner`,
+  }
+}
+
+// The shared heavy lock: one heavy run at a time. The runner refuses when the file exists and removes only its own.
+function acquireLock(namespace) {
+  fs.mkdirSync(path.dirname(LOCK), { recursive: true })
+  let fd
+  try {
+    fd = fs.openSync(LOCK, 'wx')
+  } catch (error) {
+    if (error.code === 'EEXIST') throw new Error(`the shared heavy lock is held (${LOCK}); no heavy run starts`)
+    throw error
+  }
+  fs.writeSync(fd, JSON.stringify({ pid: process.pid, owner: 'Q', namespace, started: new Date().toISOString() }) + '\n')
+  fs.closeSync(fd)
+  return () => {
+    try {
+      if (JSON.parse(fs.readFileSync(LOCK, 'utf8')).pid === process.pid) fs.unlinkSync(LOCK)
+    } catch {
+      // Already gone or not ours: nothing to remove.
+    }
+  }
+}
+
+function preflight(target, namespace) {
+  const status = run('git', ['status', '--porcelain', '--untracked-files=no', '--', 'apps/backend', 'scripts', 'package.json', 'pnpm-lock.yaml'])
+  if (status.stdout.trim()) throw new Error('Commit or stash tracked changes under apps/backend or scripts first; the runner tests HEAD only')
+  if (!/^[0-9a-f]{40}$/.test(run('git', ['rev-parse', 'HEAD']).stdout.trim())) throw new Error('Not a git checkout')
+  if (!run('git', ['ls-files', '--', MODULE]).stdout.trim()) throw new Error(`HEAD has no ${MODULE}; run from the owner-edit head`)
+  docker(['version', '--format', '{{.Server.Version}}'])
+  const leftovers = owned(target.label)
+  if (leftovers.containers.length || leftovers.networks.length || leftovers.volumes.length) {
+    throw new Error(`Resources labelled ${target.label} already exist: ${JSON.stringify(leftovers)}. Remove them first; the runner never adopts a previous run`)
+  }
+  for (const name of [target.postgres, target.redis, target.runner]) {
+    if (docker(['container', 'inspect', name], { allowFailure: true, quiet: true }).status === 0) {
+      throw new Error(`Container ${name} exists without this run's label. Refusing a wrong target`)
+    }
+  }
+  if (docker(['network', 'inspect', target.network], { allowFailure: true, quiet: true }).status === 0) {
+    throw new Error(`Network ${target.network} exists without this run's label. Refusing a wrong target`)
+  }
+  // Canary preflight: a synthetic canary must be redacted before any probe output is printed.
+  const canary = `canary-${randomBytes(8).toString('hex')}`
+  if (redact(`probe ${canary}`, [canary]).includes(canary)) throw new Error('redaction preflight failed; refusing to print probe output')
+  say(`preflight passed for namespace ${namespace}; canary redaction verified`)
+}
+
+const kib = (text, key) => {
+  const match = new RegExp(`^${key}:\\s+(\\d+) kB`, 'm').exec(text)
+  return match ? Number(match[1]) : Number.NaN
+}
+
+// The host/VM guard: host available memory, the Docker VM's memory read from a throwaway networkless container, PSI and
+// swap-out. It must pass at two samples a minute apart; any failure refuses the run before anything heavy starts.
+async function guard(tag) {
+  const sample = async () => {
+    const host = kib(fs.readFileSync('/proc/meminfo', 'utf8'), 'MemAvailable') / 1048576
+    const guestText = docker(['run', '--rm', '--network', 'none', tag, 'grep', 'MemAvailable', '/proc/meminfo'], { allowFailure: true, quiet: true }).stdout
+    const guest = kib(guestText, 'MemAvailable') / 1048576
+    const psi = Number(/^some avg10=([\d.]+)/m.exec(fs.readFileSync('/proc/pressure/memory', 'utf8'))?.[1] ?? Number.NaN)
+    const swapBefore = Number(/^pswpout (\d+)/m.exec(fs.readFileSync('/proc/vmstat', 'utf8'))?.[1] ?? Number.NaN)
+    await sleep(5000)
+    const swapAfter = Number(/^pswpout (\d+)/m.exec(fs.readFileSync('/proc/vmstat', 'utf8'))?.[1] ?? Number.NaN)
+    return { host, guest, psi, swaps: swapAfter - swapBefore }
+  }
+  const passes = s => s.host >= 2 && s.guest >= 5 && s.psi < 5 && s.swaps === 0
+  const describe = s => `host ${s.host.toFixed(2)} GiB, guest ${s.guest.toFixed(2)} GiB, PSI ${s.psi}, swap-out ${s.swaps}`
+  const first = await sample()
+  if (!passes(first)) throw new Error(`guard failed (first sample): ${describe(first)}`)
+  await sleep(55000)
+  const second = await sample()
+  if (!passes(second)) throw new Error(`guard failed (second sample): ${describe(second)}`)
+  say(`guard passed twice, a minute apart: ${describe(second)}`)
+}
+
+// Runs inside the runner container, from stdin, one step at a time. Each step prints exactly one CHECK line.
+const inside = String.raw`
+import { createRequire } from 'node:module'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+const require = createRequire('/workspace/apps/storefront/package.json')
+const { Client } = require('pg')
+const [step, flag = 'no', expect = ''] = process.argv.slice(2)
+const url = new URL(process.env.DATABASE_URL)
+const admin = new URL(process.env.DATABASE_URL)
+admin.pathname = '/postgres'
+const dbName = url.pathname.slice(1)
+if (!/^c1_buyer_binding_[a-z_]+$/.test(dbName)) { console.log('CHECK guard FAIL unexpected database name'); process.exit(3) }
+const check = (name, pass, detail) => { console.log('CHECK ' + name + ' ' + (pass ? 'PASS' : 'FAIL') + ' ' + detail); return pass }
+const query = async (target, sql) => { const c = new Client({ connectionString: target.toString() }); await c.connect(); try { return (await c.query(sql)).rows } finally { await c.end() } }
+const waitForDatabase = async () => { for (let i = 0; i < 60; i++) { try { await query(admin, 'select 1'); return } catch { await new Promise(r => setTimeout(r, 1000)) } } throw new Error('postgres did not answer') }
+const createFresh = async () => {
+  await query(admin, 'create database ' + dbName)
+  await query(admin, "alter database " + dbName + " set merqloom.c1_buyer_binding = 'enabled'")
+}
+const medusa = (args, timeout) => spawnSync('node_modules/.bin/medusa', args, {
+  cwd: '/workspace/apps/backend', encoding: 'utf8', timeout, maxBuffer: 64 * 1024 * 1024,
+  env: { ...process.env, MERQLOOM_C1_OWNER_EDIT_PROOF: flag },
+})
+const schema = async () => {
+  const history = (await query(url, "select count(*)::int as n from mikro_orm_migrations where name = 'Migration20261229000100'"))[0].n
+  const tables = (await query(url, "select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_name in ('buyer_owner_edit_lease', 'buyer_cart_totals')"))[0].n
+  const fence = (await query(url, "select count(*)::int as n from pg_trigger t join pg_class c on c.oid = t.tgrelid where c.relname = 'cart_line_item' and t.tgname = 'merqloom_owner_edit_fence' and not t.tgisinternal"))[0].n
+  const commit = (await query(url, "select count(*)::int as n from pg_trigger t join pg_class c on c.oid = t.tgrelid where c.relname = 'buyer_owner_edit_lease' and t.tgname = 'merqloom_owner_edit_commit' and not t.tgisinternal"))[0].n
+  return { history, tables, fence, commit }
+}
+if (step === 'prepare') {
+  const file = '/workspace/apps/backend/medusa-config.ts'
+  const text = readFileSync(file, 'utf8')
+  if (!text.includes('  logger: safeLogger,\n')) { check('prepare', false, 'medusa-config.ts changed; update the runner'); process.exit(3) }
+  if (!text.includes('admin: { disable: true }')) writeFileSync(file, text.replace('  logger: safeLogger,\n', '  logger: safeLogger,\n  admin: { disable: true },\n'))
+  check('prepare', true, 'admin UI disabled in the proof container only')
+} else if (step === 'database' || step === 'reset') {
+  await waitForDatabase()
+  if (step === 'database') {
+    const existing = (await query(admin, "select count(*)::int as n from pg_database where datname like 'c1_buyer_binding_%'"))[0].n
+    if (existing !== 0) { check('database', false, 'refusing: a c1_buyer_binding database already exists'); process.exit(3) }
+  } else {
+    await query(admin, 'drop database if exists ' + dbName + ' with (force)')
+  }
+  await createFresh()
+  const tables = (await query(url, "select count(*)::int as n from information_schema.tables where table_schema = 'public'"))[0].n
+  check(step, tables === 0, 'fresh empty database ' + dbName + ' with the binding marker (tables ' + tables + ')')
+} else if (step === 'migrate') {
+  const r = medusa(['db:migrate'], 900000)
+  check('migrate', r.status === 0, 'db:migrate with the edit flag ' + flag + ' exit ' + r.status + (r.status === 0 ? '' : ' (see the run log)'))
+} else if (step === 'dropfence') {
+  await query(url, 'drop trigger merqloom_owner_edit_fence on cart_line_item')
+  check('dropfence', true, 'fence trigger dropped on cart_line_item (incomplete schema for LD1 and LD2)')
+} else if (step === 'inspect') {
+  const s = await schema()
+  const detail = 'history ' + s.history + ', tables ' + s.tables + ', fence ' + s.fence + ', commit ' + s.commit
+  const pass = expect === 'absent' ? s.history === 0 && s.tables === 0 && s.fence === 0 && s.commit === 0
+    : expect === 'complete' ? s.history === 1 && s.tables === 2 && s.fence === 1 && s.commit === 1
+    : s.history === 1 && s.fence === 0
+  check('inspect-' + expect, pass, detail)
+} else if (step === 'boot') {
+  // expect=refused: the module loader must refuse a started service on the incomplete schema.
+  // expect=runs: a complete schema starts and keeps running until the time limit stops it.
+  const r = medusa(['develop'], 180000)
+  const text = (r.stdout || '') + (r.stderr || '')
+  const refused = text.includes('Owner edit proof requires its migrated schema')
+  const killedByLimit = r.signal === 'SIGTERM' || (r.error && r.error.code === 'ETIMEDOUT')
+  const pass = expect === 'refused' ? refused && !killedByLimit && r.status !== 0 : !refused && killedByLimit
+  check('boot-' + expect, pass, 'message ' + (refused ? 'present' : 'absent') + ', exit ' + r.status + ', signal ' + (r.signal ?? 'none'))
+} else {
+  console.log('CHECK unknown FAIL step ' + step); process.exit(3)
+}
+`
+
+// The lifecycle, in order. Every entry prints exactly one CHECK line; the run passes only if all of them pass.
+const plan = [
+  ['prepare'], ['database'],
+  ['migrate', 'no'], ['inspect', 'absent'],            // LC1 pristine transfer-only: no schema, no history row
+  ['migrate', 'yes'], ['inspect', 'complete'],         // LC1 enable and migrate: one history row, both tables, both triggers
+  ['migrate', 'yes'], ['inspect', 'complete'],         // LC1 repeat: still one row, no duplicate migration
+  ['migrate', 'no'], ['inspect', 'complete'],          // LC1 disable: module absent, nothing dropped, history kept
+  ['migrate', 'yes'], ['inspect', 'complete'],         // LC1 re-enable: history and tables intact
+  ['dropfence'], ['migrate', 'yes'], ['inspect', 'incomplete'], // LD2: db:migrate applies nothing and does not run the loader
+  ['boot', 'yes', 'refused'],                          // LD1: a started service refuses the incomplete schema
+  ['reset'], ['migrate', 'yes'], ['inspect', 'complete'], ['boot', 'yes', 'runs'], // LD1 control: complete schema starts
+]
+
+function cleanup(target) {
+  // Cleanup gets its own short budget, even after the run's time limit has passed.
+  setDeadline(Date.now() + 180_000)
+  const leftovers = owned(target.run)
+  if (leftovers.containers.length) docker(['rm', '-f', '-v', ...leftovers.containers], { allowFailure: true, timeout: 120 })
+  for (const network of owned(target.run).networks) docker(['network', 'rm', network], { allowFailure: true, timeout: 60 })
+  const volumes = owned(target.run).volumes
+  if (volumes.length) docker(['volume', 'rm', ...volumes], { allowFailure: true, timeout: 60 })
+  const after = owned(target.run)
+  const clean = !after.containers.length && !after.networks.length && !after.volumes.length
+  say(clean ? `cleanup verified: no ${target.run} containers, networks or volumes remain` : `cleanup incomplete: ${JSON.stringify(after)}`)
+  return clean
+}
+
+async function main() {
+  const option = options(process.argv.slice(2))
+  setDeadline(started + option.timeout * 1000)
+  const target = names(option.namespace)
+  const checkpoint = name => {
+    if (option.failAfter === name) throw new Error(`injected failure after ${name} (--fail-after)`)
+  }
+  let created = false
+  let envFile
+  let release = () => {}
+  const interrupt = signal => {
+    say(`received ${signal}; cleaning up`)
+    if (created) cleanup(target)
+    release()
+    if (envFile) fs.rmSync(path.dirname(envFile), { recursive: true, force: true })
+    process.exit(130)
+  }
+  process.once('SIGINT', interrupt)
+  process.once('SIGTERM', interrupt)
+
+  preflight(target, option.namespace)
+  checkpoint('preflight')
+  release = acquireLock(option.namespace)
+  checkpoint('lock')
+  const results = []
+  let outcome = { ok: false }
+  const logs = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-edit-log-'))
+  try {
+    const tag = await image()
+    checkpoint('image')
+    created = true
+    await guard(tag)
+    checkpoint('guard')
+    docker(['network', 'create', '--internal', '--label', target.label, '--label', target.run, target.network])
+    checkpoint('network')
+    const secret = secrets()
+    const common = ['--detach', '--label', target.label, '--label', target.run, '--network', target.network]
+    docker(['run', ...common, '--name', target.postgres, '--network-alias', 'postgres', '--memory', '512m',
+      '--tmpfs', '/var/lib/postgresql/data', '-e', 'POSTGRES_USER=c1', '-e', `POSTGRES_PASSWORD=${secret.password}`,
+      '-e', 'POSTGRES_DB=postgres', 'postgres:16-alpine'])
+    docker(['run', ...common, '--name', target.redis, '--network-alias', 'redis', '--memory', '128m', 'redis:7-alpine'])
+    docker(['run', ...common, '--name', target.runner, '--memory', '2500m', '--entrypoint', 'sleep', tag, 'infinity'])
+    checkpoint('services')
+
+    const files = run('git', ['ls-files', '-z', '--', 'apps/backend', 'scripts', 'apps/storefront/package.json', 'tsconfig.json']).stdout
+      .split('\0').filter(Boolean)
+    const archive = spawnSync('git', ['archive', '--format=tar', 'HEAD', ...files], { cwd: root, maxBuffer: 256 * 1024 * 1024 })
+    if (archive.status !== 0) throw new Error('git archive of the test source failed')
+    const copy = spawnSync('docker', ['cp', '-', `${target.runner}:/workspace`], { input: archive.stdout, timeout: 600_000 })
+    if (copy.status !== 0) throw new Error('copying the test source into the runner failed')
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-edit-env-'))
+    envFile = path.join(directory, 'env')
+    fs.writeFileSync(envFile, Object.entries(environment(secret)).map(([key, value]) => `${key}=${value}`).join('\n') + '\n', { mode: 0o600 })
+    checkpoint('source')
+    const values = Object.values(secret)
+
+    say(`running the lifecycle: ${plan.length} checks on one disposable database, plus the complete-schema control`)
+    let index = 0
+    for (const [name, flag = 'no', expect = ''] of plan) {
+      index += 1
+      const args = ['exec', '-i', '--env-file', envFile, target.runner, 'node', '--input-type=module', '-', name, flag, expect]
+      const timeout = name === 'migrate' ? 900 : name === 'boot' ? 300 : 300
+      const result = await runAsync('docker', args, { input: inside, allowFailure: true, timeout })
+      const text = redact(`${result.stdout}\n${result.stderr ? '# stderr\n' + result.stderr : ''}`, values)
+      fs.appendFileSync(path.join(logs, 'lifecycle.log'), `### ${index} ${name} ${flag} ${expect}\n${text}\n`)
+      const lines = text.split('\n').filter(line => line.startsWith('CHECK '))
+      const check = lines.at(-1) ?? `CHECK ${name} FAIL no check line (exit ${result.status})`
+      results.push(check)
+      say(check.replace(/^CHECK /, ''))
+    }
+    checkpoint('lifecycle')
+    const passed = results.filter(line => / PASS /.test(line)).length
+    outcome = { ok: passed === plan.length, passed }
+  } catch (error) {
+    say(`run failed: ${redact(error.message, [])}`)
+    outcome = { ok: false, passed: results.filter(line => / PASS /.test(line)).length }
+  } finally {
+    if (envFile) fs.rmSync(path.dirname(envFile), { recursive: true, force: true })
+    const clean = created ? cleanup(target) : true
+    if (!clean) outcome.ok = false
+    release()
+    console.log(`C1_EDIT_LIFECYCLE_RESULT ${outcome.ok ? 'PASS' : 'FAIL'} passed=${outcome.passed ?? 0} expected=${plan.length}` +
+      ` cleanup=${clean ? 'verified' : 'INCOMPLETE'} seconds=${Math.round((Date.now() - started) / 1000)} logs=${logs}`)
+    process.exitCode = outcome.ok ? 0 : 1
+  }
+}
+
+// Direct invocation only: importing this module must not start a run.
+if (path.resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
+  main().catch(error => {
+    console.error(`[c1-edit] refused: ${error.message}`)
+    console.log('C1_EDIT_LIFECYCLE_RESULT REFUSED nothing was created')
+    process.exitCode = 2
+  })
+}
