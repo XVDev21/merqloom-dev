@@ -21,7 +21,9 @@ All of it is off unless `MERQLOOM_C1_OWNER_EDIT_PROOF=yes` sits on top of a vali
 
 Lifecycle:
 - **Transfer-only:** the module is absent, so there is no migration, schema, job or clearing.
-- **Enabled:** `db:migrate` applies the module's migration. A started service refuses to run unless the schema is complete. Medusa skips module loaders in its migration-only load, so this refusal never blocks `db:migrate`.
+- **Enabled:** `db:migrate` applies the module's migration in its schema phase. Medusa skips module loaders there, so the schema always installs. On a fresh or transfer-only target the migration is applied before anything loads the app, so the full command succeeds.
+  - **Correction (Astra's supervised run, checked in pinned 2.25.1 `commands/db/migrate.js:123` and `db/run-scripts.js:81`):** after the schema phase, `db:migrate` runs `db:migrate:scripts` by default, and that loads the full app, loader included. On an incomplete schema (for example, a dropped fence) the full command exits 1 after the schema phase, while `db:migrate --skip-scripts` applies schema only and exits 0. An earlier version of this record said the refusal "never blocks `db:migrate`"; that holds for the schema phase only.
+  - A started service refuses to run unless the schema is complete.
 - **Disabled:** the module is unregistered. Tables, state and history stay.
 - **Schema state** is absent, complete or incomplete. Complete means the history row, both tables with their columns, the fence enabled on `cart_line_item`, and the deferrable, initially deferred commit check enabled. An unreadable state counts as incomplete. Edits and the job need complete. The GET backstop applies to anything but absent.
 
