@@ -33,7 +33,7 @@ Lockfile-matching dependency image `merqloom-c1-matrix-deps:35f12660730a3139`, `
 | Backend `tsc --noEmit -p .` | 0 errors |
 | MQ-401 route inventory tests | 2/2 |
 | `auth-01`, `auth-02`, `c1-receipt-privacy`, `dx-a-accounts`, `dx-o-orders`, `f4-cart-lookup` | Passed on `6ec7cb0` (before the inventory merge, which changes only the two MQ-401 test files) |
-| `f4-account` | **Fails: 6 of 12** (12/12 at base `e8d1706`). Its stand-ins lack the panel import, `ownerCartEditView` and `ownedCartState`. The file is outside this lane's reservation; a stand-in-only change passes 12/12 on a scratch copy and waits for an Astra addendum. |
+| `f4-account`, panel and server tests on `72bb06e` | 45/45. `f4-account` had failed 6 of 12 because its stand-ins lacked the panel import, `ownerCartEditView` and `ownedCartState`; the stand-in-only change is `72bb06e` (Astra Addendum C), with no assertion changed. |
 | `dx-2b-access`, `c1-buyer-ownership`, `mq401-1-fixes` | 9/9, 1/1, 35/35 on `9be31d3` |
 
 Render check, static and not the running app: the real `page.tsx`, panel and stylesheets with synthetic views, plus the base page at `e8d1706` for comparison. 399 renders at 320, 390, 768, 1280 and 1440 px in light, dark and system-dark, and at 200% text. No horizontal overflow, text under contrast (lowest 6.76:1), target under 44 px, console error or outside request. Four split amounts, all on the base page at 320 px with 200% text; none on the new views. Rendered on `6ec7cb0`, after the server merge; the page and panel are unchanged since.
