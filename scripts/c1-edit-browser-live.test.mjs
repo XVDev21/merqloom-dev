@@ -142,10 +142,9 @@ function deps(w, { fixtures, storeIds = ['store_synthetic_1'], channelIds = ['sc
     ...rest,
   }
 }
-// 3456 is the revised cap Astra asked to be proposed (issuer adds 128 MiB over 3200 + headroom). It is NOT approved: the live path
-// refuses 3200 and every lifecycle test runs against this proposed value only so the offline flow can be exercised.
-const PROPOSED_CAP = 3456
-const input = (d, extra = {}) => ({ namespace, run, base, candidate, admissionToken: token, images, requiredSkus, expectedPins, deps: d, admissionMiB: PROPOSED_CAP, ...extra })
+// The approved admission. The runtime stage is exactly 3200 MiB with the trimmed caps, so every lifecycle test runs at it.
+const APPROVED_CAP = 3200
+const input = (d, extra = {}) => ({ namespace, run, base, candidate, admissionToken: token, images, requiredSkus, expectedPins, deps: d, admissionMiB: APPROVED_CAP, ...extra })
 
 // A fake fixture driver: its calls join the docker order list, so ordering is checked across both.
 function driver(order, { failStart = false, failStop = false } = {}) {
@@ -468,16 +467,16 @@ test('the storefront gets the sign-in settings in both runs: the domain is the i
   }
 })
 
-test('the approved 3200 MiB admission refuses the live run before any container: the runtime peaks at 3456 with the issuer', async () => {
+test('a cap one MiB under the runtime peak refuses the live run before any container', async () => {
   const w = world()
-  await assert.rejects(runLive(input(deps(w), { admissionMiB: 3200 })), /over the 3200 MiB admission/)
+  await assert.rejects(runLive(input(deps(w), { admissionMiB: 3199 })), /over the 3199 MiB admission/)
   assert.equal(w.calls.some(call => call.argv[0] === 'docker' && call.argv.includes('--detach')), false, 'no container is created')
 })
 
-test('the report records the cap it ran under, so a proposed cap is never mistaken for the approved one', async () => {
+test('the report records the cap it ran under: the approved 3200', async () => {
   const w = world()
   const d = driver(w.order)
   const report = await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d } })))
-  assert.equal(report.admissionMiB, PROPOSED_CAP)
+  assert.equal(report.admissionMiB, APPROVED_CAP)
 })
 

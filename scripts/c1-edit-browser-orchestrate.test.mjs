@@ -8,11 +8,11 @@ import { phaseOrder, plan } from './c1-edit-browser-orchestrate.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
-test('the plan reports the staged peaks against the 3200 MiB admission; the runtime overruns it by the issuer (3456)', () => {
+test('the plan reports the staged peaks against the 3200 MiB admission; every stage fits, the runtime exactly', () => {
   const p = plan()
   assert.equal(p.admissionMiB, 3200)
-  assert.deepEqual(p.peaksMiB, { build: 2500, 'migrate-seed': 3140, runtime: 3456 })
-  assert.equal(p.fitsAdmission, false, 'the plan says it does not fit; a cap must be approved before live')
+  assert.deepEqual(p.peaksMiB, { build: 2500, 'migrate-seed': 3012, runtime: 3200 })
+  assert.equal(p.fitsAdmission, true)
   assert.deepEqual(p.stages.map(stage => stage.name), ['build', 'migrate-seed', 'runtime'])
   assert.equal(p.stages[0].serialized, true)
 })

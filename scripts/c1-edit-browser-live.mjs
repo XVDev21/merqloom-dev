@@ -10,7 +10,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { assertStock, browserSource, checkResult, phases } from './c1-edit-browser-run.mjs'
 import { acquireLock, guard as runnerGuard } from './c1-edit-runner.mjs'
-import { assertStages, browserRecipe, labels, RUNTIME_ADMISSION_MIB, stages } from './c1-edit-stack.mjs'
+import { assertStages, browserRecipe, labels, RUNTIME_ADMISSION_MIB, services, stages } from './c1-edit-stack.mjs'
 import { builtTag, caCertPath, caDirName, caMountArgs, dbName, deriveBinding, faultHook, hookPresenceArgs, issuerArgs, issuerCertArgs, issuerDirName, issuerHost, issuerUrl, migrationEnv, pinCommands, runtimeEnrichment, sourceWriteArgs, stageName, storefrontAuthEnv } from './c1-edit-stage.mjs'
 
 export const admissionEnv = 'MERQLOOM_C1_EDIT_ADMITTED'
@@ -216,7 +216,7 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
   c.binding = { store: binding.store, channel: binding.channel }
 
   // Issuer: the synthetic buyer issuer from the candidate image, reachable only as buyer.example.test; key and certificate read-only.
-  await ledger.start(names.issuer, issuerArgs({ network, scratch: ctx.scratch, image: tag, labels: runLabels, memory: 256 }))
+  await ledger.start(names.issuer, issuerArgs({ network, scratch: ctx.scratch, image: tag, labels: runLabels, memory: services.issuer.memory }))
   runtimeNames.push(names.issuer)
 
   // Runtime: backend (image, runtime env, CA mount), its health, the issuer's discovery seen from the backend, the driver, storefront, browser.

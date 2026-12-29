@@ -79,7 +79,7 @@ test('deriving the binding from the seeded database: exactly one live store and 
 })
 
 test('the synthetic issuer: a network alias for its hostname, the key and certificate mounted read-only, no published port', () => {
-  const args = issuerArgs({ network: 'c1e-q-net-a1b2c3d4', scratch: '/tmp/c1e-issuer-x', image: 'merqloom-c1e-built:a1b2c3d4-1234567', labels: ['--label', 'merqloom.c1-edit=c1e-q'], memory: 256 })
+  const args = issuerArgs({ network: 'c1e-q-net-a1b2c3d4', scratch: '/tmp/c1e-issuer-x', image: 'merqloom-c1e-built:a1b2c3d4-1234567', labels: ['--label', 'merqloom.c1-edit=c1e-q'], memory: 128 })
   assert.ok(args.includes('buyer.example.test') && args.includes('--network-alias'))
   assert.ok(args.includes('/tmp/c1e-issuer-x/issuer:/issuer:ro'), 'the key directory is mounted into the issuer only')
   assert.ok(args.includes('/tmp/c1e-issuer-x/ca:/ca:ro'))

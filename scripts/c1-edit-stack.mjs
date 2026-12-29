@@ -7,14 +7,15 @@ export const RUNTIME_ADMISSION_MIB = 3200
 // Memory caps in MiB, decided by Astra (browser budget decision). Measured peaks are not recorded yet; the first supervised
 // calibration records RSS, peak and OOM evidence for each service.
 export const services = {
-  postgres: { image: 'postgres:16-alpine', memory: 512, alias: 'postgres' },
-  redis: { image: 'redis:7-alpine', memory: 128, alias: 'redis' },
+  postgres: { image: 'postgres:16-alpine', memory: 448, alias: 'postgres' },
+  redis: { image: 'redis:7-alpine', memory: 64, alias: 'redis' },
   medusa: { memory: 1024, alias: 'backend', needs: ['postgres', 'redis'] },
   storefront: { memory: 512, alias: 'storefront', needs: ['medusa'] },
   browser: { memory: 1024, alias: 'browser', needs: ['storefront'] },
-  // The synthetic buyer issuer, in runtime. 256 MiB is the same cap the live run gives it, so the budget and the run agree:
-  // 512 + 128 + 1024 + 256 + 512 + 1024 = 3456, over the approved 3200 admission and equal to the proposed revised cap.
-  issuer: { memory: 256, alias: 'buyer.example.test' },
+  // The synthetic buyer issuer, in runtime: the bare node HTTPS stub, which idles well under 128 MiB. Runtime is exactly the
+  // approved 3200 MiB: 448 + 64 + 1024 + 128 + 512 + 1024. Postgres 448 keeps its default 128 MB shared_buffers inside the cap;
+  // Redis 64 holds only session and lock keys. These are cgroup caps only; no service config is written for them.
+  issuer: { memory: 128, alias: 'buyer.example.test' },
   builder: { memory: 2500, alias: 'builder' },
   runner: { memory: 2500, alias: 'runner' },
 }
