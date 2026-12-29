@@ -12,7 +12,7 @@ import { assertStock, browserSource, checkResult, phases } from './c1-edit-brows
 import { acquireLock, guard as runnerGuard } from './c1-edit-runner.mjs'
 import { setDeadline } from './c1-transfer-matrix-runner.mjs'
 import { assertStages, browserRecipe, labels, RUNTIME_ADMISSION_MIB, services, stages } from './c1-edit-stack.mjs'
-import { backendCorsEnv, builtTag, caCertPath, caDirName, caMountArgs, dbName, deriveBinding, faultHook, hookPresenceArgs, issuerArgs, issuerCertArgs, issuerDirName, issuerHost, issuerUrl, migrationEnv, pinCommands, runtimeEnrichment, sourceWriteArgs, stageName, storefrontAuthEnv } from './c1-edit-stage.mjs'
+import { backendCorsEnv, builtTag, issuerClientId, caCertPath, caDirName, caMountArgs, dbName, deriveBinding, faultHook, hookPresenceArgs, issuerArgs, issuerCertArgs, issuerDirName, issuerHost, issuerUrl, migrationEnv, pinCommands, runtimeEnrichment, sourceWriteArgs, stageName, storefrontAuthEnv } from './c1-edit-stage.mjs'
 
 export const admissionEnv = 'MERQLOOM_C1_EDIT_ADMITTED'
 export const phaseOrder = phases.filter(phase => phase !== 'visual')
@@ -476,7 +476,7 @@ export function realDeps({ env, outDir, repoRoot, browserImage }) {
     },
     // Fresh per-run values; none is printed or reported.
     secrets: () => ({ password: randomBytes(16).toString('hex'), bindingSecret: hex(), bootJwt: hex(), bootCookie: hex(), authSecret: hex(),
-      authClientId: 'c1e-synthetic-client', authClientSecret: hex() }),
+      authClientId: issuerClientId, authClientSecret: hex() }),
     publishableRows: async postgres => lines(await execReal(['docker', 'exec', postgres, 'psql', '-U', 'c1', '-d', dbName, '-At', '-c', "select token from api_key where type = 'publishable' and deleted_at is null and revoked_at is null"])),
     storeRows: async postgres => lines(await execReal(['docker', 'exec', postgres, 'psql', '-U', 'c1', '-d', dbName, '-At', '-c', 'select id from store'])),
     channelRows: async postgres => lines(await execReal(['docker', 'exec', postgres, 'psql', '-U', 'c1', '-d', dbName, '-At', '-c', 'select default_sales_channel_id from store'])),

@@ -3,7 +3,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { admitted, checkPins, mibOf, phaseOrder, preflightGaps, resultBlock, runLive } from './c1-edit-browser-live.mjs'
-import { builtTag, dbName, faultHook, stageName } from './c1-edit-stage.mjs'
+import { builtTag, dbName, faultHook, issuerClientId, stageName } from './c1-edit-stage.mjs'
+import { execFileSync } from 'node:child_process'
+import { approved } from './c1-edit-supervised.mjs'
 
 const token = 'admission-test-token'
 const base = '1111111aaaaaaaa'
@@ -134,7 +136,7 @@ function deps(w, { fixtures, storeIds = ['store_synthetic_1'], channelIds = ['sc
     copyOut: async () => {},
     scratchDir: () => scratch,
     cleanScratch: cleanScratch ?? (dir => removed.push(dir)),
-    secrets: () => ({ password: PASSWORD, bindingSecret: SECRET, bootJwt: JWT, bootCookie: COOKIE, authSecret: AUTH, authClientId: 'c1e-synthetic-client', authClientSecret: AUTH_CLIENT }),
+    secrets: () => ({ password: PASSWORD, bindingSecret: SECRET, bootJwt: JWT, bootCookie: COOKIE, authSecret: AUTH, authClientId: issuerClientId, authClientSecret: AUTH_CLIENT }),
     storeRows: async () => storeIds,
     channelRows: async () => channelIds,
     publishableRows: async () => ['pk_synthetic_1'],
@@ -462,7 +464,7 @@ test('the storefront gets the sign-in settings in both runs: the domain is the i
     assert.ok(pairs.includes('AUTH0_DOMAIN=buyer.example.test'))
     assert.ok(pairs.includes(`AUTH0_SECRET=${AUTH}`))
     assert.ok(pairs.includes('APP_BASE_URL=http://127.0.0.1:8000/'))
-    assert.ok(pairs.includes('AUTH0_CLIENT_ID=c1e-synthetic-client'))
+    assert.ok(pairs.includes(`AUTH0_CLIENT_ID=${issuerClientId}`), 'the storefront client id is the issuer audience')
     assert.ok(pairs.includes('NODE_EXTRA_CA_CERTS=/ca/issuer.pem'), 'the storefront process trusts the issuer CA too')
     assert.ok(start.argv.join(' ').includes('/tmp/c1e-issuer-test/ca:/ca:ro'), 'the CA directory reaches the storefront')
     assert.equal(start.argv.join(' ').includes('/tmp/c1e-issuer-test/issuer'), false, 'the issuer key directory never reaches the storefront')
@@ -598,5 +600,14 @@ test('every database URL the live path passes carries sslmode=disable, and the b
   const storefronts = w.calls.filter(call => call.argv.includes('--name') && call.argv.includes(storefrontName))
   // The storefront receives the whole runtime env, so it carries the same URL; if it does, it carries the same flag.
   for (const start of storefronts) for (const pair of envPairs(start.argv).filter(pair => pair.startsWith('DATABASE_URL='))) assert.ok(pair.endsWith('?sslmode=disable'), 'the storefront URL has the flag too')
+})
+
+test('the storefront client id is the audience the synthetic issuer signs with, read from the issuer file at the candidate SHA', async () => {
+  const { realDeps } = await import('./c1-edit-browser-live.mjs')
+  const issuerFile = execFileSync('git', ['show', `${approved.candidate}:scripts/c1-buyer-ownership.test.mjs`], { encoding: 'utf8' })
+  const audience = /export const clientId = '([^']+)'/.exec(issuerFile)?.[1]
+  assert.equal(audience, issuerClientId, 'the issuer audience at the candidate is the storefront client id')
+  const generated = realDeps({ env: {}, outDir: '/unused', repoRoot: '/unused', browserImage: undefined }).secrets()
+  assert.equal(generated.authClientId, audience, 'the run generates the same client id')
 })
 
