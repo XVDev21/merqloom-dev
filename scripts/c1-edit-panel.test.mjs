@@ -491,3 +491,91 @@ test('the before capture cannot pass with one line on the account page', async (
   const report = await journey('before', shop({ accountShows:[['Natural', 3]] }))
   assert.deepEqual(report.steps.map(step => step.pass), [false])
 })
+
+// The live app remounts the panel after an action's redirect (run 96010e5b, edit-08, reproduced in a real browser): the old
+// instance takes the submit, a new one gets the answer. These run the real panel's effect over a minimal hook runtime.
+// One `page()` is one browser document: module state survives a remount and not a load.
+function page() {
+  let hooks, at, effects
+  const react = {
+    useRef:initial => hooks[at++] ??= { current:initial },
+    useEffect:(run, deps) => { const slot = at++; effects.push(() => {
+      const seen = hooks[slot]
+      if (!seen || deps.some((dep, i) => dep !== seen[i])) { hooks[slot] = deps; run() }
+    }) },
+  }
+  const Panel = loader({ './cart-edit':actions, react })('app/store/account/cart-edit-panel.tsx').default
+  const focused = []
+  const walk = (node, found) => {
+    if (Array.isArray(node)) node.forEach(child => walk(child, found))
+    else if (node?.props) { found.push(node); walk(node.props.children, found) }
+    return found
+  }
+  return {
+    focused,
+    mount() {
+      const mine = []
+      let nodes = []
+      return {
+        show(view) {
+          hooks = mine; at = 0; effects = []
+          nodes = walk(Panel({ view, amounts }), [])
+          const message = nodes.find(node => node.props.id === 'saved-cart')
+          if (message) message.props.ref.current = { focus:() => focused.push(message.props.children) }
+          effects.forEach(run => run())
+          return this
+        },
+        submit(name) {
+          const form = nodes.find(node => node.type === 'form' && node.props.action === actions[name])
+          assert.ok(form, name + ' form')
+          form.props.onSubmit?.({})
+        },
+      }
+    },
+  }
+}
+const updated = { ...verified, notice:{ action:'edit', outcome:'written', code:'updated' } }
+
+test('focus: the panel that replaces the submitting one says the answer once, every time, for each action', () => {
+  const doc = page()
+  const answers = [
+    [verified, 'editCartLine', updated, 'Cart updated.'],
+    [updated, 'editCartLine', { ...updated, revision:'9' }, 'Cart updated.'],
+    [updated, 'editCartLine', unknown, 'We couldn’t confirm whether that change was saved.'],
+    [unknown, 'checkCartEdit', { ...verified, notice:{ action:'check', outcome:'written' } }, 'Your quantity change was saved.'],
+    [pending, 'refreshCartTotals', { ...verified, notice:{ action:'totals', code:'refreshed' } }, 'Totals updated.'],
+  ]
+  let current = doc.mount().show(verified)
+  for (const [before, name, after, said] of answers) {
+    current.show(before)
+    doc.focused.length = 0
+    current.submit(name)
+    current = doc.mount().show(after)
+    assert.deepEqual(doc.focused, [said], `${name}: ${said}`)
+    current.show(after)
+    assert.equal(doc.focused.length, 1, 'once')
+  }
+})
+
+test('focus: an ordinary load or a return to the page takes none, even when it shows an answer', () => {
+  for (const view of [verified, updated, pending, unknown, updating]) {
+    const doc = page()
+    doc.mount().show(view)
+    assert.deepEqual(doc.focused, [], view.state)
+  }
+  // Once an answer was said, the next mount without an action stays quiet.
+  const doc = page()
+  doc.mount().show(verified).submit('editCartLine')
+  doc.mount().show(updated)
+  doc.focused.length = 0
+  doc.mount().show(unknown)
+  assert.deepEqual(doc.focused, [])
+})
+
+test('focus: a panel that stays mounted still says the new answer', () => {
+  const doc = page()
+  const current = doc.mount().show(verified)
+  current.submit('editCartLine')
+  current.show(updated)
+  assert.deepEqual(doc.focused, ['Cart updated.'])
+})

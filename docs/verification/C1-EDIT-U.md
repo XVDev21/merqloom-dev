@@ -58,3 +58,10 @@ Render check, static and not the running app: the real `page.tsx`, panel and sty
 ## Rollback
 
 Revert the storefront commits of this branch. With the owner edit switch off and no unresolved change, the view returns nothing and the page follows the earlier reads.
+
+## Focus after an action (run 96010e5b, edit-08)
+
+- Cause: the action's redirect remounts the page segment, so the new panel saw no change of view and focused nothing. Reproduced in a networkless container with the real panel, entry panel and styles on Next 16.5.3 / React 19.3.1 and stand-in data and actions: panel element replaced, `focus()` never called, focus on the page body in every hydrated submit.
+- Fix: the forms note a submit in module state, which survives the remount and not a document load; the next panel focuses the result once. Same reproduction after the fix: focus on the result on first, repeated and eight keyboard updates; none on an ordinary load.
+- Unchanged: without JavaScript, or a submit before hydration, the form posts as a new document and focus is not moved.
+

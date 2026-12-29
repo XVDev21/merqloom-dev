@@ -50,6 +50,11 @@ function answer(notice: EditNotice, verified: boolean): Said | null {
   return notice.code === 'unknown' || notice.code === 'updated' || notice.code === 'saved' ? warned(UNKNOWN) : refused[notice.code]
 }
 
+// An action was submitted from this document and its answer has not been said yet. Next remounts the page after the action's
+// redirect, so this cannot live in the component. A new document starts without it: an ordinary load never takes focus.
+let answering = false
+const submitted = () => { answering = true }
+
 function result(view: View): Said | null {
   if (view.state === 'updating') return said('This cart is being updated. Check again in a moment.')
   if (view.state === 'unknown') return warned(UNKNOWN)
@@ -81,10 +86,12 @@ export default function CartEditPanel({ view, amounts }: { view: View; amounts?:
   const line = result(view)
   const message = useRef<HTMLParagraphElement>(null)
   const seen = useRef(view)
-  // An action's answer arrives as a new view on this same page: move focus to what it says.
+  // An action's answer arrives as a new view, usually in a newly mounted panel: move focus to what it says.
   useEffect(() => {
-    if (seen.current === view) return
+    const changed = seen.current !== view
     seen.current = view
+    if (!changed && !answering) return
+    answering = false
     message.current?.focus()
   }, [view])
   const status = line && <p id="saved-cart" ref={message} tabIndex={-1} role={line.alert ? 'alert' : 'status'}
@@ -116,7 +123,7 @@ export default function CartEditPanel({ view, amounts }: { view: View; amounts?:
       <span><strong>{item.title}</strong><small>{editable ? item.variantTitle : `${item.variantTitle} · Qty ${item.quantity}`}</small></span>
       {shown && <b><Amount text={shown.lines[item.id]} value={verified.lines.find(priced => priced.id === item.id)!.total}/></b>}
       {editable && <div className={`${store.lineActions} ${styles.edit}`}>
-        <form action={editCartLine} autoComplete="off">
+        <form action={editCartLine} onSubmit={submitted} autoComplete="off">
           <input type="hidden" name="line" value={item.id}/>
           <input type="hidden" name="shown" value={item.quantity}/>
           <input type="hidden" name="revision" value={view.revision}/>
@@ -131,11 +138,11 @@ export default function CartEditPanel({ view, amounts }: { view: View; amounts?:
       <dd>{shown ? <Amount text={shown.subtotal} value={verified.subtotal}/> : 'Not confirmed'}</dd></div></dl>}
     {view.state === 'unknown' && <div className={styles.recover}>
       <p>Check again doesn’t send your change again.</p>
-      <form className={styles.check} action={checkCartEdit}><Submit pending="Checking…">Check again</Submit></form>
+      <form className={styles.check} action={checkCartEdit} onSubmit={submitted}><Submit pending="Checking…">Check again</Submit></form>
     </div>}
     {view.state === 'ready' && view.totals === 'pending' && !fixed && <div className={styles.recover}>
       <p>Update totals doesn’t change your quantities. Check again doesn’t update totals.</p>
-      <form className={account.actions} action={refreshCartTotals}>
+      <form className={account.actions} action={refreshCartTotals} onSubmit={submitted}>
         <input type="hidden" name="revision" value={view.revision}/>
         <Submit pending="Updating…">Update totals</Submit>
       </form>
