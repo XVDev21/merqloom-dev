@@ -22,7 +22,7 @@ const cases = [
   ['A6b (S §7) a storefront-generated lease id resolves through /cart/outcome; a missing id is tombstoned cancelled, so a late insert of it fails'],
   ['F1 (S §1) edit flag off: no lease, no edit route, view null; found answer byte-identical to today'],
   ['F2 (S §7, v1.1 d) edit flag on: found answer adds totals, revision and lines [{id, quantity, title, variantTitle, sku}] from the backend; keys pinned for the flag-on shape'],
-  ['M1 (S v1.1 a) migration creates the schema only when the DB has both merqloom.c1_buyer_binding=enabled and merqloom.c1_owner_edit=enabled; with one marker it is a recorded no-op'],
+  ['M1 (S lifecycle, replaces v1.1 a) the gated module apps/backend/src/modules/buyer-owner-edit registers only when MERQLOOM_C1_BINDING_PROOF=yes and MERQLOOM_C1_OWNER_EDIT_PROOF=yes; the migration keeps the disposable gate (DB name plus merqloom.c1_buyer_binding=enabled); no c1_owner_edit marker exists'],
   ['G1 (S v1.1 b) under the transfer proof with the schema present, GET /store/carts/:id answers 409 CART_TOTALS_UNCONFIRMED for a cart with pending totals or an unresolved lease, whatever the flags say'],
   ['G2 (S v1.1 b) with that 409, legacy savedCartView fails closed as unavailable and adopted ownedCart as refused or denied; no amounts reach either'],
   ['N2 (S v1.1) fence refusals use the fixed messages merqloom owner edit refused: reserved|grant|stale|protected|expired with SQLSTATE P0001; the DB quantity fence covers only carts with a buyer_cart_totals row'],
@@ -48,8 +48,8 @@ const cases = [
   ['C6 an edit replay is bound to the exact original line, shown, quantity and revision; any other payload is refused'],
   ['S1 switch-off with pending totals: mutations stay off; legacy ownedCart and savedCartView do not restore stale amounts; reload and device B fail closed'],
   ['S2 flag mismatch (edit on without transfer proof, or transfer off with edit on): same fail-closed rule as S1'],
-  ['S3 pristine transfer-only install (no edit marker, no edit schema) keeps its previous reads'],
-  ['S4 edit off (no edit marker): no schema, no reconcile job and no automatic clearing run; with the marker present but the flag off, the job is disabled and does not clear'],
+  ['S3 pristine transfer-only install (module absent, no schema, no migration row) keeps its previous reads'],
+  ['S4 edit off (module absent): no migration row, no schema, no reconcile job and no automatic clearing run'],
   ['R1 regression: default, guest and supplier behaviour are unchanged'],
   // Astra's Interface v1.1 switch-off and migration disposition.
   ['L1 lifecycle: a transfer-only DB later enabled runs the gated migration; no silent enable and no history edit'],
@@ -62,6 +62,8 @@ const cases = [
   ['L8 second device without pendingEdit shows no lines and no private outcome'],
   ['L9 adopted and retrieved carts under switch-off, in both mismatch directions (edit flag on with transfer off; transfer on with edit flag off)'],
   ['L10 retry and normal enabled recovery after switch-on both work; proof-off controls are unchanged'],
+  ['L11 (S lifecycle) the edit flag set without the transfer proof: medusa-config refuses startup'],
+  ['L12 (S lifecycle) transfer-only, then enabled: normal db:migrate applies the module; then disabled: the module is unregistered, nothing is dropped, and history stays as it was'],
 ]
 
 for (const [name] of cases) {
