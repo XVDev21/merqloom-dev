@@ -9,6 +9,12 @@ async page => {
   const themes = ['light', 'dark']
   const heights = { 320: 700, 390: 844, 768: 1024, 1280: 800, 1440: 900 }
   const check = (value, message) => { if (!value) { if (before) findings.push(message); else throw new Error(message) } }
+  // Waits 2 s at most for a control; an absent control is recorded and the journey skips it, so the baseline never waits 30 s.
+  const present = async (locator, message) => {
+    const found = await locator.first().waitFor({ state: 'attached', timeout: 2000 }).then(() => true, () => false)
+    check(found, message)
+    return found
+  }
   const note = (name, value) => { seen[name] = value }
   const run = async (name, journey) => {
     try { await journey() } catch (error) {
@@ -39,7 +45,7 @@ async page => {
     if (refuseStorage) await context.addInitScript(() => { Storage.prototype.setItem = () => { throw new Error('quota') } })
     await wire(context)
     const surface = await context.newPage()
-    surface.setDefaultTimeout(30000)
+    surface.setDefaultTimeout(8000)
     return { context, surface }
   }
   const shoot = (surface, name) => surface.screenshot({ path: `${out}/${name}.png`, animations: 'disabled' })
@@ -49,16 +55,22 @@ async page => {
   const summary = surface => surface.locator('header summary', { hasText: /^Account$/ })
   const menu = surface => surface.locator('header details').filter({ has: surface.locator('summary', { hasText: /^Account$/ }) })
   const choose = async (surface, name) => { await summary(surface).click(); await menu(surface).getByRole('link', { name, exact: true }).click() }
-  // Header amendment F, by geometry, with the hooks from DX-STORE-HEADER (bf0cea7): flush outer edges, no top gap, hero gap in range,
-  // 44 px targets, and the inert Bell, Facebook and Instagram icons with no focus target and a coming-soon label.
+  // Header amendment F, by geometry. Class names are CSS-module hashes in a built app, so only structure and attributes are used.
+  // The header is the one whose navigation is the store nav; its outer edges are flush and it has no top gap. The utility band is the
+  // header's first block and holds the Help link. The full header box sits clamp(20px, 2.5vw, 32px) above the featured desk tray section.
   const headerGeometry = async (surface, width) => {
-    const header = await surface.locator('header > .band').first().boundingBox()
+    const header = await surface.locator('header:has(nav[aria-label="Store"])').first().boundingBox()
     check(header && Math.abs(header.x) < 0.5 && Math.abs(header.x + header.width - width) < 0.5, `header is not edge to edge at ${width} px`)
     check(header && header.y < 0.5, `header has a top gap at ${width} px`)
-    const hero = await surface.locator('.browse > section:first-child').first().boundingBox()
-    const gap = header && hero ? hero.y - (header.y + header.height) : Number.NaN
-    const phone = width < 768
-    check(gap >= (phone ? 18 : 28) && gap <= (phone ? 24 : 36), `hero gap ${gap} px is outside its range at ${width} px`)
+    const band = surface.locator('header > div:first-child')
+    check(await band.locator('a[href="/help"]').count() === 1, 'the utility band lacks Help Center')
+    const bandBox = await band.boundingBox()
+    check(bandBox && bandBox.y < 0.5 && bandBox.height > 0, `the utility band is not at the top at ${width} px`)
+    const featured = await surface.locator('section[aria-label="Featured desk tray"]').first().boundingBox()
+    check(featured, `no featured desk tray section at ${width} px`)
+    const gap = header && featured ? featured.y - (header.y + header.height) : Number.NaN
+    const expected = Math.min(Math.max(20, width * 0.025), 32)
+    check(Math.abs(gap - expected) <= 1.5, `gap ${gap} px is not clamp(20px, 2.5vw, 32px), ${expected.toFixed(1)} px, at ${width} px`)
     for (const target of await surface.locator('header a:visible, header button:visible, header summary:visible').all()) {
       const box = await target.boundingBox()
       check(!box || (box.width >= 44 && box.height >= 44), `a header control is under 44 px at ${width} px`)
@@ -66,17 +78,18 @@ async page => {
     for (const name of ['bell', 'facebook', 'instagram']) {
       const icon = surface.locator(`header svg[data-action-icon="${name}"]`).first()
       check(await icon.count() === 1, `${name} placeholder is missing from the header`)
-      const inert = await icon.evaluate(node => ({
-        focusTarget: node.closest('a, button, [tabindex]') !== null,
-        comingSoon: /coming soon/i.test(node.closest('li')?.textContent ?? ''),
-      }))
-      check(!inert.focusTarget, `${name} placeholder can take focus`)
-      check(inert.comingSoon, `${name} placeholder does not say it is coming soon`)
+      // The coming-soon label is a sibling item, so the check reads the whole list the icon sits in.
+      const inert = await icon.evaluate(node => {
+        const list = node.closest('ul')
+        return { focusInList: list ? list.querySelector('a, button, [tabindex]') !== null : true, comingSoon: /coming soon/i.test(list?.textContent ?? '') }
+      })
+      check(!inert.focusInList, `${name} placeholder sits beside something focusable`)
+      check(inert.comingSoon, `${name} placeholder is not in a list marked coming soon`)
     }
   }
   const catalog = async (surface, width = 390, theme = 'light') => {
     await surface.goto(store + '/store')
-    await cards(surface).first().waitFor()
+    if (!await present(cards(surface), 'no product cards')) return
     check(await cards(surface).count() > 0, `catalog at ${width} ${theme} lists no products`)
   }
 
@@ -85,7 +98,7 @@ async page => {
       const { context, surface } = await open({ width, theme })
       await run(`guest ${width} ${theme}`, async () => {
         await catalog(surface, width, theme)
-        await saveButtons(surface).first().waitFor()
+        if (!await present(saveButtons(surface), 'no Save control')) return
         await headerGeometry(surface, width)
         await shoot(surface, `guest-${width}-${theme}`)
       })
@@ -98,25 +111,27 @@ async page => {
     await run('favorites: save persists across reload', async () => {
       await catalog(surface)
       const first = saveButtons(surface).first()
-      await first.waitFor()
+      if (!await present(first, 'no Save control')) return
       await first.click()
       check(await first.getAttribute('aria-pressed') === 'true', 'Save does not press')
       await surface.reload()
-      await saveButtons(surface).first().waitFor()
+      if (!await present(saveButtons(surface), 'no Save control')) return
       check(await saveButtons(surface).first().getAttribute('aria-pressed') === 'true', 'saved state lost on reload')
     })
     await run('favorites: saved filter shows only this page saved cards and says how many', async () => {
+      if (!await present(surface.getByRole('button', { name: 'Saved on this page', exact: true }), 'no Saved on this page control')) return
       await surface.getByRole('button', { name: 'Saved on this page', exact: true }).click()
       const status = await surface.locator('p[role="status"]').innerText()
       check(/^Showing 1 of \d+ products on this page\.$/.test(status), `filtered count reads "${status}"`)
-      check(await cards(surface).filter({ hasNot: surface.locator('[hidden]') }).count() === 1, 'filter leaves other cards showing')
+      check(await surface.locator('ul li[data-handle]:not([hidden])').count() === 1, 'filter leaves other cards showing')
       await shoot(surface, 'favorites-filtered-390-light')
     })
     await run('favorites: Back after a product link keeps the saved list and resets the filter', async () => {
+      if (!await present(surface.getByRole('button', { name: 'Saved on this page', exact: true }), 'no Saved on this page control')) return
       await surface.getByRole('button', { name: 'Saved on this page', exact: true }).click()
       await cards(surface).first().locator('a').first().click()
       await surface.goBack()
-      await cards(surface).first().waitFor()
+      if (!await present(cards(surface), 'no product cards')) return
       check(await surface.getByRole('button', { name: 'Saved on this page', exact: true }).getAttribute('aria-pressed') === 'false', 'filter stays on after Back')
       check(await saveButtons(surface).first().getAttribute('aria-pressed') === 'true', 'saved list lost after Back')
     })
@@ -125,7 +140,7 @@ async page => {
     await run('favorites: a refused storage write still presses Save for the view', async () => {
       await catalog(refused.surface)
       const first = saveButtons(refused.surface).first()
-      await first.waitFor()
+      if (!await present(first, 'no Save control')) return
       await first.click()
       check(await first.getAttribute('aria-pressed') === 'true', 'Save reverts when storage refuses')
     })
@@ -136,7 +151,7 @@ async page => {
     const { context, surface } = await open({ width: 1280 })
     await run('keyboard: Save is reachable, shows focus and toggles with Enter', async () => {
       await catalog(surface, 1280)
-      await saveButtons(surface).first().waitFor()
+      if (!await present(saveButtons(surface), 'no Save control')) return
       let reached = false
       for (let step = 0; step < 60 && !reached; step++) {
         await surface.keyboard.press('Tab')
@@ -155,7 +170,7 @@ async page => {
     const { context, surface } = await open({ width: 390, javaScriptEnabled: false })
     await run('no-js: Save and Saved hidden, quick add still posts as a plain form', async () => {
       await surface.goto(store + '/store')
-      await surface.locator('ul li[data-handle]').first().waitFor()
+      if (!await present(surface.locator('ul li[data-handle]'), 'no product cards')) return
       for (const control of [saveButtons(surface).first(), surface.getByRole('button', { name: 'Saved on this page', exact: true })]) {
         check(await control.count() === 0 || !(await control.isVisible()), 'a favourite control shows without script')
       }
@@ -231,7 +246,7 @@ async page => {
       if (await add.count()) { await add.click(); await second.surface.waitForLoadState() }
       second.context.identity = 'a'
       await choose(second.surface, 'Sign in')
-      await second.surface.getByRole('heading', { name: 'Your account already has an open cart' }).waitFor()
+      if (!await present(second.surface.getByRole('heading', { name: 'Your account already has an open cart' }), 'no conflict view')) return
       check(await second.surface.getByRole('heading', { name: 'This account view is not available' }).count() === 0, 'conflict shows the denied view')
       await second.surface.goto(store + '/store/cart')
       await second.surface.getByRole('heading', { name: 'Your cart' }).waitFor()

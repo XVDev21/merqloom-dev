@@ -4,9 +4,10 @@ import test from 'node:test'
 import * as checks from './dx-light-header-checks.mjs'
 
 test('the header hooks are the ones the candidate renders', () => {
-  assert.equal(checks.selectors.band, 'header > .band')
-  assert.equal(checks.selectors.rail, '.headerRail')
-  assert.equal(checks.selectors.hero, '.browse > section:first-child')
+  assert.equal(checks.selectors.band, 'header > div:first-child')
+  assert.equal(checks.selectors.rail, 'header > div:has(> nav)')
+  assert.equal(checks.selectors.featured, 'section[aria-label="Featured desk tray"]')
+  assert.equal(checks.selectors.header, 'header:has(nav[aria-label="Store"])')
   assert.deepEqual(checks.selectors.inert, ['svg[data-action-icon="bell"]', 'svg[data-action-icon="facebook"]', 'svg[data-action-icon="instagram"]'])
   assert.equal(checks.selectors.help, 'a[href="/help"]')
   assert.equal(checks.selectors.support, 'a[href="/store/support"]')
@@ -33,13 +34,15 @@ test('no top gap above the header', () => {
   assert.equal(checks.topGapFree({ y: 12 }), false)
 })
 
-test('the hero gap is 28 to 36 px on desktop and 18 to 24 px on a phone', () => {
-  assert.deepEqual(checks.heroGapRange(1280), { min: 28, max: 36 })
-  assert.deepEqual(checks.heroGapRange(390), { min: 18, max: 24 })
-  assert.equal(checks.heroGapOk(32, 1280), true)
-  assert.equal(checks.heroGapOk(20, 1280), false)
-  assert.equal(checks.heroGapOk(20, 390), true)
-  assert.equal(checks.heroGapOk(40, 390), false)
+test('the gap to the featured section is clamp(20px, 2.5vw, 32px), with tablet widths included', () => {
+  assert.equal(checks.headerGapTarget(768), 20)
+  assert.equal(checks.headerGapTarget(850), 21.25)
+  assert.equal(checks.headerGapTarget(1000), 25)
+  assert.equal(checks.headerGapTarget(1280), 32)
+  assert.equal(checks.headerGapTarget(1920), 32)
+  assert.equal(checks.headerGapOk(21, 850), true)
+  assert.equal(checks.headerGapOk(30, 850), false)
+  assert.equal(checks.headerGapOk(32, 390), false)
 })
 
 test('every visible control is at least 44 by 44 px', () => {

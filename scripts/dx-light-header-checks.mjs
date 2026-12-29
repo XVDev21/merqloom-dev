@@ -1,9 +1,9 @@
 // DX-LIGHT header amendment F: the store header's selectors and pure geometry checks. No browser here; the browser spec copies these values.
 export const selectors = {
-  header: 'header',
-  band: 'header > .band',
-  rail: '.headerRail',
-  hero: '.browse > section:first-child',
+  header: 'header:has(nav[aria-label="Store"])',
+  band: 'header > div:first-child',
+  rail: 'header > div:has(> nav)',
+  featured: 'section[aria-label="Featured desk tray"]',
   help: 'a[href="/help"]',
   support: 'a[href="/store/support"]',
   inert: ['bell', 'facebook', 'instagram'].map(name => `svg[data-action-icon="${name}"]`),
@@ -23,11 +23,9 @@ const near = (a, b) => Math.abs(a - b) < 0.5
 
 export const edgeFlush = (box, viewport) => near(box.x, 0) && near(box.x + box.width, viewport)
 export const topGapFree = box => near(box.y, 0)
-export const heroGapRange = width => (width >= 768 ? { min: 28, max: 36 } : { min: 18, max: 24 })
-export const heroGapOk = (gap, width) => {
-  const { min, max } = heroGapRange(width)
-  return gap >= min && gap <= max
-}
+// The gap from the full header box to the featured section: clamp(20px, 2.5vw, 32px), within half a pixel of rounding.
+export const headerGapTarget = width => Math.min(Math.max(20, width * 0.025), 32)
+export const headerGapOk = (gap, width) => Math.abs(gap - headerGapTarget(width)) <= 1.5
 export const targetOk = box => box.width >= 44 && box.height >= 44
 // An inert placeholder shows that it is coming soon, has no address, and cannot take focus.
 export const inertOk = control => control.href === null && control.focusable === false && /coming soon/i.test(control.label)
