@@ -17,6 +17,8 @@ export default function QuickAddForm({ handle, variantId, title, children }: { h
     <input type="hidden" name="variant_id" value={variantId} />
     <input type="hidden" name="quantity" value="1" />
     {/* The accessible name starts with the visible words, so a voice user says what the sighted user sees. */}
-    <button type="submit" className={styles.quickAdd} disabled={busy} aria-label={`Add to cart, ${title}`}>{children}</button>
+    <button type="submit" className={styles.quickAdd} disabled={busy} aria-label={busy ? `Adding ${title} to cart…` : `Add to cart, ${title}`}>
+      {busy ? <>Adding…</> : children}
+    </button>
   </form>
 }

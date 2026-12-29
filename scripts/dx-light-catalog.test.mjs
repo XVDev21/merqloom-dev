@@ -130,10 +130,11 @@ test('quick add disables its button on submit, so a double click sends one add',
   assert.ok(form.includes('onSubmit={() => setBusy(true)}'), 'busy on submit')
   assert.ok(form.includes('disabled={busy}'), 'button disabled while busy')
   assert.ok(form.includes('"pageshow"') && form.includes('event.persisted'), 're-enabled when restored from history')
+  assert.ok(form.includes('Adding…'), 'busy label matches the existing pending behaviour')
 })
 
 test('each accessible name starts with the visible words, for quick add, choose finish and save', () => {
-  assert.ok(storeFile('quick-add-form.tsx').includes('aria-label={`Add to cart, ${title}`}'))
+  assert.ok(storeFile('quick-add-form.tsx').includes('`Add to cart, ${title}`'), 'idle name starts with the visible words')
   assert.ok(storeFile('catalog-actions.tsx').includes('aria-label={`Choose finish, ${title}`}'))
   const favorites = storeFile('catalog-favorites.tsx')
   assert.ok(favorites.includes('aria-label={`Save ${title}`}'), 'save name starts with the visible word')
@@ -146,5 +147,8 @@ test('the choose finish link keeps the catalog filter context, the same href as 
 })
 
 test('the saved filter states how many of this page are shown', () => {
-  assert.ok(storeFile('catalog-favorites.tsx').includes('`Showing ${shown.length} of ${pageHandles.length} products on this page.`'))
+  const favorites = storeFile('catalog-favorites.tsx')
+  assert.ok(favorites.includes('`Showing ${shown.length} of ${pageHandles.length} products on this page.`'))
+  assert.ok(favorites.includes('styles.savedCount'), 'the filtered count uses the muted status class')
+  assert.ok(/role="status"/.test(favorites) && !/\{active && <p/.test(favorites), 'the live region is always mounted, not conditionally inserted')
 })

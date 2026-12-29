@@ -102,10 +102,11 @@ export function SavedFilter({ pageHandles }: { pageHandles: string[] }) {
     <button type="button" className={styles.savedFilter} aria-pressed={active} onClick={() => setActive(!active)}>
       <ActionIcon name="heart" />Saved on this page
     </button>
-    {active && <p className={styles.savedEmpty} role="status">
-      {shown.length === 0
+    {/* The live region exists as soon as the list is ready and only its text changes, so screen readers announce the change. */}
+    <p className={active && shown.length === 0 ? styles.savedEmpty : styles.savedCount} role="status">
+      {!active ? "" : shown.length === 0
         ? "No products on this page are saved. Turn the filter off to see every product."
         : `Showing ${shown.length} of ${pageHandles.length} products on this page.`}
-    </p>}
+    </p>
   </>
 }
