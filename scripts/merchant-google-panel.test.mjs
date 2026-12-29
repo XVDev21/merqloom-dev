@@ -20,6 +20,7 @@ function compile(path, stubs) {
   const js = ts.transpileModule(read(path), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText
   const loaded = { exports: {} }
   new Function('require', 'module', 'exports', js)(id => {
+    if (id.endsWith('/action-icon')) return { __esModule:true, default:() => null } // DX-LIGHT: icons are dx-light-icons' subject
     assert.ok(id in stubs, path + ': unexpected import ' + id)
     return stubs[id]
   }, loaded, loaded.exports)

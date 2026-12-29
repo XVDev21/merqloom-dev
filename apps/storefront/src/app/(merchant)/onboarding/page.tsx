@@ -52,8 +52,8 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
     {showRail && <aside className={styles.rail} aria-label="Merchant workspace">
       <p className={styles.railLabel}>Workspace</p>
       {hasOverview && editing
-        ? <Link className={styles.railItem} href="/onboarding" prefetch={false}>Overview</Link>
-        : <span className={styles.railItem} aria-current="page">{showWorkspace ? 'Overview' : 'Shop setup'}</span>}
+        ? <Link className={styles.railItem} href="/onboarding" prefetch={false}><ActionIcon name="features"/>Overview</Link>
+        : <span className={styles.railItem} aria-current="page"><ActionIcon name={showWorkspace ? 'features' : 'setup'}/>{showWorkspace ? 'Overview' : 'Shop setup'}</span>}
       <form action={signOutApplicant} className={styles.signOut}><PendingButton pending="Signing out…" icon={<ActionIcon name="sign-out"/>}>Sign out</PendingButton></form>
     </aside>}
     <section className={styles.panel} aria-labelledby="activation-title">

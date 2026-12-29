@@ -29,6 +29,7 @@ function loader(overrides = {}) {
     const loaded = { exports: {} }
     cache.set(path, loaded)
     new Function('require', 'module', 'exports', js)(id => {
+      if (id.endsWith('/action-icon')) return { __esModule:true, default:() => null } // DX-LIGHT: icons are dx-light-icons' subject
       if (id in runtime) return runtime[id]
       if (id === 'next/link') return nextLink
       if (id === 'server-only') return {}
@@ -136,6 +137,7 @@ function renderMenu(props) {
   const source = ts.transpileModule(read('components/account-menu-panel.tsx'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText
   const mod = { exports: {} }
   new Function('require', 'module', 'exports', source)(id => {
+    if (id.endsWith('/action-icon')) return { __esModule:true, default:() => null } // DX-LIGHT: icons are dx-light-icons' subject
     if (id in runtime) return runtime[id]
     if (id === 'next/link') return link
     if (id === 'next/navigation') return { usePathname: () => '/store', useSearchParams: () => new URLSearchParams() }

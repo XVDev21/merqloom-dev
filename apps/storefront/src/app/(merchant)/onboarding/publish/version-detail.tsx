@@ -1,11 +1,10 @@
-import ActionIcon from '../../../components/action-icon'
 import Link from 'next/link'
-import { blockerText, CheckPrevious, syntheticPolicy, Expired, Fields, HiddenRequest, manila, NoticeBanner, sameAsLive, type Notice, type Overview, type PublishAction, type PublishRequest, type RestoreRequest, type Snapshot } from './publish-review'
+import { blockerText, CheckPrevious, syntheticPolicy, Expired, Fields, HiddenRequest, manila, NoticeBanner, sameAsLive, type Notice, type Overview, type PublishAction, type PublishRequest, type RestoreRequest, type Snapshot, type ActionIcons } from './publish-review'
 import styles from './publish-review.module.css'
 
 // One selected version, read privately. Restore is offered only when the overview allows it and the text differs from live.
-export default function VersionDetail({ view, snapshot, requestId, action, notice, retry }: {
-  view: Overview; snapshot: Snapshot; requestId: string; action: PublishAction; notice?: Notice; retry?: PublishRequest | RestoreRequest
+export default function VersionDetail({ view, snapshot, requestId, action, notice, retry, icons }: {
+  view: Overview; snapshot: Snapshot; requestId: string; action: PublishAction; notice?: Notice; retry?: PublishRequest | RestoreRequest; icons?: ActionIcons
 }) {
   if (notice === 'expired') return <Expired />
   const isLive = view.live?.number === snapshot.number
@@ -22,11 +21,11 @@ export default function VersionDetail({ view, snapshot, requestId, action, notic
     {isLive ? <p className={styles.note}>This is the live version.</p> : matches && <p className={styles.note}>This presentation matches the live version.</p>}
     {policy && <p className={styles.error}>{blockerText.POLICY_UNVERIFIED}</p>}
     {!policy && <p className={styles.note}>{syntheticPolicy}</p>}
-    {restoreRetry ? <CheckPrevious retry={restoreRetry} action={action} />
+    {restoreRetry ? <CheckPrevious retry={restoreRetry} action={action} icon={icons?.refresh} />
       : offer && <form action={action} className={styles.form}>
         <HiddenRequest request={{ action: 'restore', requestId, number: snapshot.number, liveRevision: view.liveRevision }} />
         <p id="restore-consequence">Restoring creates a new version with this text. Your saved draft, prices and stock are not changed.</p>
-        <div className={styles.actions}><button type="submit" className={styles.primary} aria-describedby="restore-consequence"><ActionIcon name="restore"/>Restore this version</button></div>
+        <div className={styles.actions}><button type="submit" className={styles.primary} aria-describedby="restore-consequence">{icons?.restore}Restore this version</button></div>
       </form>}
     <nav className={styles.links} aria-label="Related pages">
       <Link className={styles.link} href="/onboarding/publish/versions" prefetch={false}>Back to versions</Link>

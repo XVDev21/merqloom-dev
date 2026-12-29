@@ -24,10 +24,10 @@ export default function SiteMenu({signedIn, kind}:{signedIn:boolean; kind:NavKin
     }}>
     <summary><ActionIcon name="menu"/>Menu</summary>
     <nav aria-label="Mobile" className={styles.panel}>
-      {items.map(item => item.href.startsWith("#") ? <a key={item.href} href={item.href} onClick={close}>{item.label}</a> : <Link key={item.href} href={item.href} onClick={close}>{item.label}</Link>)}
+      {items.map(item => item.href.startsWith("#") ? <a key={item.href} href={item.href} onClick={close}><ActionIcon to={item.href}/>{item.label}</a> : <Link key={item.href} href={item.href} onClick={close}><ActionIcon to={item.href}/>{item.label}</Link>)}
       {kind === "landing" && <Link href="/start" onClick={close}><ActionIcon name="shop"/>Start selling</Link>}
       <Link href={signedIn ? "/onboarding" : "/sign-in"} onClick={close}><ActionIcon name={signedIn ? 'setup' : 'sign-in'}/>{signedIn ? "Shop setup" : "Merchant sign-in"}</Link>
-      <Link className={styles.panelStore} href="/store" prefetch={false}><ActionIcon name="forward"/>Explore the store<NavigationPending label="Loading the store…" /></Link>
+      <Link className={styles.panelStore} href="/store" prefetch={false}><ActionIcon name="store"/>Explore the store<NavigationPending label="Loading the store…" /></Link>
     </nav>
   </details>
 }

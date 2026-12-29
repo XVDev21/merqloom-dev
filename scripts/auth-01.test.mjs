@@ -19,6 +19,7 @@ function load(file, modules) {
   })
   const exports = {}
   new Function('exports', 'require', 'module', compiled.outputText)(exports, name => {
+    if (name.endsWith('/action-icon')) return { __esModule:true, default:() => null } // DX-LIGHT: icons are dx-light-icons' subject
     if (Object.hasOwn(modules, name)) return modules[name]
     if (name === 'react/jsx-runtime') return storefront('react/jsx-runtime')
     if (name.endsWith('.css')) return { __esModule:true, default:new Proxy({}, { get:(_, key) => String(key) }) }

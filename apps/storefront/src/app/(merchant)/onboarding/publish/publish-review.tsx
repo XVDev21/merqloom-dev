@@ -1,4 +1,3 @@
-import ActionIcon from '../../../components/action-icon'
 import Link from 'next/link'
 import ProductGuide from '../product-guide'
 import PublicationStatus from './publication-status'
@@ -90,16 +89,18 @@ export function HiddenRequest({ request }: { request: PublishRequest | RestoreRe
 }
 
 // One control that re-sends the original request unchanged. It never carries fresh revisions and never submits itself.
-export function CheckPrevious({ retry, action }: { retry: PublishRequest | RestoreRequest; action: PublishAction }) {
+// Icons come from the server page; this folder's screens import nothing outside it.
+export type ActionIcons = { refresh?: React.ReactNode; publish?: React.ReactNode; restore?: React.ReactNode }
+export function CheckPrevious({ retry, action, icon }: { retry: PublishRequest | RestoreRequest; action: PublishAction; icon?: React.ReactNode }) {
   return <form action={action} className={styles.form}>
     <HiddenRequest request={retry} />
     <p>We couldn’t confirm whether your earlier request went through. If it did not, it may still take effect. Checking sends the same request again, so it cannot be applied twice.</p>
-    <div className={styles.actions}><button type="submit" className={styles.secondary}><ActionIcon name="refresh"/>Check previous submission</button></div>
+    <div className={styles.actions}><button type="submit" className={styles.secondary}>{icon}Check previous submission</button></div>
   </form>
 }
 
-export default function PublishReview({ view, requestId, action, notice, retry }: {
-  view: Overview; requestId: string; action: PublishAction; notice?: Notice; retry?: PublishRequest | RestoreRequest
+export default function PublishReview({ view, requestId, action, notice, retry, icons }: {
+  view: Overview; requestId: string; action: PublishAction; notice?: Notice; retry?: PublishRequest | RestoreRequest; icons?: ActionIcons
 }) {
   if (notice === 'expired') return <Expired />
   const { draft, live, differs, blockers } = view
@@ -126,11 +127,11 @@ export default function PublishReview({ view, requestId, action, notice, retry }
       {firstGuide && <ProductGuide reason={firstGuide} />}
       {live && <p className={styles.note}>Your current live version stays visible while these are open.</p>}
     </div>}
-    {publishRetry ? <CheckPrevious retry={publishRetry} action={action} />
+    {publishRetry ? <CheckPrevious retry={publishRetry} action={action} icon={icons?.refresh} />
       : ordinary && <form action={action} className={styles.form}>
         <HiddenRequest request={{ action: 'publish', requestId, nameRevision: draft.nameRevision, draftRevision: draft.revision, liveRevision: view.liveRevision }} />
         <p id="publish-consequence">Publishing makes the name, tagline and introduction above public. You can restore an earlier version later.</p>
-        <div className={styles.actions}><button type="submit" className={styles.primary} aria-describedby="publish-consequence"><ActionIcon name="publish"/>Publish to buyers</button></div>
+        <div className={styles.actions}><button type="submit" className={styles.primary} aria-describedby="publish-consequence">{icons?.publish}Publish to buyers</button></div>
       </form>}
     <nav className={styles.links} aria-label="Related pages">
       <Link className={styles.link} href="/onboarding/preview" prefetch={false}>Back to private preview</Link>

@@ -53,6 +53,7 @@ test('assignment loss during overview keeps sign-out without claiming expiry or 
       '../actions':{signOutApplicant:async()=>{}}, '../../(access)/sign-in/return-path':returnPath,
       '../merchant.module.css':{default:{}},
       'next/link':{default:'a'}, '../../store/pending-button':{default:'button'},
+      '../../components/action-icon':{default:()=>null}, // DX-LIGHT: icons are dx-light-icons' subject
     }
     const exports = {}
     new Function('require','exports',js)(id=>imports[id]??{},exports)

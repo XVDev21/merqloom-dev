@@ -23,7 +23,7 @@ export default async function Quote({searchParams}:{searchParams:Promise<{attemp
   const retry = ready?.retry
   return <div className={styles.activation}>
     <aside className={styles.rail} aria-label="Merchant workspace">
-      <a href="/onboarding" className={styles.railItem}>{copy.back}</a>
+      <a href="/onboarding" className={styles.railItem}><ActionIcon name="back"/>{copy.back}</a>
       <form className={styles.signOut} action={signOutApplicant}><PendingButton pending="Signing out…" icon={<ActionIcon name="sign-out"/>}>Sign out</PendingButton></form>
     </aside>
     <section className={styles.panel}>

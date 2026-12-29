@@ -11,8 +11,8 @@ export default function SiteHeader({signedIn, kind}:{signedIn:boolean; kind:NavK
   return <header className={styles.header}><div className={styles.wrap}>
     <Link href="/" className={styles.brand} aria-label="Merqloom home"><Brand /></Link>
     <nav className={styles.desktopNav} aria-label="Site">
-      {navItems(kind).map(item => item.href.startsWith("#") ? <a key={item.href} href={item.href}>{item.label}</a> : <Link key={item.href} href={item.href}>{item.label}</Link>)}
-      <Link href="/store" prefetch={false}>Store ↗</Link>
+      {navItems(kind).map(item => item.href.startsWith("#") ? <a key={item.href} href={item.href}><ActionIcon to={item.href}/>{item.label}</a> : <Link key={item.href} href={item.href}><ActionIcon to={item.href}/>{item.label}</Link>)}
+      <Link href="/store" prefetch={false}><ActionIcon name="store"/>Store ↗</Link>
     </nav>
     <div className={styles.utilities}>
       <Appearance />

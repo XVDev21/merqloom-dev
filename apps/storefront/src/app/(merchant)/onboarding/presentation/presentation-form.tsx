@@ -1,6 +1,5 @@
 'use client'
 
-import ActionIcon from '../../../components/action-icon'
 import Link from 'next/link'
 import { useActionState, useState } from 'react'
 import styles from './presentation-form.module.css'
@@ -45,12 +44,14 @@ function message(field: Field, check: Check) {
     : `Use up to ${limits[field]} characters. This is ${check.count}.`
 }
 
-export default function PresentationForm({ draft, action, initialFeedback, saved }: {
+export default function PresentationForm({ draft, action, initialFeedback, saved, icons }: {
   draft: AssignedDraft
   // True right after a save redirect. The confirmation lives in the form so it can never sit beside an error.
   saved?: boolean
   action: (previous: PresentationFeedback, formData: FormData) => Promise<PresentationFeedback>
   initialFeedback?: PresentationFeedback
+  // Decoration from the server page; this form imports only its own folder.
+  icons?: { save?: React.ReactNode; preview?: React.ReactNode }
 }) {
   const [latest, submit, pending] = useActionState<PresentationFeedback, FormData>(action, initialFeedback ?? {}, '/onboarding/presentation')
   const [edited, setEdited] = useState<Partial<Record<Field, string>>>({})
@@ -104,9 +105,9 @@ export default function PresentationForm({ draft, action, initialFeedback, saved
     </div>}
     <div className={styles.actions}>
       <button type="submit" name="intent" value="save" className={styles.primary} disabled={pending}>
-        <ActionIcon name="save"/>{pending ? 'Saving…' : conflict ? 'Save my version' : 'Save'}
+        {icons?.save}{pending ? 'Saving…' : conflict ? 'Save my version' : 'Save'}
       </button>
-      {!conflict && <button type="submit" name="intent" value="preview" className={styles.secondary} disabled={pending}><ActionIcon name="preview"/>Save and preview</button>}
+      {!conflict && <button type="submit" name="intent" value="preview" className={styles.secondary} disabled={pending}>{icons?.preview}Save and preview</button>}
       {conflict && <Link href="/onboarding/presentation" prefetch={false} className={styles.link}>Use the saved version</Link>}
     </div>
   </form>

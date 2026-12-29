@@ -31,12 +31,13 @@ export default async function Review({params,searchParams}:{
   const reason = page?.status === 'ready' ? error : page?.status
   const back = '/onboarding/publish'+(history || number ? '/versions' : '')
   const props = ready && {
+    icons:{ refresh:<ActionIcon name="refresh"/>, publish:<ActionIcon name="publish"/>, restore:<ActionIcon name="restore"/> },
     view:ready.view, notice:ready.notice, retry:ready.retry, requestId:ready.intent.requestId,
     action:submitPublication.bind(null,ready.seal,ready.retry ? handle : undefined),
   }
   return <div className={styles.activation}>
     <aside className={styles.rail} aria-label="Merchant workspace">
-      <a href="/onboarding" className={styles.railItem}>Back to setup</a>
+      <a href="/onboarding" className={styles.railItem}><ActionIcon name="back"/>Back to setup</a>
       <form className={styles.signOut} action={signOutApplicant}><button><ActionIcon name="sign-out"/>Sign out</button></form>
     </aside>
     <section className={styles.panel}>

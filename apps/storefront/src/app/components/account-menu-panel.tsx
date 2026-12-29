@@ -30,7 +30,7 @@ export default function AccountMenuPanel({ email, merchant, orders }: { email: s
       event.stopPropagation()
     }
   }}>
-    <summary><ActionIcon name="account"/>Account</summary>
+    <summary><ActionIcon name="account"/>Account<ActionIcon name="chevron"/></summary>
     <div className={styles.panel}>
       {/* A signed-in merchant also has a shopper side. The label says which account these links are for. */}
       {merchant && <p className={styles.label}>Shopper account</p>}

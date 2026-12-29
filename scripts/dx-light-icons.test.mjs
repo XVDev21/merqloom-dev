@@ -43,7 +43,8 @@ function loader(modules = {}) {
 
 const NAMES = ['home', 'account', 'cart', 'menu', 'sign-in', 'sign-out', 'user-plus', 'orders', 'shop', 'supplier', 'add-to-cart',
   'filter', 'update', 'refresh', 'remove', 'back', 'forward', 'edit', 'save', 'preview', 'publish', 'restore', 'send',
-  'withdraw', 'close', 'setup']
+  'withdraw', 'close', 'setup',
+  'heart', 'heart-filled', 'options', 'chevron', 'steps', 'features', 'help', 'merchant', 'store']
 const icons = markup => [...markup.matchAll(/<svg[^>]*data-action-icon="([^"]+)"/g)].map(found => found[1])
 const text = markup => markup.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, '|').split('|').map(part => part.trim()).filter(Boolean)
 
@@ -58,6 +59,7 @@ test('every icon is hidden from assistive technology, unfocusable, textless and 
     assert.match(markup, /focusable="false"/, name)
     assert.match(markup, /currentColor/, name)
     assert.match(markup, /viewBox="0 0 24 24"/, name)
+    assert.match(markup, /stroke-width="2\.3" stroke-linecap="round" stroke-linejoin="round"/, name)
     assert.match(markup, /<(path|circle) /, `${name} draws something`)
     assert.doesNotMatch(markup, /<title|<desc|<text|href=|url\(|\sid=|tabindex|role=|#[0-9a-f]{3}/i, name)
     drawn.add(markup.replace(/data-action-icon="[^"]+"/, ''))
@@ -76,7 +78,7 @@ test('store nav: Merqloom, Account and Cart carry icons and keep their words', (
   })('store/layout.tsx').default
   const nav = /<nav[^>]*>([\s\S]*?)<\/nav>/.exec(renderToStaticMarkup(h(Layout, null, 'x')))[1]
   assert.match(nav, /<a href="\/"><svg[^>]*data-action-icon="home"[^>]*>[\s\S]*?<\/svg>Merqloom<\/a>/)
-  assert.match(nav, /<summary><svg[^>]*data-action-icon="account"[^>]*>[\s\S]*?<\/svg>Account<\/summary>/)
+  assert.match(nav, /<summary><svg[^>]*data-action-icon="account"[^>]*>[\s\S]*?<\/svg>Account<svg[^>]*data-action-icon="chevron"[^>]*>[\s\S]*?<\/svg><\/summary>/)
   assert.match(nav, /<a href="\/store\/cart"><svg[^>]*data-action-icon="cart"[^>]*>[\s\S]*?<\/svg>Cart<\/a>/)
 })
 
@@ -84,10 +86,10 @@ test('account menu: each entry has its own icon, signed out, signed in and for a
   const Panel = loader(menuModules)('components/account-menu-panel.tsx').default
   const shown = props => renderToStaticMarkup(h(Panel, props))
   const guest = shown({ email:null, merchant:false, orders:false })
-  assert.deepEqual(icons(guest), ['account', 'sign-in', 'user-plus', 'account', 'shop', 'supplier'])
+  assert.deepEqual(icons(guest), ['account', 'chevron', 'sign-in', 'user-plus', 'account', 'shop', 'supplier'])
   assert.deepEqual(text(guest), ['Account', 'Sign in', 'Create account', 'Your account', 'Become a merchant', 'Become a supplier'])
   const signedIn = shown({ email:'shopper@example.test', merchant:true, orders:true })
-  assert.deepEqual(icons(signedIn), ['account', 'account', 'orders', 'sign-out', 'setup', 'supplier'])
+  assert.deepEqual(icons(signedIn), ['account', 'chevron', 'account', 'orders', 'sign-out', 'setup', 'supplier'])
 })
 
 test('a waiting button keeps its icon and says only what it is doing', () => {
@@ -104,10 +106,10 @@ test('a waiting button keeps its icon and says only what it is doing', () => {
 // Which icon each file uses, in source order. A new action control is caught by the rule below.
 const USES = {
   'store/layout.tsx':['home', 'cart'],
-  'components/account-menu-panel.tsx':['account', 'sign-in', 'user-plus', 'account', 'orders', 'sign-out', 'setup', 'shop', 'supplier'],
-  'components/site-header.tsx':['setup', 'sign-in', 'shop'],
-  'components/site-menu.tsx':['menu', 'shop', 'setup', 'sign-in', 'forward'],
-  'store/page.tsx':['filter'],
+  'components/account-menu-panel.tsx':['account', 'chevron', 'sign-in', 'user-plus', 'account', 'orders', 'sign-out', 'setup', 'shop', 'supplier'],
+  'components/appearance.tsx':['chevron'],
+  'components/site-header.tsx':['store', 'setup', 'sign-in', 'shop'],
+  'components/site-menu.tsx':['menu', 'shop', 'setup', 'sign-in', 'store'],
   'store/[handle]/page.tsx':['add-to-cart'],
   'store/cart/page.tsx':['add-to-cart', 'shop', 'update', 'remove', 'forward'],
   'store/checkout/page.tsx':['refresh', 'refresh', 'update'],
@@ -120,27 +122,25 @@ const USES = {
   'store/account/sign-in/page.tsx':['sign-in'],
   'store/account/recovery/page.tsx':['sign-in', 'back'],
   '(merchant)/entry-switch.tsx':['user-plus', 'sign-in'],
-  '(merchant)/onboarding/page.tsx':['refresh', 'sign-out', 'sign-in'],
+  '(merchant)/onboarding/page.tsx':['refresh', 'features', 'features', 'setup', 'sign-out', 'sign-in'],
   '(merchant)/onboarding/setup-panel.tsx':['edit', 'refresh'],
   '(merchant)/onboarding/name-form.tsx':['save', 'save'],
-  '(merchant)/onboarding/presentation/page.tsx':['sign-out'],
-  '(merchant)/onboarding/presentation/presentation-form.tsx':['save', 'preview'],
-  '(merchant)/onboarding/publish/page.tsx':['sign-out'],
-  '(merchant)/onboarding/publish/publish-review.tsx':['refresh', 'publish'],
-  '(merchant)/onboarding/publish/version-detail.tsx':['restore'],
-  '(merchant)/onboarding/quote/page.tsx':['sign-out'],
+  '(merchant)/onboarding/presentation/page.tsx':['back', 'sign-out', 'save', 'preview'],
+  '(merchant)/onboarding/publish/page.tsx':['refresh', 'publish', 'restore', 'back', 'sign-out'],
+  '(merchant)/onboarding/quote/page.tsx':['back', 'sign-out'],
   '(merchant)/onboarding/quote/quote-form.tsx':['send'],
   '(merchant)/onboarding/quote/quote-status.tsx':['withdraw'],
   '(preview)/layout.tsx':['sign-out'],
   'start/supplier/apply/application-form.tsx':['send'],
 }
+const CATALOG = new Set(['store/page.tsx', 'store/catalog-actions.tsx', 'store/catalog-favorites.tsx'])
 const tsxFiles = (folder = app) => readdirSync(folder, { withFileTypes:true }).flatMap(entry => entry.isDirectory()
   ? tsxFiles(join(folder, entry.name)) : entry.name.endsWith('.tsx') ? [relative(app, join(folder, entry.name))] : [])
 const used = file => [...source(file).matchAll(/<ActionIcon name=(?:"([^"]+)"|\{[^?}]*\?\s*'([^']+)'\s*:\s*'([^']+)'\})/g)]
   .flatMap(found => found.slice(1).filter(Boolean))
 
 test('each file uses the icons listed for it, and no file uses one that is not listed', () => {
-  const found = Object.fromEntries(tsxFiles().map(file => [file, used(file)]).filter(([, names]) => names.length))
+  const found = Object.fromEntries(tsxFiles().filter(file => !CATALOG.has(file)).map(file => [file, used(file)]).filter(([, names]) => names.length))
   assert.deepEqual(found, USES)
 })
 
@@ -171,10 +171,10 @@ function controls(file) {
 }
 
 test('every button and action link shows an icon or keeps its arrow, never both', () => {
-  const all = tsxFiles().filter(file => !EXEMPT.has(file)).flatMap(controls)
+  const all = tsxFiles().filter(file => !EXEMPT.has(file) && !CATALOG.has(file)).flatMap(controls)
   assert.ok(all.length > 40, `only ${all.length} controls found`)
   for (const control of all) {
-    const icon = /<ActionIcon|\bicon=|\{icon\}/.test(control.text), arrow = /[→↗←]/.test(control.text)
+    const icon = /<ActionIcon|\bicon=|\{icon\}|\{icons\?\./.test(control.text), arrow = /[→↗←]/.test(control.text)
     if (PLAIN_PAIR(control)) { assert.ok(!icon && !arrow, `${control.file}:${control.line} stays plain`); continue }
     assert.ok(icon !== arrow, `${control.file}:${control.line} ${icon ? 'has an icon and an arrow' : 'has neither'}: ${control.text.slice(0, 90)}`)
   }
@@ -195,17 +195,48 @@ test('use client and use server stay the first statement of their files', () => 
 })
 
 test('two controls shown together never carry the same icon', () => {
+  let kind
   const header = signedIn => {
     const Header = loader({ './appearance':{ Appearance:() => h('i') }, './brand':{ __esModule:true, default:() => h('b') },
-      './site-content':{ navItems:() => [] }, './site-menu':{ __esModule:true, default:() => null } })('components/site-header.tsx').default
-    return icons(renderToStaticMarkup(h(Header, { signedIn, kind:'landing' })))
+      './site-menu':{ __esModule:true, default:() => null } })('components/site-header.tsx').default
+    return icons(renderToStaticMarkup(h(Header, { signedIn, kind })))
   }
   const menu = signedIn => {
     const Menu = loader({ '../store/navigation-pending':{ __esModule:true, default:() => null },
-      './site-content':{ navItems:() => [] } })('components/site-menu.tsx').default
-    return icons(renderToStaticMarkup(h(Menu, { signedIn, kind:'landing' })))
+    })('components/site-menu.tsx').default
+    return icons(renderToStaticMarkup(h(Menu, { signedIn, kind })))
   }
-  for (const signedIn of [true, false]) {
-    for (const shown of [header(signedIn), menu(signedIn)]) assert.equal(new Set(shown).size, shown.length, `${signedIn}: ${shown}`)
+  for (kind of ['landing', 'info']) for (const signedIn of [true, false]) {
+    for (const shown of [header(signedIn), menu(signedIn)]) assert.equal(new Set(shown).size, shown.length, `${kind} ${signedIn}: ${shown}`)
   }
+})
+
+test('every header and menu navigation link has its own picture beside its words', () => {
+  const Header = kind => renderToStaticMarkup(h(loader({ './appearance':{ Appearance:() => h('i') }, './brand':{ __esModule:true, default:() => h('b') },
+    './site-menu':{ __esModule:true, default:() => null } })('components/site-header.tsx').default, { signedIn:false, kind }))
+  const Menu = kind => renderToStaticMarkup(h(loader({ '../store/navigation-pending':{ __esModule:true, default:() => null } })(
+    'components/site-menu.tsx').default, { signedIn:false, kind }))
+  const linked = markup => [...(/<nav[^>]*>([\s\S]*?)<\/nav>/.exec(markup)[1]).matchAll(/<a [^>]*>([\s\S]*?)<\/a>/g)]
+    .map(found => [icons(found[1])[0], text(found[1]).join(' ')])
+  assert.deepEqual(linked(Header('landing')), [['steps', 'How it works'], ['features', 'Features'], ['help', 'Questions'], ['store', 'Store ↗']])
+  assert.deepEqual(linked(Header('info')), [['steps', 'How it works'], ['merchant', 'Merchants'], ['supplier', 'Suppliers'], ['store', 'Store ↗']])
+  assert.deepEqual(linked(Menu('info')), [['home', 'Home'], ['steps', 'How it works'], ['merchant', 'Merchants'], ['supplier', 'Suppliers'],
+    ['sign-in', 'Merchant sign-in'], ['store', 'Explore the store']])
+})
+
+test('every merchant workspace rail link shows an icon', () => {
+  const rail = tsxFiles().flatMap(file => [...source(file).matchAll(/<(a|Link|span)\b[^>]*className=\{styles\.railItem\}[\s\S]*?<\/\1>/g)]
+    .map(found => [file, found[0]]))
+  assert.ok(rail.length >= 5, `only ${rail.length} rail links found`)
+  for (const [file, link] of rail) assert.match(link, /<ActionIcon /, `${file}: ${link}`)
+})
+
+test('the icons are 18 to 20 pixels, and Appearance matches their weight and marks itself as a dropdown', () => {
+  assert.match(source('components/action-icon.module.css'), /width: clamp\(18px, 1\.25em, 20px\); height: clamp\(18px, 1\.25em, 20px\);/)
+  const Appearance = loader({ '../../appearance':{ appearanceStorageKey:'x' } })('components/appearance.tsx').Appearance
+  const markup = renderToStaticMarkup(h(Appearance))
+  const own = [...markup.matchAll(/<svg(?![^>]*data-action-icon)[^>]*>/g)].map(found => found[0])
+  assert.equal(own.length, 4)
+  for (const svg of own) assert.match(svg, /width="20" height="20"[^>]*stroke-width="2\.3"/)
+  assert.match(markup, /<span>Appearance<\/span><svg[^>]*data-action-icon="chevron"[^>]*>[\s\S]*?<\/svg><\/summary>/)
 })

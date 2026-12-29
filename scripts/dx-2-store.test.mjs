@@ -28,6 +28,7 @@ function loader(overrides = {}) {
     const loaded = { exports: {} }
     cache.set(path, loaded)
     new Function('require', 'module', 'exports', js)(id => {
+      if (id.endsWith('/action-icon')) return { __esModule:true, default:() => null } // DX-LIGHT: icons are dx-light-icons' subject
       if (id in runtime) return runtime[id]
       if (id === 'next/link') return nextLink
       if (id === 'server-only') return {}
