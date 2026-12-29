@@ -152,3 +152,18 @@ test('the saved filter states how many of this page are shown', () => {
   assert.ok(favorites.includes('styles.savedCount'), 'the filtered count uses the muted status class')
   assert.ok(/role="status"/.test(favorites) && !/\{active && <p/.test(favorites), 'the live region is always mounted, not conditionally inserted')
 })
+
+// Review on 48b8b7d: storage refusing writes must not undo the toggle. The provider owns the list; storage is best effort.
+test('a refused write still toggles the saved list for this view', () => {
+  const { nextSavedState } = load()
+  const refused = () => { throw new Error('quota') }
+  assert.deepEqual(nextSavedState([], 'desk-tray', refused), ['desk-tray'])
+  assert.deepEqual(nextSavedState(['desk-tray'], 'desk-tray', refused), [])
+})
+
+test('a successful write stores the toggled list', () => {
+  const { nextSavedState } = load()
+  const written = []
+  assert.deepEqual(nextSavedState(['desk-tray'], 'felt-desk-mat', value => written.push(value)), ['desk-tray', 'felt-desk-mat'])
+  assert.deepEqual(written, ['["desk-tray","felt-desk-mat"]'])
+})

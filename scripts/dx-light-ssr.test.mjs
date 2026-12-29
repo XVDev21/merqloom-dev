@@ -46,15 +46,14 @@ const favorites = () => load('catalog-favorites.tsx')
 const product = { handle: 'desk-tray', title: 'Desk tray' }
 const oneVariant = { handle: 'desk-tray', metadata: { source: 'direct' }, variants: [{ id: 'variant_1', manage_inventory: true, inventory_quantity: 5, calculated_price: { currency_code: 'php', calculated_amount: 1140 } }] }
 
-test('with no script, a card with one purchasable variant renders a real POST form and no dead Save control', () => {
+test('with no script, a card renders a real POST form and a Save control that is disabled until it can work', () => {
   const decision = actions().quickAdd(oneVariant, 'php')
   const html = renderToStaticMarkup(React.createElement(actions().CatalogActions, { product, decision, chooseHref: '/store/desk-tray?page=2' }))
   assert.ok(html.includes('method="post"') && html.includes('action="/store/cart/action"'), 'post form to the cart action')
   assert.ok(html.includes('name="variant_id" value="variant_1"'), 'the one variant')
   assert.ok(html.includes('name="quantity" value="1"'), 'quantity one')
   assert.ok(html.includes('aria-label="Add to cart, Desk tray"'), 'name starts with the visible words')
-  assert.ok(!html.includes('aria-pressed'), 'no favourite control before it is usable')
-  assert.ok(!/>Save</.test(html), 'no visible Save before it is usable')
+  assert.ok(/<button[^>]*disabled[^>]*>[\s\S]*?Save<\/button>/.test(html), 'Save is rendered disabled, so the layout keeps its place')
 })
 
 test('with no script, several finishes render a link to the catalog-preserved href and no form', () => {
@@ -65,9 +64,10 @@ test('with no script, several finishes render a link to the catalog-preserved hr
   assert.ok(!html.includes('<form'), 'a link, not a form, so no write')
 })
 
-test('the saved filter and its status are not rendered before the list is ready', () => {
+test('the saved filter is disabled and announces nothing before the list is ready', () => {
   const html = renderToStaticMarkup(React.createElement(favorites().SavedFilter, { pageHandles: ['desk-tray'] }))
-  assert.equal(html, '')
+  assert.ok(/<button[^>]*disabled/.test(html), 'disabled until ready')
+  assert.ok(!html.includes('Showing'), 'no count before ready')
 })
 
 test('cards are never hidden on first paint: the default filter is off', () => {
