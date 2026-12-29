@@ -116,3 +116,12 @@ test('refused before any build: no local deps image, a recipe on another base or
     assert.equal(world.calls.length, 0)
   }
 }))
+
+test('refused before any docker call when no record file is named: the image must be reusable', async () => {
+  const { ensureBrowserImage } = await helper()
+  for (const recordFile of [undefined, '']) {
+    const world = docker()
+    await assert.rejects(ensureBrowserImage(input(world, recordFile)), /record file/)
+    assert.equal(world.calls.length, 0)
+  }
+})

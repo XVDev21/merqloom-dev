@@ -107,15 +107,20 @@ async page => {
     await surface.waitForFunction(() => !document.querySelector('[data-saved-cart] button:disabled'))
   }
 
-  // Captures of the state on screen at every width and appearance, and at 200% text.
+  // Captures of the state on screen at every width in Light, Dark and System (with either OS setting), and at 200% text in Light.
   const capture = async (surface, name) => {
     for (const [width, height] of Object.entries(sizes)) {
       await surface.setViewportSize({ width:Number(width), height })
-      for (const [look, scheme, appearance] of [['light', 'light', 'light'], ['dark', 'light', 'dark'], ['system-dark', 'dark', 'system']]) {
+      const show = async (scheme, appearance) => {
         await surface.emulateMedia({ colorScheme:scheme, reducedMotion:'reduce' })
         await surface.evaluate(value => { document.documentElement.dataset.appearance = value }, appearance)
+      }
+      for (const [look, scheme, appearance] of [['light', 'light', 'light'], ['dark', 'light', 'dark'],
+        ['system-light', 'light', 'system'], ['system-dark', 'dark', 'system']]) {
+        await show(scheme, appearance)
         await surface.screenshot({ path:`/work/out/${name}-${width}-${look}.png`, fullPage:true, animations:'disabled' })
       }
+      await show('light', 'light')
       const zoom = await surface.addStyleTag({ content:'html { font-size:200% }' })
       const wide = await surface.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
       if (wide > 0) problems.push(`${name} scrolls sideways by ${wide}px at ${width}px with 200% text`)

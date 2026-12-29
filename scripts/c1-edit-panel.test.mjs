@@ -402,3 +402,27 @@ test('entry: a store failure while clearing still shows the view and writes noth
     assert.equal(world.values.has(world.lock), false, fail)
   }
 })
+
+test('browser captures: five widths in Light, Dark and System (either OS setting), and 200% text in Light', async () => {
+  const body = (0, eval)('(' + readFileSync(new URL('./c1-edit-browser.js', import.meta.url), 'utf8').replace('/* @wire */', '') + ')')
+  const shots = []
+  let now = {}
+  const surface = { goto:async () => {}, setViewportSize:async size => { now.width = size.width },
+    emulateMedia:async media => { now.os = media.colorScheme }, screenshot:async ({ path }) => shots.push({ path, ...now }),
+    addStyleTag:async () => { now.zoom = true; return { evaluate:async () => { now.zoom = false } } },
+    evaluate:async (run, value) => { if (typeof value === 'string') now.appearance = value; return 0 } }
+  const context = { identity:'c1edit-fixture', pages:() => [surface] }
+  globalThis.QA = { phase:'visual' }
+  try {
+    await body({ context:() => ({ browser:() => ({ contexts:() => [context] }) }) })
+  } finally { delete globalThis.QA }
+  const expected = { light:['light', 'light'], dark:['light', 'dark'], 'system-light':['light', 'system'], 'system-dark':['dark', 'system'], 200:['light', 'light'] }
+  assert.equal(shots.length, 25)
+  for (const width of [320, 390, 768, 1280, 1440]) {
+    for (const [look, [os, appearance]] of Object.entries(expected)) {
+      const shot = shots.find(item => item.path === `/work/out/visual-${width}-${look}.png`)
+      assert.ok(shot, `${width} ${look} captured`)
+      assert.deepEqual([shot.width, shot.os, shot.appearance, Boolean(shot.zoom)], [width, os, appearance, look === '200'], `${width} ${look}`)
+    }
+  }
+})

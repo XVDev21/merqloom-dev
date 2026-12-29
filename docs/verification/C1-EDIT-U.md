@@ -45,7 +45,7 @@ Render check, static and not the running app: the real `page.tsx`, panel and sty
 
 - `next build` (the shared heavy slot belongs to the Q lane; CI builds this head).
 - `scripts/c1-edit-browser.js` (two-tab checks and a `before` capture phase for the base page included): parses, also with the Q lane's login stand-in injected; never run. Its header states what each fixture must do and how results are saved. S lane fixtures are on this branch; the Q lane runner's live browser step is not ready.
-- `scripts/c1-edit-browser-image.mjs` builds the browser image once, records its ID and Chromium version and afterwards only verifies it. Tested with a fake docker (5/5); no image has been built.
+- `scripts/c1-edit-browser-image.mjs` builds the browser image once, records its ID and Chromium version and afterwards only verifies it. It refuses to start without a record file. Tested with a fake docker (6/6); no image has been built.
 - Sign-in, any action against a backend, no-script posting, the waiting state, focus after an action, Back, screen readers, other browsers.
 - Adaptive verification: `verify.py plan` (standard level) was run; its runner was not.
 

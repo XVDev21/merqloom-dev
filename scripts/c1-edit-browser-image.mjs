@@ -35,6 +35,7 @@ async function versions(exec, id, labels) {
 // exec is the caller's deps.exec: (argv, options) -> { status, stdout, stderr }. Returns the record; pass record.id as the
 // browser image for both candidates and start it with --entrypoint sleep.
 export async function ensureBrowserImage({ depsImage, recipe, recordFile, exec, labels = [] }) {
+  if (!recordFile) throw new Error('a record file is required: base and candidate must reuse one recorded image')
   if (recipe.split('\n')[0] !== `FROM ${depsImage}` || !new RegExp(`@playwright/cli@${PLAYWRIGHT_CLI.replaceAll('.', '\\.')}(?![\\w.-])`).test(recipe)) {
     throw new Error(`the recipe must start from the deps image and install @playwright/cli@${PLAYWRIGHT_CLI}`)
   }
