@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // C1-EDIT-1 · sibling runner for the owner-edit lifecycle, backend only: LC1 (migration lifecycle on one disposable
-// database), LD2 (the schema-only db:migrate --skip-scripts succeeds on an incomplete schema, while the full db:migrate, which
-// loads the app through db:migrate:scripts, refuses it) and LD1 (a started service refuses an incomplete schema, with a
+// database), LD2 (on an incomplete schema, the three-flag schema-only db:migrate --skip-scripts --skip-links --skip-search exits 0,
+// while --skip-scripts alone exits 1 (run 2), and the full db:migrate, which loads the app through db:migrate:scripts, refuses it;
+// verified by run 3, 30/30) and LD1 (a started service refuses an incomplete schema, with a
 // complete-schema control). It reuses the transfer runner's provisioning, image validation, labels, network, services,
 // environment, secrets, run wrappers and cleanup from scripts/c1-transfer-matrix-runner.mjs, and adds its own lifecycle,
 // the shared heavy lock (c5-heavy.lock) and the host/VM guard.
