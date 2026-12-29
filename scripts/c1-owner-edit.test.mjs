@@ -51,6 +51,17 @@ const cases = [
   ['S3 pristine transfer-only install (no edit marker, no edit schema) keeps its previous reads'],
   ['S4 edit off (no edit marker): no schema, no reconcile job and no automatic clearing run; with the marker present but the flag off, the job is disabled and does not clear'],
   ['R1 regression: default, guest and supplier behaviour are unchanged'],
+  // Astra's Interface v1.1 switch-off and migration disposition.
+  ['L1 lifecycle: a transfer-only DB later enabled runs the gated migration; no silent enable and no history edit'],
+  ['L2 lifecycle: never-installed and previously-enabled-now-switched-off are distinguished; switch-off drops and clears no state'],
+  ['L3 an edit-enabled startup against an absent or incomplete schema is a hard refusal'],
+  ['L4 a 409 CART_TOTALS_UNCONFIRMED keeps the retrieved pointer and pendingEdit (totals-only failure)'],
+  ['L5 disabled or mismatched reads show a safe read-failed panel with plain retry and sign-out, and no mutating form'],
+  ['L6 enabled with pending totals still renders quantities and Update totals; a coherent verified read cannot race a new pending generation'],
+  ['L7 genuine revoke, flag mismatch or sign-out wins over a totals-only failure'],
+  ['L8 second device without pendingEdit shows no lines and no private outcome'],
+  ['L9 adopted and retrieved carts under switch-off, in both mismatch directions (edit flag on with transfer off; transfer on with edit flag off)'],
+  ['L10 retry and normal enabled recovery after switch-on both work; proof-off controls are unchanged'],
 ]
 
 for (const [name] of cases) {
