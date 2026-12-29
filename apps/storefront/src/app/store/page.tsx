@@ -10,6 +10,9 @@ import ProductImage from "./product-image"
 import NavigationPending from "./navigation-pending"
 import TestModeNotice from './test-mode-notice'
 import StoreState from "./store-state"
+import { CatalogActions, quickAdd } from "./catalog-actions"
+import { SavedFilter } from "./catalog-favorites"
+import { checkoutCurrency } from "./cart-native"
 import styles from "./store.module.css"
 
 export const metadata: Metadata = {
@@ -78,8 +81,9 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
       Some prices are unavailable. <a href={catalogHref(filters)}>Retry prices</a>
     </p>}
     {products.length ? <>
+      <SavedFilter />
       <ul className={styles.grid}>
-        {cards.map(({ product, price }, index) => <li key={product.id}>
+        {cards.map(({ product, price }, index) => <li key={product.id} data-handle={product.handle}>
           <article className={styles.productCard}>
             <Link className={styles.productLink} aria-labelledby={`product-${product.id}`} aria-describedby={product.metadata?.source === "supplier" ? `price-${product.id} source-${product.id}` : `price-${product.id}`} href={catalogHref(filters, "/" + encodeURIComponent(product.handle))}>
               <ProductImage handle={product.handle} eager={index === 0} />
@@ -90,6 +94,7 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
               <NavigationPending label="Loading product…" />
             </Link>
             {product.metadata?.source === "supplier" && <p id={`source-${product.id}`} className={styles.cardSource}>{fulfillmentSource(product)}</p>}
+            <CatalogActions product={{ handle: product.handle, title: product.title }} decision={quickAdd(product, checkoutCurrency())} />
           </article>
         </li>)}
       </ul>

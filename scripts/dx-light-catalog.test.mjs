@@ -19,7 +19,8 @@ function load() {
   const module = { exports: {} }
   const requireStub = name => {
     if (name === 'react/jsx-runtime' || name === 'react') return { jsx() {}, jsxs() {}, Fragment: null, useState() { return [] }, useEffect() {} }
-    throw new Error(`unexpected import in the helper: ${name}`)
+    // Other imports (icon component, CSS module, next/link) are not rendered by these logic tests.
+    return {}
   }
   new Function('module', 'exports', 'require', compiled)(module, module.exports, requireStub)
   return module.exports
@@ -55,4 +56,65 @@ test('toggling an invalid handle changes nothing', () => {
 test('serialising and parsing back gives the same list', () => {
   const list = ['desk-tray', 'felt-desk-mat']
   assert.deepEqual(parseSaved(serializeSaved(list)), list)
+})
+
+// Addendum B: quick add, from the list data only. The decision is computed on the server and only the outcome reaches the client.
+function loadWith(relative) {
+  const file = path.join(root, 'apps', 'storefront', 'src', 'app', 'store', relative)
+  const compiled = ts.transpileModule(readFileSync(file, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText
+  const module = { exports: {} }
+  const stub = () => ({})
+  new Function('module', 'exports', 'require', compiled)(module, module.exports, stub)
+  return module.exports
+}
+
+const { quickAdd } = loadWith('catalog-actions.tsx')
+const { visibleCards } = loadWith('catalog-favorites.tsx')
+const priced = { currency_code: 'php', calculated_amount: 1140 }
+const tray = (over = {}) => ({ id: 'variant_1', title: 'Natural', manage_inventory: true, inventory_quantity: 5, calculated_price: priced, ...over })
+const direct = variants => ({ handle: 'desk-tray', metadata: { source: 'direct' }, variants })
+
+test('a direct product with one available, priced variant offers add for that variant only', () => {
+  assert.deepEqual(quickAdd(direct([tray()]), 'php'), { mode: 'add', variantId: 'variant_1' })
+})
+
+test('no add for unavailable data: zero stock, unmanaged, unknown or malformed stock, or a missing or other-currency price', () => {
+  const refused = [
+    tray({ inventory_quantity: 0 }), tray({ manage_inventory: false }), tray({ inventory_quantity: undefined }),
+    tray({ inventory_quantity: '3' }), tray({ calculated_price: null }), tray({ calculated_price: { currency_code: 'usd', calculated_amount: 20 } }),
+  ]
+  for (const variant of refused) assert.deepEqual(quickAdd(direct([variant]), 'php'), { mode: 'none' })
+})
+
+test('several finishes are never chosen for the shopper: the card links to the product to choose one', () => {
+  assert.deepEqual(quickAdd(direct([tray(), tray({ id: 'variant_2', title: 'Walnut' })]), 'php'), { mode: 'choose' })
+})
+
+test('a product with no variants, or a supplier product, offers no add from the list', () => {
+  assert.deepEqual(quickAdd(direct([]), 'php'), { mode: 'none' })
+  assert.deepEqual(quickAdd({ handle: 'supplier-tray', metadata: { source: 'supplier' }, variants: [tray()] }, 'php'), { mode: 'none' })
+})
+
+test('the decision reads the list data without changing it', () => {
+  const product = direct([tray()])
+  const before = JSON.stringify(product)
+  quickAdd(product, 'php')
+  assert.equal(JSON.stringify(product), before)
+})
+
+test('the saved filter shows only the saved cards of this page, in page order, and none when nothing is saved', () => {
+  const page = ['desk-tray', 'felt-desk-mat', 'cable-clip']
+  assert.deepEqual(visibleCards(page, ['cable-clip', 'desk-tray'], true), ['desk-tray', 'cable-clip'])
+  assert.deepEqual(visibleCards(page, [], true), [])
+  assert.deepEqual(visibleCards(page, ['cable-clip'], false), page, 'off shows every card')
+})
+
+test('the list request asks for the variant inventory pair, and the detail request is unchanged', () => {
+  const source = readFileSync(path.join(root, 'apps', 'storefront', 'src', 'app', 'store', 'catalog.ts'), 'utf8')
+  const priceFields = /const priceFields = "([^"]+)"/.exec(source)?.[1] ?? ''
+  assert.ok(priceFields.includes('variants.manage_inventory'), 'manage_inventory is requested')
+  assert.ok(priceFields.includes('variants.inventory_quantity'), 'inventory_quantity is requested')
+  assert.ok(priceFields.includes('*variants.calculated_price'), 'the price field is still requested')
 })

@@ -21,7 +21,7 @@ type Collection = Pick<StoreCollection, "id" | "title" | "handle">
 const pageSize = 12
 const maxCollections = 100
 const listFields = "id,title,handle,description,metadata,collection.id,collection.handle,collection.title"
-const priceFields = ",variants.id,variants.title,*variants.calculated_price"
+const priceFields = ",variants.id,variants.title,variants.manage_inventory,variants.inventory_quantity,*variants.calculated_price"
 const detailFields = listFields + ",material,length,width,height,variants.id,variants.title,variants.sku,variants.manage_inventory,variants.inventory_quantity,variants.options.value,*variants.calculated_price"
 
 async function storeRequest<T>(resource: string, params: Record<string, string>, key = process.env.MEDUSA_PUBLISHABLE_KEY ?? ""): Promise<T> {
