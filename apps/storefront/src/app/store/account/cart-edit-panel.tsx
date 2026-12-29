@@ -56,7 +56,7 @@ let answering = false
 const submitted = () => { answering = true }
 
 // This submit was refused because another change held the cart: it sent nothing, and must not say how that other one went.
-const wasRefusedBusy = (view: View) => view.notice?.code === 'busy'
+const wasRefusedBusy = (view: View) => view.notice?.action !== 'check' && view.notice?.code === 'busy'
 
 function result(view: View): Said | null {
   if (view.state !== 'ready' && wasRefusedBusy(view)) return warned(BUSY)

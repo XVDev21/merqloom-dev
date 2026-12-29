@@ -65,3 +65,11 @@ Revert the storefront commits of this branch. With the owner edit switch off and
 - Fix: the forms note a submit in module state, which survives the remount and not a document load; the next panel focuses the result once. Same reproduction after the fix: focus on the result on first, repeated and eight keyboard updates; none on an ordinary load.
 - Unchanged: without JavaScript, or a submit before hydration, the form posts as a new document and focus is not moved.
 
+## Run a6fe1fa706ee3687 and R1 (edit-12)
+
+- Browser body faults, each shown first on a stand-in: the quantity box was changed to a text box, which its own role locator no longer matched (edit-05, and the two steps after it); `networkidle` was already true of a loaded page, so neither sign-out nor the old tab's answer was awaited (edit-13), and Check again could be read before its page loaded (pending-02). No expected result was relaxed.
+- edit-12 was a product fault: the refused second tab was told its change could not be confirmed. Each submit now has its own one-use answer (S lane), and the panel says busy, and only busy, to a refused submit while a change is unresolved, updating or unreadable.
+- One earlier expectation changed on purpose: a busy refusal on a failed read said "Your cart has not changed.", which it cannot know. It now shows the busy line.
+- Focus reproduction repeated with the `?r=` redirect and a one-use stand-in answer: one render per submit, focus on the answer, nothing said or focused on reload.
+- Not run: the full store. No further live run is approved.
+
