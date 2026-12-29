@@ -9,7 +9,7 @@ import { singleManagedItem } from '../supplier/native-inventory'
 import { GuestTransferIntent } from './models/guest-transfer-intent'
 import { BuyerBinding } from './models/buyer-binding'
 
-type Database = ReturnType<typeof createPgConnection>
+export type Database = ReturnType<typeof createPgConnection>
 type Binding = {
   id: string
   store_id: string
@@ -106,18 +106,23 @@ export function transferProofEnabled() {
     process.env.MERQLOOM_SUPPLIER_ROUTING_PROOF !== 'true'
 }
 
+// C1-EDIT-1 · the owner edit switch, on top of the transfer proof (owner-edit.ts holds the edit itself).
+export const ownerEditRequested = () => process.env.MERQLOOM_C1_OWNER_EDIT_PROOF === 'yes'
+export const ownerEditEnabled = () => transferProofEnabled() && ownerEditRequested()
+export type Totals = 'verified' | 'pending' | 'unknown'
+
 function unavailable(): never {
   throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'Cart transfer unavailable')
 }
 
-function database(container: MedusaContainer) {
+export function database(container: MedusaContainer) {
   return container.resolve<Database>(ContainerRegistrationKeys.PG_CONNECTION)
 }
 
-const hash = (value: string) => createHash('sha256').update(value).digest('hex')
-const live = (db: Database, table: string) => db(table).whereNull('deleted_at')
+export const hash = (value: string) => createHash('sha256').update(value).digest('hex')
+export const live = (db: Database, table: string) => db(table).whereNull('deleted_at')
 
-async function transferDatabase(container: MedusaContainer) {
+export async function transferDatabase(container: MedusaContainer) {
   if (!transferProofEnabled()) unavailable()
   const db = database(container)
   const { rows: [target] } = await db.raw("select current_database() as name, current_setting('merqloom.c1_buyer_binding', true) as disposable")
@@ -126,9 +131,66 @@ async function transferDatabase(container: MedusaContainer) {
   return db
 }
 
-type SavedCartIdentity = {
+export type SavedCartIdentity = {
   store: string; channel: string; iss: string; sub: string; nonce: string; exp: number; guestCart?: string; pointer?: string
 }
+// absent: never installed: no object and no history row. complete: the history row, both tables with their expected columns, the
+// fence enabled on cart_line_item and the deferred commit check enabled on the lease table. Anything else, or a failed read, is
+// incomplete: never pristine. Edits and the job need complete; the native read backstop applies to anything but absent.
+const leaseColumns = ['id', 'binding_id', 'cart_id', 'session_digest', 'line_id', 'shown', 'quantity', 'revision', 'generation',
+  'expires_at', 'used_at', 'cancelled_at', 'reason']
+const totalsColumns = ['cart_id', 'generation', 'pending_generation', 'pending_since', 'cleared_at']
+export async function editSchemaState(db: Database): Promise<'absent' | 'complete' | 'incomplete'> {
+  try {
+    const { rows: [row] } = await db.raw(`select
+      to_regclass('public.buyer_owner_edit_lease') is not null as lease,
+      to_regclass('public.buyer_cart_totals') is not null as totals,
+      to_regclass('public.mikro_orm_migrations') is not null as history_table,
+      (select array_agg(column_name::text) from information_schema.columns where table_schema = 'public'
+        and table_name = 'buyer_owner_edit_lease') as lease_columns,
+      (select array_agg(column_name::text) from information_schema.columns where table_schema = 'public'
+        and table_name = 'buyer_cart_totals') as totals_columns,
+      exists (select 1 from pg_trigger where tgname = 'merqloom_owner_edit_fence') as fence_named,
+      exists (select 1 from pg_trigger where tgname = 'merqloom_owner_edit_fence' and not tgisinternal and tgenabled = 'O'
+        and tgrelid = to_regclass('public.cart_line_item') and tgfoid = to_regprocedure('public.merqloom_owner_edit_fence()')) as fence,
+      exists (select 1 from pg_trigger where tgname = 'merqloom_owner_edit_commit') as commit_named,
+      exists (select 1 from pg_trigger where tgname = 'merqloom_owner_edit_commit' and tgenabled = 'O' and tgdeferrable and
+        tginitdeferred and tgconstraint <> 0 and tgrelid = to_regclass('public.buyer_owner_edit_lease')
+        and tgfoid = to_regprocedure('public.merqloom_owner_edit_commit()')) as commit`)
+    // Referenced only once it exists: a missing table would fail the whole statement (and an enclosing snapshot).
+    const history = row.history_table === true && (await db.raw(
+      "select exists (select 1 from mikro_orm_migrations where name = 'Migration20261229000100') as found")).rows[0]?.found === true
+    const any = [row.lease, row.totals, history, row.fence_named, row.commit_named].some(part => part === true)
+    if (!any) return 'absent'
+    const has = (columns: unknown, expected: string[]) => Array.isArray(columns) && expected.every(name => columns.includes(name))
+    return row.lease && row.totals && history && row.fence && row.commit && has(row.lease_columns, leaseColumns) &&
+      has(row.totals_columns, totalsColumns) ? 'complete' : 'incomplete'
+  } catch { return 'incomplete' }
+}
+
+// Totals for every reader: unknown while any lease of the cart is unresolved (expiry ignored), else pending while a generation
+// awaits a verified refresh, else verified.
+export async function cartTotals(db: Database, cart: string): Promise<{ totals: Totals; revision: string }> {
+  const open = await db('buyer_owner_edit_lease').where({ cart_id: cart }).whereNull('used_at').whereNull('cancelled_at').first('id')
+  const row = await db('buyer_cart_totals').where({ cart_id: cart }).first('generation', 'pending_generation')
+  const revision = String(row?.generation ?? '0')
+  return { totals: open ? 'unknown' : row?.pending_generation != null ? 'pending' : 'verified', revision }
+}
+
+// The lines of the saved cart for the account view, without amounts (the native read is refused while totals are unconfirmed).
+export async function cartEditLines(db: Database, cart: string) {
+  const rows = await live(db, 'cart_line_item').where({ cart_id: cart }).orderBy('created_at').orderBy('id').limit(100)
+    .select('id', 'quantity', 'title', 'variant_title', 'variant_sku')
+  return rows.map(row => ({ id: row.id as string, quantity: Number(row.quantity), title: String(row.title ?? ''),
+    variantTitle: String(row.variant_title ?? ''), sku: typeof row.variant_sku === 'string' ? row.variant_sku : null }))
+}
+
+// The edit fields of a found lookup answer (flag on, complete schema), in the lookup's own snapshot. null: leave the answer as before.
+async function ownerEditDetails(snapshot: Database, cart: string) {
+  if (!ownerEditEnabled() || await editSchemaState(snapshot) !== 'complete') return null
+  return { ...await cartTotals(snapshot, cart), lines: await cartEditLines(snapshot, cart) }
+}
+
 export type SavedCartReason = 'ambiguous' | 'pending' | 'unresolved' | 'ineligible' | 'error'
 export type SavedCartAnswer =
   | { state: 'found'; cart: string; region: string; currency: 'php' | 'usd'; channel: string; guest?: 'empty' }
@@ -168,17 +230,20 @@ export async function findSavedCart(container: MedusaContainer, identity: SavedC
   // completed in between) is caught by the storefront, which compares the native cart with this answer on every view.
   return db.transaction(async snapshot => {
     await snapshot.raw('set transaction isolation level repeatable read, read only')
-    return savedCartIn(snapshot, identity)
+    const answer = await savedCartIn(snapshot, identity)
+    // C1-EDIT-1: with the owner edit on, a found cart also carries its totals state, revision and quantity-only lines.
+    const details = answer.state === 'found' ? await ownerEditDetails(snapshot, answer.cart) : null
+    return details ? { ...answer, ...details } : answer
   })
 }
 
-async function savedCartScope(db: Database, identity: SavedCartIdentity) {
+export async function savedCartScope(db: Database, identity: SavedCartIdentity) {
   const store = await live(db, 'store').select('id', 'default_sales_channel_id').limit(2)
   if (store.length !== 1 || store[0].id !== identity.store || store[0].default_sales_channel_id !== identity.channel) return false
   return Boolean(await live(db, 'sales_channel').where({ id: identity.channel, is_disabled: false }).first('id'))
 }
 
-async function savedCartIn(db: Database, identity: SavedCartIdentity): Promise<SavedCartAnswer> {
+export async function savedCartIn(db: Database, identity: SavedCartIdentity): Promise<SavedCartAnswer> {
   const unavailableBecause = (reason: SavedCartReason) => ({ state: 'unavailable' as const, reason })
   if (!await savedCartScope(db, identity)) return unavailableBecause('ineligible')
   const binding = await live(db, 'buyer_binding').where({ store_id: identity.store, issuer: identity.iss, subject: identity.sub })
@@ -236,10 +301,18 @@ async function emptyGuestCart(db: Database, cart: string, channel: string) {
   return !await db('guest_transfer_intent').where({ cart_id: cart }).first('cart_id')
 }
 
+// The protected set P: any cart with a transfer record (deleted ones included), and any cart of a live C1 buyer customer, with or
+// without a record. Native mutations of either are refused; only the owner edit path (owner-edit.ts) may change a quantity.
 export async function guardTransferCartMutation(container: MedusaContainer, id: string) {
   if (!transferProofRequested()) return
   const db = await transferDatabase(container)
-  if (await db('guest_transfer_intent').where({ cart_id: id }).first('id')) unavailable()
+  if (await protectedCart(db, id)) unavailable()
+}
+
+export async function protectedCart(db: Database, id: string) {
+  if (await db('guest_transfer_intent').where({ cart_id: id }).first('id')) return true
+  return Boolean(await db('cart as c').join('customer as u', 'u.id', 'c.customer_id').where('c.id', id)
+    .whereNull('u.deleted_at').where('u.created_by', 'like', 'merqloom:c1-buyer:%').first('c.id'))
 }
 
 export async function admitNativeTransfer(container: MedusaContainer, id: string, customer: string, capability: unknown) {

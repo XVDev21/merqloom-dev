@@ -10,27 +10,38 @@ import {
 import { assertProofOwnership, operationConflict } from '../../modules/supplier/proof-ownership'
 
 import { admitNativeTransfer, guardTransferCartMutation, transferProofRequested } from '../../modules/buyer-ownership/service'
+import { admitOwnerEdit, carriesReservedKey } from '../../modules/buyer-ownership/owner-edit'
 
 type CartLine = RoutingLine & { id: string }
 const proofEnabled = supplierRoutingProofEnabled()
 
+// C1-EDIT-1: the owner edit's reserved key is never accepted from a new line, in the transfer proof only.
+const refuseReservedLines = (items: unknown) => {
+  if (transferProofRequested() && Array.isArray(items) && items.some(item => carriesReservedKey(item?.metadata))) {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Reserved field.')
+  }
+}
+
 // Supplier-only cart validation runs on the disposable proof backend.
-if (proofEnabled) {
-  createCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
+if (proofEnabled || transferProofRequested()) {
+  createCartWorkflow.hooks.validate(async ({ cart, input }, { container }) => {
+    refuseReservedLines((input as { items?: unknown })?.items)
+    if (!proofEnabled) return
     await validateSupplierProofCart(container, cart.sales_channel_id, cart.items ?? [])
   })
-
 }
 
 if (proofEnabled || transferProofRequested()) {
   addToCartWorkflow.hooks.validate(async ({ cart, input }, { container }) => {
+    refuseReservedLines(input.items)
     await guardTransferCartMutation(container, cart.id)
     if (!proofEnabled) return
     await validateSupplierProofCart(container, cart.sales_channel_id, [...(cart.items ?? []), ...(input.items ?? [])])
   })
 
   updateLineItemInCartWorkflow.hooks.validate(async ({ cart, input }, { container }) => {
-    await guardTransferCartMutation(container, cart.id)
+    // C1-EDIT-1: only a matching owner edit grant, checked inside the cart lock, skips the protection guard, for that cart alone.
+    if (!await admitOwnerEdit(container, cart, input)) await guardTransferCartMutation(container, cart.id)
     if (!proofEnabled) return
     const lines = ((cart.items ?? []) as CartLine[]).map(line => line.id === input.item_id
       ? { ...line, quantity: input.update.quantity ?? line.quantity }
