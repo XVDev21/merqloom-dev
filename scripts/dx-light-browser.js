@@ -11,7 +11,8 @@ async page => {
   const check = (value, message) => { if (!value) { if (before) findings.push(message); else throw new Error(message) } }
   // Waits 2 s at most for a control; an absent control is recorded and the journey skips it, so the baseline never waits 30 s.
   const present = async (locator, message) => {
-    const found = await locator.first().waitFor({ state: 'attached', timeout: 2000 }).then(() => true, () => false)
+    let found = true
+    try { await locator.first().waitFor({ state: 'attached', timeout: 2000 }) } catch { found = false }
     check(found, message)
     return found
   }
