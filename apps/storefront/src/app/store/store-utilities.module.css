@@ -1,0 +1,20 @@
+/* A quiet deep teal band above the store row, in both appearances. Its colours are the fixed hero roles of palette B. */
+.band { background: var(--hero-stop-2); color: var(--hero-ink); font: 700 .8125rem/1.4 var(--font); border-bottom: 1px solid var(--line); }
+.rail { width: var(--width); margin-inline: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 1rem; }
+.links, .soon { display: flex; flex-wrap: wrap; align-items: center; margin: 0; padding: 0; list-style: none; }
+.links { column-gap: 1.25rem; }
+.soon { column-gap: .9rem; min-height: 44px; color: var(--hero-muted); }
+.soon li { display: inline-flex; align-items: center; }
+.soon [data-action-icon] { margin-inline-end: .35em; }
+.note { padding: .05rem .5rem; border: 1px solid var(--hero-muted); border-radius: var(--radius-pill); font-size: .75rem; white-space: pre; }
+.links a { display: inline-flex; align-items: center; min-height: 44px; color: var(--hero-ink); text-decoration: none; }
+.links a:hover { color: var(--hero-action); text-decoration: underline; text-underline-offset: .2em; }
+.links a:focus-visible { outline: var(--focus-width) solid var(--hero-action); outline-offset: -3px; }
+/* Phones: one short row. The words that are hidden stay in the accessibility tree. */
+@media (max-width: 650px) {
+  .links { column-gap: .9rem; }
+  .links [data-action-icon] { display: none; }
+  .soon { column-gap: .55rem; }
+  .soon [data-action-icon] { margin-inline-end: 0; }
+  .word { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

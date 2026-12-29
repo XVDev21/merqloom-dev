@@ -40,6 +40,9 @@ const pictures = {
   features: <path d="M4 4h6v6H4Zm10 0h6v6h-6ZM4 14h6v6H4Zm10 0h6v6h-6Z"/>,
   help: <><circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.8-2.5 2.2-2.5 3.9m0 3.2v.1"/></>,
   merchant: <path d="M4 8h16v11H4ZM9 8V5h6v3M4 13h16"/>,
+  bell: <path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 1.5h-15ZM10 21h4"/>,
+  facebook: <path d="M14 21v-8h3l.5-3.5H14V7.8c0-1 .5-1.8 2-1.8h1.6V3.2A18 18 0 0 0 15 3c-2.6 0-4.3 1.6-4.3 4.4v2.1H8V13h2.7v8Z"/>,
+  instagram: <><rect x="4" y="4" width="16" height="16" rx="5"/><circle cx="12" cy="12" r="3.5"/><path d="M16.8 7.2v.1"/></>,
   store: <path d="M5 8h14l-1 12H6ZM9 10V7a3 3 0 0 1 6 0v3"/>,
 }
 export type IconName = keyof typeof pictures
