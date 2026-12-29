@@ -21,6 +21,15 @@ export async function wire(context) {
     }
     await route.fulfill({ response, status: 302, headers: { ...response.headers(), location: back.href } })
   })
+  // Sign out: the synthetic issuer's end-session URL is answered with the post-logout redirect it names, the same as the
+  // ownership harness, so the browser lands back on the storefront without a real provider.
+  await context.route(url => url.pathname === '/store/account/auth/logout', async route => {
+    const response = await route.fetch({ maxRedirects: 0 })
+    const issuer = new URL(response.headers().location)
+    const back = issuer.searchParams.get('post_logout_redirect_uri') ?? issuer.searchParams.get('returnTo')
+    if (!back) throw new Error('the logout redirect names no return address')
+    await route.fulfill({ response, status: 302, headers: { ...response.headers(), location: back } })
+  })
 }
 
 // Replaces the /* @wire */ marker in the browser body with this function's source.

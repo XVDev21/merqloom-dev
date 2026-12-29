@@ -44,6 +44,25 @@ test('a login that does not go to the synthetic issuer is refused, not answered'
     /synthetic issuer/)
 })
 
+test('sign out is answered with the post-logout return address the issuer names', async () => {
+  globalThis.QA = { run: 'r1' }
+  const routes = []
+  const context = { identity: 'c1edit-owner', route: async (matcher, handler) => routes.push({ matcher, handler }) }
+  await wire(context)
+  const entry = routes.find(route => route.matcher({ pathname: '/store/account/auth/logout' }))
+  assert.ok(entry, 'the logout route is registered')
+  const fulfilled = []
+  const endSession = 'https://buyer.example.test/logout?post_logout_redirect_uri=' +
+    encodeURIComponent('http://127.0.0.1:8000/store/account')
+  await entry.handler({
+    fetch: async () => ({ headers: () => ({ location: endSession }) }),
+    fulfill: async options => fulfilled.push(options),
+  })
+  assert.equal(fulfilled.length, 1)
+  assert.equal(fulfilled[0].status, 302)
+  assert.equal(fulfilled[0].headers.location, 'http://127.0.0.1:8000/store/account')
+})
+
 test('the injected source replaces exactly one marker and is self-contained', () => {
   const body = 'async page => {\n  /* @wire */\n  return 1\n}'
   const injected = injectWire(body)
