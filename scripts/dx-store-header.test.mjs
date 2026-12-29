@@ -89,13 +89,15 @@ test('header: it reaches both screen edges and the top, with a divider and soft 
   assert.match(rule(css('store/store-utilities.module.css'), '.rail'), /width:\s*var\(--width\);\s*margin-inline:\s*auto/)
 })
 
-test('hero: 18 to 24 pixels of air on a phone and 28 to 36 on a desktop', () => {
-  const value = /margin-top:\s*clamp\(([\d.]+)rem,\s*([\d.]+)vw,\s*([\d.]+)rem\)/.exec(rule(css('store/store.module.css'), '.browse > section:first-child'))
+test('hero: 18 to 24 pixels of air on a phone and 28 to 36 from tablet width up', () => {
+  const sheet = css('store/store.module.css')
+  const value = /margin-top:\s*clamp\(([\d.]+)rem,\s*([\d.]+)vw,\s*([\d.]+)rem\)/.exec(rule(sheet, '.browse > section:first-child'))
   assert.ok(value)
   const [low, share, high] = value.slice(1).map(Number)
   const gap = width => Math.min(Math.max(low * 16, share * width / 100), high * 16)
-  for (const width of [320, 390]) assert.ok(gap(width) >= 18 && gap(width) <= 24, `${width}: ${gap(width)}`)
-  for (const width of [1280, 1440, 1920]) assert.ok(gap(width) >= 28 && gap(width) <= 36, `${width}: ${gap(width)}`)
+  for (const width of [768, 850, 1000, 1100, 1280, 1440, 1920]) assert.ok(gap(width) >= 28 && gap(width) <= 36, `${width}: ${gap(width)}`)
+  const phone = /@media \(max-width: 650px\)[\s\S]*?\.browse > section:first-child \{ margin-top: ([\d.]+)rem; \}/.exec(sheet)
+  assert.ok(phone && phone[1] * 16 >= 18 && phone[1] * 16 <= 24, 'phone gap')
 })
 
 test('utility band: tokens only, 44px links, a visible focus ring, and hidden words stay readable to assistive technology', () => {
