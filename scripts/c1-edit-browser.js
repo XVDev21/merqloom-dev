@@ -1,4 +1,5 @@
-// C1-EDIT-1 account page journeys. scripts/c1-edit-runner.mjs sets globalThis.QA to { phase } and runs this with playwright-cli run-code.
+// C1-EDIT-1 account page journeys. The browser runner sets globalThis.QA = { phase, run } and runs this with playwright-cli run-code,
+// which takes one function: the runner must wrap, async page => { globalThis.QA = ...; return await (<this file>)(page) }.
 // Disposable stack only: account mode on 127.0.0.1:8000, synthetic sign-in, both proof flags on, no real provider.
 // Each step records its input, what was expected and what was on screen. A step that does not match is a finding, not a stop.
 //
@@ -14,10 +15,10 @@
 //   unknown-resolved release the writer
 //   read-failed      make the store read of that cart fail for the whole phase (the signed lookup keeps working)
 //   visual           any of the above states, for captures of the state it finds
-// The runner also sets globalThis.QA.run and fills the wire marker in the body. One browser session runs every candidate phase.
+// The runner fills the wire marker in the body. One browser session runs every candidate phase.
 //
-// Results. The runner saves each phase's returned { steps, problems } as /work/out/result-<phase>.json, next to the
-// screenshots: <phase>-NN.png for steps and <view>-<width>-<look>.png for captures. Order: before (base stack), then edit,
+// Results. The runner saves each phase's returned { steps, problems } as result-<phase>.json in a folder per commit, and copies
+// /work/out out of the browser: <phase>-NN.png for steps, <view>-<width>-<look>.png for captures. Order: before (base), then edit,
 // fixture-setup, pending, unknown, other-device, unknown-resolved, read-failed. A phase that throws leaves no result file.
 // The run passes only if every phase left a result, every step passed, problems is empty and no capture is missing.
 async page => {
