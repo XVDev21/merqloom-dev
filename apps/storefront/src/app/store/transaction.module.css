@@ -31,6 +31,9 @@
 .paper { border-radius:var(--radius-l); min-width:0; padding:clamp(20px,3vw,40px); background:var(--surface); box-shadow:var(--elevation-1); }
 /* The signed-in summary's count of units and lines, above its totals. */
 .summaryCount { margin-top:.75rem; color:var(--tone); font-weight:650; font-variant-numeric:tabular-nums; }
+/* After a sign-in conflict or refusal: a neutral line with a compact link to the account page that explains it. */
+.summaryIssue { margin-top:.75rem; color:var(--tone); }
+.summaryIssue a { display:inline-flex; align-items:center; min-height:44px; color:var(--accent); font-weight:700; }
 .paper h2 { font:700 clamp(1.6rem,2.2vw,2.2rem)/1.1 var(--font); letter-spacing:-.04em; }
 .paper .action { width:100%; }
 .totals { margin:1.65rem 0; }
