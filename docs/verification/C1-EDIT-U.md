@@ -44,7 +44,7 @@ Render check, static and not the running app: the real `page.tsx`, panel and sty
 ## Not run
 
 - `next build` (the shared heavy slot belongs to the Q lane; CI builds this head).
-- `scripts/c1-edit-browser.js`, including the two-tab checks (one cancelled-sign-in view across tabs; two saves at once write once): written to the Q lane's planned runner contract, parsed only. It assumes the runner's `wire()` refuses a context with no identity. The runner and its fixtures are not on this branch.
+- `scripts/c1-edit-browser.js` (two-tab checks and a `before` capture phase for the base page included): parses, also with the Q lane's login stand-in injected; never run. Its header states what each fixture must do. The runner's browser step and the database fixtures do not exist yet.
 - Sign-in, any action against a backend, no-script posting, the waiting state, focus after an action, Back, screen readers, other browsers.
 - Adaptive verification: `verify.py plan` (standard level) was run; its runner was not.
 

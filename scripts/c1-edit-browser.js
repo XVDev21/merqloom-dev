@@ -3,14 +3,18 @@
 // Each step records its input, what was expected and what was on screen. A step that does not match is a finding, not a stop.
 //
 // Phases, and what the runner does before each one. A phase that says "keeps" leaves its browser context open for the next.
-//   edit             nothing (self-contained: update, refusals, waiting, focus, keyboard, second device, Back, no script)
-//   fixture-setup    nothing; creates the saved cart a fixture will be attached to (keeps)
-//   pending          fault the refresh after the next committed edit of that cart
-//   unknown          hold that cart's writer past the request (keeps)
+//   before           base storefront and backend (before this change), edit switch off; self-contained
+//   edit             nothing (self-contained). Seeded desk tray stock: at least 4 of each finish and under 999
+//   fixture-setup    nothing; creates the saved cart the fixtures attach to (keeps)
+//   pending          fail the cart refresh after the next committed edit of that cart, ONCE: Update totals must then work
+//   unknown          hold that cart's next writer after it has used its lease, past the 20 s request (keeps). Holding only
+//                    the line row is not enough: the lease is still unused, so Check again or the job cancels it at once. An
+//                    AFTER UPDATE fixture trigger on cart_line_item that waits on an advisory lock holds at the right point
 //   other-device     the writer is still held
 //   unknown-resolved release the writer
-//   read-failed      make the store read of that cart fail
+//   read-failed      make the store read of that cart fail for the whole phase (the signed lookup keeps working)
 //   visual           any of the above states, for captures of the state it finds
+// The runner also sets globalThis.QA.run, fills the wire marker in the body and saves the returned { steps, problems } as JSON.
 async page => {
   const { phase } = globalThis.QA
   const store = 'http://127.0.0.1:8000'
@@ -59,7 +63,7 @@ async page => {
       state:panel?.dataset.savedCart ?? null, totals:panel?.dataset.totals ?? null,
       result:result?.textContent.trim() ?? null, focused:document.activeElement === result && result !== null,
       quantities:[...main.querySelectorAll('input[name=quantity]')].map(input => input.value),
-      lines:[...main.querySelectorAll('[data-saved-cart] li')].map(item => item.querySelector('small').textContent),
+      lines:[...main.querySelectorAll('[data-saved-cart] li')].map(item => item.querySelector('small')?.textContent ?? ''),
       subtotal:main.querySelector('[data-saved-cart] dl dd')?.textContent ?? null,
       buttons:[...main.querySelectorAll('[data-saved-cart] button')].map(button => button.textContent.trim()),
       text:main.innerText.replace(/\s+/g, ' '),
@@ -123,6 +127,17 @@ async page => {
   }
 
   const phases = {
+    async before() {
+      const { context, surface } = await open()
+      await savedCart(context, surface, 'c1edit-before')
+      await step(surface, 'The page before this change', 'the same two-line guest cart on the base storefront', 'the saved cart with amounts and no quantity boxes', async () => {
+        const seen = await view(surface)
+        return [seen, !seen.quantities.length && MONEY.test(seen.text)]
+      })
+      await capture(surface, 'before')
+      await context.close()
+    },
+
     async edit() {
       // A context with no identity is refused by the stand-in issuer, which is a cancelled sign-in.
       const guest = await open()
