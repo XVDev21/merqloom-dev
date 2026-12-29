@@ -682,3 +682,20 @@ test('browser edit phase: sign-out has finished before the old tab submits, and 
   assert.ok(!world.writes.includes('Walnut:5'), 'the old tab wrote nothing')
   assert.equal(step.pass, true, step.actual)
 })
+
+test('browser pending phase: Check again is read only after the page it asks for has loaded', async () => {
+  const events = []
+  const seen = { totals:'pending', text:'', subtotal:'Not confirmed', quantities:['1', '3'], buttons:['Update totals'], focused:true }
+  const node = name => ({ click:async () => { events.push('click:' + name) }, waitFor:async () => {}, fill:async () => {},
+    filter:() => node(name), getByRole:(_, options) => node(options?.name ?? name) })
+  const surface = { screenshot:async () => {}, setViewportSize:async () => {}, emulateMedia:async () => {},
+    addStyleTag:async () => ({ evaluate:async () => {} }), evaluate:async () => { events.push('read'); return seen },
+    waitForLoadState:async () => {}, waitForNavigation:async () => { await null; events.push('loaded') },
+    waitForResponse:async () => {}, waitForFunction:async () => {},
+    getByRole:(_, { name }) => node(name), getByText:() => node(), locator:() => node() }
+  const context = { identity:'c1edit-fixture', pages:() => [surface] }
+  await journey('pending', { browser:{ context:() => ({ browser:() => ({ contexts:() => [context] }) }) } })
+  const after = events.slice(events.indexOf('click:Check again') + 1)
+  assert.ok(events.includes('click:Check again'))
+  assert.equal(after[0], 'loaded', after.slice(0, 3).join())
+})

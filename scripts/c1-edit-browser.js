@@ -316,8 +316,8 @@ async page => {
       })
       await capture(surface, 'pending')
       await step(surface, 'A reload keeps the amounts hidden', 'Check again', 'still pending', async () => {
-        await surface.getByRole('link', { name:'Check again' }).click()
-        await surface.waitForLoadState('networkidle')
+        // A plain link: a new document. Wait for that load, not for a state the old page is already in.
+        await Promise.all([surface.waitForNavigation(), surface.getByRole('link', { name:'Check again' }).click()])
         const seen = await view(surface)
         return [seen, seen.totals === 'pending' && unconfirmed(seen)]
       })
