@@ -109,8 +109,9 @@ async page => {
   const line = (surface, finish) => surface.locator('[data-saved-cart] li').filter({ hasText:finish })
   const update = async (surface, finish, value, unchecked) => {
     const input = line(surface, finish).getByRole('spinbutton')
-    // A hand-made request: the browser's own limits are removed so the server's answer can be seen.
-    if (unchecked) await input.evaluate(node => { node.type = 'text'; node.required = false })
+    // A hand-made request: the browser's own limits are switched off so the server's answer can be seen. The box stays a number
+    // box: changing its type would also change its role, and this locator would no longer find it.
+    if (unchecked) await input.evaluate(node => { node.form.noValidate = true })
     await input.fill(String(value))
     const answered = surface.waitForResponse(response => response.request().method() === 'POST')
     await line(surface, finish).getByRole('button', { name:/^Update / }).click()
@@ -208,12 +209,16 @@ async page => {
         ['More than stock is refused', 999, false, 'That item or quantity is no longer available.'],
       ]) {
         await step(surface, title, `Walnut → ${value}`, expected, async () => {
+          // A freshly loaded page, so that nothing an earlier step typed or left behind is submitted.
+          await surface.goto(account)
           await update(surface, 'Walnut', value, unchecked)
           const seen = await view(surface)
           return [seen, Boolean(seen.result?.startsWith(expected)) && seen.quantities.includes('3')]
         })
       }
       await step(surface, 'An older tab cannot overwrite a newer quantity', 'change in a second tab, then submit the first', 'stale message, newest quantity shown', async () => {
+        // The first tab loads here and is then left alone: it is stale only because of the second tab's change.
+        await surface.goto(account)
         const tab = await context.newPage()
         watch(tab)
         await tab.goto(account)
@@ -277,11 +282,13 @@ async page => {
         watch(tab)
         await tab.goto(account)
         await tab.getByRole('link', { name:'Sign out' }).click()
-        await tab.waitForLoadState('networkidle')
+        // 'networkidle' is already true of a loaded page: wait for the signed-out page itself, before the tab is closed and
+        // again for the old tab's answer.
+        const signedOut = surface => surface.getByRole('link', { name:'Sign in', exact:true }).waitFor()
+        await signedOut(tab)
         await tab.close()
-        await line(surface, 'Walnut').getByRole('spinbutton').fill('5')
-        await line(surface, 'Walnut').getByRole('button', { name:/^Update / }).click()
-        await surface.waitForLoadState('networkidle')
+        await update(surface, 'Walnut', 5)
+        await signedOut(surface)
         const seen = await view(surface)
         return [seen, seen.state === null && unconfirmed(seen) && !/quantity change was saved|Cart updated/.test(seen.text)]
       })

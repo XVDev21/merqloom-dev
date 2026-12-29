@@ -579,3 +579,106 @@ test('focus: a panel that stays mounted still says the new answer', () => {
   current.show(updated)
   assert.deepEqual(doc.focused, ['Cart updated.'])
 })
+
+// A stand-in signed-in account for the whole 'edit' phase. It holds the two things run a6fe1fa706ee3687 got wrong: a role
+// locator stops matching an input whose type changed, and 'networkidle' on a loaded page returns at once, so nothing started
+// by a click has happened yet. An answer arrives only when the script waits for it; a tab closed first never finishes.
+function accountShop() {
+  const world = { cart:{}, revision:1, signedIn:false, writes:[], submits:[] }
+  const stock = { Natural:12, Walnut:6 }
+  const timeout = what => { throw new Error(`locator.${what}: Timeout 30000ms exceeded.`) }
+  const open = (options = {}) => {
+    const context = { identity:null, options }
+    const newPage = async () => {
+      let path = '', inputs = {}, revision = 0, message = null, out = true, chosen = 'Natural', typed = 1, form = {}
+      let next = null, said = null
+      const load = () => {
+        out = !world.signedIn; form = { noValidate:false }; message = said; said = null; revision = world.revision
+        inputs = Object.fromEntries(Object.entries(world.cart).map(([finish, value]) =>
+          [finish, { type:'number', required:true, value:String(value), form }]))
+      }
+      const settle = async () => { const run = next; next = null; run?.() }
+      const submit = finish => {
+        const input = inputs[finish], quantity = Number(input.value), seen = revision
+        if (input.type === 'number' && quantity < 1 && !form.noValidate) return
+        world.submits.push(`${finish}:${input.value}`)
+        next = () => {
+          if (world.signedIn) {
+            said = seen !== world.revision ? 'Nothing was changed. Review the newest quantity.'
+              : quantity < 1 ? 'Enter a whole quantity of at least one.' : quantity === world.cart[finish] ? 'Your cart already has that quantity.'
+              : quantity > stock[finish] ? 'That item or quantity is no longer available.' : 'Cart updated.'
+            if (said === 'Cart updated.') { world.cart[finish] = quantity; world.revision++; world.writes.push(`${finish}:${quantity}`) }
+          }
+          load()
+        }
+      }
+      const spinbutton = finish => {
+        const node = () => inputs[finish]?.type === 'number' ? inputs[finish] : null
+        return { evaluate:async run => run(node() ?? timeout('evaluate')), inputValue:async () => (node() ?? timeout('inputValue')).value,
+          fill:async value => { (node() ?? timeout('fill')).value = String(value) } }
+      }
+      const element = finish => ({ textContent:`${finish} · Qty ${world.cart[finish]}`, querySelector:selector => selector === 'small'
+        ? { textContent:finish } : selector === 'h2 + p' ? { textContent:finish }
+        : selector === 'input[name=quantity]' ? { value:String(world.cart[finish]) } : null })
+      const read = run => {
+        const shown = path === '/store/account' && !out
+        const result = shown && message ? { textContent:message } : null
+        const main = { innerText:shown ? `PHP 450.00 ${message ?? ''}` : 'Sign in or sign up',
+          querySelector:selector => !shown ? null : selector.endsWith('dl dd') ? { textContent:'PHP 450.00' } : null,
+          querySelectorAll:selector => !shown ? [] : selector === 'input[name=quantity]' ? Object.values(inputs)
+            : selector.endsWith(' li') ? Object.keys(world.cart).map(element) : [] }
+        globalThis.document = { documentElement:{ scrollWidth:0, clientWidth:0, dataset:{} }, activeElement:null,
+          querySelectorAll:selector => selector.startsWith('main li') ? Object.keys(world.cart).map(element) : [],
+          querySelector:selector => selector === 'main' ? main : selector === '#saved-cart' ? result
+            : selector === '[data-saved-cart]' && shown ? { dataset:{ savedCart:'saved', totals:'verified' } } : null }
+        try { return run() } finally { delete globalThis.document }
+      }
+      const surface = {
+        setDefaultTimeout() {}, on() {}, url:() => 'http://127.0.0.1:8000' + path, context:() => context,
+        setViewportSize:async () => {}, emulateMedia:async () => {}, screenshot:async () => {}, route:async () => {}, unroute:async () => {},
+        addStyleTag:async () => ({ evaluate:async () => {} }), close:async () => { next = null },
+        goto:async url => { next = null; path = new URL(url).pathname; chosen = 'Natural'; typed = 1; load() },
+        goBack:async () => { path = '/store/account'; load() },
+        waitForURL:async () => {}, waitForLoadState:async () => {}, waitForResponse:async () => { await null; if (!next) throw new Error('no response') },
+        waitForNavigation:async () => { await null; await settle() }, waitForFunction:settle, evaluate:async run => read(run),
+        getByLabel:() => ({ fill:async value => { typed = Number(value) } }),
+        getByText:text => ({ waitFor:async () => { await settle(); if (message !== text) timeout('waitFor') } }),
+        getByRole:(role, { name } = {}) => {
+          if (role === 'group') return { getByRole:(_, link) => ({ click:async () => { chosen = link.name } }) }
+          if (role === 'heading') return { count:async () => path === '/store/account' && !world.signedIn && !context.said ? (context.said = 1) : 0 }
+          if (name === 'Sign in') return { click:async () => { path = '/store/account'; if (context.identity) world.signedIn = true; load() },
+            waitFor:async () => { await settle(); if (!out) timeout('waitFor') } }
+          if (name === 'Sign out') return { click:async () => { next = () => { world.signedIn = false; load() } } }
+          return { waitFor:async () => {}, click:async () => { world.cart[chosen] = (world.cart[chosen] ?? 0) + typed; path = '/store/cart' } }
+        },
+        locator:selector => selector.endsWith('button:disabled') ? { first:() => ({ innerText:async () => 'Updating…' }) } : {
+          waitFor:async () => {},
+          filter:({ hasText:finish }) => ({ waitFor:async () => {},
+            getByRole:role => role === 'spinbutton' ? spinbutton(finish) : { click:async () => submit(finish) } }) },
+      }
+      return surface
+    }
+    return Object.assign(context, { newPage, close:async () => {}, pages:() => [] })
+  }
+  world.browser = { context:() => ({ browser:() => ({ newContext:async options => open(options), contexts:() => [] }) }) }
+  return world
+}
+const stepsOf = report => Object.fromEntries(report.steps.map(step => [step.title, step]))
+
+test('browser edit phase: a refused value is sent as typed, and each later step starts from a page it can use', async () => {
+  const world = accountShop()
+  const steps = stepsOf(await journey('edit', world))
+  for (const title of ['Same quantity changes nothing', 'A quantity below one is refused', 'More than stock is refused',
+    'An older tab cannot overwrite a newer quantity']) assert.equal(steps[title].pass, true, `${title}: ${steps[title].actual}`)
+  assert.ok(world.submits.includes('Walnut:0') && world.submits.includes('Walnut:999'), world.submits.join())
+  assert.ok(!world.writes.includes('Walnut:5'), 'the older tab wrote nothing')
+})
+
+test('browser edit phase: sign-out has finished before the old tab submits, and its answer is what is read', async () => {
+  const world = accountShop()
+  const steps = stepsOf(await journey('edit', world))
+  const step = steps['After sign-out an open tab can change nothing']
+  assert.equal(world.signedIn, false, 'signed out')
+  assert.ok(!world.writes.includes('Walnut:5'), 'the old tab wrote nothing')
+  assert.equal(step.pass, true, step.actual)
+})
