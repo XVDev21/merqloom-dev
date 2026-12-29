@@ -1,0 +1,145 @@
+// DX-LIGHT runner, offline checks only: options, pins, the spec contract, the guard and lock, caps and the resource safety of
+// the source. Nothing here starts Docker, a browser or a service.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { CAPS, GUARD, HEAPS, PHASES, SIDES, SPEC, acquireLock, environment, guardPasses, loadSpec, names, options, phasePassed,
+  phaseScript, planText, totalCap, workerScript } from './dx-light-runner.mjs'
+
+const source = fs.readFileSync(new URL('./dx-light-runner.mjs', import.meta.url), 'utf8')
+const a = 'a'.repeat(40), b = 'b'.repeat(40), c = 'c'.repeat(40)
+const base = ['--plan', '--baseline', a, '--candidate', b, '--spec', c]
+
+test('options: exact commit pins, one mode, known phases and sides, a bounded deadline', () => {
+  const o = options(base)
+  assert.equal(o.mode, 'plan')
+  assert.deepEqual([o.baseline, o.candidate, o.spec], [a, b, c])
+  assert.deepEqual(o.phases, PHASES)
+  assert.deepEqual(o.sides, ['before', 'after'])
+  assert.equal(options(['--run', ...base.slice(1)]).mode, 'run')
+  assert.deepEqual(options([...base, '--sides', 'after,before']).sides, ['before', 'after'], 'the baseline always runs first')
+  assert.deepEqual(options([...base, '--phases', 'guest,conflict']).phases, ['guest', 'conflict'])
+  for (const bad of [
+    [], base.slice(1), ['--plan', '--run', ...base.slice(1)],
+    ['--plan', '--baseline', 'main', '--candidate', b, '--spec', c],
+    ['--plan', '--baseline', a.slice(1), '--candidate', b, '--spec', c],
+    ['--plan', '--baseline', a, '--candidate', b],
+    [...base, '--phases', 'guest,guest'], [...base, '--phases', 'checkout'], [...base, '--sides', 'during'],
+    [...base, '--timeout', '60'], [...base, '--timeout', '9000'], [...base, '--timeout', 'soon'], [...base, '--extra'], [...base, '--spec'],
+  ]) assert.throws(() => options(bad), undefined, bad.join(' '))
+})
+
+test('spec contract: one DX-A-style async page function, read from its own pinned file, separate from the passive gallery', () => {
+  assert.equal(SPEC, 'scripts/dx-light-browser.js')
+  assert.equal(loadSpec('// note\nasync page => {\n  return 1\n}\n'), 'async page => {\n  return 1\n}')
+  for (const bad of ['module.exports = 1', 'page => {}', "'use strict'\nasync page => {}\nrun()", '']) assert.throws(() => loadSpec(bad), undefined, bad)
+})
+
+test('phase file: globalThis.DXL carries phase, side, before, ref, the disposable store and a per-side output folder', () => {
+  const text = phaseScript('async page => { return globalThis.DXL }', { phase:'guest', side:'before', ref:a })
+  const context = JSON.parse(/globalThis\.DXL = (\{.*\})\n/.exec(text)[1])
+  assert.deepEqual(context, { phase:'guest', side:'before', before:true, ref:a, store:'http://127.0.0.1:8000', out:'/work/out/before' })
+  assert.equal(JSON.parse(/globalThis\.DXL = (\{.*\})\n/.exec(phaseScript('async page => {}', { phase:'conflict', side:'after', ref:b }))[1]).before, false)
+  for (const bad of [{ phase:'x', side:'after', ref:b }, { phase:'guest', side:'x', ref:b }, { phase:'guest', side:'after', ref:'HEAD' }]) {
+    assert.throws(() => phaseScript('async page => {}', bad))
+  }
+  assert.equal(phasePassed('### Result\nok'), true)
+  assert.equal(phasePassed('### Result\n### Error\nboom'), false)
+  assert.equal(phasePassed(''), false)
+})
+
+test('the guard is unchanged from C1-EDIT: host 2 GiB, guest 5 GiB, PSI under 5, no swap-out, two samples a minute apart', () => {
+  assert.deepEqual(GUARD, { hostGiB:2, guestGiB:5, psi:5, swaps:0, gapMs:55_000 })
+  const ok = { host:3, guest:5.6, psi:0.2, swaps:0 }
+  assert.equal(guardPasses(ok), true)
+  // The last measured guest with the preview storefront running: refused.
+  assert.equal(guardPasses({ ...ok, guest:4.43 }), false)
+  for (const bad of [{ host:1.9 }, { guest:4.99 }, { psi:5 }, { swaps:1 }, { guest:Number.NaN }, { psi:Number.NaN }]) assert.equal(guardPasses({ ...ok, ...bad }), false)
+  assert.match(source, /await sample\(\)[\s\S]*guardPasses\(first\)[\s\S]*await sleep\(GUARD\.gapMs\)[\s\S]*guardPasses\(second\)/)
+  // The guard runs before the network and any service.
+  assert.ok(source.indexOf('guardPasses(second)') < source.indexOf("'network', 'create'"))
+})
+
+test('caps: fixed per container and below the 5 GiB guard; build heaps fit inside the worker cap', () => {
+  assert.deepEqual(CAPS, { postgres:512, redis:128, worker:3584, probe:64 })
+  assert.equal(totalCap(), 4224)
+  assert.ok(totalCap() < GUARD.guestGiB * 1024)
+  assert.ok(Math.max(HEAPS.backendBuild, HEAPS.storefrontBuild) + 512 <= CAPS.worker)
+  for (const [name, cap] of [['postgres', 'CAPS.postgres'], ['redis', 'CAPS.redis'], ['worker', 'CAPS.worker'], ['probe', 'CAPS.probe']]) {
+    assert.ok(source.includes(`'--memory', ${cap} + 'm'`), name + ' is started with its cap')
+  }
+  assert.ok(workerScript.includes(`max-old-space-size=${HEAPS.backendBuild} pnpm --dir apps/backend build`))
+  assert.ok(workerScript.includes(`max-old-space-size=${HEAPS.storefrontBuild} pnpm --dir apps/storefront build`))
+  assert.doesNotMatch(workerScript, /\$\{/, 'no unexpanded placeholder reaches bash')
+})
+
+test('the heavy lock: exclusive, refused while held (by a file or a DX-A directory), removed only by its owner', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dxl-lock-'))
+  try {
+    const lock = path.join(dir, 'c5-heavy.lock')
+    const release = acquireLock(lock, 'test')
+    assert.equal(JSON.parse(fs.readFileSync(lock, 'utf8')).pid, process.pid)
+    assert.throws(() => acquireLock(lock, 'second'), /lock is held/)
+    release()
+    assert.equal(fs.existsSync(lock), false)
+    fs.mkdirSync(lock)
+    assert.throws(() => acquireLock(lock, 'beside DX-A'), /lock is held/)
+    fs.rmdirSync(lock)
+    fs.writeFileSync(lock, JSON.stringify({ pid:process.pid + 1 }))
+    const other = acquireLock.bind(null, lock, 'x')
+    assert.throws(other, /lock is held/)
+    fs.unlinkSync(lock)
+    const mine = acquireLock(lock, 'mine')
+    fs.writeFileSync(lock, JSON.stringify({ pid:process.pid + 1 }))
+    mine()
+    assert.equal(fs.existsSync(lock), true, 'a lock that is no longer ours is left alone')
+  } finally { fs.rmSync(dir, { recursive:true, force:true }) }
+  assert.match(source, /finally \{[\s\S]*release\(\)\n  \}\n\}/, 'released last, on every exit')
+})
+
+test('resources: run-labelled names, one internal network, no published port, nothing of the preview or another project', () => {
+  const n = names('0123456789ab')
+  assert.equal(n.label, 'merqloom.dxl=0123456789ab')
+  for (const side of SIDES) for (const name of Object.values(n[side])) assert.match(name, new RegExp(`^dxl-0123456789ab-${side}-`))
+  assert.throws(() => names('HEAD'))
+  assert.match(source, /'network', 'create', '--internal', '--label', n\.label/)
+  assert.doesNotMatch(source, /'(-p|--publish|--publish-all|-P)'|--network', 'host'|--privileged|-v'|'--volume'|'--mount'/)
+  assert.doesNotMatch(source, /merqloom-dev-|docker', \['(stop|pause|kill|restart)|'(stop|pause|restart)', /)
+  // Every container this run starts carries its label, and cleanup lists by that label only.
+  const runs = [...source.matchAll(/docker\(\['run', ([^\]]*)/g)].map(match => match[1])
+  assert.ok(runs.length >= 3 && runs.every(args => args.includes('...common')))
+  assert.match(source, /'--filter', 'label=' \+ n\.label/)
+  assert.match(source, /Disposable resources remain for/)
+})
+
+test('isolation: each side has fresh secrets, database, cache and worker; both are built from exact commits by git archive', () => {
+  const one = environment(), two = environment()
+  for (const key of ['POSTGRES_PASSWORD', 'C6_BINDING_SECRET', 'AUTH0_SECRET', 'JWT_SECRET', 'COOKIE_SECRET', 'MERQLOOM_CHECKOUT_SECRET']) {
+    assert.notEqual(one[key], two[key], key)
+  }
+  assert.match(source, /for \(const side of o\.sides\) \{[\s\S]*environment\(\)[\s\S]*c\.postgres[\s\S]*c\.redis[\s\S]*c\.worker[\s\S]*archive\(ref, \[\]\)[\s\S]*removeSide\(side\)/)
+  assert.match(source, /'--tmpfs', '\/var\/lib\/postgresql\/data'/)
+  assert.match(source, /mode:0o600/)
+  assert.doesNotMatch(source, /'checkout'|'switch'|'reset'|'worktree'/, 'no checkout is read or changed')
+  assert.match(source, /git\('rev-parse', '--verify', o\[name\] \+ '\^\{commit\}'\) !== o\[name\]/)
+  assert.match(source, /differs between the sides/)
+})
+
+test('worker: synthetic issuer and simulation checkout only, loopback store, no real provider address', () => {
+  assert.match(workerScript, /MERQLOOM_CHECKOUT_MODE=simulation MERQLOOM_TEST_DISPOSABLE=yes/)
+  assert.match(workerScript, /AUTH0_DOMAIN=buyer\.example\.test AUTH0_CLIENT_ID=synthetic-client/)
+  assert.match(workerScript, /next start -H 127\.0\.0\.1 -p 8000/)
+  assert.doesNotMatch(workerScript, /auth0\.com|stripe|paypal|https:\/\/(?!buyer\.example\.test)/i)
+  assert.match(workerScript, /\*\) echo "unknown step \$1"; exit 2 ;;/)
+})
+
+test('the plan names every pin, cap, guard figure and the lock', () => {
+  const text = planText(options(base), { specBlob:'d'.repeat(40), runner:'e'.repeat(40), runnerBlob:'f'.repeat(40) })
+  for (const part of [a, b, c, 'd'.repeat(40), 'e'.repeat(40), 'f'.repeat(40), 'total 4224', 'guest >= 5 GiB', 'c5-heavy.lock', 'nothing started', 'record only']) {
+    assert.ok(text.includes(part), part)
+  }
+  assert.match(source, /if \(o\.mode === 'plan'\) return\n/)
+  assert.ok(source.indexOf("if (o.mode === 'plan') return") < source.indexOf('acquireLock(path.join'), '--plan returns before the lock')
+})
