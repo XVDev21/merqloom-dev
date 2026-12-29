@@ -12,13 +12,16 @@ const source = path.join(root, 'apps', 'storefront', 'src', 'app', 'store', 'cat
 // Resolved from the storefront's own dependencies, as the C5b test resolves pg.
 const ts = createRequire(new URL('../apps/storefront/package.json', import.meta.url))('typescript')
 
+// Only what the modules call at load time or in pure helpers. Components are never rendered here.
+const reactStub = { jsx() {}, jsxs() {}, Fragment: null, createContext: () => ({ Provider() {} }), useContext: () => ({}), useState: v => [v, () => {}], useEffect() {} }
+
 function load() {
   const compiled = ts.transpileModule(readFileSync(source, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
   }).outputText
   const module = { exports: {} }
   const requireStub = name => {
-    if (name === 'react/jsx-runtime' || name === 'react') return { jsx() {}, jsxs() {}, Fragment: null, useState() { return [] }, useEffect() {} }
+    if (name === 'react/jsx-runtime' || name === 'react') return reactStub
     // Other imports (icon component, CSS module, next/link) are not rendered by these logic tests.
     return {}
   }
@@ -65,7 +68,7 @@ function loadWith(relative) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
   }).outputText
   const module = { exports: {} }
-  const stub = () => ({})
+  const stub = name => (name === 'react' || name === 'react/jsx-runtime' ? reactStub : {})
   new Function('module', 'exports', 'require', compiled)(module, module.exports, stub)
   return module.exports
 }
@@ -117,4 +120,31 @@ test('the list request asks for the variant inventory pair, and the detail reque
   assert.ok(priceFields.includes('variants.manage_inventory'), 'manage_inventory is requested')
   assert.ok(priceFields.includes('variants.inventory_quantity'), 'inventory_quantity is requested')
   assert.ok(priceFields.includes('*variants.calculated_price'), 'the price field is still requested')
+})
+
+// Review findings on 3f071f6: double submit, accessible names, filter-preserving link, filtered status.
+const storeFile = name => readFileSync(path.join(root, 'apps', 'storefront', 'src', 'app', 'store', name), 'utf8')
+
+test('quick add disables its button on submit, so a double click sends one add', () => {
+  const form = storeFile('quick-add-form.tsx')
+  assert.ok(form.includes('onSubmit={() => setBusy(true)}'), 'busy on submit')
+  assert.ok(form.includes('disabled={busy}'), 'button disabled while busy')
+  assert.ok(form.includes('"pageshow"') && form.includes('event.persisted'), 're-enabled when restored from history')
+})
+
+test('each accessible name starts with the visible words, for quick add, choose finish and save', () => {
+  assert.ok(storeFile('quick-add-form.tsx').includes('aria-label={`Add to cart, ${title}`}'))
+  assert.ok(storeFile('catalog-actions.tsx').includes('aria-label={`Choose finish, ${title}`}'))
+  const favorites = storeFile('catalog-favorites.tsx')
+  assert.ok(favorites.includes('aria-label={`Save ${title}`}'), 'save name starts with the visible word')
+  assert.ok(/<ActionIcon name=\{on \? "heart-filled" : "heart"\} \/>Save\n/.test(favorites), 'the visible word stays "Save"')
+})
+
+test('the choose finish link keeps the catalog filter context, the same href as the card link', () => {
+  assert.ok(storeFile('page.tsx').includes('chooseHref={catalogHref(filters, "/" + encodeURIComponent(product.handle))}'))
+  assert.ok(!storeFile('catalog-actions.tsx').includes('href={`/store/${'), 'no bare product href')
+})
+
+test('the saved filter states how many of this page are shown', () => {
+  assert.ok(storeFile('catalog-favorites.tsx').includes('`Showing ${shown.length} of ${pageHandles.length} products on this page.`'))
 })

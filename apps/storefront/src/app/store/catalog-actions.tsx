@@ -1,6 +1,7 @@
 import Link from "next/link"
 import ActionIcon from "../components/action-icon"
 import { FavoriteButton } from "./catalog-favorites"
+import QuickAddForm from "./quick-add-form"
 import styles from "./catalog-actions.module.css"
 
 // Quick add, decided from the list data only, with the same rules as the product page and the cart action route.
@@ -27,19 +28,14 @@ export function quickAdd(product: ListProduct, currency: string): QuickAdd {
   return available ? { mode: "add", variantId: variant.id } : { mode: "none" }
 }
 
-export function CatalogActions({ product, decision }: { product: { handle: string; title: string }; decision: QuickAdd }) {
+// `chooseHref` keeps the catalog's filter context, the same href the card link uses.
+export function CatalogActions({ product, decision, chooseHref }: { product: { handle: string; title: string }; decision: QuickAdd; chooseHref: string }) {
   const title = product.title
   return <div className={styles.actions}>
-    {decision.mode === "add" && <form action="/store/cart/action" method="post">
-      <input type="hidden" name="action" value="add" />
-      <input type="hidden" name="handle" value={product.handle} />
-      <input type="hidden" name="variant_id" value={decision.variantId} />
-      <input type="hidden" name="quantity" value="1" />
-      <button type="submit" className={styles.quickAdd} aria-label={`Add ${title} to cart`}>
-        <ActionIcon name="add-to-cart" />Add to cart
-      </button>
-    </form>}
-    {decision.mode === "choose" && <Link className={styles.choose} href={`/store/${product.handle}`} aria-label={`Choose finish for ${title}`}>
+    {decision.mode === "add" && <QuickAddForm handle={product.handle} variantId={decision.variantId} title={title}>
+      <ActionIcon name="add-to-cart" />Add to cart
+    </QuickAddForm>}
+    {decision.mode === "choose" && <Link className={styles.choose} href={chooseHref} aria-label={`Choose finish, ${title}`}>
       <ActionIcon name="options" />Choose finish
     </Link>}
     <FavoriteButton handle={product.handle} title={title} />

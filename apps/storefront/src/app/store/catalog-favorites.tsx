@@ -1,7 +1,8 @@
 "use client"
 
 // Device-local favourites: a list of store product handles kept in this browser only. No identity, no server, no order or account data.
-import { useEffect, useState } from "react"
+// One provider holds the list and the filter for the catalog grid. Controls and cards read it, so products loaded later are handled.
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
 import ActionIcon from "../components/action-icon"
 import styles from "./catalog-actions.module.css"
 
@@ -33,6 +34,11 @@ export function serializeSaved(list: string[]): string {
   return JSON.stringify(list)
 }
 
+// The saved filter shows only the cards on this page that are saved, in page order. It is never presented as the full saved list.
+export function visibleCards(page: string[], saved: string[], active: boolean): string[] {
+  return active ? page.filter(item => saved.includes(item)) : page
+}
+
 // Storage can be refused (private mode, quota, disabled). Then the toggle still works for this page view and nothing breaks.
 function readSaved(): string[] {
   try { return parseSaved(window.localStorage.getItem(storageKey)) } catch { return [] }
@@ -43,58 +49,63 @@ function writeSaved(list: string[]) {
   window.dispatchEvent(new Event(changed))
 }
 
-// Both controls read the same list, and each re-reads when the other changes it.
-function useSaved() {
+type SavedState = { saved: string[]; ready: boolean; active: boolean; setActive: (on: boolean) => void }
+const SavedContext = createContext<SavedState>({ saved: [], ready: false, active: false, setActive: () => {} })
+
+// The filter resets on a new page load, so it never hides products the shopper has not asked to see on this view.
+export function SavedProvider({ children }: { children: ReactNode }) {
   const [saved, setSaved] = useState<string[]>([])
   const [ready, setReady] = useState(false)
+  const [active, setActive] = useState(false)
   useEffect(() => {
     const refresh = () => setSaved(readSaved())
     refresh()
     setReady(true)
     window.addEventListener(changed, refresh)
     window.addEventListener("storage", refresh)
-    return () => { window.removeEventListener(changed, refresh); window.removeEventListener("storage", refresh) }
+    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) refresh() }
+    window.addEventListener("pageshow", onPageShow)
+    return () => {
+      window.removeEventListener(changed, refresh)
+      window.removeEventListener("storage", refresh)
+      window.removeEventListener("pageshow", onPageShow)
+    }
   }, [])
-  return { saved, ready }
+  return <SavedContext.Provider value={{ saved, ready, active, setActive }}>{children}</SavedContext.Provider>
 }
 
+// Each card is a list item that the filter can hide. Hidden items leave no blank grid slot.
+export function SavedSlot({ handle: product, children }: { handle: string; children: ReactNode }) {
+  const { saved, active } = useContext(SavedContext)
+  const hidden = visibleCards([product], saved, active).length === 0
+  return <li data-handle={product} hidden={hidden}>{children}</li>
+}
+
+// Rendered only once it can work: without script there is no dead control.
 export function FavoriteButton({ handle: product, title }: { handle: string; title: string }) {
-  const { saved, ready } = useSaved()
+  const { saved, ready } = useContext(SavedContext)
+  if (!ready) return null
   const on = saved.includes(product)
-  return <button type="button" className={styles.favorite} aria-pressed={on} disabled={!ready}
-    aria-label={`Save ${title}`}
+  return <button type="button" className={styles.favorite} aria-pressed={on} aria-label={`Save ${title}`}
     onClick={() => writeSaved(toggleSaved(saved, product))}>
-    <ActionIcon name={on ? "heart-filled" : "heart"} />{on ? "Saved" : "Save"}
+    {/* The visible word stays "Save"; the pressed state and the filled heart carry the change, so the name starts with what is seen. */}
+    <ActionIcon name={on ? "heart-filled" : "heart"} />Save
   </button>
 }
 
-// The saved filter shows only the cards on this page that are saved, in page order. It is never presented as the full saved list.
-export function visibleCards(page: string[], saved: string[], active: boolean): string[] {
-  return active ? page.filter(handle => saved.includes(handle)) : page
-}
-
-// Shows only the saved cards of this page. It says so: it is not the full saved list, which spans pages.
-export function SavedFilter() {
-  const { saved, ready } = useSaved()
-  const [active, setActive] = useState(false)
-  const [onPage, setOnPage] = useState<string[]>([])
-  useEffect(() => {
-    setOnPage(Array.from(document.querySelectorAll<HTMLElement>("[data-handle]"), item => item.dataset.handle ?? ""))
-  }, [])
-  useEffect(() => {
-    const shown = visibleCards(onPage, saved, active)
-    document.querySelectorAll<HTMLElement>("[data-handle]").forEach(item => {
-      item.hidden = !shown.includes(item.dataset.handle ?? "")
-    })
-  }, [active, saved, onPage])
-  const shown = visibleCards(onPage, saved, active)
+// `pageHandles` is the products on this page, from the server. The count announces the filtered number, not the page total alone.
+export function SavedFilter({ pageHandles }: { pageHandles: string[] }) {
+  const { saved, ready, active, setActive } = useContext(SavedContext)
+  if (!ready) return null
+  const shown = visibleCards(pageHandles, saved, active)
   return <>
-    <button type="button" className={styles.savedFilter} aria-pressed={active} disabled={!ready}
-      onClick={() => setActive(!active)}>
+    <button type="button" className={styles.savedFilter} aria-pressed={active} onClick={() => setActive(!active)}>
       <ActionIcon name="heart" />Saved on this page
     </button>
-    {active && shown.length === 0 && <p className={styles.savedEmpty} role="status">
-      No products on this page are saved. Turn the filter off to see every product.
+    {active && <p className={styles.savedEmpty} role="status">
+      {shown.length === 0
+        ? "No products on this page are saved. Turn the filter off to see every product."
+        : `Showing ${shown.length} of ${pageHandles.length} products on this page.`}
     </p>}
   </>
 }
