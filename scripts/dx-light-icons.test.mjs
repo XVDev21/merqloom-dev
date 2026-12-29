@@ -43,7 +43,7 @@ function loader(modules = {}) {
 
 const NAMES = ['home', 'account', 'cart', 'menu', 'sign-in', 'sign-out', 'user-plus', 'orders', 'shop', 'supplier', 'add-to-cart',
   'filter', 'update', 'refresh', 'remove', 'back', 'forward', 'edit', 'save', 'preview', 'publish', 'restore', 'send',
-  'withdraw', 'close']
+  'withdraw', 'close', 'setup']
 const icons = markup => [...markup.matchAll(/<svg[^>]*data-action-icon="([^"]+)"/g)].map(found => found[1])
 const text = markup => markup.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, '|').split('|').map(part => part.trim()).filter(Boolean)
 
@@ -58,6 +58,7 @@ test('every icon is hidden from assistive technology, unfocusable, textless and 
     assert.match(markup, /focusable="false"/, name)
     assert.match(markup, /currentColor/, name)
     assert.match(markup, /viewBox="0 0 24 24"/, name)
+    assert.match(markup, /<(path|circle) /, `${name} draws something`)
     assert.doesNotMatch(markup, /<title|<desc|<text|href=|url\(|\sid=|tabindex|role=|#[0-9a-f]{3}/i, name)
     drawn.add(markup.replace(/data-action-icon="[^"]+"/, ''))
   }
@@ -86,7 +87,7 @@ test('account menu: each entry has its own icon, signed out, signed in and for a
   assert.deepEqual(icons(guest), ['account', 'sign-in', 'user-plus', 'account', 'shop', 'supplier'])
   assert.deepEqual(text(guest), ['Account', 'Sign in', 'Create account', 'Your account', 'Become a merchant', 'Become a supplier'])
   const signedIn = shown({ email:'shopper@example.test', merchant:true, orders:true })
-  assert.deepEqual(icons(signedIn), ['account', 'account', 'orders', 'sign-out', 'shop', 'supplier'])
+  assert.deepEqual(icons(signedIn), ['account', 'account', 'orders', 'sign-out', 'setup', 'supplier'])
 })
 
 test('a waiting button keeps its icon and says only what it is doing', () => {
@@ -103,19 +104,19 @@ test('a waiting button keeps its icon and says only what it is doing', () => {
 // Which icon each file uses, in source order. A new action control is caught by the rule below.
 const USES = {
   'store/layout.tsx':['home', 'cart'],
-  'components/account-menu-panel.tsx':['account', 'sign-in', 'user-plus', 'account', 'orders', 'sign-out', 'shop', 'shop', 'supplier'],
-  'components/site-header.tsx':['shop', 'sign-in', 'shop'],
-  'components/site-menu.tsx':['menu', 'shop', 'shop', 'sign-in', 'shop'],
+  'components/account-menu-panel.tsx':['account', 'sign-in', 'user-plus', 'account', 'orders', 'sign-out', 'setup', 'shop', 'supplier'],
+  'components/site-header.tsx':['setup', 'sign-in', 'shop'],
+  'components/site-menu.tsx':['menu', 'shop', 'setup', 'sign-in', 'forward'],
   'store/page.tsx':['filter'],
   'store/[handle]/page.tsx':['add-to-cart'],
-  'store/cart/page.tsx':['refresh', 'shop', 'update', 'remove', 'forward'],
+  'store/cart/page.tsx':['add-to-cart', 'shop', 'update', 'remove', 'forward'],
   'store/checkout/page.tsx':['refresh', 'refresh', 'update'],
   'store/checkout/checkout-form.tsx':['orders'],
-  'store/confirmation/page.tsx':['refresh'],
+  'store/confirmation/page.tsx':['add-to-cart'],
   'store/tray-gallery.tsx':['close', 'preview'],
   'store/account/page.tsx':['refresh', 'sign-out', 'sign-out', 'edit', 'sign-out', 'sign-in', 'user-plus', 'sign-in', 'user-plus'],
   'store/account/entry-panel.tsx':['back', 'sign-out', 'back', 'sign-out', 'sign-in', 'refresh', 'refresh'],
-  'store/account/cart-edit-panel.tsx':['refresh', 'refresh', 'update', 'refresh', 'refresh', 'refresh'],
+  'store/account/cart-edit-panel.tsx':['refresh', 'refresh', 'update', 'refresh', 'orders', 'refresh'],
   'store/account/sign-in/page.tsx':['sign-in'],
   'store/account/recovery/page.tsx':['sign-in', 'back'],
   '(merchant)/entry-switch.tsx':['user-plus', 'sign-in'],
@@ -131,7 +132,6 @@ const USES = {
   '(merchant)/onboarding/quote/quote-form.tsx':['send'],
   '(merchant)/onboarding/quote/quote-status.tsx':['withdraw'],
   '(preview)/layout.tsx':['sign-out'],
-  'start/page.tsx':['supplier', 'supplier'],
   'start/supplier/apply/application-form.tsx':['send'],
 }
 const tsxFiles = (folder = app) => readdirSync(folder, { withFileTypes:true }).flatMap(entry => entry.isDirectory()
@@ -148,6 +148,8 @@ test('each file uses the icons listed for it, and no file uses one that is not l
 // SubmitButton draws its icon inside its own definition, where the button rule checks it.
 const BUTTONS = new Set(['button', 'PendingButton', 'Submit'])
 const ACTION_CLASS = /\b(action|primary|secondary|button|outline|panelStore|startLink|login)\b/
+// The secondary beside a primary that carries an arrow stays as plain as it was, so the pair keeps one pattern.
+const PLAIN_PAIR = control => control.file === 'start/page.tsx' && control.text.includes('>Become a supplier<')
 // Its own icons already, per choice.
 const EXEMPT = new Set(['components/appearance.tsx'])
 function controls(file) {
@@ -173,6 +175,7 @@ test('every button and action link shows an icon or keeps its arrow, never both'
   assert.ok(all.length > 40, `only ${all.length} controls found`)
   for (const control of all) {
     const icon = /<ActionIcon|\bicon=|\{icon\}/.test(control.text), arrow = /[→↗←]/.test(control.text)
+    if (PLAIN_PAIR(control)) { assert.ok(!icon && !arrow, `${control.file}:${control.line} stays plain`); continue }
     assert.ok(icon !== arrow, `${control.file}:${control.line} ${icon ? 'has an icon and an arrow' : 'has neither'}: ${control.text.slice(0, 90)}`)
   }
 })
@@ -189,4 +192,20 @@ test('use client and use server stay the first statement of their files', () => 
     assert.equal(at, 0, file)
   }
   assert.ok(checked > 5, `only ${checked} directive files found`)
+})
+
+test('two controls shown together never carry the same icon', () => {
+  const header = signedIn => {
+    const Header = loader({ './appearance':{ Appearance:() => h('i') }, './brand':{ __esModule:true, default:() => h('b') },
+      './site-content':{ navItems:() => [] }, './site-menu':{ __esModule:true, default:() => null } })('components/site-header.tsx').default
+    return icons(renderToStaticMarkup(h(Header, { signedIn, kind:'landing' })))
+  }
+  const menu = signedIn => {
+    const Menu = loader({ '../store/navigation-pending':{ __esModule:true, default:() => null },
+      './site-content':{ navItems:() => [] } })('components/site-menu.tsx').default
+    return icons(renderToStaticMarkup(h(Menu, { signedIn, kind:'landing' })))
+  }
+  for (const signedIn of [true, false]) {
+    for (const shown of [header(signedIn), menu(signedIn)]) assert.equal(new Set(shown).size, shown.length, `${signedIn}: ${shown}`)
+  }
 })

@@ -44,7 +44,7 @@ export default function AccountMenuPanel({ email, merchant, orders }: { email: s
       {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
       {email && <a href={auth + "logout"}><ActionIcon name="sign-out"/>Sign out</a>}
       {merchant
-        ? <Link className={styles.work} href="/onboarding" prefetch={false} onClick={close}><ActionIcon name="shop"/>Shop setup</Link>
+        ? <Link className={styles.work} href="/onboarding" prefetch={false} onClick={close}><ActionIcon name="setup"/>Shop setup</Link>
         : <Link className={styles.work} href="/sign-in?mode=create" prefetch={false} onClick={close}><ActionIcon name="shop"/>Become a merchant</Link>}
       <Link className={`${styles.work}`} href="/start/supplier" prefetch={false} onClick={close}><ActionIcon name="supplier"/>Become a supplier</Link>
     </div>

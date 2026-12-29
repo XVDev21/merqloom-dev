@@ -30,6 +30,7 @@ const pictures = {
   send: <path d="M21 3 10 14M21 3l-7 18-4-7-7-4Z"/>,
   withdraw: <><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/></>,
   close: <path d="m6 6 12 12M18 6 6 18"/>,
+  setup: <><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></>,
 }
 export type IconName = keyof typeof pictures
 

@@ -1,4 +1,3 @@
-import ActionIcon from '../components/action-icon'
 import type { Metadata } from "next"
 import Link from "next/link"
 import { readApplicant } from "../(merchant)/session"
@@ -31,7 +30,7 @@ export default async function Start() {
         <p className={styles.lead}>You run the shop. Your suppliers hold the stock. Merqloom connects the two and keeps every order in one place.</p>
         <div className={site.actions}>
           <Link href="/start/merchant" className={site.button}>Become a merchant <span aria-hidden="true">→</span></Link>
-          <Link href="/start/supplier" className={`${site.button} ${site.outline}`}><ActionIcon name="supplier"/>Become a supplier</Link>
+          <Link href="/start/supplier" className={`${site.button} ${site.outline}`}>Become a supplier</Link>
         </div>
       </div>
       <div className={styles.art}><OrderRoute /></div>
@@ -53,7 +52,7 @@ export default async function Start() {
         <p>Open a shop of your own, or supply the shops that sell without stock.</p>
         <div className={site.actions}>
           <Link href="/start/merchant" className={site.button}>Become a merchant <span aria-hidden="true">→</span></Link>
-          <Link href="/start/supplier" className={`${site.button} ${site.outline}`}><ActionIcon name="supplier"/>Become a supplier</Link>
+          <Link href="/start/supplier" className={`${site.button} ${site.outline}`}>Become a supplier</Link>
         </div>
       </div>
     </div></div></section>

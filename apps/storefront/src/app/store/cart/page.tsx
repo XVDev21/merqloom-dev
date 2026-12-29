@@ -27,7 +27,7 @@ const messages: Record<string, string> = {
   remove: 'Items can’t be removed from this cart. Your cart has not changed.',
 }
 function Reset() {
-  return <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="reset" /><PendingButton icon={<ActionIcon name="refresh"/>}>Start a new cart</PendingButton></form>
+  return <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="reset" /><PendingButton icon={<ActionIcon name="add-to-cart"/>}>Start a new cart</PendingButton></form>
 }
 // Every full-screen cart message wraps its heading when text is enlarged.
 const recovery = `${styles.message} ${styles.cartRecovery}`

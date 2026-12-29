@@ -41,7 +41,7 @@ export default async function Confirmation() {
         <h2>Receipt #{order.displayId}</h2>
         <ReceiptLines currency={currency} items={order.items} />
         <OrderTotals currency={currency} items={order.itemSubtotal} shippingLabel="Shipping" shipping={order.shippingTotal} tax={order.taxTotal} total={order.total} />
-        <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="reset" /><PendingButton icon={<ActionIcon name="refresh"/>}>Start a new cart</PendingButton></form>
+        <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="reset" /><PendingButton icon={<ActionIcon name="add-to-cart"/>}>Start a new cart</PendingButton></form>
       </div>
     </div>
   </section>

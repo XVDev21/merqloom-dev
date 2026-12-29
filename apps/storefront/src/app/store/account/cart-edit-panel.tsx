@@ -149,7 +149,7 @@ export default function CartEditPanel({ view, amounts }: { view: View; amounts?:
       <p>Update totals doesn’t change your quantities. Check again doesn’t update totals.</p>
       <form className={account.actions} action={refreshCartTotals} onSubmit={submitted}>
         <input type="hidden" name="revision" value={view.revision}/>
-        <Submit pending="Updating…" icon={<ActionIcon name="refresh"/>}>Update totals</Submit>
+        <Submit pending="Updating…" icon={<ActionIcon name="orders"/>}>Update totals</Submit>
       </form>
       <div className={styles.check}><a className={account.secondary} href="/store/account"><ActionIcon name="refresh"/>Check again</a></div>
     </div>}
