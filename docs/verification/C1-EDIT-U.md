@@ -36,7 +36,7 @@ Lockfile-matching dependency image `merqloom-c1-matrix-deps:35f12660730a3139`, `
 | `auth-01`, `auth-02`, `c1-receipt-privacy`, `dx-a-accounts`, `dx-o-orders`, `f4-cart-lookup` | Passed on `6ec7cb0` (before the inventory merge, which changes only the two MQ-401 test files) |
 | `f4-account`, panel and server tests on `72bb06e` | 45/45. `f4-account` had failed 6 of 12 because its stand-ins lacked the panel import, `ownerCartEditView` and `ownedCartState`; the stand-in-only change is `72bb06e` (Astra Addendum C), with no assertion changed. |
 | Locked clear of the one-time view (`d7fbcd7`, Astra Addendum D) | Four interleaving tests failed first: a change saved during the render, a newer view, a held lock, and a session signed out, replaced or expired. They run the real page and session store over an in-memory Redis. |
-| Panel, server, `f4-account`, `dx-2b-access`, `dx-a-accounts`, `auth-01`, `auth-02`, `c1-receipt-privacy`, `mq401-1-fixes` on `d7fbcd7` | 148/148. Storefront types and lint 0 errors. |
+| The same kind of run after merging S `7e8fd24`, with a store-failure test added: panel, server, `f4-account`, `f4-cart-lookup`, `dx-2b-access`, `dx-a-accounts`, `dx-o-orders`, `auth-01`, `auth-02`, `c1-receipt-privacy`, `mq401-1-fixes` | 205/205. Storefront types and lint 0 errors. |
 | `dx-2b-access`, `c1-buyer-ownership`, `mq401-1-fixes` | 9/9, 1/1, 35/35 on `9be31d3` |
 
 Render check, static and not the running app: the real `page.tsx`, panel and stylesheets with synthetic views, plus the base page at `e8d1706` for comparison. 399 renders at 320, 390, 768, 1280 and 1440 px in light, dark and system-dark, and at 200% text. No horizontal overflow, text under contrast (lowest 6.76:1), target under 44 px, console error or outside request. Four split amounts, all on the base page at 320 px with 200% text; none on the new views. Rendered on `6ec7cb0`, after the server merge; the page and panel are unchanged since.
@@ -50,6 +50,7 @@ Render check, static and not the running app: the real `page.tsx`, panel and sty
 
 ## Limits
 
+- A second cancelled sign-in that lands while the first cancelled view is rendering stores the same value, so it is cleared with it and not said twice. Telling them apart needs a marker in the session, which is outside this lane.
 - A subtotal of 1,000,000.00 or more passed the panel edge at 320 px with 200% text in the earlier mock. Not measured again here.
 - Wording for refused and unconfirmed changes is proposed and needs the owner's approval.
 
