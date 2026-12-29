@@ -35,6 +35,18 @@ const cases = [
   ['A16 (corrected per Astra) no wall-clock bound from TTL or session end; unknown while held; time to first eligible pass measured after release'],
   ['A17 (O8) a writer committed before expires_at is written in the shared DB state'],
   ['A18 (O10) a GET writes nothing and never resolves a lease'],
+  // Astra's Interface v1 disposition: cancellation, replay scope, switch-off pending totals.
+  ['C1 missing-id cancellation first, then a delayed edit with that id: the edit does not apply and nothing replays'],
+  ['C2 a conflicting insert on the same unique key re-resolves under lock; a late insert of a cancelled id fails'],
+  ['C3 commit and rollback of the edit path are each resolved by /cart/outcome and reported the same on every device'],
+  ['C4 mismatched scope or payload never discloses the outcome, writes or replays'],
+  ['C5 a failed pending save dispatches nothing and leaves no lease'],
+  ['C6 an edit replay is bound to the exact original line, shown, quantity and revision; any other payload is refused'],
+  ['S1 switch-off with pending totals: mutations stay off; legacy ownedCart and savedCartView do not restore stale amounts; reload and device B fail closed'],
+  ['S2 flag mismatch (edit on without transfer proof, or transfer off with edit on): same fail-closed rule as S1'],
+  ['S3 pristine transfer-only install without the edit schema keeps its previous reads'],
+  ['S4 with the edit flag off, no migration, no reconcile job and no automatic clearing run'],
+  ['R1 regression: default, guest and supplier behaviour are unchanged'],
 ]
 
 for (const [name] of cases) {
