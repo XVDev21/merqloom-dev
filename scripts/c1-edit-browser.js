@@ -83,16 +83,27 @@ async page => {
     await surface.getByRole('link', { name:'Sign in', exact:true }).click()
     await surface.waitForURL(url => url.pathname === '/store/account')
   }
+  const CART = [['Natural', 1], ['Walnut', 2]]
   // A guest fills the cart, then signs in: the cart becomes the account's saved cart.
   const savedCart = async (context, surface, identity) => {
     context.identity = identity
-    for (const [finish, quantity] of [['Natural', 1], ['Walnut', 2]]) {
+    for (const [finish, quantity] of CART) {
       await surface.goto(store + '/store/desk-tray')
       await surface.getByRole('group', { name:'Choose a finish' }).getByRole('link', { name:finish, exact:true }).click()
+      // The finish link re-renders the page in place. Filling or adding before that adds the previous finish again.
+      const add = surface.getByRole('button', { name:`Add ${finish} to cart`, exact:true, disabled:false })
+      await add.waitFor()
       await surface.getByLabel('Quantity').fill(String(quantity))
-      await surface.getByRole('button', { name:/^Add .* to cart$/ }).click()
+      await add.click()
       await surface.waitForURL(url => url.pathname === '/store/cart')
+      await surface.locator('main li').filter({ hasText:finish }).waitFor()
     }
+    const held = await surface.evaluate(() => [...document.querySelectorAll('main li')].flatMap(item => {
+      const quantity = item.querySelector('input[name=quantity]')
+      return quantity ? [`${item.querySelector('h2 + p')?.textContent} x${quantity.value}`] : []
+    }))
+    const wanted = CART.map(([finish, quantity]) => `${finish} x${quantity}`)
+    if (held.sort().join() !== wanted.join()) throw new Error(`the guest cart should hold ${wanted.join(' and ')}, found: ${held.join(' and ') || 'nothing'}`)
     await signIn(context, surface, identity)
   }
   const line = (surface, finish) => surface.locator('[data-saved-cart] li').filter({ hasText:finish })
@@ -141,9 +152,12 @@ async page => {
     async before() {
       const { context, surface } = await open()
       await savedCart(context, surface, 'c1edit-before')
-      await step(surface, 'The page before this change', 'the same two-line guest cart on the base storefront', 'the saved cart with amounts and no quantity boxes', async () => {
+      await step(surface, 'The page before this change', 'the same two-line guest cart on the base storefront', 'both lines with amounts and no quantity boxes', async () => {
         const seen = await view(surface)
-        return [seen, !seen.quantities.length && MONEY.test(seen.text)]
+        // The base account page has no saved-cart panel to read: its lines are the list's own.
+        const lines = await surface.evaluate(() => [...document.querySelectorAll('main li small')].map(line => line.textContent))
+        const both = lines.sort().join() === CART.map(([finish, quantity]) => `${finish} · Qty ${quantity}`).join()
+        return [{ ...seen, lines }, both && !seen.quantities.length && MONEY.test(seen.text)]
       })
       await capture(surface, 'before')
       await context.close()

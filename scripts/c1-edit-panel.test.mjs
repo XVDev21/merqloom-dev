@@ -426,3 +426,68 @@ test('browser captures: five widths in Light, Dark and System (either OS setting
     }
   }
 })
+
+// A stand-in shop for the browser body's cart setup. Choosing a finish re-renders the product page later, not on the click: here
+// only waiting for the new button brings it, the worst case of the live run (96010e5b), where the Walnut pair went to Natural.
+function shop({ drops, accountShows } = {}) {
+  const world = { cart:{}, signedIn:false, shots:[] }
+  let at = '', shown = 'Natural', chosen = 'Natural', typed = 1
+  const lines = () => Object.entries(world.cart)
+  const element = (finish, quantity) => ({ textContent:`${finish} · Qty ${quantity}`,
+    querySelector:selector => selector === 'h2 + p' ? { textContent:finish } : selector === 'input[name=quantity]' ? { value:String(quantity) } : null })
+  const add = name => ({
+    waitFor:async () => {
+      const finish = /^Add (\w+) to cart$/.exec(name)?.[1]
+      assert.ok(finish === shown || finish === chosen, `no button named ${name}`)
+      shown = finish
+    },
+    click:async () => { if (shown !== drops) world.cart[shown] = (world.cart[shown] ?? 0) + typed; at = '/store/cart' },
+  })
+  const surface = {
+    setDefaultTimeout() {}, on() {}, url:() => 'http://127.0.0.1:8000' + at, setViewportSize:async () => {}, emulateMedia:async () => {},
+    addStyleTag:async () => ({ evaluate:async () => {} }), screenshot:async ({ path }) => world.shots.push(path),
+    goto:async url => { at = new URL(url).pathname; shown = chosen = 'Natural'; typed = 1 },
+    waitForURL:async match => assert.ok(match(new URL('http://127.0.0.1:8000' + at)), `still on ${at}`),
+    getByLabel:() => ({ fill:async value => { typed = Number(value) } }),
+    getByRole:(role, { name }) => role === 'group' ? { getByRole:(_, link) => ({ click:async () => { chosen = link.name } }) }
+      : name === 'Sign in' ? { click:async () => { world.signedIn = true; at = '/store/account' } }
+      : name instanceof RegExp ? add(`Add ${shown} to cart`) : add(name),
+    locator:() => ({ filter:({ hasText }) => ({ waitFor:async () => { if (!drops) assert.ok(hasText in world.cart, `no line for ${hasText}`) } }) }),
+    evaluate:async run => {
+      const list = selector => !selector.startsWith('main li') ? []
+        : (at === '/store/account' && accountShows ? accountShows : lines()).map(([finish, quantity]) => element(finish, quantity))
+      const main = { innerText:'PHP 450.00', querySelectorAll:() => [], querySelector:() => null }
+      globalThis.document = { documentElement:{ scrollWidth:0, clientWidth:0, dataset:{} }, activeElement:null, querySelectorAll:list,
+        querySelector:selector => selector === 'main' ? main : null }
+      try { return run() } finally { delete globalThis.document }
+    },
+  }
+  const context = { newPage:async () => surface, close:async () => {}, pages:() => [surface] }
+  world.browser = { context:() => ({ browser:() => ({ newContext:async () => context, contexts:() => [context] }) }) }
+  return world
+}
+async function journey(phase, world) {
+  const source = readFileSync(new URL('./c1-edit-browser.js', import.meta.url), 'utf8')
+  const body = (0, eval)('(' + source.replace('/* @wire */', 'const wire = async () => {}') + ')')
+  globalThis.QA = { phase }
+  try { return await body(world.browser) } finally { delete globalThis.QA }
+}
+
+test('browser cart setup waits for the chosen finish: one Natural and two Walnut reach the account', async () => {
+  const world = shop()
+  const report = await journey('before', world)
+  assert.deepEqual(world.cart, { Natural:1, Walnut:2 })
+  assert.equal(world.signedIn, true)
+  assert.deepEqual(report.steps.map(step => step.pass), [true])
+})
+
+test('browser cart setup stops before sign-in when the guest cart is not exactly those two lines', async () => {
+  const world = shop({ drops:'Walnut' })
+  await assert.rejects(journey('fixture-setup', world), /Natural x1 and Walnut x2.*Natural x1$/)
+  assert.equal(world.signedIn, false)
+})
+
+test('the before capture cannot pass with one line on the account page', async () => {
+  const report = await journey('before', shop({ accountShows:[['Natural', 3]] }))
+  assert.deepEqual(report.steps.map(step => step.pass), [false])
+})
