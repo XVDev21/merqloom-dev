@@ -24,3 +24,21 @@ test('the inventory is sorted and has no duplicates, so the gallery order is sta
   const found = routes(root)
   assert.deepEqual(found, [...new Set(found)].sort())
 })
+
+import { matrix } from './dx-light-matrix.mjs'
+
+test('the matrix is five widths by three themes, plus 200% text at two widths and a reduced-motion pass', () => {
+  const cases = matrix()
+  const grid = cases.filter(item => item.kind === 'grid')
+  assert.equal(grid.length, 15, 'five widths times three themes')
+  assert.deepEqual([...new Set(grid.map(item => item.width))].sort((a, b) => a - b), [320, 390, 768, 1280, 1440])
+  assert.deepEqual([...new Set(grid.map(item => item.theme))].sort(), ['dark', 'light', 'system'])
+  const text = cases.filter(item => item.kind === 'text200').map(item => item.width).sort((a, b) => a - b)
+  assert.deepEqual(text, [320, 1280], '200% text at 320 and 1280')
+  assert.equal(cases.filter(item => item.kind === 'reduced-motion').length, 1, 'one reduced-motion pass')
+})
+
+test('no case repeats, so each screenshot in the gallery is a distinct state', () => {
+  const keys = matrix().map(item => `${item.kind}|${item.width}|${item.theme ?? ''}`)
+  assert.equal(new Set(keys).size, keys.length)
+})
