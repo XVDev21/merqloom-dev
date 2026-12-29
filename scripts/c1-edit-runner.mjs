@@ -19,7 +19,7 @@ import { docker, environment, image, owned, run, runAsync, secrets, setDeadline 
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const LOCK = path.join(os.homedir(), 'merqloom-dev/.git/merqloom-handoffs/c5-heavy.lock')
-const checkpoints = ['preflight', 'lock', 'image', 'guard', 'network', 'services', 'source', 'lifecycle']
+const checkpoints = ['preflight', 'lock', 'logs', 'image', 'guard', 'network', 'services', 'source', 'lifecycle']
 const MODULE = 'apps/backend/src/modules/buyer-owner-edit/index.ts'
 const started = Date.now()
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -246,9 +246,14 @@ async function main() {
   let release = () => {}
   const interrupt = signal => {
     say(`received ${signal}; cleaning up`)
-    if (created) cleanup(target)
-    release()
-    if (envFile) fs.rmSync(path.dirname(envFile), { recursive: true, force: true })
+    try {
+      if (created) cleanup(target)
+      if (envFile) fs.rmSync(path.dirname(envFile), { recursive: true, force: true })
+    } catch (error) {
+      say(`interrupt cleanup failed: ${redact(error.message, [])}`)
+    } finally {
+      release()
+    }
     process.exit(130)
   }
   process.once('SIGINT', interrupt)
@@ -259,9 +264,12 @@ async function main() {
   release = acquireLock(option.namespace)
   const results = []
   let outcome = { ok: false }
-  const logs = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-edit-log-'))
+  let logs
   try {
-    checkpoint('lock') // inside try: the finally below must release the lock on an injected or real failure
+    // Everything after the lock is inside this try: any throw, including the temp-directory creation, reaches the finally.
+    checkpoint('lock')
+    logs = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-edit-log-'))
+    checkpoint('logs')
     const tag = await image()
     checkpoint('image')
     created = true
@@ -311,13 +319,30 @@ async function main() {
     say(`run failed: ${redact(error.message, [])}`)
     outcome = { ok: false, passed: results.filter(line => / PASS /.test(line)).length }
   } finally {
-    if (envFile) fs.rmSync(path.dirname(envFile), { recursive: true, force: true })
-    const clean = created ? cleanup(target) : true
+    // The lock is released last but unconditionally: a failing cleanup or local removal must not leave it behind.
+    let clean = true
+    try {
+      if (envFile) fs.rmSync(path.dirname(envFile), { recursive: true, force: true })
+    } catch (error) {
+      say(`local removal of the env file failed: ${redact(error.message, [])}`)
+      clean = false
+    }
+    if (created) {
+      try {
+        clean = cleanup(target) && clean
+      } catch (error) {
+        say(`cleanup threw: ${redact(error.message, [])}`)
+        clean = false
+      }
+    }
     if (!clean) outcome.ok = false
-    release()
-    console.log(`C1_EDIT_LIFECYCLE_RESULT ${outcome.ok ? 'PASS' : 'FAIL'} passed=${outcome.passed ?? 0} expected=${plan.length}` +
-      ` cleanup=${clean ? 'verified' : 'INCOMPLETE'} seconds=${Math.round((Date.now() - started) / 1000)} logs=${logs}`)
-    process.exitCode = outcome.ok ? 0 : 1
+    try {
+      console.log(`C1_EDIT_LIFECYCLE_RESULT ${outcome.ok ? 'PASS' : 'FAIL'} passed=${outcome.passed ?? 0} expected=${plan.length}` +
+        ` cleanup=${clean ? 'verified' : 'INCOMPLETE'} seconds=${Math.round((Date.now() - started) / 1000)} logs=${logs ?? 'not created'}`)
+      process.exitCode = outcome.ok ? 0 : 1
+    } finally {
+      release()
+    }
   }
 }
 
