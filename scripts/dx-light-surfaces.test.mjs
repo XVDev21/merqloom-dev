@@ -46,8 +46,10 @@ const tokens = ['--shade-edge', '--shade-contact', '--shade-diffuse', '--elevati
   '--elevation-section']
 const lit = ['globals.css', 'components/palette.module.css', 'components/site.module.css', 'components/account-menu.module.css',
   'components/appearance.module.css', 'store/store.module.css', 'store/transaction.module.css', 'store/account/account.module.css',
-  'store/account/cart-edit-panel.module.css', '(merchant)/merchant.module.css', '(merchant)/entry.module.css',
-  '(merchant)/onboarding/quote/quote.module.css', 'store/catalog-actions.module.css']
+  'store/account/cart-edit-panel.module.css', 'store/catalog-actions.module.css']
+// The merchant console keeps its own contract (scripts/dx-3b-merchant, merchant-google-panel and merchant-quote-panel tests): no shadow,
+// gradient or colour of its own. DX-LIGHT leaves those sheets exactly as they are.
+const merchant = ['(merchant)/merchant.module.css', '(merchant)/entry.module.css', '(merchant)/onboarding/quote/quote.module.css']
 
 test('one overhead light: the elevation tokens are defined at the root and again in palette B, from light-dark() shade colours', () => {
   for (const [file, scope] of [['globals.css', ':root'], ['components/palette.module.css', '.site']]) {
@@ -116,8 +118,6 @@ test('raised and pressed states: controls, cards and menus take the levels; hove
   uses('components/site.module.css', '.outline', 'flat')
   uses('components/account-menu.module.css', '.panel', 2)
   uses('components/appearance.module.css', '.options', 2)
-  uses('(merchant)/merchant.module.css', '.panel button', 1)
-  uses('(merchant)/entry.module.css', '.entry form button', 1)
   // Disabled controls lie flat.
   uses('store/store.module.css', '.addToCart button:disabled', 'flat')
   uses('store/transaction.module.css', '.journey button:disabled', 'flat')
@@ -143,7 +143,7 @@ test('light changes animate only for people who allow motion', () => {
 })
 
 test('select controls: a drawn arrow 12–16px from the right edge, text kept clear of it, the native arrow under forced colours', () => {
-  for (const [file, selector] of [['store/store.module.css', '.filters select'], ['(merchant)/onboarding/quote/quote.module.css', '.form .field select']]) {
+  for (const [file, selector] of [['store/store.module.css', '.filters select']]) {
     const rule = rules(file).find(rule => rule.selector === selector && !rule.at.length && declared(rule.body, 'appearance').length)
     assert.ok(rule, `${file} ${selector}: its own arrow`)
     assert.equal(declared(rule.body, 'appearance')[0], 'none')
@@ -221,6 +221,19 @@ test('catalog actions: the contract classes exist with 44px targets and state fr
   const noScript = all.find(rule => rule.at.some(at => /scripting:\s*none/.test(at)) && parts(rule.selector).includes('.favorite') &&
     parts(rule.selector).includes('.savedFilter'))
   assert.equal(declared(noScript?.body ?? '', 'display')[0], 'none', 'no dead favourite controls without script')
+})
+
+test('merchant console sheets: no shadow, gradient or colour of their own, as their existing contract requires', () => {
+  for (const file of merchant) assert.doesNotMatch(readFileSync(app(file), 'utf8'), /#[0-9a-f]{3,8}\b|light-dark\(|rgba?\(|hsla?\(|gradient|box-shadow/i, file)
+})
+
+test('catalog actions: the quick-add form is the flex item, so Add to cart is as wide as Choose finish', () => {
+  const all = rules('store/catalog-actions.module.css')
+  const form = all.find(rule => rule.selector === '.actions > form' && !rule.at.length)
+  assert.ok(form && declared(form.body, 'flex')[0] === '1 1 9rem' && declared(form.body, 'display')[0] === 'flex' &&
+    declared(form.body, 'min-width')[0] === '0', '.actions > form grows like .choose')
+  const button = all.find(rule => rule.selector === '.actions > form > .quickAdd' && !rule.at.length)
+  assert.ok(button && declared(button.body, 'flex')[0] === '1 1 auto', 'the button fills its form')
 })
 
 test('cart summary classes for U: the count line, and the issue line whose link is a 44px target', () => {
