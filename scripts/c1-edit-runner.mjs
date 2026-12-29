@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url'
 import { docker, environment, image, owned, run, runAsync, secrets, setDeadline } from './c1-transfer-matrix-runner.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const LOCK = path.join(os.homedir(), 'merqloom-dev/.git/merqloom-handoffs/c5-heavy.lock')
+export const LOCK = path.join(os.homedir(), 'merqloom-dev/.git/merqloom-handoffs/c5-heavy.lock')
 const checkpoints = ['preflight', 'lock', 'logs', 'image', 'guard', 'network', 'services', 'source', 'lifecycle']
 const MODULE = 'apps/backend/src/modules/buyer-owner-edit/index.ts'
 const started = Date.now()
@@ -62,7 +62,7 @@ function names(namespace) {
 }
 
 // The shared heavy lock: one heavy run at a time. The runner refuses when the file exists and removes only its own.
-function acquireLock(namespace) {
+export function acquireLock(namespace) {
   fs.mkdirSync(path.dirname(LOCK), { recursive: true })
   let fd
   try {
@@ -113,7 +113,7 @@ const kib = (text, key) => {
 
 // The host/VM guard: host available memory, the Docker VM's memory read from a throwaway networkless container, PSI and
 // swap-out. It must pass at two samples a minute apart; any failure refuses the run before anything heavy starts.
-async function guard(tag, target) {
+export async function guard(tag, target) {
   const sample = async () => {
     const host = kib(fs.readFileSync('/proc/meminfo', 'utf8'), 'MemAvailable') / 1048576
     const guestText = docker(['run', '--rm', '--label', target.label, '--label', target.run, '--memory', '64m', '--network', 'none', tag,
