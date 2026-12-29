@@ -24,3 +24,5 @@
 @media (prefers-reduced-motion: no-preference) {
   :is(.quickAdd, .choose, .favorite, .savedFilter) { transition:background-color var(--motion-quick) ease-out, box-shadow var(--motion-quick) ease-out, filter var(--motion-quick) ease-out; }
 }
+/* Saving lives in this browser and needs script: without it the controls are not shown at all, rather than shown dead. */
+@media (scripting: none) { .favorite, .savedFilter { display:none; } }
