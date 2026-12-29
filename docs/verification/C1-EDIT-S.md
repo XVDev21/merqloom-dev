@@ -121,6 +121,7 @@ What changes (account/ownership.ts, account/cart-edit.ts):
   - for a view that shows it;
   - when the stored sign-in and subject match the current ones.
   It looks first, then takes once with GETDEL. unknown and updating, and read-failed with a pending edit, show only a busy answer. Any other answer is left to expire.
+- **Unknown outcome.** It stores no answer, because the pending edit stays and the unresolved view already says so. This means a reload of the same `?r=` after the edit is resolved elsewhere can't repeat it (U's review nit; red then green in the follow-up commit).
 - **Busy versus pending.** Busy means this request was refused by the session lock and sent nothing; it says nothing about the other edit. A pending edit already held, with the lock free, sends nothing and stores no answer, so the page shows its existing unresolved state.
 - **Unchanged:** the write path, the quantity rules, the lease and resolver, and Check again when refused by the lock (no answer).
 
