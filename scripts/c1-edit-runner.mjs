@@ -242,21 +242,42 @@ if (step === 'prepare') {
 `
 
 // The lifecycle, in order. Every entry prints exactly one CHECK line; the run passes only if all of them pass.
-const plan = [
+// The argument shape each step needs. A tuple that does not match is refused before anything runs (see validatePlan).
+const shapes = {
+  prepare: [], build: [], database: [], dropfence: [], reset: [],
+  migrate: [['yes', 'no']],
+  inspect: [['yes', 'no'], ['absent', 'complete', 'incomplete']],
+  boot: [['yes', 'no'], ['refused', 'runs']],
+}
+
+export function validatePlan(entries) {
+  entries.forEach((entry, index) => {
+    const [name, ...args] = entry
+    if (!Object.hasOwn(shapes, name)) throw new Error(`plan entry ${index}: unknown step ${name}`)
+    const expected = shapes[name]
+    if (args.length !== expected.length) throw new Error(`plan entry ${index} (${name}): expects ${expected.length} argument(s), got ${args.length}`)
+    expected.forEach((allowed, position) => {
+      if (!allowed.includes(args[position])) throw new Error(`plan entry ${index} (${name}): argument ${position + 1} must be one of ${allowed.join(', ')}, got ${args[position]}`)
+    })
+  })
+  return entries
+}
+
+export const plan = validatePlan([
   ['prepare'], ['build'], ['database'],
-  ['migrate', 'no'], ['inspect', 'absent'],            // LC1 pristine transfer-only: no schema, no history row
-  ['migrate', 'yes'], ['inspect', 'complete'],         // LC1 enable and migrate: one history row, both tables, both triggers
-  ['migrate', 'yes'], ['inspect', 'complete'],         // LC1 repeat: still one row, no duplicate migration
-  ['migrate', 'no'], ['inspect', 'complete'],          // LC1 disable: module absent, nothing dropped, history kept
-  ['migrate', 'yes'], ['inspect', 'complete'],         // LC1 re-enable: history and tables intact
-  ['dropfence'], ['migrate', 'yes'], ['inspect', 'incomplete'], // LD2: db:migrate applies nothing and does not run the loader
+  ['migrate', 'no'], ['inspect', 'no', 'absent'],            // LC1 pristine transfer-only: no schema, no history row
+  ['migrate', 'yes'], ['inspect', 'no', 'complete'],         // LC1 enable and migrate: one history row, both tables, both triggers
+  ['migrate', 'yes'], ['inspect', 'no', 'complete'],         // LC1 repeat: still one row, no duplicate migration
+  ['migrate', 'no'], ['inspect', 'no', 'complete'],          // LC1 disable: module absent, nothing dropped, history kept
+  ['migrate', 'yes'], ['inspect', 'no', 'complete'],         // LC1 re-enable: history and tables intact
+  ['dropfence'], ['migrate', 'yes'], ['inspect', 'no', 'incomplete'], // LD2: db:migrate applies nothing and does not run the loader
   ['boot', 'yes', 'refused'],                          // LD1: a started service refuses the incomplete schema
   ['boot', 'no', 'runs'],                              // same state, switch off: starts, so the module loader is the cause
-  ['reset'], ['migrate', 'no'], ['inspect', 'absent'], ['boot', 'yes', 'refused'], // LD1 absent schema: the loader refuses too
+  ['reset'], ['migrate', 'no'], ['inspect', 'no', 'absent'], ['boot', 'yes', 'refused'], // LD1 absent schema: the loader refuses too
   ['boot', 'no', 'runs'],                              // same absent state, switch off: starts, so the loader is the cause
   // The complete-schema control below runs on a separate reset database; the switch-off checks above are the same-state comparison.
-  ['reset'], ['migrate', 'yes'], ['inspect', 'complete'], ['boot', 'yes', 'runs'], // LD1 control: complete schema starts
-]
+  ['reset'], ['migrate', 'yes'], ['inspect', 'no', 'complete'], ['boot', 'yes', 'runs'], // LD1 control: complete schema starts
+])
 
 function cleanup(target) {
   // Cleanup gets its own short budget, even after the run's time limit has passed.
@@ -274,6 +295,7 @@ function cleanup(target) {
 
 async function main() {
   const option = options(process.argv.slice(2))
+  validatePlan(plan) // a malformed plan is refused before any lock, container or network is taken
   setDeadline(started + option.timeout * 1000)
   const target = names(option.namespace)
   const checkpoint = name => {
