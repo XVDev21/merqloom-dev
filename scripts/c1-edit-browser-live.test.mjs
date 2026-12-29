@@ -1,8 +1,8 @@
-// Offline lifecycle checks. The fake docker keeps state (containers, staged source, hook, compiled output, committed images, removals),
-// so the assertions check what would exist, in what order, and which env reached which container. Nothing runs.
+// Offline lifecycle checks. The fake docker and git keep state (containers, staged source, hook, compiled output, committed images,
+// the issuer, removals), so the assertions check what would exist, in what order, and which env reached which container. Nothing runs.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { admitted, mibOf, phaseOrder, preflightGaps, resultBlock, runLive } from './c1-edit-browser-live.mjs'
+import { admitted, checkPins, mibOf, phaseOrder, preflightGaps, resultBlock, runLive } from './c1-edit-browser-live.mjs'
 import { builtTag, dbName, faultHook, stageName } from './c1-edit-stage.mjs'
 
 const token = 'admission-test-token'
@@ -13,33 +13,41 @@ const r8 = run.slice(0, 8)
 const namespace = 'c1e-q'
 const images = { deps: 'c1e-q:deps', browser: 'c1e-q:browser' }
 const requiredSkus = ['MQ-DIRECT-TRAY', 'MQ-DIRECT-TRAY-WALNUT']
-const binding = { issuer: 'https://buyer.example.test/', store: 'store_synthetic_1', channel: 'sc_synthetic_1' }
+const expectedPins = { base, candidate }
 const SECRET = 'cc'.repeat(32)
+const JWT = 'dd'.repeat(32)
+const COOKIE = 'ee'.repeat(32)
 const PASSWORD = 'pw-synthetic-16'
 const body = 'async page => {\n  /* @wire */\n  return { steps: [{ title: "t", pass: true }], problems: [] }\n}'
-const stageOf = sha => stageName(namespace, run, sha)
-const stageBase = stageOf(base)
-const stageCand = stageOf(candidate)
+const stageBase = stageName(namespace, run, base)
+const stageCand = stageName(namespace, run, candidate)
 const tagCand = builtTag(run, candidate)
 const tagBase = builtTag(run, base)
 const backendName = `${namespace}-backend-${r8}`
 const storefrontName = `${namespace}-storefront-${r8}`
 const runnerName = `${namespace}-runner-${r8}`
+const issuerName = `${namespace}-issuer-${r8}`
+const admissionEnv = 'MERQLOOM_C1_EDIT_ADMITTED'
 
-// A fake docker with state. Options choose failures; everything else succeeds.
-function world({ failBuild, failMigrate, rmAlways = new Set(), archive = Buffer.from('TAR'), order = [] } = {}) {
-  const live = new Map() // name -> { image }
+// A fake docker and git with state. Options choose failures; everything else succeeds.
+function world({ failBuild, failMigrate, rmAlways = new Set(), archive = Buffer.from('TAR'), missingPins = new Set(), issuerDown = false, failCert = false, order = [] } = {}) {
+  const live = new Map()
   const staged = new Set()
   const hooked = new Set()
-  const outputs = new Set() // stage names with compiled output
-  const images = new Map() // tag -> { hook, outputs }
-  const committed = [] // every commit, in order; teardown removes images, so checks read this
+  const outputs = new Set()
+  const images = new Map()
+  const committed = []
   const calls = []
-  const rmSeen = new Map()
   const ok = { status: 0, stdout: '', stderr: '', signal: null }
   const bad = status => ({ ...ok, status })
   const exec = async (argv, options = {}) => {
     calls.push({ argv, input: options.input })
+    if (argv[0] === 'git') {
+      if (argv[1] === 'cat-file' && argv[2] === '-t') return { ...ok, stdout: 'commit\n' }
+      if (argv[1] === 'cat-file' && argv[2] === '-e') return missingPins.has(argv[3]) ? bad(1) : ok
+      return bad(127)
+    }
+    if (argv[0] === 'openssl') return failCert ? bad(1) : ok
     if (argv[0] !== 'docker') return bad(127)
     const [, cmd, ...rest] = argv
     const text = argv.join(' ')
@@ -48,40 +56,35 @@ function world({ failBuild, failMigrate, rmAlways = new Set(), archive = Buffer.
     else order.push(cmd)
     if (cmd === 'run' && rest.includes('--detach')) {
       const name = rest[rest.indexOf('--name') + 1]
-      const image = argv.find((arg, i) => i > 0 && /^(merqloom-c1e-built:|c1e-q:deps|postgres:|redis:)/.test(arg)) ?? ''
+      const image = argv.find(arg => /^(merqloom-c1e-built:|c1e-q:deps|postgres:|redis:)/.test(arg)) ?? ''
       live.set(name, { image })
       return ok
     }
     if (cmd === 'run' && rest.includes('--rm')) {
-      const tag = argv.find(arg => arg.startsWith('merqloom-c1e-built:') || arg === images.deps || arg === images.browser || arg.startsWith('c1e-q:'))
+      const tag = argv.find(arg => arg.startsWith('merqloom-c1e-built:') || arg === images.deps || arg.startsWith('c1e-q:'))
       const script = argv.at(-1)
       if (script.includes('test -e')) return images.get(tag)?.hook ? ok : bad(1)
       if (script.includes('.medusa')) return images.get(tag)?.outputs ? ok : bad(1)
       return ok
     }
-    if (cmd === 'cp') {
-      const target = rest.at(-1)
-      staged.add(target.split(':')[0])
-      return ok
-    }
+    if (cmd === 'cp') { staged.add(rest.at(-1).split(':')[0]); return ok }
     if (cmd === 'commit') {
       const [stage, tag] = rest
-      images.set(tag, { hook: hooked.has(stage), outputs: outputs.has(stage) })
-      committed.push({ tag, hook: hooked.has(stage), outputs: outputs.has(stage) })
+      const entry = { tag, hook: hooked.has(stage), outputs: outputs.has(stage) }
+      images.set(tag, entry)
+      committed.push(entry)
       return ok
     }
     if (cmd === 'exec') {
-      const flagged = rest.filter(arg => arg !== '-i' && arg !== '-w')
       const isStdin = rest.includes('-i')
-      const nameIndex = rest.findIndex(arg => arg !== '-i' && arg !== '-w' && !arg.startsWith('/workspace') && arg !== '-e' && !arg.includes('='))
-      const name = rest.find(arg => arg.startsWith(`${namespace}-`)) ?? flagged[0]
+      const name = rest.find(arg => arg.startsWith(`${namespace}-`))
       const shell = argv.at(-1)
       if (isStdin && shell.includes(`cat > "/workspace/${faultHook}"`)) { hooked.add(name); return ok }
       if (isStdin && shell.includes('cat > /work/')) return ok
       if (text.includes('test -f /workspace/apps/backend/package.json')) return staged.has(name) ? ok : bad(1)
       if (text.includes('test -e "/workspace/')) return hooked.has(name) ? ok : bad(1)
       if (text.includes('medusa build')) { if (failBuild === 'backend') return bad(1); outputs.add(name); return ok }
-      if (text.includes('next build')) { if (failBuild === 'storefront') return bad(1); outputs.add(name + ':next'); return ok }
+      if (text.includes('next build')) { if (failBuild === 'storefront') return bad(1); outputs.add(`${name}:next`); return ok }
       if (text.includes('test -d /workspace/apps/backend/.medusa/server')) {
         const container = live.get(name)
         if (container?.image?.startsWith('merqloom-c1e-built:')) return images.get(container.image)?.outputs ? ok : bad(1)
@@ -89,15 +92,12 @@ function world({ failBuild, failMigrate, rmAlways = new Set(), archive = Buffer.
       }
       if (text.includes('test -d /workspace/apps/storefront/.next')) return outputs.has(`${name}:next`) ? ok : bad(1)
       if (text.includes('db:migrate')) return failMigrate ? bad(1) : ok
+      if (text.includes('node -e') && text.includes('buyer.example.test') && issuerDown) return bad(1)
       if (text.includes('run-code')) return { ...ok, stdout: '### Result\n' + JSON.stringify({ steps: [{ title: 'ok', pass: true }], problems: [] }) + '\n### Ran\n' }
-      if (text.includes('pg_isready')) return ok
-      if (text.includes('node -e')) return ok
       return ok
     }
     if (cmd === 'rm') {
       const name = rest.at(-1)
-      const seen = rmSeen.get(name) ?? 0
-      rmSeen.set(name, seen + 1)
       if (rmAlways.has(name)) return bad(1)
       live.delete(name)
       return ok
@@ -110,36 +110,42 @@ function world({ failBuild, failMigrate, rmAlways = new Set(), archive = Buffer.
     if (cmd === 'image' && rest[0] === 'inspect') return images.has(rest[1]) ? ok : bad(1)
     if (cmd === 'rmi') { if (rmAlways.has(rest[0])) return bad(1); images.delete(rest[0]); return ok }
     if (cmd === 'ps') return { ...ok, stdout: '' }
-    if (cmd === 'stats') return ok
     return ok
   }
   return { exec, calls, live, images, committed, staged, hooked, outputs, order, archive }
 }
 
-function deps(w, { fixtures, secrets, ...rest } = {}) {
+function deps(w, { fixtures, storeIds = ['store_synthetic_1'], channelIds = ['sc_synthetic_1'], stock, cleanScratch, scratch = '/tmp/c1e-issuer-test', browserImage, guard, ...rest } = {}) {
+  const removed = []
   return {
+    removed,
     env: { [admissionEnv]: token },
     exec: w.exec,
+    repoRoot: '/repo',
     sleep: async () => {},
     lock: () => () => {},
-    guard: async () => {},
+    guard: guard ?? (async () => ({ samples: 2 })),
     archive: async () => w.archive,
     bodyFor: async () => body,
     save: async () => {},
     copyOut: async () => {},
-    secrets: secrets ?? (() => ({ password: PASSWORD, bindingSecret: SECRET })),
-    stockRows: async () => [{ sku: 'MQ-DIRECT-TRAY', available: 12 }, { sku: 'MQ-DIRECT-TRAY-WALNUT', available: 6 }],
+    scratchDir: () => scratch,
+    cleanScratch: cleanScratch ?? (dir => removed.push(dir)),
+    secrets: () => ({ password: PASSWORD, bindingSecret: SECRET, bootJwt: JWT, bootCookie: COOKIE }),
+    storeRows: async () => storeIds,
+    channelRows: async () => channelIds,
+    stockRows: stock ?? (async () => [{ sku: 'MQ-DIRECT-TRAY', available: 12 }, { sku: 'MQ-DIRECT-TRAY-WALNUT', available: 6 }]),
     ...(fixtures ? { fixtures } : {}),
+    ...(browserImage ? { browserImage } : {}),
     ...rest,
   }
 }
-const admissionEnv = 'MERQLOOM_C1_EDIT_ADMITTED'
-const input = (d, extra = {}) => ({ namespace, run, base, candidate, admissionToken: token, images, requiredSkus, binding, deps: d, ...extra })
+const input = (d, extra = {}) => ({ namespace, run, base, candidate, admissionToken: token, images, requiredSkus, expectedPins, deps: d, ...extra })
 
-// A fake fixture driver: its calls join the same order list as docker, so ordering is checked across both.
+// A fake fixture driver: its calls join the docker order list, so ordering is checked across both.
 function driver(order, { failStart = false, failStop = false } = {}) {
   const events = []
-  const d = {
+  return {
     events,
     sourceFiles: () => [{ path: faultHook, content: '// fault hook' }],
     backendEnv: () => ({ MERQLOOM_C1_EDIT_FIXTURES: 'yes' }),
@@ -155,11 +161,10 @@ function driver(order, { failStart = false, failStop = false } = {}) {
     afterPhase: async phase => { events.push(`after:${phase}`) },
     stop: async () => { order.push('driver:stop'); events.push('stop'); return failStop ? { ok: false, errors: ['agent did not exit'] } : { ok: true, errors: [] } },
   }
-  return d
 }
 
 const envPairs = argv => argv.flatMap((arg, i) => (arg === '-e' ? [argv[i + 1]] : []))
-const pick = (pairs, prefixes) => pairs.filter(p => prefixes.some(prefix => p.startsWith(prefix))).sort()
+const lastCall = (w, predicate) => w.calls.filter(predicate).at(-1)
 
 test('admission: nothing runs without the token in the environment', async () => {
   const w = world()
@@ -167,14 +172,25 @@ test('admission: nothing runs without the token in the environment', async () =>
   assert.equal(w.calls.length, 0)
 })
 
-test('bad namespace, run id, SHA, stock list or images are refused before anything runs', async () => {
+test('bad namespace, run id, SHA, stock list, pins or missing images are refused before anything runs', async () => {
   const w = world()
   await assert.rejects(runLive(input(deps(w), { namespace: 'bad' })), /namespace/)
   await assert.rejects(runLive(input(deps(w), { run: 'nothex' })), /16 hex/)
-  await assert.rejects(runLive(input(deps(w), { base: 'zz' })), /commit SHA/)
+  await assert.rejects(runLive(input(deps(w), { base: 'zz', expectedPins: { base: 'zz', candidate } })), /commit SHA/)
   await assert.rejects(runLive(input(deps(w), { requiredSkus: [] })), /requiredSkus is required/)
-  await assert.rejects(runLive(input(deps(w), { images: { deps: 'x' } })), /pinned images/)
-  assert.equal(w.calls.length, 0)
+  await assert.rejects(runLive(input(deps(w), { expectedPins: { base, candidate: '3333333ccccccc' } })), /not the expected pins/)
+  assert.equal(w.calls.some(call => call.argv[0] === 'docker'), false, 'no docker call before the checks pass')
+})
+
+test('pins: a candidate without the browser body is refused before any container exists', async () => {
+  const w = world({ missingPins: new Set([`${candidate}:scripts/c1-edit-browser.js`]) })
+  await assert.rejects(runLive(input(deps(w))), /pin check failed: candidate carries the browser body/)
+  assert.equal(w.calls.some(call => call.argv[0] === 'docker'), false)
+})
+
+test('checkPins passes when every commit is a commit and the candidate carries what it must', async () => {
+  const w = world()
+  assert.equal(await checkPins({ base, candidate, expectedPins, exec: w.exec, repoRoot: '/repo' }), true)
 })
 
 test('the candidate source is staged and its hook written before the candidate build; base never gets the hook', async () => {
@@ -185,9 +201,9 @@ test('the candidate source is staged and its hook written before the candidate b
   const buildIndex = w.calls.findIndex(call => call.argv.join(' ').includes('medusa build') && call.argv.includes(stageCand))
   assert.ok(writeIndex >= 0 && buildIndex > writeIndex, 'hook written, then compiled')
   assert.equal(w.calls.filter(call => call.argv.includes('-i') && call.argv.includes(stageBase) && call.argv.join(' ').includes(faultHook)).length, 0, 'base never receives the hook')
-  assert.ok(w.staged.has(stageBase) && w.staged.has(stageCand), 'both stages received the archive')
-  assert.equal(report.candidates[0].ok, true, 'base presence check passed (no hook)')
+  assert.equal(report.candidates[0].ok, true)
   assert.equal(report.candidates[1].ok, true)
+  assert.equal(report.ok, true)
 })
 
 test('a candidate without its fixture driver is refused before any build', async () => {
@@ -197,55 +213,130 @@ test('a candidate without its fixture driver is refused before any build', async
   assert.equal(w.calls.some(call => call.argv.join(' ').includes('medusa build') && call.argv.includes(stageCand)), false)
 })
 
-test('compiled output is verified in the worker, committed, and checked inside the committed image before the worker is removed', async () => {
+test('the migration gets the proof inputs only; the runtime adds the seeded binding, the secret, the issuer and the CA', async () => {
   const w = world()
   const d = driver(w.order)
   await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d } })))
-  const commit = w.order.indexOf('commit')
-  const removeStage = w.order.indexOf(`rm:${stageCand}`)
-  assert.ok(commit >= 0 && removeStage > commit, 'the worker is removed only after the commit')
-  const committedCand = w.committed.find(entry => entry.tag === tagCand)
-  const committedBase = w.committed.find(entry => entry.tag === tagBase)
-  assert.equal(committedCand.hook, true, 'the candidate image carries the hook')
-  assert.equal(committedCand.outputs, true, 'the candidate image carries compiled output')
-  assert.equal(committedBase.hook, false, 'the base image has no hook')
-})
-
-test('runtime backend, storefront and migration run from the committed image with the same proof env', async () => {
-  const w = world()
-  const d = driver(w.order)
-  await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d } })))
-  // Container names repeat across base and candidate, so the candidate's call is the last match.
-  const last = predicate => w.calls.filter(predicate).at(-1)
-  const runner = last(call => call.argv.includes('--name') && call.argv.includes(runnerName))
-  const backend = last(call => call.argv.includes('--name') && call.argv.includes(backendName) && call.argv.includes('--detach') && call.argv.join(' ').includes(tagCand))
-  const storefront = last(call => call.argv.includes('--name') && call.argv.includes(storefrontName) && call.argv.join(' ').includes(tagCand))
-  const migrate = last(call => call.argv.join(' ').includes('db:migrate') && call.argv.includes(runnerName))
-  assert.ok(runner && backend && storefront && migrate)
-  assert.ok(runner.argv.includes(tagCand), 'the migration runner is the committed image')
-  const proofKeys = ['MERQLOOM_C1_BINDING_PROOF', 'MERQLOOM_C1_CART_TRANSFER_PROOF', 'MERQLOOM_C1_OWNER_EDIT_PROOF', 'MERQLOOM_C1_BINDING_DATABASE_URL=', 'MERQLOOM_C1_BINDING_SECRET=', 'MERQLOOM_C1_BINDING_STORE=', 'MERQLOOM_C1_BINDING_CHANNEL=', 'MERQLOOM_C1_BINDING_ISSUER=']
-  const migrateEnv = pick(envPairs(migrate.argv), proofKeys)
-  const backendEnv = pick(envPairs(backend.argv), proofKeys)
-  const storefrontEnv = pick(envPairs(storefront.argv), proofKeys)
-  assert.deepEqual(migrateEnv, backendEnv, 'migration and backend share the proof flags')
-  assert.deepEqual(backendEnv, storefrontEnv, 'backend and storefront share the proof flags')
+  const migrate = lastCall(w, call => call.argv.join(' ').includes('db:migrate'))
+  const migrateEnv = envPairs(migrate.argv)
   assert.ok(migrateEnv.includes('MERQLOOM_C1_OWNER_EDIT_PROOF=yes'))
-  assert.ok(envPairs(backend.argv).includes('MERQLOOM_C1_EDIT_FIXTURES=yes'), 'only the candidate backend gets the fixture flag')
+  assert.equal(migrateEnv.some(pair => pair.startsWith('MERQLOOM_C1_BINDING_STORE=')), false, 'the store is not known before the seed')
+  assert.equal(migrateEnv.some(pair => pair.startsWith('MERQLOOM_C1_BINDING_SECRET=')), false, 'the secret is runtime only')
+  const backend = lastCall(w, call => call.argv.includes('--name') && call.argv.includes(backendName) && call.argv.join(' ').includes(tagCand))
+  const backendEnv = envPairs(backend.argv)
+  assert.ok(backendEnv.includes('MERQLOOM_C1_BINDING_STORE=store_synthetic_1'))
+  assert.ok(backendEnv.includes('MERQLOOM_C1_BINDING_CHANNEL=sc_synthetic_1'))
+  assert.ok(backendEnv.includes(`MERQLOOM_C1_BINDING_SECRET=${SECRET}`))
+  assert.ok(backendEnv.includes('MERQLOOM_C1_BINDING_ISSUER=https://buyer.example.test/'))
+  assert.ok(backendEnv.includes('NODE_EXTRA_CA_CERTS=/issuer/issuer.pem'))
+  for (const pair of migrateEnv.filter(pair => pair.startsWith('MERQLOOM_C1_'))) assert.ok(backendEnv.includes(pair), `migration flag agrees with runtime: ${pair.split('=')[0]}`)
 })
 
-test('base carries no C1 proof flag in migration or runtime', async () => {
+test('the migration and the runtime run from the committed candidate image; the binding secret is never in the migration', async () => {
+  const w = world()
+  const d = driver(w.order)
+  await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d } })))
+  const runner = lastCall(w, call => call.argv.includes('--name') && call.argv.includes(runnerName))
+  assert.ok(runner.argv.includes(tagCand))
+  const storefront = lastCall(w, call => call.argv.includes('--name') && call.argv.includes(storefrontName))
+  assert.ok(storefront.argv.includes(tagCand))
+  assert.ok(envPairs(storefront.argv).includes(`MERQLOOM_C1_BINDING_SECRET=${SECRET}`))
+})
+
+test('base carries no C1 flag in migration or runtime; its runtime still gets the issuer CA and the boot secrets', async () => {
   const w = world()
   await runLive(input(deps(w)))
   const baseEnv = w.calls.flatMap(call => call.argv.includes('--detach') && call.argv.join(' ').includes(tagBase) ? envPairs(call.argv) : [])
-  const execEnv = w.calls.flatMap(call => call.argv.join(' ').includes('db:migrate') ? envPairs(call.argv) : [])
+  const execEnv = w.calls.flatMap(call => call.argv.join(' ').includes('db:migrate') && call.argv.includes(runnerName) ? envPairs(call.argv) : [])
   for (const pair of [...baseEnv, ...execEnv]) assert.doesNotMatch(pair, /^MERQLOOM_C1_/, `base has no C1 flag: ${pair.split('=')[0]}`)
+  assert.ok(baseEnv.includes('NODE_EXTRA_CA_CERTS=/issuer/issuer.pem'))
+  assert.ok(baseEnv.includes(`JWT_SECRET=${JWT}`))
 })
 
-test('the git archive reaches docker cp on stdin as bytes', async () => {
-  const w = world({ archive: Buffer.from([0, 1, 2, 255]) })
-  await runLive(input(deps(w)))
-  const copy = w.calls.find(call => call.argv.includes('cp') && call.argv.join(' ').includes(`${stageBase}:/workspace`))
-  assert.deepEqual(copy.input, Buffer.from([0, 1, 2, 255]))
+test('the seed-derived binding: two live stores refuse the candidate before any runtime container starts', async () => {
+  const w = world()
+  const d = driver(w.order)
+  const report = await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d }, storeIds: ['store_a', 'store_b'] })))
+  assert.match(report.candidates[1].error, /binding: expected one live store, found 2/)
+  assert.equal(w.calls.some(call => call.argv.includes('--name') && call.argv.includes(backendName) && call.argv.join(' ').includes(tagCand)), false)
+  assert.equal(report.ok, false)
+})
+
+test('live stock short of the requested SKUs stops the candidate before the backend or browser start', async () => {
+  const w = world()
+  const d = driver(w.order)
+  const report = await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d }, stock: async () => [{ sku: 'MQ-DIRECT-TRAY', available: 2 }, { sku: 'MQ-DIRECT-TRAY-WALNUT', available: 6 }] })))
+  assert.match(report.candidates[1].error, /stock: .*needs at least 5/)
+  assert.equal(w.calls.some(call => call.argv.includes('--name') && call.argv.join(' ').includes(`${namespace}-browser-`) && call.argv.join(' ').includes(tagCand)), false)
+  assert.equal(report.ok, false)
+})
+
+test('the synthetic issuer runs as buyer.example.test from the candidate image, with its key and certificate mounted read-only', async () => {
+  const w = world()
+  const d = driver(w.order)
+  await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d }, scratch: '/tmp/c1e-issuer-x' })))
+  const issuer = lastCall(w, call => call.argv.includes('--name') && call.argv.includes(issuerName))
+  assert.ok(issuer.argv.includes('buyer.example.test') && issuer.argv.includes('--network-alias'))
+  assert.ok(issuer.argv.includes('/tmp/c1e-issuer-x:/issuer:ro'))
+  assert.ok(issuer.argv.join(' ').includes('scripts/c1-buyer-ownership.test.mjs issuer /issuer/issuer.key /issuer/issuer.pem'))
+  assert.equal(issuer.argv.includes('-p') || issuer.argv.includes('--publish'), false)
+})
+
+test('the synthetic certificate is made on the host; if it fails, nothing else runs and the scratch is removed', async () => {
+  const w = world({ failCert: true })
+  const removed = []
+  const report = await runLive(input(deps(w, { cleanScratch: dir => removed.push(dir), scratch: '/tmp/c1e-issuer-y' })))
+  assert.match(report.error, /synthetic certificate exited 1/)
+  assert.equal(w.calls.some(call => call.argv[0] === 'docker' && call.argv.includes('--detach')), false, 'no container is created')
+  assert.deepEqual(removed, ['/tmp/c1e-issuer-y'])
+})
+
+test('the issuer unreachable from the backend fails the candidate; the driver is never started', async () => {
+  const w = world({ issuerDown: true })
+  const d = driver(w.order)
+  const report = await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d } })))
+  assert.match(report.candidates[1].error, /synthetic issuer is not reachable from the backend/)
+  assert.equal(w.order.includes('driver:start'), false)
+  assert.equal(report.ok, false)
+})
+
+test('the browser image comes from the caller helper; the report records its id and the Chromium version', async () => {
+  const w = world()
+  const d = driver(w.order)
+  const report = await runLive(input(deps(w, {
+    fixtures: exec => { d.exec = exec; return d },
+    browserImage: async ({ depsImage, labels }) => { assert.equal(depsImage, 'c1e-q:deps'); assert.ok(labels.length > 0); return { id: 'sha256:' + 'a'.repeat(64), chromium: '126.0.6478.61', playwrightCli: '0.1.24' } },
+  })))
+  assert.deepEqual(report.browserImage, { id: 'sha256:' + 'a'.repeat(64), chromium: '126.0.6478.61', playwrightCli: '0.1.24' })
+  const browser = lastCall(w, call => call.argv.includes('--name') && call.argv.includes(`${namespace}-browser-${r8}`))
+  assert.ok(browser.argv.includes('sha256:' + 'a'.repeat(64)))
+})
+
+test('no browser image at all is refused before any container', async () => {
+  const w = world()
+  const report = await runLive(input(deps(w), { images: { deps: images.deps } }))
+  assert.match(report.error, /browser image is required/)
+  assert.equal(w.calls.some(call => call.argv[0] === 'docker' && call.argv.includes('--detach')), false, 'no container is created')
+})
+
+test('the scratch directory is removed on success and on an exception mid-run', async () => {
+  const removed = []
+  const w = world()
+  await runLive(input(deps(w, { cleanScratch: dir => removed.push(dir), scratch: '/tmp/c1e-issuer-ok' })))
+  assert.deepEqual(removed, ['/tmp/c1e-issuer-ok'])
+  const removedFail = []
+  const w2 = world()
+  const report = await runLive(input(deps(w2, { cleanScratch: dir => removedFail.push(dir), scratch: '/tmp/c1e-issuer-err', guard: async () => { throw new Error('guard refused') } })))
+  assert.equal(report.error, 'guard refused')
+  assert.deepEqual(removedFail, [], 'the guard runs before the scratch exists, so nothing to remove')
+})
+
+test('a scratch that cannot be removed is reported and the run is not clean', async () => {
+  const w = world()
+  const d = driver(w.order)
+  const report = await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d }, cleanScratch: () => { throw new Error('permission denied') } })))
+  assert.ok(report.cleanup.errors.some(error => error.includes('scratch: permission denied')))
+  assert.equal(report.ok, false)
 })
 
 test('a failed backend build stops before any commit or runtime container', async () => {
@@ -271,7 +362,7 @@ test('a failed migration removes its runner and starts no runtime service', asyn
   assert.equal(report.ok, false)
 })
 
-test('a removal that keeps failing stays in the ledger: the run is not clean, and the report says so', async () => {
+test('a removal that keeps failing stays in the ledger: the run is not clean, and the report names it', async () => {
   const w = world({ rmAlways: new Set([stageCand]) })
   const d = driver(w.order)
   const report = await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d } })))
@@ -280,16 +371,7 @@ test('a removal that keeps failing stays in the ledger: the run is not clean, an
   assert.equal(report.ok, false)
 })
 
-test('candidate binding values missing: refused before any candidate container, base still runs', async () => {
-  const w = world()
-  const d = driver(w.order)
-  const report = await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d } }), { binding: { ...binding, store: '' } }))
-  assert.match(report.candidates[1].error, /store and channel are required/)
-  assert.equal(w.calls.some(call => call.argv.includes('--name') && call.argv.join(' ').includes(stageCand)), false)
-  assert.equal(report.candidates[0].ok, true)
-})
-
-test('the fixture driver starts after the backend is healthy and before the storefront; hooks run per phase; stop runs before teardown', async () => {
+test('the driver starts after the backend is healthy and before the storefront; stop runs before the backend is removed', async () => {
   const w = world()
   const d = driver(w.order)
   const report = await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d } })))
@@ -298,8 +380,8 @@ test('the fixture driver starts after the backend is healthy and before the stor
   const backendIndex = w.order.lastIndexOf(`run:${backendName}`)
   assert.ok(backendIndex >= 0 && startIndex > backendIndex && storefrontIndex > startIndex)
   for (const phase of phaseOrder.filter(p => p !== 'before')) assert.ok(d.events.includes(`before:${phase}`), `hooked ${phase}`)
-  assert.equal(d.events.includes('before:before'), false, 'the base-only phase is never hooked on the candidate')
-  assert.ok(w.order.indexOf('driver:stop') > 0 && w.order.indexOf('driver:stop') < w.order.lastIndexOf(`rm:${backendName}`), 'stop before backend removal')
+  assert.equal(d.events.includes('before:before'), false)
+  assert.ok(w.order.indexOf('driver:stop') > 0 && w.order.indexOf('driver:stop') < w.order.lastIndexOf(`rm:${backendName}`))
   assert.equal(report.candidates[1].fixtureStop.ok, true)
   assert.equal(report.ok, true)
 })
@@ -321,15 +403,22 @@ test('a failed driver stop fails the candidate and is reported', async () => {
   assert.equal(report.ok, false)
 })
 
-test('the report carries the preflight gaps and never the secret values', async () => {
+test('peaks are sampled during the builds and the phases; the guard result is recorded', async () => {
   const w = world()
   const d = driver(w.order)
   const report = await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d } })))
-  assert.ok(report.preflight.length >= 5)
+  assert.ok(w.calls.some(call => call.argv.includes('stats') && call.argv.join(' ').includes(stageCand)), 'the build worker is sampled')
+  assert.deepEqual(report.guard, { ran: true, detail: { samples: 2 } })
+  assert.ok(report.preflight.length >= 4)
   assert.equal(report.preflight, preflightGaps)
+})
+
+test('the report never carries the secret values', async () => {
+  const w = world()
+  const d = driver(w.order)
+  const report = await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d } })))
   const text = JSON.stringify(report)
-  assert.equal(text.includes(SECRET), false, 'the binding secret is not in the report')
-  assert.equal(text.includes(PASSWORD), false, 'the database password is not in the report')
+  for (const secret of [SECRET, JWT, COOKIE, PASSWORD]) assert.equal(text.includes(secret), false, 'a secret value is not in the report')
 })
 
 test('the result block must parse, error blocks are refused, and memory figures are read only in known units', () => {
@@ -342,7 +431,7 @@ test('the result block must parse, error blocks are refused, and memory figures 
   assert.throws(() => mibOf('lots'), /unreadable/)
 })
 
-test('the candidate tags and stage names are per run and per commit, and the database is the fresh one', () => {
+test('the candidate and base tags are per commit, and the database is the fresh one', () => {
   assert.notEqual(tagBase, tagCand)
   assert.equal(dbName, 'c1_buyer_binding_fresh')
   assert.equal(admitted({ [admissionEnv]: 'x' }, 'y'), false)

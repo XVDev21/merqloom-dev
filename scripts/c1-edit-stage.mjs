@@ -1,9 +1,11 @@
-// C1-EDIT-1 · staging helpers for the live lifecycle. Pure functions, no docker, offline-tested. The live module drives docker with them.
-// The candidate's source is copied into a build worker (git archive → docker cp), the fault hook is written into the candidate only,
-// the worker builds, and the worker is committed to an image. Runtime containers and the migration run from that committed image,
-// so the compiled output, the hook and the proof flags are the same revision everywhere. Values here are synthetic.
+// C1-EDIT-1 · staging helpers for the live lifecycle. Pure functions, offline-tested. The live module drives docker with them.
+// Migration and runtime get different inputs on purpose: the migration gets the proof flags and the database (the owner-edit
+// module refuses to load without them); the runtime gets what only exists after the seed (store, default channel, binding secret,
+// issuer, certificate). Every value here is synthetic and generated per run.
 export const dbName = 'c1_buyer_binding_fresh' // the only name the migration accepts with the binding marker
 export const faultHook = 'apps/backend/src/workflows/hooks/c1-edit-fixture-fault.ts' // same as faultHookPath in c1-edit-fixtures.mjs
+export const issuerHost = 'buyer.example.test'
+export const issuerUrl = `https://${issuerHost}/`
 const hookPattern = /^apps\/backend\/src\/workflows\/hooks\/[A-Za-z0-9._-]+\.ts$/
 const issuerPattern = /^https:\/\/[a-z0-9.-]+\/$/
 
@@ -28,28 +30,70 @@ export function hookPresenceArgs(stage) {
   return ['exec', stage, 'sh', '-c', `test -e "/workspace/${faultHook}"`]
 }
 
-// The one environment shared by the migration and the runtime backend. Base carries no C1 flag. The candidate carries the three
-// proofs, the binding database (which must equal DATABASE_URL), and the synthetic binding values. Store and channel must be read
-// from the seeded disposable database; until that exists the candidate refuses to start (see the preflight list).
-export function proofEnv({ candidate, databaseUrl, redisUrl, secret, issuer, store, channel }) {
-  const shared = { DATABASE_URL: databaseUrl, REDIS_URL: redisUrl, MERQLOOM_LOOPBACK_HTTP: 'true', NODE_ENV: 'production' }
-  if (!candidate) return shared
+function checkDatabase(databaseUrl) {
   const target = new URL(databaseUrl)
   if (!['postgres:', 'postgresql:'].includes(target.protocol) || target.pathname !== `/${dbName}`) {
     throw new Error('the proof needs the disposable fresh database')
   }
+}
+
+// Migration inputs. Base carries no C1 flag. The candidate carries the three proofs and the binding database, which must equal
+// DATABASE_URL. Boot secrets are per run and synthetic; they are never printed.
+export function migrationEnv({ candidate, databaseUrl, redisUrl, bootSecrets }) {
+  if (!/^[0-9a-f]{64}$/.test(bootSecrets?.jwt ?? '') || !/^[0-9a-f]{64}$/.test(bootSecrets?.cookie ?? '')) {
+    throw new Error('the boot secrets must be 64 hex characters each')
+  }
+  const shared = { DATABASE_URL: databaseUrl, REDIS_URL: redisUrl, MERQLOOM_LOOPBACK_HTTP: 'true', NODE_ENV: 'production',
+    JWT_SECRET: bootSecrets.jwt, COOKIE_SECRET: bootSecrets.cookie }
+  if (!candidate) return shared
+  checkDatabase(databaseUrl)
+  return { ...shared, MERQLOOM_C1_BINDING_PROOF: 'yes', MERQLOOM_C1_BINDING_DATABASE_URL: databaseUrl,
+    MERQLOOM_C1_CART_TRANSFER_PROOF: 'yes', MERQLOOM_C1_OWNER_EDIT_PROOF: 'yes' }
+}
+
+// Runtime enrichment, added only after the seed has been read. The store and channel are required: the candidate refuses without them.
+export function runtimeEnrichment({ candidate, secret, issuer, store, channel, caCertPath }) {
+  if (!candidate) return {}
   if (!/^[0-9a-f]{64}$/.test(secret ?? '')) throw new Error('the binding secret must be 64 hex characters')
   if (!issuerPattern.test(issuer ?? '')) throw new Error('the binding issuer must be an https URL with a trailing slash')
-  if (!store || !channel) throw new Error('the binding store and channel are required: preflight gap until read from the seeded database')
-  return {
-    ...shared,
-    MERQLOOM_C1_BINDING_PROOF: 'yes',
-    MERQLOOM_C1_BINDING_DATABASE_URL: databaseUrl,
-    MERQLOOM_C1_CART_TRANSFER_PROOF: 'yes',
-    MERQLOOM_C1_OWNER_EDIT_PROOF: 'yes',
-    MERQLOOM_C1_BINDING_SECRET: secret,
-    MERQLOOM_C1_BINDING_ISSUER: issuer,
-    MERQLOOM_C1_BINDING_STORE: store,
-    MERQLOOM_C1_BINDING_CHANNEL: channel,
+  if (!store || !channel) throw new Error('the binding store and channel are required: they are read from the seeded database')
+  if (!caCertPath) throw new Error('the issuer certificate path is required')
+  return { MERQLOOM_C1_BINDING_SECRET: secret, MERQLOOM_C1_BINDING_ISSUER: issuer, MERQLOOM_C1_BINDING_STORE: store,
+    MERQLOOM_C1_BINDING_CHANNEL: channel, NODE_EXTRA_CA_CERTS: caCertPath }
+}
+
+// The binding from the seeded database, as the transfer matrix runner reads it: `select id from store` and the store's
+// default_sales_channel_id. Exactly one store and one non-empty channel, or the run stops before anything else starts.
+export function deriveBinding(storeIds, channelIds) {
+  const stores = storeIds.map(value => value.trim()).filter(Boolean)
+  if (stores.length !== 1) throw new Error(`expected one live store, found ${stores.length}`)
+  const channels = channelIds.map(value => value.trim()).filter(Boolean)
+  if (channels.length !== 1) throw new Error(`expected one default channel, found ${channels.length}`)
+  return { store: stores[0], channel: channels[0] }
+}
+
+// The synthetic buyer issuer runs from the built image, from the same source as the candidate (scripts/c1-buyer-ownership.test.mjs).
+// It is reachable only as buyer.example.test on the internal network; its key and certificate come from a read-only mount.
+export function issuerArgs({ network, scratch, image, labels, memory }) {
+  return ['--network', network, '--network-alias', issuerHost, '--memory', `${memory}m`, '--memory-swap', `${memory}m`, ...labels,
+    '-v', `${scratch}:/issuer:ro`, '-w', '/workspace', image, 'node', 'scripts/c1-buyer-ownership.test.mjs', 'issuer',
+    '/issuer/issuer.key', '/issuer/issuer.pem']
+}
+
+// The host-side certificate, the same shape as the existing runner's (self-signed, the hostname as its SAN, one day).
+export function issuerCertArgs(scratch) {
+  return ['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-keyout', `${scratch}/issuer.key`,
+    '-out', `${scratch}/issuer.pem`, '-subj', `/CN=${issuerHost}`, '-addext', `subjectAltName=DNS:${issuerHost}`]
+}
+
+// Pins, checked before any container exists. Each check says what it asserts; a mismatch refuses the run.
+export function pinCommands({ base, candidate }) {
+  const checks = []
+  for (const sha of [base, candidate]) {
+    checks.push({ label: `commit ${sha}`, argv: ['git', 'cat-file', '-t', sha], expect: 'commit' })
   }
+  checks.push({ label: 'candidate carries the browser body', argv: ['git', 'cat-file', '-e', `${candidate}:scripts/c1-edit-browser.js`], expect: 0 })
+  checks.push({ label: 'candidate carries the fixture driver', argv: ['git', 'cat-file', '-e', `${candidate}:scripts/c1-edit-fixture-driver.mjs`], expect: 0 })
+  checks.push({ label: 'candidate carries the owner-edit server', argv: ['git', 'cat-file', '-e', `${candidate}:apps/backend/src/modules/buyer-owner-edit/index.ts`], expect: 0 })
+  return checks
 }
