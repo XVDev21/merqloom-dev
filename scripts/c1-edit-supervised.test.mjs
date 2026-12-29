@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test, { after } from 'node:test'
 import { admissionEnv } from './c1-edit-browser-live.mjs'
-import { approved, isCleanStatus, outputDirFor, parseArgs, prepare, redact } from './c1-edit-supervised.mjs'
+import { approved, attachDriver, isCleanStatus, outputDirFor, parseArgs, prepare, redact } from './c1-edit-supervised.mjs'
 
 const token = 'per-run-admission-token-synthetic'
 const tokenSha = createHash('sha256').update(token).digest('hex')
@@ -24,10 +24,15 @@ function fakeIo(over = {}) {
     tmp: os.tmpdir(),
     headSha: () => runner,
     cleanTree: () => true,
-    blobSha: (sha, file) => (file === approved.bodyPath ? approved.bodyBlob : approved.helperBlob),
-    showFile: () => 'export async function ensureBrowserImage() {}\n',
+    blobSha: (sha, file) => {
+      const driverFile = approved.driverFiles.find(f => f.path === file)
+      if (driverFile) return driverFile.blob
+      return file === approved.bodyPath ? approved.bodyBlob : approved.helperBlob
+    },
+    showFile: (sha, file) => (approved.driverFiles.some(f => f.path === file) ? `// driver ${file}\n` : 'export async function ensureBrowserImage() {}\n'),
     imageExists: () => true,
     loadHelper: () => Promise.resolve({ ensureBrowserImage: async request => ({ id: `sha256:${'a'.repeat(64)}`, request }) }),
+    loadDriver: () => Promise.resolve({ createFixtureDriver: opts => ({ made: true, opts }) }),
     makeDeps: opts => { made.push(opts); return { fake: true, ...opts } },
     ...over,
   }
@@ -164,5 +169,37 @@ test('the diagnostic stop is accepted only as base-migrate-seed, after the admis
   assert.match(other.error, /accepts only base-migrate-seed/)
   const noToken = prepare({ argv: argv({ '--stop-after': 'base-migrate-seed' }), env: {}, io: fakeIo() })
   assert.match(noToken.error, /no admission token/, 'the diagnostic stop does not skip the admission checks')
+})
+
+test('the candidate fixture driver files are written to one driver directory at their approved blobs, and recorded', () => {
+  const prepared = prepare({ argv: argv({ '--out': outDir('run-driver') }), env: env(), io: fakeIo() })
+  assert.equal(prepared.error, undefined)
+  const driverDir = path.join(prepared.outDir, 'driver')
+  assert.equal(path.dirname(prepared.driverFile), driverDir, 'the driver file sits in the driver directory')
+  for (const file of approved.driverFiles) {
+    assert.equal(readFileSync(path.join(driverDir, path.basename(file.path)), 'utf8'), `// driver ${file.path}\n`, 'the file is written beside the driver')
+  }
+  assert.deepEqual(prepared.reportDriver.map(entry => entry.blob), approved.driverFiles.map(file => file.blob), 'both blobs are recorded')
+  assert.ok(prepared.reportDriver.every(entry => entry.at === approved.candidate), 'recorded at the approved candidate')
+})
+
+test('a fixture driver file that is not the approved blob refuses the run before anything is written', () => {
+  const wrong = approved.driverFiles[1].path
+  const base = fakeIo()
+  const io = fakeIo({ blobSha: (sha, file) => (file === wrong ? 'f'.repeat(40) : base.blobSha(sha, file)) })
+  const prepared = prepare({ argv: argv({ '--out': outDir('run-driver-bad') }), env: env(), io })
+  assert.match(prepared.error, /is not the approved blob/)
+  assert.match(prepared.error, new RegExp(wrong.replace(/[.\/]/g, '\\$&')))
+  assert.equal(prepared.input, undefined)
+})
+
+test('the driver is attached to the run deps as a factory bound to the ledger exec, and only the live module calls it', () => {
+  const prepared = prepare({ argv: argv({ '--out': outDir('run-attach') }), env: env(), io: fakeIo() })
+  const seen = []
+  const driver = { createFixtureDriver: opts => { seen.push(opts); return { made: true } } }
+  attachDriver(prepared.input, driver)
+  const exec = () => 'ledger-exec'
+  assert.deepEqual(prepared.input.deps.fixtures(exec), { made: true })
+  assert.equal(seen[0].exec, exec, 'the factory receives the ledger exec')
 })
 

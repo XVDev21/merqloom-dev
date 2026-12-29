@@ -611,3 +611,13 @@ test('the storefront client id is the audience the synthetic issuer signs with, 
   assert.equal(generated.authClientId, audience, 'the run generates the same client id')
 })
 
+test('the fixture factory is asked for the candidate only: the base run gets no driver, the candidate gets one', async () => {
+  const w = world()
+  const d = driver(w.order)
+  let asked = 0
+  const report = await runLive(input(deps(w, { fixtures: exec => { asked += 1; d.exec = exec; return d } })))
+  assert.equal(asked, 1, 'only the candidate asks for a driver')
+  assert.equal(report.candidates[0].fixtures, false, 'the base run has no driver')
+  assert.equal(report.candidates[1].fixtures, true, 'the candidate run has one')
+})
+

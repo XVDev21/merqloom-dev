@@ -21,6 +21,11 @@ export const approved = {
   helperBlob: 'b773e5a14ef0a36044ee1afba5b7dafb991f186c',
   bodyPath: 'scripts/c1-edit-browser.js',
   bodyBlob: 'e545997a76541557083f8d50a0271f0965695813',
+  // Both must sit in one directory: the driver reads ./c1-edit-fixtures.mjs to copy it into the backend.
+  driverFiles: [
+    { path: 'scripts/c1-edit-fixture-driver.mjs', blob: '514f458fc661c66e9daf7f94dabcd4d19d0d4b9a' },
+    { path: 'scripts/c1-edit-fixtures.mjs', blob: '658e1aa4646071d04200290fc05976d2f282d62b' },
+  ],
   depsImage: 'merqloom-c1-matrix-deps:35f12660730a3139',
   admissionMiB: 3200,
 }
@@ -83,6 +88,9 @@ export function prepare({ argv, env, io }) {
   if (io.blobSha(approved.candidate, approved.bodyPath) !== approved.bodyBlob) {
     return { error: 'the browser body at the candidate is not the approved blob' }
   }
+  for (const file of approved.driverFiles) {
+    if (io.blobSha(approved.candidate, file.path) !== file.blob) return { error: `the fixture driver file ${file.path} at the candidate is not the approved blob` }
+  }
   if (!io.imageExists(approved.depsImage)) return { error: `the deps image ${approved.depsImage} is not available locally` }
 
   mkdirSync(outDir, { recursive: true, mode: 0o700 })
@@ -90,12 +98,18 @@ export function prepare({ argv, env, io }) {
   mkdirSync(path.dirname(helperFile), { recursive: true, mode: 0o700 })
   writeFileSync(helperFile, io.showFile(approved.candidate, approved.helperPath), { mode: 0o600 })
   const reportHelper = { path: approved.helperPath, blob: approved.helperBlob, at: approved.candidate }
+  const driverDir = path.join(outDir, 'driver')
+  mkdirSync(driverDir, { recursive: true, mode: 0o700 })
+  for (const file of approved.driverFiles) writeFileSync(path.join(driverDir, path.basename(file.path)), io.showFile(approved.candidate, file.path), { mode: 0o600 })
+  const reportDriver = approved.driverFiles.map(file => ({ path: file.path, blob: file.blob, at: approved.candidate }))
   const browserImage = request => io.loadHelper(helperFile).then(helper => helper.ensureBrowserImage({ ...request, recordFile: path.join(outDir, 'browser-image.json') }))
 
   const deps = io.makeDeps({ env, outDir, repoRoot, browserImage })
   return {
     outDir,
     reportHelper,
+    reportDriver,
+    driverFile: path.join(driverDir, 'c1-edit-fixture-driver.mjs'),
     input: {
       namespace, run, base: approved.base, candidate: approved.candidate, admissionToken: token,
       images: { deps: approved.depsImage }, requiredSkus: skus,
@@ -106,6 +120,12 @@ export function prepare({ argv, env, io }) {
 
 // A tree is clean only when git status succeeded and printed nothing. A failed status is not clean.
 export const isCleanStatus = result => result.status === 0 && result.stdout.trim() === ''
+
+// Attaches the fixture driver for the live run. The live module calls deps.fixtures for the candidate only, so the base gets none.
+export function attachDriver(input, driver) {
+  input.deps.fixtures = exec => driver.createFixtureDriver({ exec })
+  return input
+}
 
 // The real environment: git and docker through spawnSync, the helper loaded from the output directory, and the real dependencies.
 export const realIo = () => ({
@@ -118,6 +138,7 @@ export const realIo = () => ({
   imageExists: image => spawnSync('docker', ['image', 'inspect', image], { encoding: 'utf8' }).status === 0,
   loadHelper: file => import(pathToFileURL(file).href),
   makeDeps: opts => realDeps(opts),
+  loadDriver: file => import(pathToFileURL(file).href),
 })
 
 export async function main(argv, env, io = realIo()) {
@@ -127,8 +148,10 @@ export async function main(argv, env, io = realIo()) {
     return 2
   }
   const token = env[admissionEnv]
+  attachDriver(prepared.input, await io.loadDriver(prepared.driverFile))
   const report = await runLive(prepared.input)
   report.helper = prepared.reportHelper
+  report.driver = prepared.reportDriver
   const text = redact(JSON.stringify(report, null, 2), token) + '\n'
   writeFileSync(path.join(prepared.outDir, 'report.json'), text, { mode: 0o600 })
   process.stdout.write(text)
