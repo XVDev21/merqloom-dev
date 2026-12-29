@@ -125,9 +125,13 @@ async page => {
     await run('favorites: saved filter shows only this page saved cards and says how many', async () => {
       if (!await present(surface.getByRole('button', { name: 'Saved on this page', exact: true }), 'no Saved on this page control')) return
       await surface.getByRole('button', { name: 'Saved on this page', exact: true }).click()
-      const status = await surface.locator('p[role="status"]').innerText()
-      check(/^Showing 1 of \d+ products on this page\.$/.test(status), `filtered count reads "${status}"`)
-      check(await surface.locator('ul li[data-handle]:not([hidden])').count() === 1, 'filter leaves other cards showing')
+      // Two status nodes exist on this page: the product count above the grid and this filter's count. The filter's own status is the
+      // first status after its button, and the expected text is built from the saved buttons and the cards, never a fixed number.
+      const saved = await surface.locator('ul li[data-handle] button[aria-label^="Save "][aria-pressed="true"]').count()
+      const total = await cards(surface).count()
+      const status = await surface.getByRole('button', { name: 'Saved on this page', exact: true }).locator('xpath=following-sibling::p[@role="status"][1]').innerText()
+      check(saved >= 1 && status === `Showing ${saved} of ${total} products on this page.`, `filtered count reads "${status}", expected ${saved} of ${total}`)
+      check(await surface.locator('ul li[data-handle]:not([hidden])').count() === saved, 'the filter shows a different number of cards than are saved')
       await shoot(surface, 'favorites-filtered-390-light')
     })
     await run('favorites: Back after a product link keeps the saved list and resets the filter', async () => {

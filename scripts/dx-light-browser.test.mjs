@@ -52,3 +52,30 @@ test('no direct backend call is made from the spec', () => {
   // route.fetch is Playwright's GET of the store's own sign-in redirect; a bare fetch() or an API path would be a direct call.
   assert.ok(!/(?<![.\w])fetch\(|XMLHttpRequest|\/api\//.test(body))
 })
+
+// Regression for the favourites strict-mode failure: two status nodes exist, the filter's status must be found by its place, and the count exact.
+test('no status locator is a bare p[role=status]: it would match the product count too', () => {
+  assert.ok(!/locator\('p\[role="status"\]'\)/.test(body))
+})
+
+test('the filter status is the first status after the Saved button, with the exact saved count', () => {
+  assert.ok(body.includes('xpath=following-sibling::p[@role="status"][1]'))
+  assert.ok(body.includes('`Showing ${saved} of ${total} products on this page.`'))
+  assert.ok(body.includes('aria-pressed="true"'), 'the saved count comes from pressed Save buttons')
+})
+
+// A model of the tree, not the browser: the product count, the filter button and its status, and the grid. It shows the lookup finds
+// the filter's status when both statuses are present, and that the expected text is the one the spec builds.
+test('model: with both statuses present, the status after the Saved button is the filter status', () => {
+  const tree = { children: [
+    { tag: 'p', role: 'status', text: '2 products' },
+    { tag: 'button', name: 'Saved on this page' },
+    { tag: 'p', role: 'status', text: 'Showing 1 of 2 products on this page.' },
+    { tag: 'ul', children: [{ tag: 'li', handle: 'desk-tray' }, { tag: 'li', handle: 'felt-desk-mat' }] },
+  ] }
+  const following = (parent, index) => parent.children.slice(index + 1).find(node => node.tag === 'p' && node.role === 'status')
+  const button = tree.children.findIndex(node => node.name === 'Saved on this page')
+  assert.equal(following(tree, button).text, 'Showing 1 of 2 products on this page.')
+  const saved = 1, total = 2
+  assert.equal(following(tree, button).text, `Showing ${saved} of ${total} products on this page.`)
+})
