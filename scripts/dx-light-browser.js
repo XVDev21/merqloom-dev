@@ -49,6 +49,27 @@ async page => {
   const summary = surface => surface.locator('header summary', { hasText: /^Account$/ })
   const menu = surface => surface.locator('header details').filter({ has: surface.locator('summary', { hasText: /^Account$/ }) })
   const choose = async (surface, name) => { await summary(surface).click(); await menu(surface).getByRole('link', { name, exact: true }).click() }
+  // Header amendment F, by geometry: flush outer edges, no top gap, hero gap in range, 44 px targets, inert placeholders not enabled.
+  const headerGeometry = async (surface, width) => {
+    const header = await surface.locator('header').first().boundingBox()
+    check(header && Math.abs(header.x) < 0.5 && Math.abs(header.x + header.width - width) < 0.5, `header is not edge to edge at ${width} px`)
+    check(header && header.y < 0.5, `header has a top gap at ${width} px`)
+    const main = await surface.locator('main').first().boundingBox()
+    const gap = header && main ? main.y - (header.y + header.height) : Number.NaN
+    const phone = width < 768
+    check(gap >= (phone ? 18 : 28) && gap <= (phone ? 24 : 36), `hero gap ${gap} px is outside its range at ${width} px`)
+    for (const target of await surface.locator('header a:visible, header button:visible, header summary:visible').all()) {
+      const box = await target.boundingBox()
+      check(!box || (box.width >= 44 && box.height >= 44), `a header control is under 44 px at ${width} px`)
+    }
+    for (const name of ['Notifications', 'Facebook', 'Instagram']) {
+      const inert = surface.locator('header').getByRole('link', { name: new RegExp(name, 'i') })
+        .or(surface.locator('header').getByRole('button', { name: new RegExp(name, 'i') }))
+      check(await inert.count() >= 1, `${name} placeholder is missing from the header`)
+      check(await inert.first().getAttribute('aria-disabled') === 'true', `${name} placeholder is enabled`)
+      check(!(await inert.first().getAttribute('href')), `${name} placeholder has an address`)
+    }
+  }
   const catalog = async (surface, width = 390, theme = 'light') => {
     await surface.goto(store + '/store')
     await cards(surface).first().waitFor()
@@ -61,6 +82,7 @@ async page => {
       await run(`guest ${width} ${theme}`, async () => {
         await catalog(surface, width, theme)
         await saveButtons(surface).first().waitFor()
+        await headerGeometry(surface, width)
         await shoot(surface, `guest-${width}-${theme}`)
       })
       await context.close()
@@ -161,6 +183,7 @@ async page => {
       await run(`desktop ${width}: header wraps without overflow`, async () => {
         await catalog(surface, width)
         check(!(await surface.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)), `overflow at ${width} px`)
+        await headerGeometry(surface, width)
         await shoot(surface, `desktop-${width}-light`)
       })
       await context.close()
@@ -205,6 +228,7 @@ async page => {
       second.context.identity = 'a'
       await choose(second.surface, 'Sign in')
       await second.surface.getByRole('heading', { name: 'Your account already has an open cart' }).waitFor()
+      check(await second.surface.getByRole('heading', { name: 'This account view is not available' }).count() === 0, 'conflict shows the denied view')
       await second.surface.goto(store + '/store/cart')
       await second.surface.getByRole('heading', { name: 'Your cart' }).waitFor()
       const review = second.surface.getByRole('link', { name: 'Review cart issue', exact: true })
