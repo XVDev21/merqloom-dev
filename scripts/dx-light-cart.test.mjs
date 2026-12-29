@@ -87,12 +87,34 @@ test('empty and protected states do not ask who is signed in', async () => {
 
 // Signed in from the header, or after a sign-in that could not link: the cart is still a local one. The summary neither
 // sends them to the account nor says anything is stored or linked there; the header menu keeps "Your account".
+const open = account => ({ phase:'open', cartId:'cart_1', account })
 test('signed in with a cart that is not linked to the account: no hand-off and no storage claim', async () => {
-  for (const [name, account] of [['never linked', undefined], ['conflict', { state:'conflict' }], ['refused', { state:'denied' }]]) {
-    const { html, words } = await cartPage({ email:'buyer@example.test', session:{ phase:'open', cartId:'cart_1', account } })
-    assert.doesNotMatch(html, /Continue to your account|Sign in or create an account|href="\/store\/account"/, name)
+  for (const [name, account] of [['never linked', undefined], ['linked', { state:'linked' }]]) {
+    const { html, words } = await cartPage({ email:'buyer@example.test', session:open(account) })
+    assert.doesNotMatch(html, /Continue to your account|Sign in or create an account|Review cart issue|href="\/store\/account"/, name)
     assert.match(words, /You can change quantities here\. No payment is taken\./, name)
-    assert.doesNotMatch(words, /saved|linked|your account/i, name)
+    assert.doesNotMatch(words, /saved|linked|your account|issue/i, name)
+  }
+})
+
+// The sign-in recorded a conflict or a refusal that only the account page explains. The cart says no more than that there
+// is something to review, and reads the record without using anything up.
+test('signed in after a conflict or refusal: one neutral line and a compact link to review it', async () => {
+  for (const state of ['conflict', 'denied']) {
+    const { aside, words } = await cartPage({ email:'buyer@example.test', session:open({ state }) })
+    assert.match(aside, /<p class="summaryIssue">There’s an issue with this cart\. <a href="\/store\/account">Review cart issue<\/a><\/p>/, state)
+    assert.equal([...aside.matchAll(/<a /g)].length, 1, state)
+    assert.doesNotMatch(aside, /<button|<form|class="action"/, state)
+    assert.doesNotMatch(words, /Continue to your account|sign in|saved|linked|conflict|denied|refused|buyer@/i, state)
+    assert.match(words, /4 items in 2 lines/, state)
+  }
+})
+
+test('the review link needs a signed-in shopper and the ordinary summary', async () => {
+  for (const state of ['conflict', 'denied']) {
+    assert.doesNotMatch((await cartPage({ session:open({ state }) })).html, /Review cart issue/, 'signed out: ' + state)
+    assert.doesNotMatch((await cartPage({ email:'buyer@example.test', simulation:true, session:open({ state }) })).html, /Review cart issue/, state)
+    assert.doesNotMatch((await cartPage({ email:'buyer@example.test', items:[], session:open({ state }) })).html, /Review cart issue/, state)
   }
 })
 
