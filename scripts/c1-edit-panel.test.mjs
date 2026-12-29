@@ -1,0 +1,274 @@
+// C1-EDIT-1: the saved-cart quantity panel. What a shopper may see and do depends on two facts only: whether the totals
+// are verified, and whether this browser still holds a change whose outcome is unknown.
+// Compiles the real sources and renders static markup. Needs the installed storefront dependencies; no backend, database,
+// provider or network.
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join, normalize } from 'node:path'
+import test from 'node:test'
+
+const storefront = new URL('../apps/storefront/', import.meta.url)
+const load = createRequire(new URL('package.json', storefront))
+const ts = load('typescript'), React = load('react'), { renderToStaticMarkup } = load('react-dom/server')
+const h = React.createElement
+
+const styleStub = { __esModule:true, default:new Proxy({}, { get:(_, name) => String(name) }) }
+// Stand-ins for the server actions. React renders a server action's address through $$FORM_ACTION.
+const action = name => Object.assign(async () => {}, { $$FORM_ACTION:() => ({ action:'/action/' + name, method:'post', name:'$ACTION_ID_' + name }) })
+const actions = { editCartLine:action('edit'), checkCartEdit:action('check'), refreshCartTotals:action('refresh') }
+const runtime = { 'react/jsx-runtime':load('react/jsx-runtime'), react:React, 'react-dom':load('react-dom'), 'server-only':{},
+  'node:crypto':load('node:crypto'), 'next/image':{ __esModule:true, default:({ priority:_, ...props }) => h('img', props) },
+  'next/link':{ __esModule:true, default:({ prefetch:_, ...props }) => h('a', props) } }
+const sourcePath = path => ['.ts', '.tsx', ''].map(end => path + end).find(candidate => existsSync(new URL('src/' + candidate, storefront)))
+// Compiles real sources; `modules` replaces an import by the name the source writes.
+function loader(modules) {
+  const cache = new Map()
+  const compile = path => {
+    if (cache.has(path)) return cache.get(path).exports
+    assert.ok(existsSync(new URL('src/' + path, storefront)), path + ' does not exist')
+    const js = ts.transpileModule(readFileSync(new URL('src/' + path, storefront), 'utf8'),
+      { compilerOptions:{ module:ts.ModuleKind.CommonJS, jsx:ts.JsxEmit.ReactJSX, esModuleInterop:true } }).outputText
+    const loaded = { exports:{} }
+    cache.set(path, loaded)
+    new Function('require', 'module', 'exports', js)(id => {
+      if (id in modules) return modules[id]
+      if (id in runtime) return runtime[id]
+      assert.ok(id.startsWith('.'), path + ': unexpected import ' + id)
+      if (id.endsWith('.module.css')) return styleStub
+      const resolved = sourcePath(normalize(join(dirname(path), id)))
+      assert.ok(resolved, path + ': cannot resolve ' + id)
+      return compile(resolved)
+    }, loaded, loaded.exports)
+    return loaded.exports
+  }
+  return compile
+}
+const panel = loader({ './cart-edit':actions })
+
+const sku = { Walnut:'MQ-DIRECT-TRAY-WALNUT', Natural:'MQ-DIRECT-TRAY' }
+const line = (id, variantTitle, quantity) => ({ id, title:'Desk tray', variantTitle, sku:sku[variantTitle], quantity })
+const lines = [line('item_w', 'Walnut', 2), line('item_n', 'Natural', 1)]
+const verified = { state:'ready', totals:'verified', revision:'7', currency:'php', adopted:false, subtotal:1490,
+  lines:[{ ...lines[0], total:1040 }, { ...lines[1], total:450 }] }
+const pending = { state:'ready', totals:'pending', revision:'8', adopted:false, lines }
+const unknown = { state:'unknown', lines }
+const updating = { state:'updating' }
+const amounts = { lines:{ item_w:'PHP\u00a01,040.00', item_n:'PHP\u00a0450.00' }, subtotal:'PHP\u00a01,490.00' }
+
+// Amounts are handed in on every render: only a verified view may print them.
+function render(view = verified) {
+  const Panel = panel('app/store/account/cart-edit-panel.tsx').default
+  // React's own hidden action field is how a server action posts without JavaScript; it is not one of the form's fields.
+  return renderToStaticMarkup(h(Panel, { view, amounts })).replace(/<input type="hidden" name="\$ACTION[^>]*>/g, '')
+}
+const text = markup => markup.replace(/<input[^>]*>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&amp;/g, '&')
+  .replace(/\s+/g, ' ').trim()
+const forms = markup => [...markup.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/g)].map(([, attributes, body]) => ({
+  action:/ action="([^"]*)"/.exec(attributes)?.[1], body,
+  fields:[...body.matchAll(/<input\b[^>]*>/g)].map(([tag]) => / name="([^"]*)"/.exec(tag)?.[1]).filter(Boolean),
+}))
+const formsFor = (markup, name) => forms(markup).filter(form => form.action === '/action/' + name)
+const printed = /PHP|USD|1,040|1,490|450\.00/
+const reload = name => new RegExp('<a\\b[^>]*href="/store/account"[^>]*>' + name + '</a>')
+
+test('verified: amounts, one labelled update form per line, no recovery controls', () => {
+  const markup = render()
+  assert.match(text(markup), /PHP 1,040\.00/)
+  assert.match(text(markup), /Item subtotal PHP 1,490\.00/)
+  const updates = formsFor(markup, 'edit')
+  assert.equal(updates.length, 2)
+  for (const form of updates) assert.deepEqual(form.fields, ['line', 'shown', 'revision', 'quantity'])
+  for (const value of [/name="line" value="item_w"/, /name="shown" value="2"/, /name="revision" value="7"/]) assert.match(updates[0].body, value)
+  const input = /<input[^>]*name="quantity"[^>]*>/.exec(updates[0].body)[0]
+  for (const attribute of [/type="number"/, /min="1"/, /max="999"/, /step="1"/, /required=""/, /value="2"/, /aria-label="Quantity, Desk tray Walnut"/]) {
+    assert.match(input, attribute)
+  }
+  assert.match(text(updates[0].body), /Update Desk tray Walnut/)
+  assert.equal(forms(markup).length, 2)
+  assert.doesNotMatch(markup, /Check again|Update totals|Not confirmed/)
+  assert.match(text(markup), /This is the cart saved to your account\./)
+  assert.match(text(markup), /Items can’t be removed here\. You can change quantities\./)
+  assert.match(text(markup), /Checkout isn’t available\. No order or payment has been submitted\./)
+})
+
+test('verified: an amount never breaks inside the number', () => {
+  const markup = render()
+  assert.match(markup, /<data class="amount" value="1040">1,040\.00<\/data>/)
+  assert.match(markup, /<data class="amount" value="1490">1,490\.00<\/data>/)
+})
+
+test('pending: no amounts, edits stay, Update totals and Check again are separate', () => {
+  const markup = render(pending)
+  assert.doesNotMatch(markup, printed)
+  assert.match(text(markup), /Item subtotal Not confirmed/)
+  assert.match(text(markup), /Your totals aren’t confirmed yet\./)
+  assert.equal(formsFor(markup, 'edit').length, 2)
+  assert.match(formsFor(markup, 'edit')[0].body, /name="revision" value="8"/)
+  const [refresh, ...rest] = formsFor(markup, 'refresh')
+  assert.equal(rest.length, 0)
+  assert.deepEqual(refresh.fields, ['revision'], 'a totals refresh carries no line and no quantity')
+  assert.match(text(refresh.body), /^Update totals$/)
+  assert.match(markup, reload('Check again'))
+  assert.equal(formsFor(markup, 'check').length, 0, 'with nothing outstanding, Check again only reads')
+  assert.match(text(markup), /Update totals doesn’t change your quantities\. Check again doesn’t update totals\./)
+})
+
+test('unknown, same session: nothing can change the cart; Check again asks for the outcome', () => {
+  const markup = render(unknown)
+  assert.doesNotMatch(markup, printed)
+  assert.doesNotMatch(markup, /<input|Update/)
+  assert.deepEqual(forms(markup).map(form => [form.action, form.fields.length]), [['/action/check', 0]])
+  assert.match(text(forms(markup)[0].body), /^Check again$/)
+  assert.match(text(markup), /We couldn’t confirm whether that change was saved\./)
+  assert.match(text(markup), /Desk tray Walnut · Qty 2/)
+  assert.match(text(markup), /Item subtotal Not confirmed/)
+  assert.match(text(markup), /Check again doesn’t send your change again\./)
+  assert.doesNotMatch(text(markup), /Items can’t be removed here/)
+})
+
+test('unknown, another device: a neutral updating view with a read-only reload', () => {
+  const markup = render(updating)
+  assert.doesNotMatch(markup, printed)
+  assert.equal(forms(markup).length, 0)
+  assert.doesNotMatch(markup, /<input|<button|<li|Update|Qty/)
+  assert.match(text(markup), /This cart is being updated\. Check again in a moment\./)
+  assert.match(markup, reload('Check again'))
+  assert.doesNotMatch(text(markup), /couldn’t confirm|was saved|send your change/)
+})
+
+const edit = (outcome, code) => ({ action:'edit', outcome, code })
+const check = outcome => ({ action:'check', outcome })
+const totals = code => ({ action:'totals', code })
+
+test('a failed read shows no cart, no control that changes it, and a read-only Try again', () => {
+  const saved = 'Your quantity change was saved.', nothing = 'Your cart has not changed.'
+  const unsure = 'We couldn’t confirm whether that change was saved.', stale = 'Your totals are still not confirmed.'
+  const cases = [
+    [false, edit('written', 'updated'), saved], [false, edit('written', 'saved'), saved], [false, check('written'), saved],
+    [false, edit('no-write', 'stale'), nothing], [false, edit('no-write', 'busy'), nothing], [false, check('no-write'), nothing],
+    [false, edit('unknown', 'unknown'), unsure], [false, totals('refreshed'), stale], [false, totals('pending'), stale],
+    [true, undefined, unsure], [true, edit('unknown', 'unknown'), unsure], [false, undefined, ''],
+  ]
+  for (const [pendingEdit, notice, expected] of cases) {
+    const markup = render({ state:'read-failed', pendingEdit, notice })
+    const label = JSON.stringify([pendingEdit, notice])
+    assert.equal(text(markup), [expected, 'We couldn’t load your saved cart right now.', 'Try again'].filter(Boolean).join(' '), label)
+    assert.doesNotMatch(markup, /PHP|USD|Qty|<input|<li|<form|<button/, label)
+    assert.match(markup, reload('Try again'), label)
+  }
+})
+
+test('each result has its own words and role, and they follow the fresh read', () => {
+  const said = (notice, view = verified) => {
+    const found = /<p[^>]*id="saved-cart"[^>]*>([\s\S]*?)<\/p>/.exec(render({ ...view, notice }))
+    assert.ok(found, JSON.stringify(notice) + ': no result line')
+    assert.match(found[0], /tabindex="-1"/i)
+    return [/role="([a-z]+)"/.exec(found[0])[1], text(found[1])]
+  }
+  assert.deepEqual(said(edit('written', 'updated')), ['status', 'Cart updated.'])
+  assert.deepEqual(said(check('written')), ['status', 'Your quantity change was saved.'])
+  assert.deepEqual(said(check('no-write')), ['status', 'Your cart has not changed.'])
+  assert.deepEqual(said(edit('no-write', 'unchanged')), ['status', 'Your cart already has that quantity.'])
+  assert.deepEqual(said(edit('no-write', 'quantity')), ['alert', 'Enter a whole quantity of at least one.'])
+  assert.deepEqual(said(edit('no-write', 'stock')), ['alert', 'That item or quantity is no longer available. Check the available stock and try again.'])
+  assert.deepEqual(said(edit('no-write', 'unavailable')), ['alert', 'That item is no longer available, so it couldn’t be changed. Your cart has not changed.'])
+  assert.deepEqual(said(edit('no-write', 'cart')), ['alert', 'This saved cart can’t be changed right now. Your cart has not changed.'])
+  assert.deepEqual(said(edit('no-write', 'busy')), ['alert', 'A cart change is already in progress. Please wait and try again.'])
+  assert.deepEqual(said(totals('busy'), pending), ['alert', 'A cart change is already in progress. Please wait and try again.'])
+  assert.deepEqual(said(edit('no-write', 'stale')),
+    ['alert', 'Nothing was changed, because your cart changed since this page was shown. Check the quantities and try again.'])
+  assert.deepEqual(said(edit('written', 'saved'), pending), ['alert', 'Your quantity change was saved, but we couldn’t finish updating your totals.'])
+  assert.deepEqual(said(totals('pending'), pending), ['alert', 'Your totals are still not confirmed. Try updating them again.'])
+  assert.deepEqual(said(totals('unknown'), pending), ['alert', 'Your totals are still not confirmed. Try updating them again.'])
+  assert.deepEqual(said(totals('refreshed')), ['status', 'Totals updated.'])
+  // Once the read says the totals are verified, no line may claim they are not, and the reverse.
+  assert.deepEqual(said(edit('written', 'saved')), ['status', 'Your quantity change was saved.'])
+  assert.deepEqual(said(edit('written', 'updated'), pending), ['alert', 'Your quantity change was saved, but we couldn’t finish updating your totals.'])
+  assert.deepEqual(said(totals('refreshed'), pending), ['status', 'Your totals aren’t confirmed yet.'])
+  assert.deepEqual(said(totals('pending')), ['status', 'This is the cart saved to your account.'])
+})
+
+test('a cart that can’t be changed offers no edit', () => {
+  const markup = render({ ...verified, notice:edit('no-write', 'cart') })
+  assert.equal(forms(markup).length, 0)
+  assert.doesNotMatch(markup, /<input/)
+  assert.match(text(markup), /Desk tray Walnut · Qty 2/)
+})
+
+test('an adopted cart is introduced by the page, not a second time by the panel', () => {
+  const markup = render({ ...verified, adopted:true })
+  assert.doesNotMatch(markup, /id="saved-cart"|This is the cart saved to your account/)
+})
+
+// ---- The account page: which view it asks for, what it prints around the panel ----
+function accountPage({ view = null, enabled = true, linkState = 'adopted' } = {}) {
+  const calls = []
+  const link = { subject:'subject', expiresAt:9e9, state:linkState }
+  const Page = loader({
+    './auth0':{ buyerAuth:() => ({ getSession:async () => ({ user:{ sub:'sub', email:'shopper@example.test' }, internal:{ sid:'sid', createdAt:1 } }) }),
+      buyerRoutes:{ login:'/login', logout:'/logout' }, socialConnections:() => ({}) },
+    './ownership':{ ownershipEnabled:() => true, ownerEditEnabled:() => enabled, buyerAccountExpired:async () => false, buyerRevoked:async () => false,
+      buyerRevoke:async () => {}, buyerSubject:() => 'subject', cartLookupPath:'/store/account/cart-lookup',
+      ownerCartEditView:async () => { calls.push('edit'); return view },
+      savedCartView:async () => { calls.push('saved'); return null },
+      ownedCart:async () => { calls.push('owned'); return null } },
+    '../session':{ readSession:async () => ({ token:'t', session:{ cartId:'cart_1', phase:'open', account:link } }), saveSession:async () => {},
+      disconnectSession:async () => {} },
+    '../buyer-session':{ getSessionCart:async () => null },
+    './cart-edit-panel':{ __esModule:true, default:props => h('pre', null, JSON.stringify(props)) },
+    './cart-edit':actions,
+  })('app/store/account/page.tsx').default
+  return { calls, markup:async () => renderToStaticMarkup(await resolve(await Page({ searchParams:Promise.resolve({}) }))) }
+}
+// Server components inside the page are async; resolve them before the static render.
+async function resolve(node) {
+  if (Array.isArray(node)) return Promise.all(node.map(resolve))
+  if (!React.isValidElement(node)) return node
+  if (typeof node.type === 'function' && node.type.constructor.name === 'AsyncFunction') return resolve(await node.type(node.props))
+  const { children, ...props } = node.props
+  return React.createElement(node.type, { ...props, key:node.key }, ...(children === undefined ? [] : [await resolve(children)]))
+}
+const given = markup => JSON.parse(/<pre>([\s\S]*)<\/pre>/.exec(markup)[1].replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, '&'))
+const PRICES = 'Your cart is saved to your account. Prices were checked again, so review it before you continue.'
+
+test('page: an editable cart is asked for once, and the other cart reads are skipped', async () => {
+  const run = accountPage({ view:verified })
+  const markup = await run.markup()
+  assert.deepEqual(run.calls, ['edit'])
+  assert.deepEqual(given(markup).view, verified)
+  assert.deepEqual(given(markup).amounts, amounts)
+  assert.match(markup, /href="\/logout"[^>]*>Sign out</)
+})
+
+test('page: the price notice and the amounts appear only when totals are verified', async () => {
+  const shown = async view => await accountPage({ view }).markup()
+  assert.match(text(await shown({ ...verified, adopted:true })), new RegExp(PRICES))
+  assert.doesNotMatch(text(await shown(verified)), /Prices were checked again/)
+  const unconfirmed = await shown({ ...pending, adopted:true })
+  assert.match(text(unconfirmed), /Your cart is saved to your account\./)
+  assert.doesNotMatch(text(unconfirmed), /Prices were checked again/)
+  for (const view of [pending, unknown, updating, { state:'read-failed', pendingEdit:false }]) {
+    const markup = await shown(view)
+    assert.equal(given(markup).amounts, undefined, view.state)
+    assert.doesNotMatch(markup, /PHP|Prices were checked again/, view.state)
+  }
+})
+
+test('page: access lost shows the signed-out panel, with no cart and nothing about a change', async () => {
+  const run = accountPage({ view:{ state:'access' } })
+  const markup = await run.markup()
+  assert.deepEqual(run.calls, ['edit'])
+  assert.match(text(markup), /Your sign-in expired Sign in again to continue\./)
+  // A shared device: whoever is here now learns nothing about the previous buyer's change.
+  assert.doesNotMatch(markup, /<pre>|shopper@example|Qty|PHP|last change|has not changed|saved/)
+})
+
+test('page: without an editable cart, today’s reads run unchanged', async () => {
+  const off = accountPage({ view:verified, enabled:false })
+  assert.doesNotMatch(await off.markup(), /<pre>/)
+  assert.deepEqual(off.calls, ['saved', 'owned'])
+  const none = accountPage({ view:null })
+  assert.doesNotMatch(await none.markup(), /<pre>/)
+  assert.deepEqual(none.calls, ['edit', 'saved', 'owned'])
+})

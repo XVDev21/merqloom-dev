@@ -1,7 +1,8 @@
 import Link from 'next/link'
 import { buyerAuth, buyerRoutes, socialConnections } from './auth0'
 import { buyerAccountExpired, buyerRevoke, buyerRevoked, buyerSubject, cartLookupPath, ownedCart, ownershipEnabled,
-  savedCartView, type SavedCartView } from './ownership'
+  savedCartView, ownerCartEditView, ownerEditEnabled, type OwnerCartEditView, type SavedCartView } from './ownership'
+import CartEditPanel from './cart-edit-panel'
 import { disconnectSession, readSession, saveSession } from '../session'
 import { getSessionCart } from '../buyer-session'
 import { isStoreCurrency, money, type Cart } from '../cart-native'
@@ -43,6 +44,9 @@ async function CartSummary({ owned }: { owned?: Cart }) {
   </>
 }
 
+// CART-EDIT: the adopted cart's price notice, said only beside verified totals.
+const PRICES_CHECKED = 'Your cart is saved to your account. Prices were checked again, so review it before you continue.'
+
 // F4: the cart this account saved on another device. Each answer has its own words; none of them falls back to the guest cart.
 function SavedCart({ view: saved }: { view: Exclude<SavedCartView, { kind: 'revoked' }> }) {
   return <div data-saved-cart={saved.kind}>
@@ -63,6 +67,7 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
   let state: EntryState | undefined
   let owned: Cart | undefined
   let saved: SavedCartView | null = null
+  let edit: OwnerCartEditView | null = null
   if (ownershipEnabled()) {
     const browser = await readSession()
     const notice = await buyerAccountExpired(browser, session ? { sub: session.user.sub, sid: session.internal.sid } : undefined)
@@ -80,11 +85,15 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
       // Only the buyer this browser session was linked to sees what it recorded.
       if (link && link.subject !== buyerSubject(session.user.sub)) state = 'denied'
       // One check per render, and before anything else that could show a cart.
-      else if (link && token && store) saved = await savedCartView(token, store, { sub: session.user.sub, email: session.user.email,
-        sid: session.internal.sid, createdAt: session.internal.createdAt })
+      else if (link && token && store) {
+        const buyer = { sub: session.user.sub, email: session.user.email, sid: session.internal.sid, createdAt: session.internal.createdAt }
+        // An editable saved cart has one view, which does the ownership checks itself.
+        if (ownerEditEnabled()) edit = await ownerCartEditView(token, store, buyer)
+        if (!edit) saved = await savedCartView(token, store, buyer)
+      }
       // Revoked: this sign-in is over, from this very render.
       if (saved?.kind === 'revoked') session = null
-      else if (!saved && !state && link) {
+      else if (!edit && !saved && !state && link) {
         const checked = token && store ? await ownedCart(token, store, { sub: session.user.sub, email: session.user.email,
           sid: session.internal.sid, createdAt: session.internal.createdAt }) : null
         if (checked === 'refused') state = 'denied'
@@ -98,6 +107,8 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
       state = 'expired'
       await disconnectSession(token)
     }
+    // The sign-in ended around an edit: no cart, and nothing about the change (the next person here may not be its owner).
+    if (edit?.state === 'access') return <EntryPanel view={entryView('expired')}/>
     if (state === 'expired' || state === 'cancelled') return <EntryPanel view={entryView(state)}/>
     if (session && (state === 'conflict' || state === 'denied')) return <EntryPanel view={entryView(state)} email={session.user.email} signedIn/>
   }
@@ -106,12 +117,22 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
   const providers = auth ? (['google','apple'] as const).filter(provider => connections[provider]) : []
   const {error} = await searchParams
   const adopted = state === 'ready'
+  if (session && edit) {
+    // Amounts are formatted only for a view whose totals are verified.
+    const priced = edit.state === 'ready' && edit.totals === 'verified' ? edit : undefined
+    return <EntryPanel view={entryView('ready')} email={session.user.email}
+      notice={edit.state === 'ready' && edit.adopted ? (priced ? PRICES_CHECKED : 'Your cart is saved to your account.') : undefined}>
+      <CartEditPanel view={edit} amounts={priced && { lines: Object.fromEntries(priced.lines.map(line => [line.id, money(line.total, priced.currency)])),
+        subtotal: money(priced.subtotal, priced.currency) }}/>
+      <a className={styles.secondary} href={buyerRoutes.logout}>Sign out</a>
+    </EntryPanel>
+  }
   if (session && saved && saved.kind !== 'revoked') return <EntryPanel view={entryView('ready')} email={session.user.email}>
     <SavedCart view={saved}/>
     <a className={styles.secondary} href={buyerRoutes.logout}>Sign out</a>
   </EntryPanel>
   if (session) return <EntryPanel view={entryView('ready')} email={session.user.email}
-    notice={adopted ? 'Your cart is saved to your account. Prices were checked again, so review it before you continue.' : undefined}>
+    notice={adopted ? PRICES_CHECKED : undefined}>
     <CartSummary owned={owned}/>
     <p>Review only. No order or payment has been submitted.</p>
     {!owned && <Link className={view.action} href="/store/cart">Edit cart</Link>}
