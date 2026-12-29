@@ -204,7 +204,7 @@ test('catalog actions: the contract classes exist with 44px targets and state fr
   const file = 'store/catalog-actions.module.css'
   assert.ok(existsSync(app(file)), file)
   const all = rules(file)
-  for (const name of ['.actions', '.quickAdd', '.choose', '.favorite', '.savedFilter', '.savedEmpty']) {
+  for (const name of ['.actions', '.quickAdd', '.choose', '.favorite', '.savedFilter', '.savedEmpty', '.savedCount']) {
     assert.ok(all.some(rule => rule.selector.split(/[\s,:>]/).includes(name)), name)
   }
   for (const name of ['.quickAdd', '.choose', '.favorite', '.savedFilter']) {
