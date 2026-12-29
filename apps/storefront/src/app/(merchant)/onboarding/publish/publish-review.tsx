@@ -1,3 +1,4 @@
+import ActionIcon from '../../../components/action-icon'
 import Link from 'next/link'
 import ProductGuide from '../product-guide'
 import PublicationStatus from './publication-status'
@@ -93,7 +94,7 @@ export function CheckPrevious({ retry, action }: { retry: PublishRequest | Resto
   return <form action={action} className={styles.form}>
     <HiddenRequest request={retry} />
     <p>We couldn’t confirm whether your earlier request went through. If it did not, it may still take effect. Checking sends the same request again, so it cannot be applied twice.</p>
-    <div className={styles.actions}><button type="submit" className={styles.secondary}>Check previous submission</button></div>
+    <div className={styles.actions}><button type="submit" className={styles.secondary}><ActionIcon name="refresh"/>Check previous submission</button></div>
   </form>
 }
 
@@ -129,7 +130,7 @@ export default function PublishReview({ view, requestId, action, notice, retry }
       : ordinary && <form action={action} className={styles.form}>
         <HiddenRequest request={{ action: 'publish', requestId, nameRevision: draft.nameRevision, draftRevision: draft.revision, liveRevision: view.liveRevision }} />
         <p id="publish-consequence">Publishing makes the name, tagline and introduction above public. You can restore an earlier version later.</p>
-        <div className={styles.actions}><button type="submit" className={styles.primary} aria-describedby="publish-consequence">Publish to buyers</button></div>
+        <div className={styles.actions}><button type="submit" className={styles.primary} aria-describedby="publish-consequence"><ActionIcon name="publish"/>Publish to buyers</button></div>
       </form>}
     <nav className={styles.links} aria-label="Related pages">
       <Link className={styles.link} href="/onboarding/preview" prefetch={false}>Back to private preview</Link>

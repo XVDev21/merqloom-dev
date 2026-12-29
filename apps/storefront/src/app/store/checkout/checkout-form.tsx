@@ -1,5 +1,6 @@
 'use client'
 
+import ActionIcon from '../../components/action-icon'
 import { useState, type FormEvent } from 'react'
 import PendingButton from '../pending-button'
 import styles from '../store.module.css'
@@ -30,7 +31,7 @@ export default function CheckoutForm({ initialInvalid, initialValues, accountEma
         </div>
       })}
       <p>Country: Philippines</p><p>Review the total before placing your order.</p>
-      <PendingButton pending="Preparing…">Review order</PendingButton>
+      <PendingButton pending="Preparing…" icon={<ActionIcon name="orders"/>}>Review order</PendingButton>
     </form>
   </>
 }

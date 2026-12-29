@@ -1,3 +1,4 @@
+import ActionIcon from './action-icon'
 import Link from "next/link"
 import { Appearance } from "./appearance"
 import Brand from "./brand"
@@ -15,8 +16,8 @@ export default function SiteHeader({signedIn, kind}:{signedIn:boolean; kind:NavK
     </nav>
     <div className={styles.utilities}>
       <Appearance />
-      <Link className={styles.login} href={signedIn ? "/onboarding" : "/sign-in"}>{signedIn ? "Shop setup" : "Merchant sign-in"}</Link>
-      <Link className={styles.startLink} href="/start">Start selling</Link>
+      <Link className={styles.login} href={signedIn ? "/onboarding" : "/sign-in"}><ActionIcon name={signedIn ? 'shop' : 'sign-in'}/>{signedIn ? "Shop setup" : "Merchant sign-in"}</Link>
+      <Link className={styles.startLink} href="/start"><ActionIcon name="shop"/>Start selling</Link>
       <SiteMenu signedIn={signedIn} kind={kind} />
     </div>
   </div></header>

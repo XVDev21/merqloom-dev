@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-html-link-for-pages -- Retry must issue a fresh document request. */
+import ActionIcon from '../../components/action-icon'
 import Link from 'next/link'
 import OrderTotals from '../order-totals'
 import ReceiptLines from '../receipt-lines'
@@ -40,7 +41,7 @@ export default async function Confirmation() {
         <h2>Receipt #{order.displayId}</h2>
         <ReceiptLines currency={currency} items={order.items} />
         <OrderTotals currency={currency} items={order.itemSubtotal} shippingLabel="Shipping" shipping={order.shippingTotal} tax={order.taxTotal} total={order.total} />
-        <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="reset" /><PendingButton>Start a new cart</PendingButton></form>
+        <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="reset" /><PendingButton icon={<ActionIcon name="refresh"/>}>Start a new cart</PendingButton></form>
       </div>
     </div>
   </section>

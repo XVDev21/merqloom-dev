@@ -1,3 +1,4 @@
+import ActionIcon from '../../components/action-icon'
 import Link from 'next/link'
 import { buyerAuth, buyerRoutes, socialConnections } from './auth0'
 import { buyerAccountExpired, buyerRevoke, buyerRevoked, buyerSubject, cartLookupPath, ownedCartState, ownershipEnabled,
@@ -67,7 +68,7 @@ function SavedCart({ view: saved }: { view: Exclude<SavedCartView, { kind: 'revo
       <p>Review only. No order or payment has been submitted.</p>
     </> : saved.kind === 'none' ? <p role="status">Your account has no saved cart.</p> : <>
       <p role="alert">We couldn&apos;t load your saved cart right now.</p>
-      <form className={styles.actions} method="post" action={cartLookupPath}><PendingButton pending="Trying…">Try again</PendingButton></form>
+      <form className={styles.actions} method="post" action={cartLookupPath}><PendingButton pending="Trying…" icon={<ActionIcon name="refresh"/>}>Try again</PendingButton></form>
     </>}
   </div>
 }
@@ -140,26 +141,26 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
       notice={edit.state === 'ready' && edit.adopted ? (priced ? PRICES_CHECKED : 'Your cart is saved to your account.') : undefined}>
       <CartEditPanel view={edit} amounts={priced && { lines: Object.fromEntries(priced.lines.map(line => [line.id, money(line.total, priced.currency)])),
         subtotal: money(priced.subtotal, priced.currency) }}/>
-      <a className={styles.secondary} href={buyerRoutes.logout}>Sign out</a>
+      <a className={styles.secondary} href={buyerRoutes.logout}><ActionIcon name="sign-out"/>Sign out</a>
     </EntryPanel>
   }
   if (session && saved && saved.kind !== 'revoked') return <EntryPanel view={entryView('ready')} email={session.user.email}>
     <SavedCart view={saved}/>
-    <a className={styles.secondary} href={buyerRoutes.logout}>Sign out</a>
+    <a className={styles.secondary} href={buyerRoutes.logout}><ActionIcon name="sign-out"/>Sign out</a>
   </EntryPanel>
   if (session) return <EntryPanel view={entryView('ready')} email={session.user.email}
     notice={adopted ? PRICES_CHECKED : undefined}>
     <CartSummary owned={owned}/>
     <p>Review only. No order or payment has been submitted.</p>
-    {!owned && <Link className={view.action} href="/store/cart">Edit cart</Link>}
-    <a className={styles.secondary} href={buyerRoutes.logout}>Sign out</a>
+    {!owned && <Link className={view.action} href="/store/cart"><ActionIcon name="edit"/>Edit cart</Link>}
+    <a className={styles.secondary} href={buyerRoutes.logout}><ActionIcon name="sign-out"/>Sign out</a>
   </EntryPanel>
   return <EntryPanel view={entryView(auth ? 'signed-out' : 'unavailable')}
     notice={auth && error === 'auth' ? 'Sign-in could not be completed. Try again or return to your cart.' : undefined}>
     {auth ? <div className={styles.actions} data-saved-cart={saved?.kind}>
-      <a className={view.action} href={buyerRoutes.login}>Sign in</a>
-      <a className={styles.secondary} href={buyerRoutes.login+'?mode=signup'}>Create an account</a>
-    </div> : <div className={styles.actions}><button disabled>Sign in</button><button disabled>Create an account</button></div>}
+      <a className={view.action} href={buyerRoutes.login}><ActionIcon name="sign-in"/>Sign in</a>
+      <a className={styles.secondary} href={buyerRoutes.login+'?mode=signup'}><ActionIcon name="user-plus"/>Create an account</a>
+    </div> : <div className={styles.actions}><button disabled><ActionIcon name="sign-in"/>Sign in</button><button disabled><ActionIcon name="user-plus"/>Create an account</button></div>}
     {providers.length > 0 && <div className={styles.social}>{providers.map(provider =>
       <a key={provider} href={buyerRoutes.login+'?provider='+provider}>Continue with {provider === 'google' ? 'Google' : 'Apple'}</a>)}</div>}
   </EntryPanel>

@@ -1,3 +1,4 @@
+import ActionIcon from '../../../components/action-icon'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { buyerReturn } from '../../buyer-session'
@@ -22,7 +23,7 @@ export default async function SignInPage({searchParams}: {searchParams:Promise<{
       <input type="hidden" name="next" value={buyerReturn(next)} />
       <label className={styles.field}>Email <input type="email" name="email" autoComplete="username" maxLength={120} required /></label>
       <label className={styles.field}>Password <input type="password" name="password" autoComplete="current-password" maxLength={1024} required /></label>
-      <PendingButton pending="Signing in…">Sign in</PendingButton>
+      <PendingButton pending="Signing in…" icon={<ActionIcon name="sign-in"/>}>Sign in</PendingButton>
     </form>
   </section>
 }

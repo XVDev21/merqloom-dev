@@ -1,3 +1,4 @@
+import ActionIcon from '../components/action-icon'
 import { Appearance } from "../components/appearance"
 import Link from "next/link"
 import Brand from "../components/brand"
@@ -11,9 +12,9 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
     <header className={styles.header}>
       <Link className={styles.brand} href="/store"><Brand /> <span className={styles.brandSuffix}>Store</span></Link>
       <nav aria-label="Store">
-        <Link href="/">Merqloom</Link>
+        <Link href="/"><ActionIcon name="home"/>Merqloom</Link>
         <AccountMenu />
-        <Link href="/store/cart">Cart</Link><Appearance />
+        <Link href="/store/cart"><ActionIcon name="cart"/>Cart</Link><Appearance />
       </nav>
     </header>
     <main id="store-content" tabIndex={-1}>{children}</main>

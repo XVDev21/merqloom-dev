@@ -1,5 +1,6 @@
 'use client'
 
+import ActionIcon from '../components/action-icon'
 import { useState, type MouseEvent, type ReactNode } from 'react'
 import site from '../components/site.module.css'
 import PendingButton from '../store/pending-button'
@@ -70,7 +71,7 @@ export function EntryPanel({ initial, message, signIn, create, social, back }: {
       <label>Email address<input name="email" type="email" autoComplete="username" maxLength={254} required /></label>
       <label>Password<input name="password" type="password" autoComplete={register?'new-password':'current-password'} minLength={register?12:1} maxLength={128} required aria-describedby={register?'password-guidance':undefined} /></label>
       <small id="password-guidance" className={styles.swap}>{both(mode, null, 'Use at least 12 characters.')}</small>
-      <PendingButton key={mode} pending={register?'Creating account…':'Signing in…'}>{register?'Create merchant account':'Sign in'}</PendingButton>
+      <PendingButton key={mode} pending={register?'Creating account…':'Signing in…'} icon={<ActionIcon name={register ? 'user-plus' : 'sign-in'}/>}>{register?'Create merchant account':'Sign in'}</PendingButton>
     </form>
     {/* One shared note slot after the button: nothing above the submit button depends on the mode. */}
     <p className={`${styles.methodNote} ${styles.swap}`}>{both(mode, 'Registered with a password? Keep signing in with your email and password.', 'An operator connects your store before you can manage it.')}</p>

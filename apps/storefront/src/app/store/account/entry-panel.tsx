@@ -1,3 +1,4 @@
+import ActionIcon from '../../components/action-icon'
 import Link from 'next/link'
 import PendingButton from '../pending-button'
 import { buyerRoutes } from './auth0'
@@ -63,19 +64,19 @@ export default function EntryPanel({ view, email, notice, signedIn: hasSession, 
         {text && <p role="status">{text}</p>}
         {valid && notice && <p role="status">{notice}</p>}
         {state === 'conflict' ? <div className={panel.actions}>
-          <a className={layout.action} href={action}>Return to this cart</a>
-          <a className={styles.secondary} href={buyerRoutes.logout}>Sign out</a>
+          <a className={layout.action} href={action}><ActionIcon name="back"/>Return to this cart</a>
+          <a className={styles.secondary} href={buyerRoutes.logout}><ActionIcon name="sign-out"/>Sign out</a>
         </div> : state === 'denied' || state === 'cancelled' ? <div className={panel.actions}>
-          <a className={layout.action} href={action}>Return to cart</a>
+          <a className={layout.action} href={action}><ActionIcon name="back"/>Return to cart</a>
           {/* A signed-in buyer on a shared device must be able to leave a denied view. */}
-          {valid && state === 'denied' && hasSession && <a className={styles.secondary} href={buyerRoutes.logout}>Sign out</a>}
+          {valid && state === 'denied' && hasSession && <a className={styles.secondary} href={buyerRoutes.logout}><ActionIcon name="sign-out"/>Sign out</a>}
         </div> : state === 'expired' ? <div className={panel.actions}>
-          <a className={layout.action} href={action}>Sign in again</a>
+          <a className={layout.action} href={action}><ActionIcon name="sign-in"/>Sign in again</a>
         </div> : state === 'retry' ? <form className={panel.actions} action={action} method="get">
-          <PendingButton pending="Loading…">Try again</PendingButton>
+          <PendingButton pending="Loading…" icon={<ActionIcon name="refresh"/>}>Try again</PendingButton>
         </form> : <>
           {state === 'unavailable' && <form className={panel.actions} action={action} method="get">
-            <PendingButton pending="Loading…">Try again</PendingButton>
+            <PendingButton pending="Loading…" icon={<ActionIcon name="refresh"/>}>Try again</PendingButton>
           </form>}
           {valid && children}
         </>}

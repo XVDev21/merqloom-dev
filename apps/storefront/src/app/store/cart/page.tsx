@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-html-link-for-pages -- Retry must issue a fresh document request. */
+import ActionIcon from '../../components/action-icon'
 import Link from 'next/link'
 import Image from 'next/image'
 import { isSimulationCheckout } from '../checkout-mode'
@@ -26,7 +27,7 @@ const messages: Record<string, string> = {
   remove: 'Items can’t be removed from this cart. Your cart has not changed.',
 }
 function Reset() {
-  return <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="reset" /><PendingButton>Start a new cart</PendingButton></form>
+  return <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="reset" /><PendingButton icon={<ActionIcon name="refresh"/>}>Start a new cart</PendingButton></form>
 }
 // Every full-screen cart message wraps its heading when text is enlarged.
 const recovery = `${styles.message} ${styles.cartRecovery}`
@@ -71,7 +72,7 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
     {search.error && messages[search.error] && !(unverified && search.error === 'account') && <p className={styles.error} role="alert">{messages[search.error]}</p>}
     {search.notice === 'updated' && <p role="status" className={styles.notice}>Cart updated.</p>}
     {!cart?.items?.length || !isStoreCurrency(currency) ? <div className={view.emptyCart}>
-      <div><h1>Your cart is empty</h1><Link className={view.action} href="/store">Browse products</Link></div>
+      <div><h1>Your cart is empty</h1><Link className={view.action} href="/store"><ActionIcon name="shop"/>Browse products</Link></div>
       <Image src="/studio/concept-visualization.webp" alt="Birch desk tray and canvas pouch" width={1400} height={934} priority />
     </div> : <>
       <h1>Your cart</h1>
@@ -80,15 +81,15 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
           <CartThumbnail sku={item.variant_sku} />
           <div className={view.lineBody}><div className={view.lineHeading}><div><h2>{item.title}</h2><p>{item.variant_title}</p></div><strong>{money(item.total, currency)}</strong></div>
           <div className={styles.lineActions}>
-            <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="update" /><input type="hidden" name="line_id" value={item.id} /><label>Quantity <input type="number" name="quantity" min="1" step="1" defaultValue={item.quantity} required /></label><PendingButton pending="Updating…">Update</PendingButton></form>
-            {fixedLines ? <p>Items can’t be removed here. You can change quantities.</p> : <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="remove" /><input type="hidden" name="line_id" value={item.id} /><PendingButton pending="Removing…">Remove<span className={view.srOnly}> {item.title} {item.variant_title}</span></PendingButton></form>}
+            <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="update" /><input type="hidden" name="line_id" value={item.id} /><label>Quantity <input type="number" name="quantity" min="1" step="1" defaultValue={item.quantity} required /></label><PendingButton pending="Updating…" icon={<ActionIcon name="update"/>}>Update</PendingButton></form>
+            {fixedLines ? <p>Items can’t be removed here. You can change quantities.</p> : <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="remove" /><input type="hidden" name="line_id" value={item.id} /><PendingButton pending="Removing…" icon={<ActionIcon name="remove"/>}>Remove<span className={view.srOnly}> {item.title} {item.variant_title}</span></PendingButton></form>}
           </div>
           </div>
         </li>)}</ul>
         <aside className={view.paper}>
           <h2>{simulation ? 'Order summary' : 'Cart summary'}</h2>
           {simulation ? <OrderTotals currency={currency} items={cart.item_subtotal} shipping={cart.shipping_methods?.length ? cart.shipping_total : 'Calculated at checkout'} tax={cart.tax_total} total={cart.total} /> : <dl className={view.totals}><div><dt>Item subtotal</dt><dd>{money(cart.item_subtotal, currency)}</dd></div></dl>}
-          <Link className={view.action} href={simulation ? '/store/checkout' : '/store/account'}>{simulation ? 'Continue to checkout' : 'Continue to your account'}</Link>
+          <Link className={view.action} href={simulation ? '/store/checkout' : '/store/account'}><ActionIcon name="forward"/>{simulation ? 'Continue to checkout' : 'Continue to your account'}</Link>
           {!simulation && <p>Sign in or create an account to review this cart. No payment is taken.</p>}
         </aside>
       </div>

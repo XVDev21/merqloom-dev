@@ -1,3 +1,4 @@
+import ActionIcon from '../../components/action-icon'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { readActivation, setupProofEnabled, readPresentation, presentationEnabled, publicationStatus, quoteSummaryView } from '../session'
@@ -12,7 +13,7 @@ import styles from '../merchant.module.css'
 export const metadata = {title:'Merchant workspace | Merqloom',robots:{index:false,follow:false}}
 
 function Refresh({children}:{children:React.ReactNode}) {
-  return <form action="/onboarding"><PendingButton pending="Checking…">{children}</PendingButton></form>
+  return <form action="/onboarding"><PendingButton pending="Checking…" icon={<ActionIcon name="refresh"/>}>{children}</PendingButton></form>
 }
 
 export default async function Onboarding({searchParams}:{searchParams:Promise<{error?:string;edit?:string}>}) {
@@ -53,7 +54,7 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
       {hasOverview && editing
         ? <Link className={styles.railItem} href="/onboarding" prefetch={false}>Overview</Link>
         : <span className={styles.railItem} aria-current="page">{showWorkspace ? 'Overview' : 'Shop setup'}</span>}
-      <form action={signOutApplicant} className={styles.signOut}><PendingButton pending="Signing out…">Sign out</PendingButton></form>
+      <form action={signOutApplicant} className={styles.signOut}><PendingButton pending="Signing out…" icon={<ActionIcon name="sign-out"/>}>Sign out</PendingButton></form>
     </aside>}
     <section className={styles.panel} aria-labelledby="activation-title">
       <p className={styles.eyebrow}>{showWorkspace ? 'Merchant workspace' : shop ? 'Shop setup' : 'Store assignment'}</p>
@@ -66,7 +67,7 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
       </> : activation.status === 'expired' ? <>
         <h1 id="activation-title">Your session expired.</h1>
         <p>Sign in again to pick up where you left off.</p>
-        <Link className={styles.primary} href={signIn}>Sign in</Link>
+        <Link className={styles.primary} href={signIn}><ActionIcon name="sign-in"/>Sign in</Link>
       </> : shop ? showWorkspace ? <>
         <h1 id="activation-title">{shop.name ?? 'Set up your shop'}</h1>
         {shop.setup ? <SetupPanel publication={publication} presentation={presentation} view={shop.setup} /> : <>

@@ -1,5 +1,6 @@
 'use client'
 
+import ActionIcon from '../../../components/action-icon'
 import { useActionState, useEffect, useRef, useState } from 'react'
 import styles from './quote.module.css'
 import {
@@ -15,6 +16,7 @@ const textFields: TextField[] = ['businessName', 'productSummary', 'note']
 function SubmitButton({ pending, children, busy }: { pending: boolean; children: React.ReactNode; busy: string }) {
   // Both labels share one grid cell, so the button keeps its size while it waits.
   return <button type="submit" className={styles.primary} disabled={pending} aria-disabled={pending}>
+    <ActionIcon name="send"/>
     <span className={styles.stack} aria-live="polite">
       <span aria-hidden={pending}>{children}</span>
       <span aria-hidden={!pending}>{busy}</span>

@@ -1,5 +1,6 @@
 'use client'
 
+import ActionIcon from '../../../components/action-icon'
 import Link from 'next/link'
 import { useActionState, useState } from 'react'
 import styles from './presentation-form.module.css'
@@ -103,9 +104,9 @@ export default function PresentationForm({ draft, action, initialFeedback, saved
     </div>}
     <div className={styles.actions}>
       <button type="submit" name="intent" value="save" className={styles.primary} disabled={pending}>
-        {pending ? 'Saving…' : conflict ? 'Save my version' : 'Save'}
+        <ActionIcon name="save"/>{pending ? 'Saving…' : conflict ? 'Save my version' : 'Save'}
       </button>
-      {!conflict && <button type="submit" name="intent" value="preview" className={styles.secondary} disabled={pending}>Save and preview</button>}
+      {!conflict && <button type="submit" name="intent" value="preview" className={styles.secondary} disabled={pending}><ActionIcon name="preview"/>Save and preview</button>}
       {conflict && <Link href="/onboarding/presentation" prefetch={false} className={styles.link}>Use the saved version</Link>}
     </div>
   </form>

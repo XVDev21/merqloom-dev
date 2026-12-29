@@ -1,3 +1,4 @@
+import ActionIcon from '../../../components/action-icon'
 import { redirect } from 'next/navigation'
 import { readPresentation } from '../../session'
 import { signOutApplicant, submitPresentation } from '../../actions'
@@ -18,7 +19,7 @@ export default async function Editor({searchParams}:{searchParams:Promise<{saved
   return <div className={styles.activation}>
     <aside className={styles.rail} aria-label="Merchant workspace">
       <a className={styles.railItem} href="/onboarding">Back to setup</a>
-      <form className={styles.signOut} action={signOutApplicant}><button>Sign out</button></form>
+      <form className={styles.signOut} action={signOutApplicant}><button><ActionIcon name="sign-out"/>Sign out</button></form>
     </aside>
     <section className={styles.panel}>
       {!draft ? <><h1>Presentation is temporarily unavailable.</h1><a href="/onboarding/presentation">Try again</a></>

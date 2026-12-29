@@ -1,3 +1,4 @@
+import ActionIcon from '../components/action-icon'
 import type { Metadata } from "next"
 import Image from "next/image"
 import Form from "next/form"
@@ -69,7 +70,7 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
             {collections.map(collection => <option key={collection.id} value={collection.handle}>{collection.title}</option>)}
           </select>
         </label>
-        <button type="submit">Apply filters</button>
+        <button type="submit"><ActionIcon name="filter"/>Apply filters</button>
       </Form>
     </div>
     {applied.length > 0 && <p className={styles.applied}><strong>Applied filters:</strong> {applied.join(" · ")} · <Link href="/store">Clear filters</Link></p>}

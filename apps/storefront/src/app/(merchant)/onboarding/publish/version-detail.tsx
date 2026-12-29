@@ -1,3 +1,4 @@
+import ActionIcon from '../../../components/action-icon'
 import Link from 'next/link'
 import { blockerText, CheckPrevious, syntheticPolicy, Expired, Fields, HiddenRequest, manila, NoticeBanner, sameAsLive, type Notice, type Overview, type PublishAction, type PublishRequest, type RestoreRequest, type Snapshot } from './publish-review'
 import styles from './publish-review.module.css'
@@ -25,7 +26,7 @@ export default function VersionDetail({ view, snapshot, requestId, action, notic
       : offer && <form action={action} className={styles.form}>
         <HiddenRequest request={{ action: 'restore', requestId, number: snapshot.number, liveRevision: view.liveRevision }} />
         <p id="restore-consequence">Restoring creates a new version with this text. Your saved draft, prices and stock are not changed.</p>
-        <div className={styles.actions}><button type="submit" className={styles.primary} aria-describedby="restore-consequence">Restore this version</button></div>
+        <div className={styles.actions}><button type="submit" className={styles.primary} aria-describedby="restore-consequence"><ActionIcon name="restore"/>Restore this version</button></div>
       </form>}
     <nav className={styles.links} aria-label="Related pages">
       <Link className={styles.link} href="/onboarding/publish/versions" prefetch={false}>Back to versions</Link>

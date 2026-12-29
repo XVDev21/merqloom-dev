@@ -1,3 +1,4 @@
+import ActionIcon from '../../components/action-icon'
 import ProductGuide from './product-guide'
 import Link from 'next/link'
 import PendingButton from '../../store/pending-button'
@@ -119,7 +120,7 @@ export default function SetupPanel({ view, presentation, publication }: { public
       <h2 id="setup-next">Next step: {next.title}</h2>
       {next.owner && <p className={styles.owner}>Owner: <strong>{next.owner}</strong></p>}
       <p>{next.text}</p>
-      {next.name && <Link className={styles.action} href="/onboarding?edit=1" prefetch={false}>Name your shop</Link>}
+      {next.name && <Link className={styles.action} href="/onboarding?edit=1" prefetch={false}><ActionIcon name="edit"/>Name your shop</Link>}
       {next.reason && <>
         <h3>Ask your operator</h3>
         <ProductGuide reason={next.reason} />
@@ -140,6 +141,6 @@ export default function SetupPanel({ view, presentation, publication }: { public
         <ol className={styles.list}>{complete.map(row)}</ol>
       </details>}
     </section>
-    <form action="/onboarding" className={styles.refresh}><PendingButton pending="Checking…">Refresh checks</PendingButton></form>
+    <form action="/onboarding" className={styles.refresh}><PendingButton pending="Checking…" icon={<ActionIcon name="refresh"/>}>Refresh checks</PendingButton></form>
   </div>
 }

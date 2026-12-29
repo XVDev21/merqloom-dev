@@ -1,3 +1,4 @@
+import ActionIcon from '../../../components/action-icon'
 import { notFound, redirect } from 'next/navigation'
 import { signOutApplicant, submitQuote, withdrawQuote } from '../../actions'
 import { quotePage } from '../../session'
@@ -23,7 +24,7 @@ export default async function Quote({searchParams}:{searchParams:Promise<{attemp
   return <div className={styles.activation}>
     <aside className={styles.rail} aria-label="Merchant workspace">
       <a href="/onboarding" className={styles.railItem}>{copy.back}</a>
-      <form className={styles.signOut} action={signOutApplicant}><PendingButton pending="Signing out…">Sign out</PendingButton></form>
+      <form className={styles.signOut} action={signOutApplicant}><PendingButton pending="Signing out…" icon={<ActionIcon name="sign-out"/>}>Sign out</PendingButton></form>
     </aside>
     <section className={styles.panel}>
       {ready ? <QuoteStatus view={ready.view} retry={retry} notice={retry ? 'uncertain' : banner}

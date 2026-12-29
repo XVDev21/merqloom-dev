@@ -1,3 +1,4 @@
+import ActionIcon from '../../../components/action-icon'
 import { redirect } from 'next/navigation'
 import { signOutApplicant, submitPublication } from '../../actions'
 import { signInFor } from '../../../(access)/sign-in/return-path'
@@ -36,7 +37,7 @@ export default async function Review({params,searchParams}:{
   return <div className={styles.activation}>
     <aside className={styles.rail} aria-label="Merchant workspace">
       <a href="/onboarding" className={styles.railItem}>Back to setup</a>
-      <form className={styles.signOut} action={signOutApplicant}><button>Sign out</button></form>
+      <form className={styles.signOut} action={signOutApplicant}><button><ActionIcon name="sign-out"/>Sign out</button></form>
     </aside>
     <section className={styles.panel}>
       {!props ? <>

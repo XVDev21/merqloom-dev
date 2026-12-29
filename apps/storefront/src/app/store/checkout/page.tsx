@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-html-link-for-pages -- Retry must issue a fresh document request. */
+import ActionIcon from '../../components/action-icon'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { checkoutCurrency, isStoreCurrency, money, StoreFailure } from '../cart-native'
@@ -38,7 +39,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   }
   if (current.session.phase === 'complete') redirect('/store/confirmation')
   const locked = current.session.phase === 'completing'
-  const statusPending = <div className={styles.message}><h1>Order status pending</h1><p>Keep this cart while we check whether your order was placed.</p><form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Checking…" autoFocus={Boolean(buyer)}>Check order status</PendingButton></form></div>
+  const statusPending = <div className={styles.message}><h1>Order status pending</h1><p>Keep this cart while we check whether your order was placed.</p><form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Checking…" autoFocus={Boolean(buyer)} icon={<ActionIcon name="refresh"/>}>Check order status</PendingButton></form></div>
   const ended = () => current.session?.account && current.token ? browserSessionActive(current.token).then(active => !active) : false
   let cart
   try { cart = await getSessionCart(current.session, buyer?.access) } catch (error) {
@@ -75,7 +76,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
       <div className={view.decision}>
         {locked ? <><h2>Check your order</h2>
           <p>We haven’t confirmed the result yet. Check the same cart to see whether the order was placed.</p>
-          <form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Checking…" autoFocus={Boolean(buyer)}>Check order status</PendingButton></form>
+          <form action="/store/checkout/action" method="post"><input type="hidden" name="action" value="complete" /><PendingButton pending="Checking…" autoFocus={Boolean(buyer)} icon={<ActionIcon name="refresh"/>}>Check order status</PendingButton></form>
         </> : review ? <>
           <h2>Review your order</h2>
           <div className={view.address}>
@@ -87,7 +88,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
           </div>
           <form action="/store/checkout/action" method="post" className={view.finalAction}>
             <p><span>Order total</span><strong>{money(cart.total, currency)}</strong></p>
-            <input type="hidden" name="action" value="complete" /><PendingButton pending="Placing order…">Place test order</PendingButton>
+            <input type="hidden" name="action" value="complete" /><PendingButton pending="Placing order…" icon={<ActionIcon name="update"/>}>Place test order</PendingButton>
           </form>
         </> : <CheckoutForm testMode initialInvalid={invalid} accountEmail={buyer?.customer.email}
           initialValues={{ email: cart.email ?? '', first_name: address?.first_name ?? '', last_name: address?.last_name ?? '', address_1: address?.address_1 ?? '', city: address?.city ?? '', postal_code: address?.postal_code ?? '' }} />}

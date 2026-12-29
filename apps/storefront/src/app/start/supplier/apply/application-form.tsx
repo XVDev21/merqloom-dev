@@ -1,4 +1,5 @@
 'use client'
+import ActionIcon from '../../../components/action-icon'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import site from '../../../components/site.module.css'
@@ -111,6 +112,6 @@ export default function ApplicationForm({ requestKey, initialMessage }: { reques
       <label htmlFor="supplier-consent">Merqloom may contact me at this address about this application.</label>
       {problems.consent && <small id="supplier-consent-error" className={styles.problem}>{problems.consent}</small>}
     </div>
-    <button type="submit" className={`${site.button} ${styles.submit}`} disabled={sending}>{sending ? 'Sending…' : flagged.length ? 'Send application again' : 'Send application'}</button>
+    <button type="submit" className={`${site.button} ${styles.submit}`} disabled={sending}><ActionIcon name="send"/>{sending ? 'Sending…' : flagged.length ? 'Send application again' : 'Send application'}</button>
   </form>
 }
