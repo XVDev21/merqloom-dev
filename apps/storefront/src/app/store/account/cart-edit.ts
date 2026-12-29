@@ -7,7 +7,8 @@ import { appOrigin, buyerAuth } from './auth0'
 import { buyerSubject, checkPendingEdit, refreshTotals, submitCartEdit, type VerifiedBuyer } from './ownership'
 
 // C1-EDIT-1: the account page's three owner edit actions (proof only). Each answers with a 303 to the account page whatever
-// happened; the outcome is in the server session, never in the address. Same origin, the current sign-in and the session it
+// happened. The outcome stays on the server, kept for this submission alone; the address carries at most a fresh opaque value
+// that names it (never a lease, cart, identity, authorization or status). Same origin, the current sign-in and the session it
 // was linked to are required before anything is sent.
 async function signedIn(): Promise<{ token: string; buyer: VerifiedBuyer } | null> {
   const head = await headers()
@@ -20,32 +21,37 @@ async function signedIn(): Promise<{ token: string; buyer: VerifiedBuyer } | nul
     createdAt: sdk.internal.createdAt } }
 }
 
+const back = (feedback: string | undefined) => redirect(feedback ? `/store/account?r=${feedback}` : '/store/account')
+
 const field = (form: FormData, name: string) => {
   const value = form.get(name)
   return typeof value === 'string' && value.length <= 120 ? value : undefined
 }
 
 export async function editCartLine(form: FormData) {
+  let feedback: string | undefined
   try {
     const who = await signedIn()
-    if (who) await submitCartEdit(who.token, who.buyer, { line: field(form, 'line'), shown: field(form, 'shown'),
+    if (who) feedback = await submitCartEdit(who.token, who.buyer, { line: field(form, 'line'), shown: field(form, 'shown'),
       revision: field(form, 'revision'), quantity: field(form, 'quantity') })
   } catch {}
-  redirect('/store/account')
+  back(feedback)
 }
 
 export async function checkCartEdit(_form: FormData) {
+  let feedback: string | undefined
   try {
     const who = await signedIn()
-    if (who) await checkPendingEdit(who.token, who.buyer)
+    if (who) feedback = await checkPendingEdit(who.token, who.buyer)
   } catch {}
-  redirect('/store/account')
+  back(feedback)
 }
 
 export async function refreshCartTotals(form: FormData) {
+  let feedback: string | undefined
   try {
     const who = await signedIn()
-    if (who) await refreshTotals(who.token, who.buyer, field(form, 'revision'))
+    if (who) feedback = await refreshTotals(who.token, who.buyer, field(form, 'revision'))
   } catch {}
-  redirect('/store/account')
+  back(feedback)
 }

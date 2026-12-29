@@ -102,3 +102,33 @@ Not run: the live stack, which needs a supervised slot.
 - **Hold:** 300 s, the fixture maximum, to cover two phases of captures.
 
 Evidence: offline 34/34 (driver, fixtures and server); the new test has two buyers plus an older run's cart and a revoked binding.
+
+## edit-12 R1: per-submission answers (offline, 29 Dec 2026)
+Cause (run a6fe1fa706ee3687, edit-12): both tabs share one browser session.
+- The refused tab left a session-wide busy marker.
+- Its render then took that marker and threw it away, returning 'unknown' because the other tab's pending edit was in the shared session.
+- The session-wide notice could also be shown in the wrong tab.
+Details are in the handoff record 20261229-OPUS-DIAG-C1-EDIT-TWO-TAB.md.
+
+What changes (account/ownership.ts, account/cart-edit.ts):
+- **Per-submission answer.**
+  - Each action's answer is stored for that submission alone at `<session key>:feedback:<sha256(r)>` as `{ subject hash, sign-in hash, notice }`, with SET NX EX 120.
+  - `r` is a fresh `newToken()` (64 hex) that only its own redirect carries: `/store/account?r=<r>` when there is an answer, bare `/store/account` otherwise.
+  - The address never carries a lease, cart, identity, authorization or status. Referrer-Policy is same-origin, and URLs are not logged.
+- **No shared fallback.** The session-wide `editNotice` and the `:edit-busy` marker are no longer written or read. The unused type field stays in session.ts.
+- **Taking an answer.** `ownerCartEditView(token, session, buyer, correlation?)` (unknown and updating views gain `notice?: BusyNotice`) takes an answer only:
+  - after the access and revoked checks;
+  - for a view that shows it;
+  - when the stored sign-in and subject match the current ones.
+  It looks first, then takes once with GETDEL. unknown and updating, and read-failed with a pending edit, show only a busy answer. Any other answer is left to expire.
+- **Busy versus pending.** Busy means this request was refused by the session lock and sent nothing; it says nothing about the other edit. A pending edit already held, with the lock free, sends nothing and stores no answer, so the page shows its existing unresolved state.
+- **Unchanged:** the write path, the quantity rules, the lease and resolver, and Check again when refused by the lock (no answer).
+
+Evidence (executed in networkless containers from merqloom-c1-matrix-deps:35f12660730a3139, Node 22.23.4):
+- **Red, at 77eb43c (tests only):** `node --test scripts/c1-edit-server.test.mjs` gave 19 pass, 6 fail, all six of them the new R1 tests.
+- **Green, at the fix commit:** the same command gives 25/25. Six earlier tests now read the answer through the new channel with the same values; the refusal test also asserts the session is not written, and the once and busy tests also assert another tab gets nothing.
+- `tsc --noEmit` for the storefront: 0. eslint on both files: 0.
+- Regressions: auth-02 14/14, c1-receipt-privacy 4/4, f4-cart-lookup 34/34, dx-o-orders 21/21, c5b-dispatch-api 32/32, c1-edit-fixtures 7/7, c1-edit-fixture-driver 8/8.
+- Not run: the browser harness, the panel suite (U's files), a live run, `next build`.
+
+Rollback: revert the fix commit and then 77eb43c.
