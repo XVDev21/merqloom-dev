@@ -251,7 +251,10 @@ const plan = [
   ['migrate', 'yes'], ['inspect', 'complete'],         // LC1 re-enable: history and tables intact
   ['dropfence'], ['migrate', 'yes'], ['inspect', 'incomplete'], // LD2: db:migrate applies nothing and does not run the loader
   ['boot', 'yes', 'refused'],                          // LD1: a started service refuses the incomplete schema
+  ['boot', 'no', 'runs'],                              // same state, switch off: starts, so the module loader is the cause
   ['reset'], ['migrate', 'no'], ['inspect', 'absent'], ['boot', 'yes', 'refused'], // LD1 absent schema: the loader refuses too
+  ['boot', 'no', 'runs'],                              // same absent state, switch off: starts, so the loader is the cause
+  // The complete-schema control below runs on a separate reset database; the switch-off checks above are the same-state comparison.
   ['reset'], ['migrate', 'yes'], ['inspect', 'complete'], ['boot', 'yes', 'runs'], // LD1 control: complete schema starts
 ]
 
