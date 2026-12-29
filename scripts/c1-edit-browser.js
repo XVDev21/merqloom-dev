@@ -124,6 +124,23 @@ async page => {
 
   const phases = {
     async edit() {
+      // A context with no identity is refused by the stand-in issuer, which is a cancelled sign-in.
+      const guest = await open()
+      guest.context.identity = null
+      await guest.surface.goto(account)
+      await guest.surface.getByRole('link', { name:'Sign in', exact:true }).click()
+      await guest.surface.waitForURL(url => url.pathname === '/store/account')
+      await step(guest.surface, 'A cancelled sign-in is said once across two tabs', 'cancel sign-in, then open the account in a second tab', 'cancelled view in the first only', async () => {
+        const first = await guest.surface.getByRole('heading', { name:'Sign-in was cancelled' }).count()
+        const tab = await guest.context.newPage()
+        watch(tab)
+        await tab.goto(account)
+        const again = await tab.getByRole('heading', { name:'Sign-in was cancelled' }).count()
+        await tab.close()
+        return [{ first, again }, first === 1 && again === 0]
+      })
+      await guest.context.close()
+
       const identity = 'c1edit-owner'
       const { context, surface } = await open()
       await savedCart(context, surface, identity)
@@ -199,6 +216,20 @@ async page => {
         await Promise.all([plain.surface.waitForNavigation(), line(plain.surface, 'Natural').getByRole('button', { name:/^Update / }).click()])
         const seen = await view(plain.surface)
         return [seen, seen.result === 'Cart updated.' && seen.quantities.includes('1')]
+      })
+      await step(surface, 'Two tabs saving at once write only once', 'Natural → 2 in one tab and → 3 in another, together', 'one saved, the other told busy or stale, the saved quantity shown', async () => {
+        await surface.goto(account)
+        const tab = await context.newPage()
+        watch(tab)
+        await tab.goto(account)
+        await Promise.all([update(surface, 'Natural', 2), update(tab, 'Natural', 3)])
+        const results = [(await view(surface)).result, (await view(tab)).result]
+        const saved = results.filter(result => result === 'Cart updated.')
+        const refused = results.filter(result => result?.startsWith('A cart change is already in progress') || result?.startsWith('Nothing was changed'))
+        await tab.goto(account)
+        const quantity = await line(tab, 'Natural').getByRole('spinbutton').inputValue()
+        await tab.close()
+        return [{ results, quantity }, saved.length === 1 && refused.length === 1 && quantity === (results[0] === 'Cart updated.' ? '2' : '3')]
       })
       await step(surface, 'After sign-out an open tab can change nothing', 'sign out in a second tab, then Update in the first', 'no cart, nothing about a change', async () => {
         await surface.goto(account)

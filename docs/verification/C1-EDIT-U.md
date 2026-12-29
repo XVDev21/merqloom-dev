@@ -19,6 +19,7 @@ The server view decides what is known. The panel only renders it.
 
 - The price notice for an adopted cart appears only beside verified totals.
 - A refused change on a cart that cannot be changed shows no form.
+- The one-time view after a cancelled sign-in is cleared from a fresh read under the session lock, so a render cannot overwrite another tab's saved change. If the lock is held, the view shows again on the next render.
 - Quantities always come from the read, never from what was typed.
 - The panel is a client component so each form can show its own waiting state: the shared `PendingButton` cannot on a server-action form. The forms post natively without script.
 
@@ -34,6 +35,8 @@ Lockfile-matching dependency image `merqloom-c1-matrix-deps:35f12660730a3139`, `
 | MQ-401 route inventory tests | 2/2 |
 | `auth-01`, `auth-02`, `c1-receipt-privacy`, `dx-a-accounts`, `dx-o-orders`, `f4-cart-lookup` | Passed on `6ec7cb0` (before the inventory merge, which changes only the two MQ-401 test files) |
 | `f4-account`, panel and server tests on `72bb06e` | 45/45. `f4-account` had failed 6 of 12 because its stand-ins lacked the panel import, `ownerCartEditView` and `ownedCartState`; the stand-in-only change is `72bb06e` (Astra Addendum C), with no assertion changed. |
+| Locked clear of the one-time view (`d7fbcd7`, Astra Addendum D) | Four interleaving tests failed first: a change saved during the render, a newer view, a held lock, and a session signed out, replaced or expired. They run the real page and session store over an in-memory Redis. |
+| Panel, server, `f4-account`, `dx-2b-access`, `dx-a-accounts`, `auth-01`, `auth-02`, `c1-receipt-privacy`, `mq401-1-fixes` on `d7fbcd7` | 148/148. Storefront types and lint 0 errors. |
 | `dx-2b-access`, `c1-buyer-ownership`, `mq401-1-fixes` | 9/9, 1/1, 35/35 on `9be31d3` |
 
 Render check, static and not the running app: the real `page.tsx`, panel and stylesheets with synthetic views, plus the base page at `e8d1706` for comparison. 399 renders at 320, 390, 768, 1280 and 1440 px in light, dark and system-dark, and at 200% text. No horizontal overflow, text under contrast (lowest 6.76:1), target under 44 px, console error or outside request. Four split amounts, all on the base page at 320 px with 200% text; none on the new views. Rendered on `6ec7cb0`, after the server merge; the page and panel are unchanged since.
@@ -41,7 +44,7 @@ Render check, static and not the running app: the real `page.tsx`, panel and sty
 ## Not run
 
 - `next build` (the shared heavy slot belongs to the Q lane; CI builds this head).
-- `scripts/c1-edit-browser.js`: written to the Q lane's planned runner contract, parsed only. The runner and its fixtures are not on this branch.
+- `scripts/c1-edit-browser.js`, including the two-tab checks (one cancelled-sign-in view across tabs; two saves at once write once): written to the Q lane's planned runner contract, parsed only. It assumes the runner's `wire()` refuses a context with no identity. The runner and its fixtures are not on this branch.
 - Sign-in, any action against a backend, no-script posting, the waiting state, focus after an action, Back, screen readers, other browsers.
 - Adaptive verification: `verify.py plan` (standard level) was run; its runner was not.
 
