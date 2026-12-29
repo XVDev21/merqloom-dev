@@ -16,11 +16,11 @@ const repoRoot = path.resolve(here, '..')
 // The approved pins for this run, from Opus's decision. A different pair is refused here, not only by the live module.
 export const approved = {
   base: 'e8d170641e9e36ed7099fe9e4d3669895b31f54f',
-  candidate: '5e7e3704ac7531780394409713ed8ab330e41848',
+  candidate: '6bab0a6dd21879cb7d2f18c9c25eee77e1320dcf',
   helperPath: 'scripts/c1-edit-browser-image.mjs',
   helperBlob: 'b773e5a14ef0a36044ee1afba5b7dafb991f186c',
   bodyPath: 'scripts/c1-edit-browser.js',
-  bodyBlob: 'e545997a76541557083f8d50a0271f0965695813',
+  bodyBlob: 'e58f0bf40f58efe971e2e753677aa8be23ad5ca5',
   // Both must sit in one directory: the driver reads ./c1-edit-fixtures.mjs to copy it into the backend.
   driverFiles: [
     { path: 'scripts/c1-edit-fixture-driver.mjs', blob: '514f458fc661c66e9daf7f94dabcd4d19d0d4b9a' },
