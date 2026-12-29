@@ -257,11 +257,11 @@ async function main() {
   preflight(target, option.namespace)
   checkpoint('preflight')
   release = acquireLock(option.namespace)
-  checkpoint('lock')
   const results = []
   let outcome = { ok: false }
   const logs = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-edit-log-'))
   try {
+    checkpoint('lock') // inside try: the finally below must release the lock on an injected or real failure
     const tag = await image()
     checkpoint('image')
     created = true
