@@ -4,13 +4,22 @@
 
 const { spawnSync } = require('node:child_process')
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 
 const publicPages = ['/', '/store', '/help', '/store/desk-tray', '/store/felt-desk-mat']
 const widths = [320, 390, 768, 1280, 1440]
 const session = 'dxq-baseline'
 const loopback = new Set(['localhost', '127.0.0.1', '[::1]'])
-const defaultOut = '/tmp/claude-1000/s/085553199940/scratchpad/dx-gallery'
+// Per-run output: a new private directory under the user cache each time. No session path, no machine ID.
+function runDirRoot() {
+  return path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'merqloom', 'dx-light-gallery')
+}
+
+function newRunDir() {
+  fs.mkdirSync(runDirRoot(), { recursive: true, mode: 0o700 })
+  return fs.mkdtempSync(path.join(runDirRoot(), 'run-'))
+}
 
 function parseBase(base) {
   let url
@@ -29,14 +38,15 @@ function assertPublicGet(target) {
   return url.href
 }
 
-function planPassive(base, out = defaultOut) {
+function planPassive(base, out = null) {
   const origin = parseBase(base).origin
   const steps = []
   for (const route of publicPages) {
     const url = assertPublicGet(origin + route)
     steps.push({ args: ['open', url], url })
     for (const width of widths) {
-      const shot = path.join(out, `${route.replace(/\//g, '_') || 'root'}-${width}.png`)
+      const name = `${route.replace(/\//g, '_') || 'root'}-${width}.png`
+      const shot = out ? path.join(out, name) : name
       steps.push({ args: ['resize', String(width), '900'] })
       steps.push({ args: ['screenshot', `--filename=${shot}`] })
     }
@@ -47,11 +57,11 @@ function planPassive(base, out = defaultOut) {
 }
 
 // Runs only with an explicit confirmation, and always closes its session. The exec function is injected for tests.
-function runPassive(base, { confirm, out = defaultOut, exec } = {}) {
+function runPassive(base, { confirm, out = null, exec } = {}) {
   if (confirm !== true) throw new Error('refused: passive run needs explicit confirmation')
   const run = exec || ((args) => spawnSync('playwright-cli', [`-s=${session}`, ...args], { stdio: 'inherit' }).status)
-  fs.mkdirSync(out, { recursive: true })
-  const plan = planPassive(base, out)
+  const dir = out || newRunDir()
+  const plan = planPassive(base, dir)
   let status = 0
   try {
     for (const step of plan) {
@@ -65,13 +75,15 @@ function runPassive(base, { confirm, out = defaultOut, exec } = {}) {
   return status
 }
 
-module.exports = { publicPages, widths, session, assertPublicGet, planPassive, runPassive }
+module.exports = { publicPages, widths, session, assertPublicGet, planPassive, runPassive, runDirRoot, newRunDir }
 
 if (require.main === module) {
   const base = process.argv[2] || 'http://localhost:18000'
   if (process.argv.includes('--plan')) {
     process.stdout.write(JSON.stringify(planPassive(base), null, 2) + '\n')
   } else {
-    process.exitCode = runPassive(base, { confirm: process.argv.includes('--confirm-passive') })
+    const out = newRunDir()
+    process.stderr.write(`output: ${out}\n`)
+    process.exitCode = runPassive(base, { confirm: process.argv.includes('--confirm-passive'), out })
   }
 }

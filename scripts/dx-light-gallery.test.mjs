@@ -46,3 +46,23 @@ test('a non-loopback target is refused, so no outside host is reached', () => {
 test('the run refuses without the explicit passive confirmation', () => {
   assert.throws(() => gallery.runPassive('http://localhost:18000', { confirm: false, exec: () => 0 }), /refused/)
 })
+
+// Output goes to a private, unique, per-run directory under the user cache: no session path, no machine or session ID.
+test('the run directory lives under the user cache, is new each run and is private', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const cache = fs.mkdtempSync(path.join(os.tmpdir(), 'dxq-cache-'))
+  const previous = process.env.XDG_CACHE_HOME
+  process.env.XDG_CACHE_HOME = cache
+  try {
+    const first = gallery.newRunDir()
+    const second = gallery.newRunDir()
+    assert.notEqual(first, second, 'each run gets its own directory')
+    assert.ok(first.startsWith(path.join(cache, 'merqloom', 'dx-light-gallery') + path.sep), first)
+    assert.equal(fs.statSync(first).mode & 0o777, 0o700, 'private to the user')
+    assert.ok(!/claude|\d{6,}/.test(path.relative(cache, first)), 'no session or machine identifier in the path')
+  } finally {
+    if (previous === undefined) delete process.env.XDG_CACHE_HOME; else process.env.XDG_CACHE_HOME = previous
+  }
+})
