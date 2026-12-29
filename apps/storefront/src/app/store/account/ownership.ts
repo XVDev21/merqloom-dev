@@ -4,8 +4,8 @@ import { createHash, createHmac } from 'node:crypto'
 import type { NextRequest, NextResponse } from 'next/server'
 import { getCart, type Cart } from '../cart-native'
 import {
-  browserSession, browserSessionActive, disconnectSession, newToken, revokedBuyerKey, saveSession, sessionCookie, sessionCookieOptions, sessionRedis, takeExpiryNotice, validSessionToken, withSessionLock,
-  type BuyerLink, type Session,
+  browserSession, browserSessionActive, disconnectSession, newToken, revokedBuyerKey, saveSession, sessionCookie, sessionCookieOptions, sessionKey, sessionRedis, takeExpiryNotice, validSessionToken, withSessionLock,
+  type BuyerLink, type EditCode, type EditNotice, type EditOutcome, type PendingEdit, type Session, type TotalsCode,
 } from '../session'
 
 export type VerifiedBuyer = { sub: string; email?: string; sid: string; createdAt: number }
@@ -25,7 +25,8 @@ function settings() {
 }
 export const ownershipEnabled = () => Boolean(settings())
 
-async function call(config: NonNullable<ReturnType<typeof settings>>, route: 'session' | 'transfer' | 'orders' | 'cart', claims: object,
+async function call(config: NonNullable<ReturnType<typeof settings>>,
+  route: 'session' | 'transfer' | 'orders' | 'cart' | 'cart/edit' | 'cart/outcome' | 'cart/totals', claims: object,
   timeout = 20000) {
   const payload = 'v1.' + Buffer.from(JSON.stringify({ iss: config.issuer, aud: 'merqloom:buyer', store: config.store,
     channel: config.channel, nonce: newToken(), exp: Math.floor(Date.now() / 1000) + 45, ...claims })).toString('base64url')
@@ -76,17 +77,28 @@ function disconnect(session: Session) {
 // Whether this session's cart belongs to the account, and if so whether this buyer may see it now.
 // An owned cart that cannot be verified is disconnected from the browser. Nothing is deleted in the store.
 export async function ownedCart(token: string, session: Session, buyer: VerifiedBuyer): Promise<{ cart: Cart } | 'refused' | null> {
+  const state = await ownedCartState(token, session, buyer)
+  return state === 'unconfirmed' ? 'refused' : state
+}
+
+// ownedCart with C1-EDIT-1's unconfirmed: the backstop refused the native read because this cart's totals are unconfirmed. Only
+// after every access check passed; the pointer and any pendingEdit stay, and no amount is shown.
+export async function ownedCartState(token: string, session: Session, buyer: VerifiedBuyer):
+  Promise<{ cart: Cart } | 'refused' | 'unconfirmed' | null> {
   const link = session.account
   // F4: a retrieved pointer is checked by its own lookup, never by the guest or adopted path below.
   if (link?.retrieved) {
     const view = await savedCartView(token, session, buyer)
-    return view?.kind === 'saved' ? { cart: view.cart } : 'refused'
+    return view?.kind === 'saved' ? { cart: view.cart } : view?.kind === 'unconfirmed' ? 'unconfirmed' : 'refused'
   }
   if (!link || !session.cartId || !['open', 'ready'].includes(session.phase)) return null
-  const cart = await getCart(session.cartId).catch(() => null)
+  let unconfirmed = false
+  const cart = await getCart(session.cartId).catch(error => { unconfirmed = totalsUnconfirmed(error); return null })
   const owned = link.adopted || Boolean(link.customerId && cart?.customer?.id === link.customerId)
   if (!owned) return null
   const config = settings()
+  if (unconfirmed && config && link.subject === hash(buyer.sub) && link.signIn === hash(buyer.sid) && !await buyerRevoked(buyer.sid) &&
+    await resolve(config, buyer) === link.customerId && await browserSessionActive(token)) return 'unconfirmed'
   const allowed = config && cart && link.subject === hash(buyer.sub) && !await buyerRevoked(buyer.sid) &&
     await resolve(config, buyer) === link.customerId && cart.customer?.id === link.customerId
   if (allowed && await browserSessionActive(token)) return { cart }
@@ -242,12 +254,22 @@ export async function buyerSignedOut(request: NextRequest, sid: string | undefin
     await disconnectSession(token).catch(() => {})
     return true
   }
-  const session = await stored(token)
-  if (sid) await buyerRevoke(sid)
-  // A browser that never signed in keeps its guest cart, so a link to this route cannot discard it.
-  if (!validSessionToken(token) || !session?.account) return
-  await disconnectSession(token)
-  return true
+  const cleanup = async () => {
+    const session = await stored(token)
+    if (sid) await buyerRevoke(sid)
+    // A browser that never signed in keeps its guest cart, so a link to this route cannot discard it.
+    if (!validSessionToken(token) || !session?.account) return
+    await disconnectSession(token)
+    return true
+  }
+  // C1-EDIT-1 sign-out B: ordered with an owner edit of this session through its lock; the sign-in is read again after the lock
+  // is taken. Contention, expiry or a store failure never skips the cleanup. An edit in flight then ends with an unknown outcome
+  // in a session no browser can reach; the backend's lease records what happened.
+  if (ownerEditEnabled() && validSessionToken(token)) {
+    const locked = await withSessionLock(token, cleanup).catch(() => ({ busy: true as const }))
+    if (!locked.busy) return locked.value
+  }
+  return cleanup()
 }
 
 // The SDK session is a self-contained cookie, so ending it early needs a server-side record.
@@ -371,7 +393,8 @@ async function discoverSavedCart(config: NonNullable<ReturnType<typeof settings>
   await applyLookup(undefined, session, await lookupCart(config, buyer, guestCart), buyer)
 }
 
-export type SavedCartView = { kind: 'saved'; cart: Cart } | { kind: 'none' } | { kind: 'unavailable' } | { kind: 'revoked' }
+export type SavedCartView = { kind: 'saved'; cart: Cart } | { kind: 'none' } | { kind: 'unavailable' } | { kind: 'revoked' } |
+  { kind: 'unconfirmed' }
 export const cartLookupPath = '/store/account/cart-lookup'
 export const retrievedCart = (session: Session | undefined) => Boolean(session?.account?.retrieved)
 
@@ -404,7 +427,13 @@ export async function savedCartView(token: string, session: Session, buyer: Veri
   if (answer.state !== 'found') return drop({ kind: answer.state })
   if (answer.cart !== session.cartId) return drop({ kind: 'unavailable' })
   // Medusa's default store cart fields include region_id and sales_channel_id (Cart in cart-native.ts).
-  const cart = await getCart(session.cartId).catch(() => null)
+  let unconfirmed = false
+  const cart = await getCart(session.cartId).catch(error => { unconfirmed = totalsUnconfirmed(error); return null })
+  // C1-EDIT-1: totals alone are no reason to let the pointer go. Access is checked again first.
+  if (unconfirmed) {
+    if (await buyerRevoked(buyer.sid) || !await browserSessionActive(token)) return drop({ kind: 'revoked' })
+    return { kind: 'unconfirmed' }
+  }
   if (!cart || cart.id !== answer.cart || !link.customerId || cart.customer?.id !== link.customerId || cart.completed_at ||
     cart.region_id !== answer.region || cart.currency_code !== answer.currency || cart.sales_channel_id !== answer.channel) {
     return drop({ kind: 'unavailable' })
@@ -446,4 +475,264 @@ export async function retrySavedCart(token: string, buyer: VerifiedBuyer) {
     await applyLookup(token, current, await lookupCart(config, buyer, current.cartId), buyer)
     await saveSession(token, current)
   })
+}
+
+// ---- C1-EDIT-1: owner quantity edits of the saved cart (proof only) ----
+
+export const ownerEditEnabled = () => Boolean(settings()) && process.env.MERQLOOM_C1_OWNER_EDIT_PROOF === 'yes'
+export type { EditCode, EditNotice, EditOutcome, TotalsCode }
+export type CartTotals = 'verified' | 'pending' | 'unknown'
+export type EditLine = { id: string; title: string; variantTitle: string; sku: string | null; quantity: number }
+export type PricedLine = EditLine & { total: number }
+export type OwnerCartEditView =
+  | { state: 'ready'; totals: 'verified'; revision: string; currency: 'php' | 'usd'; lines: PricedLine[]; subtotal: number;
+      adopted: boolean; notice?: EditNotice }
+  | { state: 'ready'; totals: 'pending'; revision: string; lines: EditLine[]; adopted: boolean; notice?: EditNotice }
+  | { state: 'unknown'; lines: EditLine[] }
+  | { state: 'updating' }
+  | { state: 'read-failed'; pendingEdit: boolean; notice?: EditNotice }
+  | { state: 'access' }
+
+const totalsUnconfirmed = (error: unknown) =>
+  (error as { status?: unknown; code?: unknown } | null)?.status === 409 &&
+  (error as { code?: unknown }).code === 'CART_TOTALS_UNCONFIRMED'
+
+type EditDetails = { totals: CartTotals; revision: string; lines: EditLine[] }
+const revisionPattern = /^(0|[1-9][0-9]{0,17})$/
+const linePattern = /^cali_[A-Za-z0-9]{1,100}$/
+
+// The edit fields of a found answer. undefined: none sent (the backend is not editing). null: sent but not understood.
+function editDetails(body: Record<string, unknown>): EditDetails | null | undefined {
+  if (!('totals' in body) && !('revision' in body) && !('lines' in body)) return undefined
+  const { totals, revision, lines } = body
+  if ((totals !== 'verified' && totals !== 'pending' && totals !== 'unknown') || typeof revision !== 'string' ||
+    !revisionPattern.test(revision) || !Array.isArray(lines) || lines.length > 100) return null
+  const parsed: EditLine[] = []
+  for (const line of lines as Record<string, unknown>[]) {
+    if (!line || typeof line.id !== 'string' || !linePattern.test(line.id) || !Number.isSafeInteger(line.quantity) ||
+      (line.quantity as number) < 1 || typeof line.title !== 'string' || typeof line.variantTitle !== 'string' ||
+      (line.sku !== null && typeof line.sku !== 'string')) return null
+    parsed.push({ id: line.id, quantity: line.quantity as number, title: line.title, variantTitle: line.variantTitle,
+      sku: line.sku as string | null })
+  }
+  return { totals, revision, lines: parsed }
+}
+
+// One signed lookup for the edit view: the F4 answer plus its edit fields.
+async function editLookup(config: NonNullable<ReturnType<typeof settings>>, buyer: VerifiedBuyer) {
+  try {
+    const response = await call(config, 'cart', { sub: buyer.sub, purpose: 'cart', session: newToken() }, 2000)
+    if (!response.ok) return { state: 'unavailable' as const }
+    const body = await response.json() as Record<string, unknown> | null
+    if (body?.state === 'revoked') return { state: 'revoked' as const }
+    if (body?.state === 'none') return { state: 'none' as const }
+    if (body?.state !== 'found' || typeof body.cart !== 'string' || typeof body.region !== 'string' ||
+      (body.currency !== 'php' && body.currency !== 'usd') || body.channel !== config.channel || 'guest' in body) {
+      return { state: 'unavailable' as const }
+    }
+    return { state: 'found' as const, cart: body.cart, region: body.region, currency: body.currency as 'php' | 'usd',
+      edit: editDetails(body) }
+  } catch {
+    return { state: 'unavailable' as const }
+  }
+}
+
+// Session writes from a page render go through the lock and a fresh read, so a render never overwrites an action's pendingEdit.
+async function changeSession(token: string, change: (session: Session) => boolean) {
+  await withSessionLock(token, async () => {
+    const current = await stored(token)
+    if (current && change(current)) await saveSession(token, current)
+  }).catch(() => {})
+}
+
+// An action that found the session lock held cannot write the session, so it leaves this short-lived marker instead.
+const busyKey = (token: string) => `${sessionKey(token)}:edit-busy`
+async function markBusy(token: string, action: 'edit' | 'totals') {
+  await sessionRedis().set(busyKey(token), action, 'EX', 120).catch(() => {})
+}
+
+// The one-time notice for this render. Held lock: it stays for a later view.
+async function takeNotice(token: string, session: Session): Promise<EditNotice | undefined> {
+  const busy = await sessionRedis().get(busyKey(token)).catch(() => null)
+  if (busy) await sessionRedis().del(busyKey(token)).catch(() => {})
+  if (busy === 'edit') return { action: 'edit', outcome: 'no-write', code: 'busy' }
+  if (busy === 'totals') return { action: 'totals', code: 'busy' }
+  const notice = session.account?.editNotice
+  if (!notice) return undefined
+  let taken: EditNotice | undefined
+  await changeSession(token, current => {
+    taken = current.account?.editNotice
+    if (!taken) return false
+    delete current.account!.editNotice
+    return true
+  })
+  return taken
+}
+
+const quantities = (lines: { id: string; quantity: number }[]) =>
+  JSON.stringify(lines.map(line => [line.id, Number(line.quantity)]).sort(([a], [b]) => String(a).localeCompare(String(b))))
+
+// The account view of an owner cart under the transfer proof. null: not an owner cart, or the edit is off with nothing pending;
+// the F4 and adopted paths then apply as before. Access loss wins before anything else; a failed read keeps the pointer and the
+// pendingEdit; amounts only from a native read between two signed lookups that agree on a verified revision and quantities.
+export async function ownerCartEditView(token: string, session: Session, buyer: VerifiedBuyer): Promise<OwnerCartEditView | null> {
+  const config = settings()
+  const link = session.account
+  if (!config || !link || link.subject !== hash(buyer.sub)) return null
+  const pending = link.pendingEdit
+  const owner = Boolean(session.cartId && (link.retrieved || link.adopted) && ['open', 'ready'].includes(session.phase) &&
+    !session.supplierBuyerId)
+  // Edit off with nothing pending: today's reads exactly. Otherwise access loss wins before anything else.
+  if ((!owner || !ownerEditEnabled()) && !pending) return null
+  if (link.signIn !== hash(buyer.sid) || await buyerRevoked(buyer.sid) || !await browserSessionActive(token)) return { state: 'access' }
+  if (!ownerEditEnabled()) return { state: 'read-failed', pendingEdit: true }
+  const target = pending?.cart ?? session.cartId!
+  const first = await editLookup(config, buyer)
+  if (first.state === 'revoked') {
+    await revokeCurrent(token, session, buyer)
+    await changeSession(token, current => { disconnect(current); return true })
+    return { state: 'access' }
+  }
+  const notice = await takeNotice(token, session)
+  if (first.state === 'unavailable') return { state: 'read-failed', pendingEdit: Boolean(pending), notice }
+  if (first.state === 'none' || first.cart !== target) {
+    // Definitive: this account's saved cart is not this pointer. The pointer goes (nothing is deleted in the store); a pending
+    // edit stays until its own outcome is known.
+    if (owner) await changeSession(token, current => {
+      if (current.cartId !== session.cartId) return false
+      disconnect(current)
+      if (current.account) current.account.cartLookup = first.state === 'none' ? 'none' : 'unavailable'
+      return true
+    })
+    return pending ? { state: 'unknown', lines: [] } : null
+  }
+  if (first.edit === null) return { state: 'read-failed', pendingEdit: Boolean(pending), notice }
+  if (first.edit === undefined) return pending ? { state: 'read-failed', pendingEdit: true, notice } : null
+  const { totals, revision, lines } = first.edit
+  if (pending) return { state: 'unknown', lines }
+  if (totals === 'unknown') return { state: 'updating' }
+  const adopted = Boolean(link.adopted)
+  if (totals === 'pending') return { state: 'ready', totals, revision, lines, adopted, notice }
+  const cart = await getCart(target).catch(() => null)
+  if (!cart || cart.id !== target || cart.completed_at || !link.customerId || cart.customer?.id !== link.customerId ||
+    cart.region_id !== first.region || cart.currency_code !== first.currency || cart.sales_channel_id !== config.channel ||
+    !Array.isArray(cart.items) || quantities(cart.items) !== quantities(lines)) {
+    return { state: 'read-failed', pendingEdit: false, notice }
+  }
+  const second = await editLookup(config, buyer)
+  if (second.state === 'revoked') {
+    await revokeCurrent(token, session, buyer)
+    return { state: 'access' }
+  }
+  if (second.state !== 'found' || second.cart !== target || !second.edit || second.edit.totals !== 'verified' ||
+    second.edit.revision !== revision || quantities(second.edit.lines) !== quantities(lines)) {
+    return { state: 'read-failed', pendingEdit: false, notice }
+  }
+  if (await buyerRevoked(buyer.sid) || !await browserSessionActive(token)) return { state: 'access' }
+  return { state: 'ready', totals, revision, currency: first.currency, adopted, notice, subtotal: cart.item_subtotal,
+    lines: cart.items.map(item => ({ id: item.id, title: item.title, variantTitle: item.variant_title, sku: item.variant_sku ?? null,
+      quantity: item.quantity, total: item.total })) }
+}
+
+const editOutcomes: Record<EditOutcome, EditCode[]> = {
+  written: ['updated', 'saved'], 'no-write': ['stock', 'stale', 'unavailable', 'cart', 'busy'], unknown: ['unknown'],
+}
+
+// The current owner session for an edit action, under its lock. null: nothing may be sent.
+async function editSession(token: string, buyer: VerifiedBuyer) {
+  const current = await stored(token)
+  const link = current?.account
+  if (!current || !link || link.subject !== hash(buyer.sub) || link.signIn !== hash(buyer.sid) || await buyerRevoked(buyer.sid) ||
+    !await browserSessionActive(token)) return null
+  return { current, link }
+}
+
+const ownerCart = (session: Session) => Boolean(session.cartId && (session.account?.retrieved || session.account?.adopted) &&
+  ['open', 'ready'].includes(session.phase) && !session.supplierBuyerId)
+
+export type EditFields = { line?: string; shown?: string; revision?: string; quantity?: string }
+
+// Edit: one positive quantity for one line, never automatically repeated. The pendingEdit (server-generated lease and session
+// reference) is saved before the call; a failed save sends nothing. Only a definitive answer clears it.
+export async function submitCartEdit(token: string, buyer: VerifiedBuyer, fields: EditFields) {
+  const config = settings()
+  if (!config || !ownerEditEnabled()) return
+  const locked = await withSessionLock(token, async () => {
+    const owned = await editSession(token, buyer)
+    if (!owned || owned.link.pendingEdit || !ownerCart(owned.current)) return
+    const { current, link } = owned
+    const shown = Number(fields.shown), quantity = Number(fields.quantity)
+    if (!fields.line || !linePattern.test(fields.line) || !fields.revision || !revisionPattern.test(fields.revision) ||
+      !/^[1-9][0-9]{0,5}$/.test(fields.shown ?? '')) return
+    // Refused here, before any lease exists: nothing is sent.
+    const refusal: EditCode | null = !/^[0-9]{1,4}$/.test(fields.quantity ?? '') || quantity < 1 || quantity > 999 ? 'quantity'
+      : quantity === shown ? 'unchanged' : null
+    if (refusal) {
+      link.editNotice = { action: 'edit', outcome: 'no-write', code: refusal }
+      return saveSession(token, current)
+    }
+    const pending: PendingEdit = { lease: newToken(), reference: newToken(), cart: current.cartId!, line: fields.line, shown, quantity,
+      revision: fields.revision }
+    link.pendingEdit = pending
+    await saveSession(token, current)
+    if (await buyerRevoked(buyer.sid) || !await browserSessionActive(token)) return
+    let answer: { outcome: EditOutcome; code: EditCode } | null = null
+    try {
+      const response = await call(config, 'cart/edit', { sub: buyer.sub, purpose: 'cart-edit', session: pending.reference,
+        cart: pending.cart, line: pending.line, shown, quantity, revision: pending.revision, lease: pending.lease })
+      const body = response.status === 200 ? await response.json() as Record<string, unknown> | null : null
+      const outcome = body?.outcome as EditOutcome
+      if (body && Object.hasOwn(editOutcomes, outcome) && editOutcomes[outcome].includes(body.code as EditCode)) {
+        answer = { outcome, code: body.code as EditCode }
+      }
+    } catch {}
+    if (answer && answer.outcome !== 'unknown') delete link.pendingEdit
+    link.editNotice = answer ? { action: 'edit', ...answer } : { action: 'edit', outcome: 'unknown', code: 'unknown' }
+    await saveSession(token, current)
+  })
+  // Another request of this session holds it (a second tab): nothing was sent.
+  if (locked.busy) await markBusy(token, 'edit')
+}
+
+// Check again: the backend resolver makes this session's pending outcome definitive (cancelling a grant never used), or it
+// stays unknown. Never repeats the edit.
+export async function checkPendingEdit(token: string, buyer: VerifiedBuyer) {
+  const config = settings()
+  if (!config || !ownerEditEnabled()) return
+  await withSessionLock(token, async () => {
+    const owned = await editSession(token, buyer)
+    const pending = owned?.link.pendingEdit
+    if (!owned || !pending) return
+    let outcome: EditOutcome = 'unknown'
+    try {
+      const response = await call(config, 'cart/outcome', { sub: buyer.sub, purpose: 'cart-outcome', session: pending.reference,
+        cart: pending.cart, lease: pending.lease })
+      const body = response.status === 200 ? await response.json() as Record<string, unknown> | null : null
+      if (body?.outcome === 'written' || body?.outcome === 'no-write') outcome = body.outcome
+    } catch {}
+    if (outcome === 'unknown') return
+    delete owned.link.pendingEdit
+    owned.link.editNotice = { action: 'check', outcome }
+    await saveSession(token, owned.current)
+  })
+}
+
+// Update totals: the explicit native refresh, for recovery only. No quantity, no lease, no replay.
+export async function refreshTotals(token: string, buyer: VerifiedBuyer, revision: string | undefined) {
+  const config = settings()
+  if (!config || !ownerEditEnabled() || !revision || !revisionPattern.test(revision)) return
+  const locked = await withSessionLock(token, async () => {
+    const owned = await editSession(token, buyer)
+    if (!owned || owned.link.pendingEdit || !ownerCart(owned.current)) return
+    let code: TotalsCode = 'unknown'
+    try {
+      const response = await call(config, 'cart/totals', { sub: buyer.sub, purpose: 'cart-totals', session: newToken(),
+        cart: owned.current.cartId, revision })
+      const body = response.status === 200 ? await response.json() as Record<string, unknown> | null : null
+      if (['refreshed', 'pending', 'busy', 'unknown'].includes(body?.totals as string)) code = body!.totals as TotalsCode
+    } catch {}
+    owned.link.editNotice = { action: 'totals', code }
+    await saveSession(token, owned.current)
+  })
+  if (locked.busy) await markBusy(token, 'totals')
 }

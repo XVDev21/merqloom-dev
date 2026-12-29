@@ -17,10 +17,37 @@ import { paymentProofAuthentication } from './admin/payment-proof/owner'
 const buyerOrderListPath = /^\/store\/orders\/?$/i
 const buyerOrderPath = /^\/store\/orders(?:\/[^/]+(?:\/transfer\/[^/]+)?)?\/?$/i
 import { guardTransferCartMutation, transferProofRequested } from '../modules/buyer-ownership/service'
+import { carriesReservedKey, nativeTotalsUnconfirmed } from '../modules/buyer-ownership/owner-edit'
 
 const buyerTransferPath = /^\/internal\/buyer\/transfer\/?$/i
 const buyerBindingPath = /^\/internal\/buyer\/(?:session|orders)\/?$/i
-const buyerCartPath = /^\/internal\/buyer\/cart\/?$/i
+const buyerCartPath = /^\/internal\/buyer\/cart(?:\/(?:edit|outcome|totals))?\/?$/i
+const nativeCartPath = /^\/store\/carts(?:\/|$)/i
+
+// C1-EDIT-1, transfer proof only: the owner edit's reserved metadata key is refused at every untrusted line input, before any
+// workflow runs. Unrelated metadata passes unchanged.
+function refuseReservedField(lines: (body: Record<string, unknown>) => unknown[]) {
+  return (req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
+    const body = (req.body ?? {}) as Record<string, unknown>
+    if (lines(body).some(line => carriesReservedKey((line as { metadata?: unknown } | null)?.metadata))) {
+      res.setHeader('Cache-Control', 'private, no-store')
+      res.status(400).json({ code: 'RESERVED_FIELD' })
+      return
+    }
+    next()
+  }
+}
+const bodyItems = (body: Record<string, unknown>) => Array.isArray(body.items) ? body.items : []
+
+// A fence refusal (SQLSTATE P0001 with its fixed message) anywhere in an error's cause chain. The message is matched only.
+function ownerEditRefusal(error: unknown) {
+  for (let current = error, depth = 0; current && typeof current === 'object' && depth < 5; depth++) {
+    const { code, sqlState, message } = current as { code?: unknown; sqlState?: unknown; message?: unknown }
+    if ((code === 'P0001' || sqlState === 'P0001') && /merqloom owner edit refused: /.test(String(message))) return true
+    current = (current as { cause?: unknown; originalError?: unknown }).cause ?? (current as { originalError?: unknown }).originalError
+  }
+  return false
+}
 const activationPath = /^\/merchant\/applicant\/activation\/?$/i
 const setupPath = /^\/merchant\/applicant\/setup\/?$/i
 const presentationPath = /^\/merchant\/applicant\/(?:presentation|preview)\/?$/i
@@ -142,7 +169,22 @@ export default defineMiddlewares({
       .map(matcher => ({ matcher, middlewares: [privateNoStore] })),
     { matcher: '/internal/buyer/transfer', method:['POST'], bodyParser:{sizeLimit:'1kb'} },
     { matcher: '/internal/buyer/cart', method:['POST'], bodyParser:{sizeLimit:'1kb'} },
+    ...['/internal/buyer/cart/edit', '/internal/buyer/cart/outcome', '/internal/buyer/cart/totals']
+      .map(matcher => ({ matcher, method:['POST' as const], bodyParser:{sizeLimit:'1kb'} })),
     ...(transferProofRequested() ? [
+      { matcher: '/store/carts', method:['POST' as const], middlewares: [refuseReservedField(bodyItems)] },
+      { matcher: '/store/carts/:id/line-items', method:['POST' as const], middlewares: [refuseReservedField(body => [body])] },
+      { matcher: '/store/carts/:id/line-items/:line_id', method:['POST' as const], middlewares: [refuseReservedField(body => [body])] },
+      // C1-EDIT-1 backstop: no native amounts for a cart whose totals are pending or whose owner edit is unresolved, whatever the
+      // edit switches say (installed schema only). The account view reads such a cart through the signed lookup instead.
+      { matcher: '/store/carts/:id', method:['GET' as const],
+        middlewares: [async (req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
+          try {
+            if (!await nativeTotalsUnconfirmed(req.scope, req.params.id)) { next(); return }
+            res.setHeader('Cache-Control', 'private, no-store')
+            res.status(409).json({ code: 'CART_TOTALS_UNCONFIRMED' })
+          } catch (error) { next(error) }
+        }] },
       { matcher: '/store/carts/:id/line-items/:line_id', method:['DELETE' as const],
         middlewares: [(_req: MedusaRequest, res: MedusaResponse) => checkoutUnavailable(res)] },
       { matcher: '/store/carts/:id/complete', method:['POST' as const],
@@ -364,6 +406,11 @@ export default defineMiddlewares({
       const { statusCode } = getHttpResponseFromError(error)
       res.setHeader('Cache-Control', 'private, no-store')
       res.status(statusCode).json({error:{code:statusCode >= 500 ? 'SUPPLIER_UNAVAILABLE' : 'SUPPLIER_REQUEST_REJECTED'}})
+      return
+    }
+    if (nativeCartPath.test(req.path) && ownerEditRefusal(error)) {
+      res.setHeader('Cache-Control', 'private, no-store')
+      res.status(409).json({ code: 'CART_EDIT_REFUSED' })
       return
     }
     if (req.scope) { nativeErrorHandler(error, req, res, next); return }
