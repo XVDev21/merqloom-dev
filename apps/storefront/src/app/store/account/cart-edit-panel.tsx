@@ -55,7 +55,11 @@ function answer(notice: EditNotice, verified: boolean): Said | null {
 let answering = false
 const submitted = () => { answering = true }
 
+// This submit was refused because another change held the cart: it sent nothing, and must not say how that other one went.
+const wasRefusedBusy = (view: View) => view.notice?.code === 'busy'
+
 function result(view: View): Said | null {
+  if (view.state !== 'ready' && wasRefusedBusy(view)) return warned(BUSY)
   if (view.state === 'updating') return said('This cart is being updated. Check again in a moment.')
   if (view.state === 'unknown') return warned(UNKNOWN)
   if (view.state === 'read-failed') {
@@ -137,7 +141,7 @@ export default function CartEditPanel({ view, amounts }: { view: View; amounts?:
     {listed && <dl className={layout.totals}><div><dt>Item subtotal</dt>
       <dd>{shown ? <Amount text={shown.subtotal} value={verified.subtotal}/> : 'Not confirmed'}</dd></div></dl>}
     {view.state === 'unknown' && <div className={styles.recover}>
-      <p>Check again doesn’t send your change again.</p>
+      {!wasRefusedBusy(view) && <p>Check again doesn’t send your change again.</p>}
       <form className={styles.check} action={checkCartEdit} onSubmit={submitted}><Submit pending="Checking…">Check again</Submit></form>
     </div>}
     {view.state === 'ready' && view.totals === 'pending' && !fixed && <div className={styles.recover}>

@@ -72,7 +72,10 @@ function SavedCart({ view: saved }: { view: Exclude<SavedCartView, { kind: 'revo
   </div>
 }
 
-export default async function AccountPage({searchParams}:{searchParams:Promise<{error?:string}>}) {
+export default async function AccountPage({searchParams}:{searchParams:Promise<{error?:string; r?:string|string[]}>}) {
+  // `error` comes from a failed sign-in. `r` is an opaque value an edit action put on its own redirect: it only lets the
+  // view find that submit's answer, once. Neither is printed.
+  const {error, r} = await searchParams
   const auth = buyerAuth()
   let session = auth && await auth.getSession()
   let state: EntryState | undefined
@@ -99,7 +102,7 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
         const buyer = { sub: session.user.sub, email: session.user.email, sid: session.internal.sid, createdAt: session.internal.createdAt }
         // An editable saved cart has one view, which does the ownership checks itself. Asked even with editing off: the view
         // decides what a switched-off cart may show.
-        edit = await ownerCartEditView(token, store, buyer)
+        edit = await ownerCartEditView(token, store, buyer, typeof r === 'string' ? r : undefined)
         if (!edit) saved = await savedCartView(token, store, buyer)
         // Totals that cannot be confirmed: a legacy read gives no amounts, and the same read-only view answers.
         if (saved?.kind === 'unconfirmed') { edit = { state:'read-failed', pendingEdit:false }; saved = null }
@@ -129,7 +132,6 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
   const connections = socialConnections()
   // Only a sign-in that works is offered.
   const providers = auth ? (['google','apple'] as const).filter(provider => connections[provider]) : []
-  const {error} = await searchParams
   const adopted = state === 'ready'
   if (session && edit) {
     // Amounts are formatted only for a view whose totals are verified.

@@ -153,7 +153,8 @@ test('a failed read shows no cart, no control that changes it, and a read-only T
   const unsure = 'We couldn’t confirm whether that change was saved.', stale = 'Your totals are still not confirmed.'
   const cases = [
     [false, edit('written', 'updated'), saved], [false, edit('written', 'saved'), saved], [false, check('written'), saved],
-    [false, edit('no-write', 'stale'), nothing], [false, edit('no-write', 'busy'), nothing], [false, check('no-write'), nothing],
+    [false, edit('no-write', 'stale'), nothing], // R1: a busy refusal no longer says the cart has not changed, which the other change may have done.
+    [false, edit('no-write', 'busy'), 'A cart change is already in progress. Please wait and try again.'], [false, check('no-write'), nothing],
     [false, edit('unknown', 'unknown'), unsure], [false, totals('refreshed'), stale], [false, totals('pending'), stale],
     [true, undefined, unsure], [true, edit('unknown', 'unknown'), unsure], [false, undefined, ''],
   ]
@@ -209,8 +210,8 @@ test('an adopted cart is introduced by the page, not a second time by the panel'
 })
 
 // ---- The account page: which view it asks for, what it prints around the panel ----
-function accountPage({ view = null, saved = null, owned = null, linkState = 'adopted' } = {}) {
-  const calls = []
+function accountPage({ view = null, saved = null, owned = null, linkState = 'adopted', query = {} } = {}) {
+  const calls = [], correlations = []
   const link = { subject:'subject', expiresAt:9e9, state:linkState }
   const Page = loader({
     './auth0':{ buyerAuth:() => ({ getSession:async () => ({ user:{ sub:'sub', email:'shopper@example.test' }, internal:{ sid:'sid', createdAt:1 } }) }),
@@ -218,7 +219,7 @@ function accountPage({ view = null, saved = null, owned = null, linkState = 'ado
     // The page has no edit switch of its own: the view decides, so that a switched-off cart stays guarded.
     './ownership':{ ownershipEnabled:() => true, buyerAccountExpired:async () => false, buyerRevoked:async () => false,
       buyerRevoke:async () => {}, buyerSubject:() => 'subject', cartLookupPath:'/store/account/cart-lookup',
-      ownerCartEditView:async () => { calls.push('edit'); return view },
+      ownerCartEditView:async (...args) => { calls.push('edit'); correlations.push(args[3]); return view },
       savedCartView:async () => { calls.push('saved'); return saved },
       ownedCartState:async () => { calls.push('owned'); return owned } },
     '../session':{ readSession:async () => ({ token:'t', session:{ cartId:'cart_1', phase:'open', account:link } }), saveSession:async () => {},
@@ -227,7 +228,7 @@ function accountPage({ view = null, saved = null, owned = null, linkState = 'ado
     './cart-edit-panel':{ __esModule:true, default:props => h('pre', null, JSON.stringify(props)) },
     './cart-edit':actions,
   })('app/store/account/page.tsx').default
-  return { calls, markup:async () => renderToStaticMarkup(await resolve(await Page({ searchParams:Promise.resolve({}) }))) }
+  return { calls, correlations, markup:async () => renderToStaticMarkup(await resolve(await Page({ searchParams:Promise.resolve(query) }))) }
 }
 // Server components inside the page are async; resolve them before the static render.
 async function resolve(node) {
@@ -239,6 +240,43 @@ async function resolve(node) {
 }
 const given = markup => JSON.parse(/<pre>([\s\S]*)<\/pre>/.exec(markup)[1].replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, '&'))
 const PRICES = 'Your cart is saved to your account. Prices were checked again, so review it before you continue.'
+
+// R1: the refused one of two submits is told only that a change was in progress, never whether that other change was saved.
+const BUSY = 'A cart change is already in progress. Please wait and try again.'
+const busyEdit = { action:'edit', outcome:'no-write', code:'busy' }, busyTotals = { action:'totals', code:'busy' }
+const OUTCOME = /couldn’t confirm whether|has not changed|was saved|Cart updated|Totals updated|still not confirmed/
+
+test('busy over an unconfirmed change: it says busy, offers only Check again, and nothing about the other change', () => {
+  for (const view of [unknown, { ...unknown, lines:[] }]) {
+    const markup = render({ ...view, notice:busyEdit })
+    assert.match(markup, new RegExp(`<p id="saved-cart"[^>]*role="alert"[^>]*>${BUSY}</p>`))
+    assert.doesNotMatch(text(markup), OUTCOME)
+    assert.doesNotMatch(text(markup), /send your change again/, 'this tab sent none')
+    assert.doesNotMatch(markup, printed)
+    assert.equal(formsFor(markup, 'edit').length, 0)
+    assert.equal(formsFor(markup, 'check').length, 1)
+  }
+})
+
+test('busy while the cart is updating or cannot be read: busy, and nothing about an outcome', () => {
+  for (const view of [{ ...updating, notice:busyEdit }, { ...updating, notice:busyTotals },
+    ...[true, false].flatMap(pendingEdit => [busyEdit, busyTotals].map(notice => ({ state:'read-failed', pendingEdit, notice })))]) {
+    const markup = render(view)
+    assert.match(markup, new RegExp(`<p id="saved-cart"[^>]*>${BUSY}</p>`), JSON.stringify(view))
+    assert.doesNotMatch(text(markup), OUTCOME, JSON.stringify(view))
+    assert.equal(forms(markup).length, 0)
+  }
+})
+
+test('page: only a single correlation value from the address is handed to the view, and it is never printed', async () => {
+  const value = 'ab'.repeat(32)
+  for (const [query, handed] of [[{ r:value }, value], [{}, undefined], [{ r:[value, value] }, undefined]]) {
+    const run = accountPage({ view:verified, query })
+    const markup = await run.markup()
+    assert.deepEqual(run.correlations, [handed], JSON.stringify(query))
+    assert.doesNotMatch(markup, new RegExp(value))
+  }
+})
 
 test('page: an editable cart is asked for once, and the other cart reads are skipped', async () => {
   const run = accountPage({ view:verified })
