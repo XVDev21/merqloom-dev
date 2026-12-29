@@ -53,6 +53,8 @@ function writeStored(value: string) {
   window.localStorage.setItem(storageKey, value)
 }
 
+const hiddenUntilReady = { visibility: "hidden" } as const
+
 type SavedState = { saved: string[]; ready: boolean; active: boolean; setActive: (on: boolean) => void; toggle: (product: string) => void }
 const SavedContext = createContext<SavedState>({ saved: [], ready: false, active: false, setActive: () => {}, toggle: () => {} })
 
@@ -87,11 +89,12 @@ export function SavedSlot({ handle: product, children }: { handle: string; child
   return <li data-handle={product} hidden={hidden}>{children}</li>
 }
 
-// Disabled until the list is read, so the control keeps its place. Without script, the stylesheet hides it.
+// Hidden until the list is read, so no visible control is dead if scripts fail. Hidden keeps its place: no layout jump.
+// Without script the stylesheet removes it (scripting: none), and it never receives focus while hidden.
 export function FavoriteButton({ handle: product, title }: { handle: string; title: string }) {
   const { saved, ready, toggle } = useContext(SavedContext)
   const on = saved.includes(product)
-  return <button type="button" className={styles.favorite} aria-pressed={on} disabled={!ready} aria-label={`Save ${title}`}
+  return <button type="button" className={styles.favorite} aria-pressed={on} style={ready ? undefined : hiddenUntilReady} aria-label={`Save ${title}`}
     onClick={() => toggle(product)}>
     {/* The visible word stays "Save"; the pressed state and the filled heart carry the change, so the name starts with what is seen. */}
     <ActionIcon name={on ? "heart-filled" : "heart"} />Save
@@ -103,7 +106,7 @@ export function SavedFilter({ pageHandles }: { pageHandles: string[] }) {
   const { saved, ready, active, setActive } = useContext(SavedContext)
   const shown = visibleCards(pageHandles, saved, active)
   return <>
-    <button type="button" className={styles.savedFilter} aria-pressed={active} disabled={!ready} onClick={() => setActive(!active)}>
+    <button type="button" className={styles.savedFilter} aria-pressed={active} style={ready ? undefined : hiddenUntilReady} onClick={() => setActive(!active)}>
       <ActionIcon name="heart" />Saved on this page
     </button>
     {/* The live region exists as soon as the list is ready and only its text changes, so screen readers announce the change. */}

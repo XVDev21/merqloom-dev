@@ -53,7 +53,8 @@ test('with no script, a card renders a real POST form and a Save control that is
   assert.ok(html.includes('name="variant_id" value="variant_1"'), 'the one variant')
   assert.ok(html.includes('name="quantity" value="1"'), 'quantity one')
   assert.ok(html.includes('aria-label="Add to cart, Desk tray"'), 'name starts with the visible words')
-  assert.ok(/<button[^>]*disabled[^>]*>[\s\S]*?Save<\/button>/.test(html), 'Save is rendered disabled, so the layout keeps its place')
+  assert.ok(/<button[^>]*visibility:hidden[^>]*>[\s\S]*?Save<\/button>/.test(html), 'Save is hidden until it is usable, and keeps its place in the layout')
+  assert.ok(!/<button[^>]*\sdisabled[\s>][^>]*>[\s\S]*?Save<\/button>/.test(html), 'a hidden control is not a disabled one')
 })
 
 test('with no script, several finishes render a link to the catalog-preserved href and no form', () => {
@@ -64,9 +65,9 @@ test('with no script, several finishes render a link to the catalog-preserved hr
   assert.ok(!html.includes('<form'), 'a link, not a form, so no write')
 })
 
-test('the saved filter is disabled and announces nothing before the list is ready', () => {
+test('the saved filter is hidden and announces nothing before the list is ready', () => {
   const html = renderToStaticMarkup(React.createElement(favorites().SavedFilter, { pageHandles: ['desk-tray'] }))
-  assert.ok(/<button[^>]*disabled/.test(html), 'disabled until ready')
+  assert.ok(/<button[^>]*visibility:hidden/.test(html), 'hidden until ready, so a failed hydration leaves no dead control')
   assert.ok(!html.includes('Showing'), 'no count before ready')
 })
 
