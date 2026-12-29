@@ -57,3 +57,24 @@ Known red at the S head alone: `mq401-headers` and `mq401-limits` ("every route 
 ## Rollback
 
 Unset `MERQLOOM_C1_OWNER_EDIT_PROOF`. The module, job and routes then go away, and the GET backstop keeps any affected cart closed. Revert the branch for code. Disposable databases are discarded; nothing is retained.
+
+## Browser-harness fixtures (runner only)
+
+`scripts/c1-edit-fixtures.mjs` and its test (Astra: lifecycle PASS, browser harness START). No file in `apps/` refers to them, and a test checks that.
+- **Pending:** `armPendingOnce` arms one real refresh failure per cart. The hook source (`faultHookSource`, copied to `faultHookPath` in the disposable source before its build, never committed) fails Medusa's `refreshCartItemsWorkflow` once, after the edit committed, with `MERQLOOM_C1_EDIT_FIXTURES=yes` on a disposable database only. The arm row is removed outside the workflow's transaction, so a rollback can't re-arm it. F8 S5 showed the native undo is refused by the fence, so the edit answers `saved` with totals pending.
+- **Unknown:** `armUnknownOnce` holds the real writer after it consumed its grant, in its own transaction, on an advisory key a separate holder session owns, with a bound of `holdSeconds`. `waitForHeldWriter` reports when the writer is waiting. `releaseUnknown` disarms, unlocks, and resolves only once the writer's transaction has ended.
+- **Read-failed:** `nativeReadAdapter` sits in front of the backend URL and answers 503 for `GET /store/carts/<hidden id>` only. The signed lookup and everything else pass through unchanged.
+- **Safety:** every database step first refuses anything but a marked `c1_buyer_binding_*` database. `cleanup()` reverses the ledger newest first, runs every undo and reports failures.
+
+Evidence, executed:
+- **Offline test:** 7/7 in the networkless deps image.
+- **Disposable PostgreSQL 16 with the real migration SQL:** 25/25. The run covers:
+  - an install that leaves the schema state complete;
+  - unarmed edits passing at once;
+  - a held writer waiting with its grant consumed, while the resolver reports unknown;
+  - a release ending in written, or, held past expiry, the late commit refused (no-write);
+  - a holder that never releases cut off at the bound (no-write);
+  - one-shot pending removal;
+  - removal leaving the state complete.
+
+Not run here: the hook inside Medusa and the adapter in front of the real backend. Those belong to Q's live browser stack.
