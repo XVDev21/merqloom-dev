@@ -15,11 +15,8 @@
 .entry input { width:100%; min-width:0; box-sizing:border-box; min-height:46px; padding:.65rem .8rem; color:var(--ink); background:var(--canvas); border:1px solid var(--edge); border-radius:var(--radius-s); font:inherit; }
 .entry small { color:var(--muted); }
 .entry form button { box-sizing:border-box; min-height:46px; padding:.7rem 1.2rem; border:0; border-radius:var(--radius-pill); background:var(--action); color:var(--on-action); font:inherit; font-weight:750; overflow-wrap:anywhere; cursor:pointer; }
-.entry .panel { box-shadow:var(--elevation-1); }
-.entry form button { box-shadow:var(--elevation-1); }
-.entry form button:not(:disabled):hover { filter:brightness(1.06); box-shadow:var(--elevation-2); }
-.entry form button:not(:disabled):active { box-shadow:var(--elevation-pressed); }
-.entry form button:disabled { opacity:.7; cursor:wait; box-shadow:var(--elevation-flat); }
+.entry form button:not(:disabled):hover { filter:brightness(1.06); }
+.entry form button:disabled { opacity:.7; cursor:wait; }
 .entry :focus-visible { outline:var(--focus-width) solid var(--focus-color); outline-offset:3px; }
 .modes { position:relative; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.25rem; padding:.25rem; margin:0 0 1.25rem; background:var(--wash-1); border-radius:var(--radius-pill); }
 .entry .modes a { position:relative; min-width:0; overflow-wrap:anywhere; display:flex; align-items:center; justify-content:center; min-height:46px; box-sizing:border-box; padding:.5rem .75rem; border:1px solid transparent; border-radius:var(--radius-pill); color:var(--ink); font-weight:600; text-decoration:none; text-align:center; }

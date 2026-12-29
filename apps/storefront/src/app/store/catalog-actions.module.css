@@ -8,6 +8,9 @@
   border-radius:var(--radius-pill); font:750 .9rem/1.2 var(--font); text-decoration:none; cursor:pointer; overflow-wrap:anywhere;
 }
 .quickAdd { flex:1 1 9rem; min-width:0; padding:.55rem 1rem; border:0; background:var(--action); color:var(--on-action); box-shadow:var(--elevation-1); }
+/* Quick add is a button inside its own form: the form is the flex item, so it grows exactly like Choose finish. */
+.actions > form { display:flex; flex:1 1 9rem; min-width:0; margin:0; }
+.actions > form > .quickAdd { flex:1 1 auto; }
 .quickAdd:hover { filter:brightness(1.06); box-shadow:var(--elevation-2); }
 .quickAdd:active { box-shadow:var(--elevation-pressed); }
 .quickAdd:disabled, .quickAdd[aria-disabled="true"] { opacity:.65; cursor:wait; filter:none; box-shadow:var(--elevation-flat); }
