@@ -32,7 +32,8 @@ const issuerName = `${namespace}-issuer-${r8}`
 const admissionEnv = 'MERQLOOM_C1_EDIT_ADMITTED'
 
 // A fake docker and git with state. Options choose failures; everything else succeeds.
-function world({ failBuild, failMigrate, rmAlways = new Set(), archive = Buffer.from('TAR'), missingPins = new Set(), issuerDown = false, failCert = false, order = [] } = {}) {
+function world({ failBuild, failMigrate, rmAlways = new Set(), archive = Buffer.from('TAR'), missingPins = new Set(), issuerDown = false, issuerDownFromCheck = 0, failCert = false, order = [] } = {}) {
+  let issuerChecks = 0
   const live = new Map()
   const staged = new Set()
   const hooked = new Set()
@@ -94,7 +95,7 @@ function world({ failBuild, failMigrate, rmAlways = new Set(), archive = Buffer.
       }
       if (text.includes('test -d /workspace/apps/storefront/.next')) return outputs.has(`${name}:next`) ? ok : bad(1)
       if (text.includes('db:migrate')) return failMigrate ? bad(1) : ok
-      if (text.includes('node -e') && text.includes('buyer.example.test') && issuerDown) return bad(1)
+      if (text.includes('node -e') && text.includes('buyer.example.test') && (issuerDown || (issuerDownFromCheck && ++issuerChecks >= issuerDownFromCheck))) return bad(1)
       if (text.includes('run-code')) return { ...ok, stdout: '### Result\n' + JSON.stringify({ steps: [{ title: 'ok', pass: true }], problems: [] }) + '\n### Ran\n' }
       return ok
     }
@@ -136,6 +137,7 @@ function deps(w, { fixtures, storeIds = ['store_synthetic_1'], channelIds = ['sc
     secrets: () => ({ password: PASSWORD, bindingSecret: SECRET, bootJwt: JWT, bootCookie: COOKIE, authSecret: AUTH, authClientId: 'c1e-synthetic-client', authClientSecret: AUTH_CLIENT }),
     storeRows: async () => storeIds,
     channelRows: async () => channelIds,
+    publishableRows: async () => ['pk_synthetic_1'],
     stockRows: stock ?? (async () => [{ sku: 'MQ-DIRECT-TRAY', available: 12 }, { sku: 'MQ-DIRECT-TRAY-WALNUT', available: 6 }]),
     ...(fixtures ? { fixtures } : {}),
     ...(browserImage ? { browserImage } : {}),
@@ -267,7 +269,7 @@ test('base has the binding and transfer proofs and the seeded binding (so savedC
 test('the seed-derived binding: two live stores refuse the candidate before any runtime container starts', async () => {
   const w = world()
   const d = driver(w.order)
-  const report = await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d }, storeIds: ['store_a', 'store_b'] })))
+  const report = await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d }, storeRows: (() => { let n = 0; return async () => (++n === 1 ? ['store_synthetic_1'] : ['store_a', 'store_b']) })() })))
   assert.match(report.candidates[1].error, /binding: expected one live store, found 2/)
   assert.equal(w.calls.some(call => call.argv.includes('--name') && call.argv.includes(backendName) && call.argv.join(' ').includes(tagCand)), false)
   assert.equal(report.ok, false)
@@ -276,7 +278,7 @@ test('the seed-derived binding: two live stores refuse the candidate before any 
 test('live stock short of the requested SKUs stops the candidate before the backend or browser start', async () => {
   const w = world()
   const d = driver(w.order)
-  const report = await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d }, stock: async () => [{ sku: 'MQ-DIRECT-TRAY', available: 2 }, { sku: 'MQ-DIRECT-TRAY-WALNUT', available: 6 }] })))
+  const report = await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d }, stock: (() => { let n = 0; return async () => (++n === 1 ? [{ sku: 'MQ-DIRECT-TRAY', available: 12 }, { sku: 'MQ-DIRECT-TRAY-WALNUT', available: 6 }] : [{ sku: 'MQ-DIRECT-TRAY', available: 2 }, { sku: 'MQ-DIRECT-TRAY-WALNUT', available: 6 }]) })() })))
   assert.match(report.candidates[1].error, /stock: .*needs at least 5/)
   assert.equal(w.calls.some(call => call.argv.includes('--name') && call.argv.join(' ').includes(`${namespace}-browser-`) && call.argv.join(' ').includes(tagCand)), false)
   assert.equal(report.ok, false)
@@ -304,7 +306,7 @@ test('the synthetic certificate is made on the host; if it fails, nothing else r
 })
 
 test('the issuer unreachable from the backend fails the candidate; the driver is never started', async () => {
-  const w = world({ issuerDown: true })
+  const w = world({ issuerDownFromCheck: 2 })
   const d = driver(w.order)
   const report = await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d } })))
   assert.match(report.candidates[1].error, /synthetic issuer is not reachable from the backend/)
@@ -478,5 +480,61 @@ test('the report records the cap it ran under: the approved 3200', async () => {
   const d = driver(w.order)
   const report = await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d } })))
   assert.equal(report.admissionMiB, APPROVED_CAP)
+})
+
+test('the guard runs at start, then before each build and before runtime: five checks in a clean two-candidate run', async () => {
+  const w = world()
+  const d = driver(w.order)
+  let calls = 0
+  const report = await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d }, guard: async () => { calls += 1; return { samples: 2 } } })))
+  assert.equal(calls, 5)
+  assert.deepEqual(report.candidates[0].guards.map(g => g.when), ['before the build', 'before runtime'])
+  assert.equal(report.ok, true)
+})
+
+test('a guard breach before runtime stops the base run before its backend starts, and the candidate never runs', async () => {
+  const w = world()
+  let calls = 0
+  const report = await runLive(input(deps(w, { guard: async () => { calls += 1; if (calls === 3) throw new Error('host 1.20 GiB'); return { samples: 2 } } })))
+  assert.match(report.candidates[0].error, /guard breach before runtime: host 1.20 GiB/)
+  assert.equal(report.candidates.length, 1, 'the candidate does not start after a failed base')
+  assert.equal(w.calls.some(call => call.argv.includes('--name') && call.argv.includes(backendName) && call.argv.includes(tagBase)), false)
+  assert.equal(report.ok, false)
+})
+
+test('a failed base run stops the whole run before the candidate starts', async () => {
+  const w = world({ failMigrate: true })
+  const report = await runLive(input(deps(w)))
+  assert.equal(report.candidates.length, 1)
+  assert.equal(report.ok, false)
+})
+
+test('the publishable key is read after the seed and must be exactly one: two keys stop the base run', async () => {
+  const w = world()
+  const report = await runLive(input(deps(w, { publishableRows: async () => ['pk_a', 'pk_b'] })))
+  assert.match(report.candidates[0].error, /publishable key: expected one publishable key, found 2/)
+  assert.equal(report.candidates.length, 1)
+  assert.equal(report.ok, false)
+})
+
+test('the storefront gets its publishable key and Redis URL on both runs; the backend gets the dx CORS origins', async () => {
+  const w = world()
+  const d = driver(w.order)
+  await runLive(input(deps(w, { fixtures: exec => { d.exec = exec; return d } })))
+  const storefronts = w.calls.filter(call => call.argv.includes('--name') && call.argv.includes(storefrontName))
+  assert.equal(storefronts.length, 2)
+  for (const start of storefronts) {
+    const pairs = envPairs(start.argv)
+    assert.ok(pairs.includes('MEDUSA_PUBLISHABLE_KEY=pk_synthetic_1'), 'the storefront sends the publishable key')
+    assert.ok(pairs.includes('MERQLOOM_REDIS_URL=redis://redis:6379'))
+  }
+  const backends = w.calls.filter(call => call.argv.includes('--name') && call.argv.includes(backendName))
+  assert.equal(backends.length, 2)
+  for (const start of backends) {
+    const pairs = envPairs(start.argv)
+    assert.ok(pairs.includes('STORE_CORS=http://127.0.0.1:8000'))
+    assert.ok(pairs.includes('ADMIN_CORS=http://127.0.0.1:19001'))
+    assert.ok(pairs.includes('AUTH_CORS=http://127.0.0.1:19001'))
+  }
 })
 

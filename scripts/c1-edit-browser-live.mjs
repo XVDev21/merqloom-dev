@@ -11,7 +11,7 @@ import path from 'node:path'
 import { assertStock, browserSource, checkResult, phases } from './c1-edit-browser-run.mjs'
 import { acquireLock, guard as runnerGuard } from './c1-edit-runner.mjs'
 import { assertStages, browserRecipe, labels, RUNTIME_ADMISSION_MIB, services, stages } from './c1-edit-stack.mjs'
-import { builtTag, caCertPath, caDirName, caMountArgs, dbName, deriveBinding, faultHook, hookPresenceArgs, issuerArgs, issuerCertArgs, issuerDirName, issuerHost, issuerUrl, migrationEnv, pinCommands, runtimeEnrichment, sourceWriteArgs, stageName, storefrontAuthEnv } from './c1-edit-stage.mjs'
+import { backendCorsEnv, builtTag, caCertPath, caDirName, caMountArgs, dbName, deriveBinding, faultHook, hookPresenceArgs, issuerArgs, issuerCertArgs, issuerDirName, issuerHost, issuerUrl, migrationEnv, pinCommands, runtimeEnrichment, sourceWriteArgs, stageName, storefrontAuthEnv } from './c1-edit-stage.mjs'
 
 export const admissionEnv = 'MERQLOOM_C1_EDIT_ADMITTED'
 export const phaseOrder = phases.filter(phase => phase !== 'visual')
@@ -111,10 +111,22 @@ function finish(c, error, ok = false) {
   return c
 }
 
+// The host/VM guard, with the runner's own rules, before each build and before runtime. A breach is recorded and stops this candidate.
+async function checkGuard(deps, ctx, c, when) {
+  let detail
+  try {
+    detail = await deps.guard(ctx.images.deps, { label: `merqloom.c1-edit=${ctx.namespace}`, run: `merqloom.c1-edit-run=${ctx.run}` })
+  } catch (error) {
+    c.guards.push({ when, passed: false, error: error.message })
+    throw new Error(`guard breach ${when}: ${error.message}`)
+  }
+  c.guards.push({ when, passed: true, detail: detail ?? null })
+}
+
 // One candidate (or the base) on one stack, from source staging to teardown.
 async function runCandidate(sha, ctx, deps, ledger, report) {
   const candidate = sha === ctx.candidate
-  const c = { sha, candidate, stages: [], phases: {}, peaks: {}, oom: [], ok: false }
+  const c = { sha, candidate, stages: [], phases: {}, peaks: {}, oom: [], guards: [], ok: false }
   report.candidates.push(c)
   const r8 = ctx.run.slice(0, 8)
   const names = { backend: `${ctx.namespace}-backend-${r8}`, storefront: `${ctx.namespace}-storefront-${r8}`, browser: `${ctx.namespace}-browser-${r8}`,
@@ -156,6 +168,7 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
   const presence = await exec(hookPresenceArgs(stage), { allowFailure: true })
   if (presence.status !== (candidate ? 0 : 1)) return finish(c, `the fault hook is ${candidate ? 'missing from' : 'present in'} the ${candidate ? 'candidate' : 'base'} stage`)
 
+  try { await checkGuard(deps, ctx, c, 'before the build') } catch (error) { return finish(c, error.message) }
   const backendBuild = await exec(['exec', '-w', '/workspace/apps/backend', stage, 'node_modules/.bin/medusa', 'build'], { allowFailure: true, timeout: 900000 })
   c.stages.push({ name: 'backend-build', exit: backendBuild.status })
   await sample(ledger, [stage], c.peaks, oom)
@@ -208,6 +221,14 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
   // Real stock before anything in the runtime starts: a short SKU stops the candidate here.
   try { assertStock(await deps.stockRows(names.postgres), ctx.requiredSkus) } catch (error) { return finish(c, `stock: ${error.message}`) }
 
+  // The publishable key the storefront sends with every store call: read from the seeded database, exactly one, never printed.
+  let publishable
+  try {
+    const keys = await deps.publishableRows(names.postgres)
+    if (keys.length !== 1) throw new Error(`expected one publishable key, found ${keys.length}`)
+    publishable = keys[0]
+  } catch (error) { return finish(c, `publishable key: ${error.message}`) }
+
   let runtimeEnv
   try {
     runtimeEnv = { ...migration, ...runtimeEnrichment({ secret: ctx.secrets.bindingSecret, issuer: issuerUrl, store: binding.store,
@@ -219,9 +240,10 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
   await ledger.start(names.issuer, issuerArgs({ network, scratch: ctx.scratch, image: tag, labels: runLabels, memory: services.issuer.memory }))
   runtimeNames.push(names.issuer)
 
+  try { await checkGuard(deps, ctx, c, 'before runtime') } catch (error) { return finish(c, error.message) }
   // Runtime: backend (image, runtime env, CA mount), its health, the issuer's discovery seen from the backend, the driver, storefront, browser.
   await ledger.start(names.backend, ['--network', network, '--network-alias', 'backend', ...memory(1024), ...runLabels, ...caMountArgs(ctx.scratch),
-    ...envArgs({ ...runtimeEnv, ...(fixtures?.backendEnv?.() ?? {}) }),
+    ...envArgs({ ...runtimeEnv, ...backendCorsEnv, ...(fixtures?.backendEnv?.() ?? {}) }),
     '-w', '/workspace/apps/backend/.medusa/server', tag, 'node', '../../node_modules/@medusajs/cli/cli.js', 'start', '--host', '0.0.0.0', '--port', '19000'])
   runtimeNames.push(names.backend)
   if (!await healthy(ledger, names.backend, 'http://127.0.0.1:19000/health', deps)) return finish(c, 'backend did not become healthy')
@@ -233,7 +255,7 @@ async function runCandidate(sha, ctx, deps, ledger, report) {
   }
   const storefrontEnv = fixtures ? fixtures.storefrontEnv() : { MEDUSA_BACKEND_URL: 'http://backend:19000' }
   await ledger.start(names.storefront, ['--network', network, '--network-alias', 'storefront', ...memory(512), ...runLabels, ...caMountArgs(ctx.scratch),
-    ...envArgs({ ...runtimeEnv, ...storefrontEnv, ...storefrontAuthEnv({ domain: issuerHost, clientId: ctx.secrets.authClientId,
+    ...envArgs({ ...runtimeEnv, ...storefrontEnv, MEDUSA_PUBLISHABLE_KEY: publishable, MERQLOOM_REDIS_URL: 'redis://redis:6379', ...storefrontAuthEnv({ domain: issuerHost, clientId: ctx.secrets.authClientId,
       clientSecret: ctx.secrets.authClientSecret, authSecret: ctx.secrets.authSecret, appBaseUrl: 'http://127.0.0.1:8000/' }) }),
     '-w', '/workspace/apps/storefront', tag, 'node_modules/.bin/next', 'start', '-p', '8000'])
   runtimeNames.push(names.storefront)
@@ -336,7 +358,8 @@ export async function runLive(input) {
         if (!result.copiedOut) result.ok = false
       }
       report.cleanup = await ledger.teardown()
-      if (!report.cleanup.clean) break
+      // Stop rule: a failed run (guard breach, OOM, non-zero exit, failed cleanup) ends the whole run; nothing else starts.
+      if (!result.ok || !report.cleanup.clean) break
     }
     report.ok = report.candidates.length === 2 && report.candidates.every(c => c.ok) && report.cleanup?.clean === true
   } catch (error) {
@@ -418,6 +441,7 @@ export function realDeps({ env, outDir, repoRoot, browserImage }) {
     // Fresh per-run values; none is printed or reported.
     secrets: () => ({ password: randomBytes(16).toString('hex'), bindingSecret: hex(), bootJwt: hex(), bootCookie: hex(), authSecret: hex(),
       authClientId: 'c1e-synthetic-client', authClientSecret: hex() }),
+    publishableRows: async postgres => lines(await execReal(['docker', 'exec', postgres, 'psql', '-U', 'c1', '-d', dbName, '-At', '-c', "select token from api_key where type = 'publishable' and deleted_at is null and revoked_at is null"])),
     storeRows: async postgres => lines(await execReal(['docker', 'exec', postgres, 'psql', '-U', 'c1', '-d', dbName, '-At', '-c', 'select id from store'])),
     channelRows: async postgres => lines(await execReal(['docker', 'exec', postgres, 'psql', '-U', 'c1', '-d', dbName, '-At', '-c', 'select default_sales_channel_id from store'])),
     stockRows: async postgres => {

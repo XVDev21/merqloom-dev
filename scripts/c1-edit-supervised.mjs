@@ -1,0 +1,130 @@
+// C1-EDIT-1 · the supervised entry point for the one approved live browser run. Code only until Opus admits a run in writing.
+// It checks everything it can before it touches the heavy lock or Docker: the admission token (given by its SHA-256, never on the
+// command line), the runner pin against this checkout's HEAD, the approved commit pins, the browser image helper's blob, the deps
+// image, and an output directory outside /tmp. Then it runs the live lifecycle with the real dependencies and writes a redacted report.
+import { createHash } from 'node:crypto'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, writeFileSync, realpathSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { admissionEnv, realDeps, runLive } from './c1-edit-browser-live.mjs'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const repoRoot = path.resolve(here, '..')
+
+// The approved pins for this run, from Opus's decision. A different pair is refused here, not only by the live module.
+export const approved = {
+  base: 'e8d170641e9e36ed7099fe9e4d3669895b31f54f',
+  candidate: '656ee928c1aab1169c3ecf2f0d0c80b3ba919b68',
+  helperPath: 'scripts/c1-edit-browser-image.mjs',
+  helperBlob: '9ea09aa81b9d58ea8f39f6c64c0e3ccb8a683176',
+  depsImage: 'merqloom-c1-matrix-deps:35f12660730a3139',
+  admissionMiB: 3200,
+}
+
+export function parseArgs(argv) {
+  const known = new Set(['run', 'namespace', 'base', 'candidate', 'runner-pin', 'skus', 'admission-sha256', 'out'])
+  const args = {}
+  for (let i = 0; i < argv.length; i += 2) {
+    const key = argv[i]
+    if (!key?.startsWith('--') || !known.has(key.slice(2))) throw new Error(`unknown argument ${key ?? '(missing)'}`)
+    if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) throw new Error(`${key} needs a value`)
+    args[key.slice(2)] = argv[i + 1]
+  }
+  return args
+}
+
+const sha256 = text => createHash('sha256').update(text).digest('hex')
+
+// The redaction applied to every written report and printed summary: the admission token itself never appears in output.
+export function redact(text, token) {
+  return token ? String(text).split(token).join('[redacted]') : String(text)
+}
+
+// The output directory: explicit, or ~/.cache/merqloom-c1e/<run>. Never under /tmp, which this Docker host cannot mount.
+export function outputDirFor({ out, run, home, tmp = os.tmpdir() }) {
+  const dir = path.resolve(out ?? path.join(home, '.cache', 'merqloom-c1e', run))
+  const forbidden = [path.resolve('/tmp'), path.resolve(tmp)]
+  if (forbidden.some(root => dir === root || dir.startsWith(root + path.sep))) throw new Error(`the output directory must not be under /tmp (${dir})`)
+  return dir
+}
+
+// Checks everything before any lock or container. Returns { error } or { input, outDir }. Pure apart from the injected io.
+export function prepare({ argv, env, io }) {
+  let args
+  try { args = parseArgs(argv) } catch (error) { return { error: error.message } }
+  const token = env[admissionEnv]
+  if (!token) return { error: 'no admission token in the environment: the run needs a supervised admission' }
+  if (!args['admission-sha256'] || sha256(token) !== args['admission-sha256']) {
+    return { error: 'the admission token does not match the one issued for this run' }
+  }
+  const run = args.run
+  if (!/^[0-9a-f]{16}$/.test(run ?? '')) return { error: '--run must be 16 lowercase hex characters' }
+  const namespace = args.namespace ?? 'c1e-q'
+  if (args.base !== approved.base || args.candidate !== approved.candidate) {
+    return { error: `the pins are not the approved pair (base ${approved.base}, candidate ${approved.candidate})` }
+  }
+  const skus = (args.skus ?? '').split(',').map(sku => sku.trim()).filter(Boolean)
+  if (skus.length === 0) return { error: '--skus must list the required SKUs' }
+  const head = io.headSha(repoRoot)
+  if (!args['runner-pin'] || head !== args['runner-pin']) return { error: `the runner pin ${args['runner-pin'] ?? '(missing)'} is not this checkout's HEAD ${head}` }
+  let outDir
+  try { outDir = outputDirFor({ out: args.out, run, home: io.home, tmp: io.tmp }) } catch (error) { return { error: error.message } }
+  if (io.blobSha(approved.candidate, approved.helperPath) !== approved.helperBlob) {
+    return { error: 'the browser image helper at the candidate is not the approved blob' }
+  }
+  if (!io.imageExists(approved.depsImage)) return { error: `the deps image ${approved.depsImage} is not available locally` }
+
+  mkdirSync(outDir, { recursive: true, mode: 0o700 })
+  const helperFile = path.join(outDir, 'helper', 'c1-edit-browser-image.mjs')
+  mkdirSync(path.dirname(helperFile), { recursive: true, mode: 0o700 })
+  writeFileSync(helperFile, io.showFile(approved.candidate, approved.helperPath), { mode: 0o600 })
+  const reportHelper = { path: approved.helperPath, blob: approved.helperBlob, at: approved.candidate }
+  const browserImage = request => io.loadHelper(helperFile).then(helper => helper.ensureBrowserImage({ ...request, recordFile: path.join(outDir, 'browser-image.json') }))
+
+  const deps = io.makeDeps({ env, outDir, repoRoot, browserImage })
+  return {
+    outDir,
+    reportHelper,
+    input: {
+      namespace, run, base: approved.base, candidate: approved.candidate, admissionToken: token,
+      images: { deps: approved.depsImage }, requiredSkus: skus,
+      expectedPins: { base: approved.base, candidate: approved.candidate }, admissionMiB: approved.admissionMiB, deps,
+    },
+  }
+}
+
+// The real environment: git and docker through spawnSync, the helper loaded from the output directory, and the real dependencies.
+export const realIo = () => ({
+  home: os.homedir(),
+  tmp: os.tmpdir(),
+  headSha: root => spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim(),
+  blobSha: (sha, file) => spawnSync('git', ['rev-parse', `${sha}:${file}`], { cwd: repoRoot, encoding: 'utf8' }).stdout.trim(),
+  showFile: (sha, file) => spawnSync('git', ['show', `${sha}:${file}`], { cwd: repoRoot, encoding: 'utf8' }).stdout,
+  imageExists: image => spawnSync('docker', ['image', 'inspect', image], { encoding: 'utf8' }).status === 0,
+  loadHelper: file => import(pathToFileURL(file).href),
+  makeDeps: opts => realDeps(opts),
+})
+
+export async function main(argv, env, io = realIo()) {
+  const prepared = prepare({ argv, env, io })
+  if (prepared.error) {
+    process.stdout.write(JSON.stringify({ ok: false, refused: true, error: redact(prepared.error, env[admissionEnv]) }, null, 2) + '\n')
+    return 2
+  }
+  const token = env[admissionEnv]
+  const report = await runLive(prepared.input)
+  report.helper = prepared.reportHelper
+  const text = redact(JSON.stringify(report, null, 2), token) + '\n'
+  writeFileSync(path.join(prepared.outDir, 'report.json'), text, { mode: 0o600 })
+  process.stdout.write(text)
+  return report.ok ? 0 : 1
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  main(process.argv.slice(2), process.env).then(code => { process.exitCode = code }, error => {
+    process.stdout.write(JSON.stringify({ ok: false, error: error.message }) + '\n')
+    process.exitCode = 1
+  })
+}

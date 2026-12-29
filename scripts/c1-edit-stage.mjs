@@ -106,6 +106,9 @@ export function pinCommands({ base, candidate }) {
   return checks
 }
 
+// Backend CORS, as scripts/dx-a-runner.mjs sets them for the same storefront origin. Both runs get them.
+export const backendCorsEnv = { STORE_CORS: 'http://127.0.0.1:8000', ADMIN_CORS: 'http://127.0.0.1:19001', AUTH_CORS: 'http://127.0.0.1:19001' }
+
 // Storefront sign-in settings, the same for base and candidate (both runs sign in). The domain must be the issuer's host, because
 // the storefront refuses adoption unless MERQLOOM_C1_BINDING_ISSUER is https://<AUTH0_DOMAIN>/. The base URL is a loopback origin
 // with its trailing slash, as the storefront requires for APP_BASE_URL under MERQLOOM_LOOPBACK_HTTP.
