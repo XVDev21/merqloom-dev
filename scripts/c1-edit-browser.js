@@ -4,7 +4,7 @@
 //
 // Phases, and what the runner does before each one. A phase that says "keeps" leaves its browser context open for the next.
 //   before           base storefront and backend (before this change), edit switch off; self-contained
-//   edit             nothing (self-contained). Seeded desk tray stock: at least 4 of each finish and under 999
+//   edit             nothing (self-contained). Seeded desk tray stock: at least 5 of each finish and under 999
 //   fixture-setup    nothing; creates the saved cart the fixtures attach to (keeps)
 //   pending          fail the cart refresh after the next committed edit of that cart, ONCE: Update totals must then work
 //   unknown          hold that cart's next writer after it has used its lease, past the 20 s request (keeps). Holding only
