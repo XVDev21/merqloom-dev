@@ -33,8 +33,15 @@
 
 .button { display: inline-flex; justify-content: space-between; align-items: center; gap: .6rem 1.2rem; min-height: 52px; max-width: 100%; box-sizing: border-box; padding: .75rem 1.4rem; flex-wrap: wrap;
   overflow-wrap: anywhere; border-radius: var(--radius-pill); background: var(--btn-bg, var(--action)); color: var(--btn-ink, var(--on-action)); font-weight: 750; text-decoration: none; }
-.button:hover { filter: brightness(1.06); }
-.outline { background: transparent; color: inherit; border: 2px solid currentColor; }
+.button { box-shadow: var(--elevation-1); }
+.button:hover { filter: brightness(1.06); box-shadow: var(--elevation-2); }
+.button:active { box-shadow: var(--elevation-pressed); }
+/* An outline button is drawn by its line, not raised. */
+.outline { background: transparent; color: inherit; border: 2px solid currentColor; box-shadow: var(--elevation-flat); }
+.outline:hover { box-shadow: var(--elevation-flat); }
+/* A button holding an icon keeps it beside the words; the gap spaces them. */
+.button:has(> [data-action-icon]) { justify-content: flex-start; flex-wrap: nowrap; column-gap: .5rem; }
+.button > [data-action-icon], .textLink > [data-action-icon] { margin-inline-end: 0; }
 .textLink { position: relative; display: inline-flex; align-items: center; gap: .4em; min-height: 44px; font-weight: 750; }
 .textLink [role=status]:not(:empty) { position: absolute; top: 100%; left: 0; white-space: nowrap; font-size: .75rem; }
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1.6rem; }
@@ -59,7 +66,7 @@
   .menu summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; padding-inline: .6rem; font-weight: 700; list-style: none; }
   .menu summary::-webkit-details-marker { display: none; }
   .menu[open]::after { content: ""; position: fixed; z-index: 29; inset: 0; background: rgb(8 20 18 / .55); }
-  .panel { position: fixed; z-index: 30; inset: 0 0 0 auto; width: min(22rem, 88vw); box-sizing: border-box; overflow-y: auto; display: grid; align-content: start; gap: .2rem; padding: 4.5rem 1.4rem 1.4rem; background: var(--surface); color: var(--ink); border-left: 1px solid var(--edge); }
+  .panel { position: fixed; z-index: 30; inset: 0 0 0 auto; width: min(22rem, 88vw); box-sizing: border-box; overflow-y: auto; display: grid; align-content: start; gap: .2rem; padding: 4.5rem 1.4rem 1.4rem; background: var(--surface); color: var(--ink); border-left: 1px solid var(--edge); box-shadow: var(--elevation-2); }
   .panel a { display: flex; align-items: center; min-height: 48px; text-decoration: none; font-size: 1.1rem; }
   .panelStore { flex-direction: column; align-items: flex-start; justify-content: center; }
   .panelStore [role=status] { display: block; min-height: 1rem; font-size: .75rem; line-height: 1rem; }
@@ -72,7 +79,7 @@
 
 /* Entrances: each part rises once as it enters the screen. Content is in place without script and without motion. */
 @media (prefers-reduced-motion: no-preference) {
-  .button, .page a { transition: background-color var(--motion-quick) ease-out, color var(--motion-quick) ease-out, filter var(--motion-quick) ease-out; }
+  .button, .page a { transition: background-color var(--motion-quick) ease-out, color var(--motion-quick) ease-out, filter var(--motion-quick) ease-out, box-shadow var(--motion-quick) ease-out; }
   .button:active { transform: scale(.98); }
   .reveal { animation: rise 1ms linear both; animation-timeline: view(); animation-range: entry 0% entry 40%; }
   @keyframes rise { from { opacity: 0; transform: translateY(1.5rem); } }

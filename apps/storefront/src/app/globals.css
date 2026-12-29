@@ -51,6 +51,17 @@
   --ease: var(--motion-ease);
   --measure: 94rem;
   --gutter: clamp(1.2rem, 5vw, 6rem);
+
+  /* DX-LIGHT: one light from above. A raised surface has a fine bright top edge, a short contact shadow and a soft diffuse depth;
+     dark appearances keep only a faint edge and the contact (tonal separation, no glow). Palette B tints these in palette.module.css. */
+  --shade-edge: light-dark(rgb(255 255 255 / .7), rgb(255 255 255 / .06));
+  --shade-contact: light-dark(rgb(25 27 50 / .14), rgb(0 0 0 / .5));
+  --shade-diffuse: light-dark(rgb(25 27 50 / .12), rgb(0 0 0 / 0));
+  --elevation-flat: none;
+  --elevation-1: inset 0 1px 0 var(--shade-edge), 0 1px 2px var(--shade-contact), 0 6px 14px -8px var(--shade-diffuse);
+  --elevation-2: inset 0 1px 0 var(--shade-edge), 0 2px 4px var(--shade-contact), 0 14px 28px -12px var(--shade-diffuse);
+  --elevation-pressed: inset 0 1px 2px var(--shade-contact);
+  --elevation-section: 0 1px 0 var(--shade-edge);
 }
 body { background: var(--ivory); color: var(--ink); font: 1.125rem/1.6 system-ui, sans-serif; }
 main { max-width: 66rem; margin: auto; padding: clamp(1.25rem, 6vw, 5rem); }
@@ -64,3 +75,8 @@ h2 { font: normal 2rem/1.35 Georgia, serif; }
 
 :root[data-appearance="dark"] { color-scheme: dark; }
 :root[data-appearance="light"] { color-scheme: light; }
+
+/* Forced colours draw their own boundaries: no level casts a shadow. */
+@media (forced-colors: active) {
+  :root { --elevation-flat: none; --elevation-1: none; --elevation-2: none; --elevation-pressed: none; --elevation-section: none; }
+}
