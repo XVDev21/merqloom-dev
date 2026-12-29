@@ -23,7 +23,8 @@ function fakeIo(over = {}) {
     home: testRoot,
     tmp: os.tmpdir(),
     headSha: () => runner,
-    blobSha: () => approved.helperBlob,
+    cleanTree: () => true,
+    blobSha: (sha, file) => (file === approved.bodyPath ? approved.bodyBlob : approved.helperBlob),
     showFile: () => 'export async function ensureBrowserImage() {}\n',
     imageExists: () => true,
     loadHelper: () => Promise.resolve({ ensureBrowserImage: async request => ({ id: `sha256:${'a'.repeat(64)}`, request }) }),
@@ -64,6 +65,12 @@ test('refuses a runner pin that is not this checkout HEAD', () => {
   assert.match(result.error, /runner pin .* is not this checkout's HEAD/)
 })
 
+test('refuses a dirty checkout even at the pinned HEAD: uncommitted or untracked changes would run unreviewed code', () => {
+  const result = prepare({ argv: argv({ '--out': outDir('run-dirty') }), env: env(), io: fakeIo({ cleanTree: () => false }) })
+  assert.match(result.error, /uncommitted or untracked changes/)
+  assert.equal(result.input, undefined)
+})
+
 test('refuses an output directory under /tmp, which this Docker host cannot mount', () => {
   const result = prepare({ argv: argv({ '--out': '/tmp/c1e-run' }), env: env(), io: fakeIo() })
   assert.match(result.error, /must not be under \/tmp/)
@@ -72,6 +79,11 @@ test('refuses an output directory under /tmp, which this Docker host cannot moun
 test('refuses a browser image helper whose blob is not the approved one', () => {
   const result = prepare({ argv: argv({ '--out': outDir('run-blob') }), env: env(), io: fakeIo({ blobSha: () => 'deadbeef' }) })
   assert.match(result.error, /not the approved blob/)
+})
+
+test('refuses a browser body at the candidate that is not the approved blob', () => {
+  const result = prepare({ argv: argv({ '--out': outDir('run-body') }), env: env(), io: fakeIo({ blobSha: (sha, file) => (file === approved.bodyPath ? 'feedface' : approved.helperBlob) }) })
+  assert.match(result.error, /browser body at the candidate is not the approved blob/)
 })
 
 test('refuses when the deps image is not available locally', () => {

@@ -16,9 +16,11 @@ const repoRoot = path.resolve(here, '..')
 // The approved pins for this run, from Opus's decision. A different pair is refused here, not only by the live module.
 export const approved = {
   base: 'e8d170641e9e36ed7099fe9e4d3669895b31f54f',
-  candidate: '656ee928c1aab1169c3ecf2f0d0c80b3ba919b68',
+  candidate: '5e7e3704ac7531780394409713ed8ab330e41848',
   helperPath: 'scripts/c1-edit-browser-image.mjs',
-  helperBlob: '9ea09aa81b9d58ea8f39f6c64c0e3ccb8a683176',
+  helperBlob: 'b773e5a14ef0a36044ee1afba5b7dafb991f186c',
+  bodyPath: 'scripts/c1-edit-browser.js',
+  bodyBlob: 'e545997a76541557083f8d50a0271f0965695813',
   depsImage: 'merqloom-c1-matrix-deps:35f12660730a3139',
   admissionMiB: 3200,
 }
@@ -69,10 +71,15 @@ export function prepare({ argv, env, io }) {
   if (skus.length === 0) return { error: '--skus must list the required SKUs' }
   const head = io.headSha(repoRoot)
   if (!args['runner-pin'] || head !== args['runner-pin']) return { error: `the runner pin ${args['runner-pin'] ?? '(missing)'} is not this checkout's HEAD ${head}` }
+  // The pin names HEAD only; a dirty checkout would run unreviewed code, so the tree must be clean as well.
+  if (!io.cleanTree(repoRoot)) return { error: 'the checkout has uncommitted or untracked changes: the run needs a clean tree at its pinned HEAD' }
   let outDir
   try { outDir = outputDirFor({ out: args.out, run, home: io.home, tmp: io.tmp }) } catch (error) { return { error: error.message } }
   if (io.blobSha(approved.candidate, approved.helperPath) !== approved.helperBlob) {
     return { error: 'the browser image helper at the candidate is not the approved blob' }
+  }
+  if (io.blobSha(approved.candidate, approved.bodyPath) !== approved.bodyBlob) {
+    return { error: 'the browser body at the candidate is not the approved blob' }
   }
   if (!io.imageExists(approved.depsImage)) return { error: `the deps image ${approved.depsImage} is not available locally` }
 
@@ -100,6 +107,7 @@ export const realIo = () => ({
   home: os.homedir(),
   tmp: os.tmpdir(),
   headSha: root => spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim(),
+  cleanTree: root => spawnSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).stdout.trim() === '',
   blobSha: (sha, file) => spawnSync('git', ['rev-parse', `${sha}:${file}`], { cwd: repoRoot, encoding: 'utf8' }).stdout.trim(),
   showFile: (sha, file) => spawnSync('git', ['show', `${sha}:${file}`], { cwd: repoRoot, encoding: 'utf8' }).stdout,
   imageExists: image => spawnSync('docker', ['image', 'inspect', image], { encoding: 'utf8' }).status === 0,
