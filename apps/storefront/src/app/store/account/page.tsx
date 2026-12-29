@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { buyerAuth, buyerRoutes, socialConnections } from './auth0'
-import { buyerAccountExpired, buyerRevoke, buyerRevoked, buyerSubject, cartLookupPath, ownedCart, ownershipEnabled,
+import { buyerAccountExpired, buyerRevoke, buyerRevoked, buyerSubject, cartLookupPath, ownedCartState, ownershipEnabled,
   savedCartView, ownerCartEditView, type OwnerCartEditView, type SavedCartView } from './ownership'
 import CartEditPanel from './cart-edit-panel'
 import { disconnectSession, readSession, saveSession } from '../session'
@@ -97,7 +97,7 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
       // Revoked: this sign-in is over, from this very render.
       if (saved?.kind === 'revoked') session = null
       else if (!edit && !saved && !state && link) {
-        const checked = token && store ? await ownedCart(token, store, { sub: session.user.sub, email: session.user.email,
+        const checked = token && store ? await ownedCartState(token, store, { sub: session.user.sub, email: session.user.email,
           sid: session.internal.sid, createdAt: session.internal.createdAt }) : null
         if (checked === 'refused') state = 'denied'
         else if (checked === 'unconfirmed') edit = { state:'read-failed', pendingEdit:false }

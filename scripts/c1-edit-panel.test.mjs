@@ -213,7 +213,7 @@ function accountPage({ view = null, saved = null, owned = null, linkState = 'ado
       buyerRevoke:async () => {}, buyerSubject:() => 'subject', cartLookupPath:'/store/account/cart-lookup',
       ownerCartEditView:async () => { calls.push('edit'); return view },
       savedCartView:async () => { calls.push('saved'); return saved },
-      ownedCart:async () => { calls.push('owned'); return owned } },
+      ownedCartState:async () => { calls.push('owned'); return owned } },
     '../session':{ readSession:async () => ({ token:'t', session:{ cartId:'cart_1', phase:'open', account:link } }), saveSession:async () => {},
       disconnectSession:async () => {} },
     '../buyer-session':{ getSessionCart:async () => null },
