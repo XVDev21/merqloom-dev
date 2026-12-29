@@ -29,7 +29,7 @@ test('the eight phases are declared in the runner order', () => {
 })
 
 test('the header checks measure edges, hero gap, 44 px targets and inert placeholders', () => {
-  for (const term of ['edge to edge', 'top gap', '18 : 28', '24 : 36', '44', "'Notifications', 'Facebook', 'Instagram'", "aria-disabled') === 'true'", "getAttribute('href')"]) {
+  for (const term of ['edge to edge', 'top gap', '18 : 28', '24 : 36', '44', "'header > .band'", "'.browse > section:first-child'", 'data-action-icon="${name}"', 'coming soon']) {
     assert.ok(body.includes(term), `missing ${term}`)
   }
 })
