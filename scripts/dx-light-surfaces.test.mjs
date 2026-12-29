@@ -215,6 +215,10 @@ test('catalog actions: the contract classes exist with 44px targets and state fr
   assert.ok(all.some(rule => rule.selector.includes('.savedFilter[aria-pressed="true"]') || rule.selector.includes('.savedFilter[aria-current')))
   assert.ok(all.some(rule => /\.quickAdd:(disabled|is\(:disabled)/.test(rule.selector) || rule.selector.includes('.quickAdd[aria-disabled="true"]')))
   assert.equal(all.filter(rule => /\.(is|has)[A-Z]|--(on|active|selected)\b/.test(rule.selector)).length, 0, 'no state classes')
+  // The saved controls work only with script: without it they are not shown at all, rather than shown dead.
+  const noScript = all.find(rule => rule.at.some(at => /scripting:\s*none/.test(at)) && parts(rule.selector).includes('.favorite') &&
+    parts(rule.selector).includes('.savedFilter'))
+  assert.equal(declared(noScript?.body ?? '', 'display')[0], 'none', 'no dead favourite controls without script')
 })
 
 test('cart summary count line class for U', () => {
