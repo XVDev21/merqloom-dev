@@ -103,6 +103,7 @@ async page => {
         await shoot(surface, `guest-${width}-${theme}`)
         if (!await present(saveButtons(surface), 'no Save control')) return
         await headerGeometry(surface, width)
+        await shoot(surface, `guest-${width}-${theme}-after`)
       })
       await context.close()
     }
@@ -163,6 +164,7 @@ async page => {
       }
       check(reached, 'Tab never reaches a Save control')
       check(await surface.evaluate(() => getComputedStyle(document.activeElement).outlineStyle !== 'none'), 'focused Save has no visible outline')
+      await shoot(surface, 'keyboard-1280-light-focus')
       await surface.keyboard.press('Enter')
       check(await surface.evaluate(() => document.activeElement.getAttribute('aria-pressed')) === 'true', 'Enter does not press Save')
     })
@@ -226,6 +228,7 @@ async page => {
       check(await surface.getByText('You can change quantities here. No payment is taken.').count() === 1, 'signed-in summary lacks its copy')
       check(await surface.getByRole('link', { name: 'Continue to your account' }).count() === 0, 'signed-in summary still offers Continue to your account')
       await summary(surface).click()
+      await shoot(surface, 'signed-in-390-light-menu')
       check(await menu(surface).getByRole('link', { name: 'Your account', exact: true }).isVisible(), 'Your account is not reachable from the menu')
     })
     await context.close()
@@ -257,6 +260,7 @@ async page => {
       const review = second.surface.getByRole('link', { name: 'Review cart issue', exact: true })
       check(await review.count() === 1, 'conflict cart lacks Review cart issue')
       check(await review.getAttribute('href') === '/store/account', 'review link does not go to the account page')
+      await shoot(second.surface, 'conflict-390-light-cart')
     })
     // Denied is not driven here: the access-denied answer does not make a signed-in session, so the Addendum D link cannot show.
     note('denied', 'not driven: no verified trigger for a signed-in denied state')
