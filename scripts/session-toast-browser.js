@@ -56,6 +56,8 @@ async page => {
   // Every direct entry a shopper or merchant can open: the merchant create form, shopper login, sign-up, Google, supplier entry.
   const entries = [
     { path: '/sign-in?mode=create', role: 'merchant' },
+    { path: '/sign-in?mode=signup&return=/store/cart', role: 'merchant' },
+    { path: '/merchant-auth/google', role: 'merchant' },
     { path: '/store/account/auth/login?mode=signup', role: 'shopper-login' },
     { path: '/store/account/auth/login?provider=google', role: 'shopper-login' },
     { path: '/store/account/auth/login', role: 'shopper-login' },
@@ -102,10 +104,8 @@ async page => {
       // Navbar and footer offer no sign-in or create account while signed in.
       await settle(surface, store + shopperHome)
       await summary(surface).click()
-      for (const name of ['Sign in', 'Create account', 'Merchant sign-in']) {
-        check(await menu(surface).getByRole('link', { name, exact: true }).count() === 0, `the signed-in menu offers ${name}`)
-        check(await surface.locator('footer').getByRole('link', { name, exact: true }).count() === 0, `the signed-in footer offers ${name}`)
-      }
+      for (const name of ['Sign in', 'Create account', 'Become a merchant']) check(await menu(surface).getByRole('link', { name, exact: true }).count() === 0, `the signed-in menu offers ${name}`)
+      for (const name of ['Sign in', 'Create account', 'Merchant sign-in', 'Start your shop']) check(await surface.locator('footer').getByRole('link', { name, exact: true }).count() === 0, `the signed-in footer offers ${name}`)
       await surface.keyboard.press('Escape')
       await shoot(surface, 'session-signed-in')
       // Logout: the guest state returns, and login reaches the issuer again.
@@ -128,18 +128,21 @@ async page => {
     const field = surface.getByLabel(/quantity/i).first()
     return (await field.count()) ? Number(await field.inputValue()) : 0
   }
-  const toastFor = surface => surface.getByRole('status').filter({ hasText: /added/i })
+  // U's contract: the visible toast is [data-cart-toast] (added | refused | unknown) in a group named Cart update; the announcer is a hidden status.
+  const toastFor = surface => surface.locator('[data-cart-toast]')
+  const addButton = surface => surface.getByRole('button', { name: /^Add .*to cart/i }).first()
   const toastPhase = async () => {
     for (const width of [390, 1280]) for (const theme of ['light', 'dark']) {
       const { context, surface } = await open({ width, theme })
       await surface.goto(store + '/store', { waitUntil: 'load' })
       const before = await cartQuantity(surface)
       await surface.goto(store + '/store', { waitUntil: 'load' })
-      const add = surface.getByRole('button', { name: /add to cart/i }).first()
+      const add = addButton(surface)
       await add.click({ clickCount: 2 })
       const toast = toastFor(surface)
       await toast.waitFor({ state: 'visible', timeout: 15000 })
-      const view = toast.getByRole('link', { name: 'View cart', exact: true })
+      const view = toast.getByRole('link', { name: 'View cart →', exact: true })
+      check(await toast.getAttribute('data-cart-toast') === 'added', `the toast is not the added state at ${width} ${theme}`)
       check(await view.isVisible(), `no View cart link in the toast at ${width} ${theme}`)
       check(await surface.evaluate(() => document.activeElement && document.activeElement !== document.body), `focus is lost after the add at ${width} ${theme}`)
       await shoot(surface, `catalog-${width}-${theme}`)
@@ -151,7 +154,7 @@ async page => {
     {
       const { context, surface } = await open({ width: 1280 })
       await surface.goto(store + '/store', { waitUntil: 'load' })
-      await surface.getByRole('button', { name: /add to cart/i }).first().click()
+      await addButton(surface).click()
       const toast = toastFor(surface)
       await toast.waitFor({ state: 'visible', timeout: 15000 })
       await toast.getByRole('button', { name: 'Dismiss', exact: true }).click()
@@ -163,7 +166,7 @@ async page => {
     {
       const { context, surface } = await open({ width: 390, reducedMotion: 'reduce' })
       await surface.goto(store + '/store', { waitUntil: 'load' })
-      await surface.getByRole('button', { name: /add to cart/i }).first().click()
+      await addButton(surface).click()
       const toast = toastFor(surface)
       await toast.waitFor({ state: 'visible', timeout: 15000 })
       const timing = await toast.evaluate(el => { const style = getComputedStyle(el); return [style.animationDuration, style.transitionDuration] })
@@ -174,8 +177,8 @@ async page => {
     {
       const { context, surface } = await open({ width: 390, javaScriptEnabled: false })
       await surface.goto(store + '/store', { waitUntil: 'load' })
-      await Promise.all([surface.waitForURL(url => url.pathname === '/store/cart', { timeout: 15000 }), surface.getByRole('button', { name: /add to cart/i }).first().click()])
-      check(await surface.getByRole('status').filter({ hasText: /added/i }).count() === 0, 'a no-JS add shows the JS toast')
+      await Promise.all([surface.waitForURL(url => url.pathname === '/store/cart', { timeout: 15000 }), addButton(surface).click()])
+      check(await toastFor(surface).count() === 0, 'a no-JS add shows the JS toast')
       await context.close()
     }
     // Unavailable: only when the runner names an unavailable product page. The toast then says it is uncertain or not added.
@@ -184,12 +187,17 @@ async page => {
       await surface.goto(store + '/store/products/' + unavailableHandle, { waitUntil: 'load' })
       let posts = 0
       surface.on('request', request => { if (request.method() === 'POST' && request.url().includes('/store/cart/action')) posts += 1 })
-      await surface.getByRole('button', { name: /add to cart/i }).first().click()
-      const alert = surface.getByRole('status').filter({ hasText: /./ }).first()
-      await alert.waitFor({ state: 'visible', timeout: 15000 })
-      check(await alert.getByRole('link', { name: 'View cart', exact: true }).isVisible(), 'the unavailable answer has no View cart link')
-      check(await surface.getByRole('status').filter({ hasText: /^Added/ }).count() === 0, 'an unavailable product reports itself added')
+      await addButton(surface).click()
+      const refused = toastFor(surface)
+      await refused.waitFor({ state: 'visible', timeout: 15000 })
+      check(await refused.getAttribute('data-cart-toast') === 'refused', 'the unavailable answer is not the refused state')
+      const review = refused.getByRole('link', { name: 'Review cart →', exact: true })
+      check(await review.isVisible(), 'the unavailable answer has no Review cart link')
+      check((await review.getAttribute('href')).endsWith('/store/cart?error=unavailable'), 'the refused link is not the unavailable cart route')
+      check(await refused.getByText(/was not added\./).count() === 1, 'the refused copy does not say it was not added')
+      check(await toastFor(surface).getAttribute('data-cart-toast') !== 'added', 'an unavailable product reports itself added')
       check(posts === 1, `the unavailable add was resubmitted: ${posts} posts`)
+      check(await surface.locator('[data-cart-announcer][role=status]').count() === 1, 'the hidden announcer is missing')
       await context.close()
     } else seen.unavailable = 'not exercised: the runner named no unavailable product'
   }

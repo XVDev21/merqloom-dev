@@ -1,7 +1,8 @@
 // SESSION-UX (Q): the site chrome tells the truth about the shopper session on every public page. One function expression:
 // phases come from globalThis.DXL. Synthetic only: the unique subject auth0|chrome-p.
 // Signed in as a shopper: / /start /help /roadmap /start/merchant show the Account menu with no shopper Sign in or Create account,
-// and a merchant link still labelled Merchant. Signed out: no Account menu; /onboarding redirects to its sign-in; /store/account
+// and no merchant entry anywhere: no Become a merchant in the menu, no Merchant link in the header or mobile menu, and no Merchant sign-in or
+// Start your shop in the footer (SESSION + TOAST, S's contract). Signed out: no Account menu; /onboarding redirects to its sign-in; /store/account
 // shows its sign-in prompt and no settings. After sign-out the public pages return to the signed-out header.
 // Screenshots: the open Account menu on the landing page after the panel is visible and 400 ms, at 320-1440 light and dark,
 // and the signed-out landing at 390 and 1280 in light.
@@ -97,7 +98,7 @@ async page => {
     return result
   }
 
-  // Signed in: the page has the Account menu, the menu offers no shopper sign-in, and a merchant link keeps the word Merchant.
+  // Signed in as a shopper: the Account menu offers no sign-in, no Become a merchant, and no merchant entry is reachable from the header, mobile menu or footer.
   const signedInChrome = async (surface, pathname) => {
     await surface.goto(store + pathname)
     check(await header(surface).locator('[data-account-slot]').count() === 1, `${pathname}: no Account menu while signed in`)
@@ -109,14 +110,17 @@ async page => {
     await openMenu(surface)
     check(await menu(surface).getByRole('link', { name: 'Sign in', exact: true }).count() === 0, `${pathname}: the signed-in menu offers Sign in`)
     check(await menu(surface).getByRole('link', { name: 'Create account', exact: true }).count() === 0, `${pathname}: the signed-in menu offers Create account`)
+    check(await menu(surface).getByRole('link', { name: 'Become a merchant', exact: true }).count() === 0, `${pathname}: the signed-in menu offers Become a merchant`)
     await surface.keyboard.press('Escape')
     if (narrow(surface)) {
       const mobile = await readMobileMenu(surface)
-      check(mobile.merchant, `${pathname}: the mobile menu has no link labelled Merchant sign-in`)
+      check(!mobile.merchant, `${pathname}: the signed-in mobile menu still offers Merchant sign-in`)
       check(mobile.yourAccount, `${pathname}: the signed-in mobile menu has no Your account`)
     } else {
-      check(await header(surface).getByText(/Merchant/).first().isVisible(), `${pathname}: no merchant link labelled Merchant`)
+      check(await header(surface).getByRole('link', { name: /merchant/i }).count() === 0, `${pathname}: a merchant link shows in the header for a shopper`)
     }
+    check(await surface.locator('footer').getByRole('link', { name: 'Merchant sign-in', exact: true }).count() === 0, `${pathname}: the signed-in footer offers Merchant sign-in`)
+    check(await surface.locator('footer').getByRole('link', { name: 'Start your shop', exact: true }).count() === 0, `${pathname}: the signed-in footer offers Start your shop`)
   }
   // Signed out: no Account menu on the public pages (no account slot), and no Your account in the mobile menu.
   const signedOutChrome = async (surface, pathname) => {
