@@ -103,7 +103,10 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
             {reviewable && <Link className={view.action} href="/store/cart/review"><ActionIcon name="forward"/>Review cart</Link>}
             <p>You can change quantities here. No payment is taken.</p>
           </> : <>
-            <Link className={view.action} href={simulation ? '/store/checkout' : '/store/account'}><ActionIcon name="forward"/>{simulation ? 'Continue to checkout' : 'Continue to your account'}</Link>
+            {simulation ? <Link className={view.action} href="/store/checkout"><ActionIcon name="forward"/>Continue to checkout</Link>
+              // SETTINGS: account mode ends at the signed-in cart. The guest signs in and returns to the read-only review. The
+              // sign-in route is a handler, so a plain link: nothing fetches it ahead of a click.
+              : <a className={view.action} href="/store/account/auth/login?returnTo=%2Fstore%2Fcart%2Freview"><ActionIcon name="forward"/>Continue to your account</a>}
             {!simulation && <p>Sign in or create an account to review this cart. No payment is taken.</p>}
           </>}
         </aside>

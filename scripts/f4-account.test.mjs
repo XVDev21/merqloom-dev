@@ -188,6 +188,7 @@ test('checkout: a retrieved cart goes to the account before any buyer or cart re
     '../buyer-session':{ buyerForCart:async () => { calls.push('buyer') }, getSessionCart:async () => { calls.push('cartRead'); return cart }, signInPath:() => '/sign-in' },
     '../session':{ readSession:async () => ({ token:'t', session:{ phase:'open', cartId:'cart_1', account:link({ retrieved:true }) } }), browserSessionActive:async () => true },
     '../checkout-mode':{ isSimulationCheckout:() => true },
+    '../account/review-path':{ accountReviewPath:async () => { throw new Error('simulation checkout never asks for the review path') } },
     '../order-totals':{ __esModule:true, default:() => null }, '../receipt-lines':{ __esModule:true, default:() => null },
     './checkout-form':{ __esModule:true, default:() => null }, '../test-mode-notice':{ __esModule:true, default:() => null },
     './validation':{ checkoutFields:[] },

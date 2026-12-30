@@ -84,7 +84,7 @@ async page => {
   }
 
   // SETTINGS: with the proof on (ownership and the F4 phases), a sign-in that moves a guest cart lands on the protected
-  // saved-cart page; any other sign-in, and every sign-in in the account phase (no proof), on the account page, which then
+  // saved-cart page, and so does a saved cart found at sign-in; any other sign-in, and every sign-in in the account phase (no proof), on the account page, which then
   // shows only the shopper's identity. The account phase reads its signed-in cart on the read-only review page.
   const savedCart = store + '/store/account/saved-cart'
   const signIn = async (context, surface, identity, name = 'Sign in', landing = '/store/account') => {
@@ -226,11 +226,12 @@ async page => {
         const shown = await cart(surface)
         return [shown, has(shown, 'Walnut x3', money('1560.00'))]
       })
-      await step(surface, 'On to the account', 'Continue to your account, signed out', 'sign in and create account offered, no order', async () => {
-        await surface.getByRole('link', { name:'Continue to your account' }).click()
-        await surface.waitForURL(url => url.pathname === '/store/account')
+      await step(surface, 'On to the account', 'Continue to your account, signed out', 'the hand-off signs in and returns to the cart review; the account page offers sign in and create account, no order', async () => {
+        // SETTINGS: the hand-off is a sign-in that returns to the review. Checked by its address, so nobody is signed in here.
+        const handoff = await surface.getByRole('link', { name:'Continue to your account' }).getAttribute('href')
+        await surface.goto(store + '/store/account')
         const names = await surface.locator('main a').allInnerTexts()
-        return [`links: ${names.join(', ')}`, names.includes('Sign in') && names.includes('Create an account')]
+        return [`hand-off ${handoff}; links: ${names.join(', ')}`, handoff === '/store/account/auth/login?returnTo=%2Fstore%2Fcart%2Freview' && names.includes('Sign in') && names.includes('Create an account')]
       })
       await step(surface, 'Cancelled sign-in', 'Sign in, then cancel at the provider', 'says sign-in did not complete and offers to retry', async () => {
         context.identity = null
@@ -400,9 +401,8 @@ async page => {
       await context.close()
       const later = await open()
       await step(later.surface, 'Owner returns on another device', 'sign in as the owner in a new browser', 'the saved Walnut, since sign-in said it was saved to the account', async () => {
-        // A saved cart found at sign-in, with no guest cart to move, lands on the account page; the cart is on the saved-cart page.
-        await signIn(later.context, later.surface, 'owner')
-        await later.surface.goto(savedCart)
+        // A saved cart found at sign-in, with no guest cart to move, is shown on the saved-cart page (SETTINGS, Xyrel 30 Dec).
+        await signIn(later.context, later.surface, 'owner', 'Sign in', '/store/account/saved-cart')
         const text = await main(later.surface)
         return [text.slice(text.indexOf('Items in this cart'), text.indexOf('Items in this cart') + 120), text.includes('Walnut · Qty 1')]
       })
@@ -421,7 +421,7 @@ async page => {
       await context.close()
       const later = await open()
       await step(later.surface, 'F4 · Retrieved on a second browser: the owner sees the saved-cart notice and no editable line', 'sign in as the owner in a new browser, open /store/cart', 'heading "Saved to your account"; no quantity input', async () => {
-        await signIn(later.context, later.surface, 'owner')
+        await signIn(later.context, later.surface, 'owner', 'Sign in', '/store/account/saved-cart')
         await later.surface.goto(store + '/store/cart')
         const heading = (await later.surface.locator('main h1').first().innerText()).replace(/\s+/g, ' ')
         const inputs = await later.surface.locator('main input[name=quantity]').count()

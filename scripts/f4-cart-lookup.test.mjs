@@ -733,7 +733,8 @@ test('signing in where the browser holds no cart looks once for the saved cart',
       const { ownership, store, requests, reads, fetching, values } = await storefrontFixture({
         replies:{ session:() => json(200, { customerId:'cus_a' }), cart:reply } })
       const res = signInResponse()
-      assert.equal(await fetching(() => ownership.buyerSignedIn(signInRequest(undefined), res, buyer)), 'linked')
+      // SETTINGS: a found saved cart is answered 'retrieved' (the callback shows it on the saved-cart page); the link stays 'linked'.
+      assert.equal(await fetching(() => ownership.buyerSignedIn(signInRequest(undefined), res, buyer)), expected.retrieved ? 'retrieved' : 'linked')
       assert.deepEqual(requests.map(({ route }) => route), ['session', 'cart'])
       assert.equal(reads.length, 0, 'sign-in reads no cart: the account page checks it')
       const token = res.set[0][1]
@@ -783,7 +784,7 @@ test('signing in over an empty guest cart asks the signed lookup to confirm it, 
           carts:() => emptyGuest(customer === null ? { customer:null } : {}) })
         await store.saveSession(token, { phase:'open', cartId:'cart_g' })
         const res = signInResponse()
-        assert.equal(await fetching(() => ownership.buyerSignedIn(signInRequest(token), res, buyer)), 'linked', label)
+        assert.equal(await fetching(() => ownership.buyerSignedIn(signInRequest(token), res, buyer)), expected.retrieved ? 'retrieved' : 'linked', label)
         assert.deepEqual(requests.map(({ route }) => route), ['session', 'cart'], label)
         assert.equal(requests[1].claims.guestCart, 'cart_g', label + ': the claim names the locked session cart')
         assert.ok(!reads.includes('cart_1'), label + ': the saved cart is never read at sign-in')

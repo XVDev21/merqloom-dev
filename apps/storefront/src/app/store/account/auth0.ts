@@ -133,7 +133,7 @@ export async function handleBuyerAuth(request:NextRequest) {
     }
     response.headers.set('Cache-Control', privateHeaders['Cache-Control'])
     if (result.buyer) {
-      // A moved cart, a conflict or a refusal is explained on the account page, so it is never skipped past.
+      // A moved or retrieved cart, a conflict or a refusal is shown on the saved-cart page, so it is never skipped past.
       const state = await buyerSignedIn(request, response, result.buyer)
       if (state && state !== 'linked') response.headers.set('Location', new URL(savedCartPath, base).href)
     }

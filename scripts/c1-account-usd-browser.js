@@ -71,26 +71,34 @@ async page => {
       if (await surface.getByRole('link', { name: 'Continue to checkout' }).count()) find('account-mode cart offers checkout')
       check(await surface.getByRole('link', { name: 'Continue to your account' }).count(), 'Account handoff link is missing')
 
-      await surface.goto(base + '/store/checkout')
-      if (new URL(surface.url()).pathname !== '/store/account') find(`checkout page stayed at ${at()}`)
-      // In account mode the action answers with a redirect before it reads the cart.
+      // SETTINGS: in account mode checkout sends a signed-out guest to sign-in, returning to the cart review. Read without
+      // following, so the guest is not signed in here.
+      const reviewSignIn = '/store/account/auth/login?returnTo=%2Fstore%2Fcart%2Freview'
+      const checkout = await surface.request.get(base + '/store/checkout', { maxRedirects: 0 })
+      const checkoutTo = checkout.headers().location ?? ''
+      if (checkout.status() < 300 || checkout.status() > 399 || new URL(checkoutTo, base).href !== base + reviewSignIn) {
+        find(`checkout page answered ${checkout.status()} ${checkoutTo}`)
+      }
+      // The action answers with a redirect before it reads the cart.
       const completion = await surface.request.post(base + '/store/checkout/action',
         { form: { action: 'complete' }, headers: { origin: base }, maxRedirects: 0 })
       const location = completion.headers().location ?? ''
-      if (completion.status() !== 303 || !location.endsWith('/store/account')) {
+      if (completion.status() !== 303 || new URL(location, base).href !== base + reviewSignIn) {
         find(`completion answered ${completion.status()} ${location}`)
       }
 
       await open('/store/cart', 'cart-again')
       await surface.getByRole('link', { name: 'Continue to your account' }).click()
-      await surface.waitForURL(target => target.pathname === '/store/account')
-      await surface.locator('main a[href="/store/account/auth/login"]').click()
-      await surface.getByRole('link', { name: 'Sign out' }).waitFor()
-      // SETTINGS: the account page names the shopper and shows no cart; the signed-in cart is read on the review page.
-      const account = await look('account')
+      await surface.waitForURL(target => target.pathname === '/store/cart/review')
+      const review = await look('review')
+      // The account page names the shopper and shows no cart.
+      const account = await open('/store/account', 'account')
       if (!account.includes(`p4-${name}@example.test`)) find('account does not name the synthetic buyer')
       if (/Natural|Qty|USD/.test(account)) find('account page shows cart contents')
-      const review = await open('/store/cart/review', 'review')
+      const signedInCheckout = await surface.request.get(base + '/store/checkout', { maxRedirects: 0 })
+      if (new URL(signedInCheckout.headers().location ?? '', base).pathname !== '/store/cart/review') {
+        find(`signed-in checkout answered ${signedInCheckout.status()} ${signedInCheckout.headers().location}`)
+      }
       if (!review.includes('Natural') || !review.includes('Quantity 2')) find('review lost the variant or quantity')
       if ((review.match(new RegExp(two, 'g')) ?? []).length < 2) find('review line and subtotal are not USD 24.68')
       check(review.includes('No payment is taken.'), 'Review-only statement is missing')
