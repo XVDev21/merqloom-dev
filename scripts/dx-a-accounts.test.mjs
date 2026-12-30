@@ -365,7 +365,7 @@ test('the account page offers only the providers that are configured', async () 
     return renderToStaticMarkup(await AccountPage({ searchParams:Promise.resolve({}) }))
   }
   const none = await page({})
-  assert.doesNotMatch(none, /Continue with|Unavailable|<button/)
+  assert.doesNotMatch(none, /Continue with (Google|Apple)|provider=|Unavailable|<button/)
   assert.match(none, /Sign in/)
   const google = await page({ google:'google-oauth2' })
   assert.match(google, /href="\/store\/account\/auth\/login\?provider=google"[^>]*>Continue with Google</)
