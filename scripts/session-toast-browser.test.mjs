@@ -1,0 +1,77 @@
+// SESSION + TOAST (Q): structure of the session and toast browser spec. Offline: read as text and parsed, never run against a stack.
+//   node --test scripts/session-toast-browser.test.mjs
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
+
+const file = path.join(path.dirname(fileURLToPath(import.meta.url)), 'session-toast-browser.js')
+const source = readFileSync(file, 'utf8')
+const body = source.split('\n').filter(line => !line.trimStart().startsWith('//')).join('\n').trim()
+
+test('the spec is one async page expression that parses', () => {
+  assert.ok(body.startsWith('async page =>'), 'one async page function')
+  assert.doesNotThrow(() => new vm.Script('(' + body + ')'), 'parses as one expression')
+})
+
+test('phases come from the runner context, and each phase is answered with the matching result', () => {
+  assert.ok(body.includes('globalThis.DXL'), 'reads globalThis.DXL')
+  assert.ok(body.includes("phase === 'session'") && body.includes("phase === 'toast'"), 'two phases: session and toast')
+  assert.ok(body.includes('return { phase, side, findings, seen }'), 'returns the result contract shape')
+})
+
+test('session: guest and signed-in direct entries, merchant create, shopper login, Google, supplier entry', () => {
+  for (const entry of ["'/sign-in?mode=create'", "'/store/account/auth/login?mode=signup'", "'/store/account/auth/login?provider=google'", "'/store/account/auth/login'", "'/store/account/sign-in'"]) {
+    assert.ok(body.includes(entry), 'entry ' + entry)
+  }
+  assert.ok(body.includes("'/store/account'") && body.includes('safe current actor home'), 'a signed-in shopper lands on the safe home')
+  assert.ok(body.includes('issuerHits'), 'hosted sign-in hits are counted, not guessed')
+})
+
+test('session: reset and recovery still reach the issuer while signed in', () => {
+  assert.ok(body.includes("mode=reset"), 'reset is checked')
+  assert.ok(body.includes('issuerHits') && body.includes('reset still reaches'), 'reset still reaches the issuer while signed in')
+})
+
+test('session: no loop on an inaccessible protected page (bounded navigations)', () => {
+  assert.ok(body.includes('framenavigated') && body.includes('loop'), 'navigations are counted')
+})
+
+test('session: navbar and footer offer no sign-in or create-account while signed in', () => {
+  assert.ok(body.includes("locator('footer')") && body.includes("'Create account'") && body.includes("'Merchant sign-in'"), 'footer and header are read for entries')
+})
+
+test('session: logout returns the guest entries, and login reaches the issuer again', () => {
+  assert.ok(body.includes("'Sign out'") && body.includes('/store/account/auth/logout'), 'sign-out goes through logout')
+  assert.ok(body.includes('guest again') && body.includes("'Sign in'"), 'guest state after sign-out offers Sign in')
+})
+
+test('toast: catalog and PDP add shows an accessible status with View cart, and the cart shows the quantity', () => {
+  assert.ok(body.includes("getByRole('status'"), 'the toast is a status region')
+  assert.ok(body.includes("'View cart'") && body.includes("'/store/cart'"), 'View cart leads to the cart')
+  assert.ok(body.includes('quantity') && body.includes('confirmed'), 'the quantity is confirmed in the cart')
+  assert.ok(body.includes("'/store'"), 'the catalog is an entry point')
+})
+
+test('toast: a double click adds once, and the no-JS add still posts natively', () => {
+  assert.ok(body.includes('clickCount: 2'), 'a double click is tried')
+  assert.ok(body.includes('javaScriptEnabled: false') && body.includes('/store/cart'), 'no-JS add lands on the cart')
+})
+
+test('toast: dismiss hides it, focus stays on a real control, and reduced motion removes the animation', () => {
+  assert.ok(body.includes('Dismiss'), 'dismiss is checked')
+  assert.ok(body.includes('activeElement'), 'focus is checked on a real control')
+  assert.ok(body.includes("reducedMotion: 'reduce'") && body.includes('animationDuration'), 'reduced motion is checked')
+})
+
+test('toast: unavailable and malformed answers show honest uncertainty with View cart and no resubmit', () => {
+  assert.ok(body.includes('unavailable') && body.includes('View cart'), 'the unavailable state is checked')
+  assert.ok(body.includes('resubmit'), 'no resubmit is asserted')
+})
+
+test('synthetic data only, no real identities, no live provider, no cookie or password is typed', () => {
+  assert.ok(body.includes('@example.test') && body.includes('buyer.example.test'), 'synthetic emails and issuer')
+  assert.equal(/\.fill\(['"][^'"]*password/i.test(body), false, 'no password field is filled')
+})
