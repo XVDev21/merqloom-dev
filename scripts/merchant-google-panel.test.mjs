@@ -28,7 +28,7 @@ function compile(path, stubs) {
 }
 const returnPath = () => compile('(access)/sign-in/return-path.ts', {})
 const navigation = { redirect: to => { throw new Redirected(to) }, permanentRedirect: to => { throw new Redirected(to, true) } }
-const common = { 'react/jsx-runtime': load('react/jsx-runtime'), 'next/navigation': navigation }
+const common = { '../entry-guard':{ merchantEntryElsewhere:async () => null }, 'react/jsx-runtime': load('react/jsx-runtime'), 'next/navigation': navigation }
 const styleStub = { __esModule: true, default: new Proxy({}, { get: (_, name) => String(name) }) }
 const pendingStub = { __esModule: true, default: ({ children }) => h('button', { type: 'submit' }, children) }
 const entry = () => compile('(merchant)/entry-switch.tsx', { 'react/jsx-runtime': load('react/jsx-runtime'), react: React,

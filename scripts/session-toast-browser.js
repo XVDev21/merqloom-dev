@@ -71,9 +71,9 @@ async page => {
     { path: '/sign-in?mode=create', role: 'merchant', guest: '/sign-in' },
     { path: '/sign-in?mode=signup&return=/store/cart', role: 'merchant', guest: '/sign-in' },
     { path: '/merchant-auth/google', role: 'merchant-google', guest: '/sign-in', guestError: ['unavailable', 'google'] },
-    { path: '/store/account/auth/login?mode=signup', role: 'shopper-login', guest: '/store/account/auth/login' },
-    { path: '/store/account/auth/login?provider=google', role: 'shopper-login', guest: '/store/account/auth/login' },
-    { path: '/store/account/auth/login', role: 'shopper-login', guest: '/store/account/auth/login' },
+    { path: '/store/account/auth/login?mode=signup', role: 'shopper-login', guest: shopperHome },
+    { path: '/store/account/auth/login?provider=google', role: 'unconfigured', guest: shopperHome, guestError: ['auth'] },
+    { path: '/store/account/auth/login', role: 'shopper-login', guest: shopperHome },
     { path: '/store/account/sign-in', role: 'supplier', guest: '/store/account/sign-in' },
   ]
   // Bounded navigations: an entry settles in a few hops, never a loop on a protected page.
@@ -114,6 +114,7 @@ async page => {
         const hops = await settle(surface, store + entry.path)
         check(hops <= 4, `signed in ${entry.path}: ${hops} navigations, a loop is possible`)
         check(context.issuerHits === issuerBefore, `signed in ${entry.path} reached the hosted sign-in`)
+        if (entry.role === 'supplier') { check(at(surface) === entry.guest && !(await surface.locator('form[action*="sign-in"]').count()), 'disabled supplier entry exposed'); continue }
         check(at(surface) === shopperHome, `signed in ${entry.path} did not land on the safe current actor home, it is ${at(surface)}`)
       }
       // Reset is not an entry: a signed-in shopper still reaches the issuer.
@@ -125,10 +126,11 @@ async page => {
       await summary(surface).click()
       for (const name of ['Sign in', 'Create account', 'Become a merchant']) check(await menu(surface).getByRole('link', { name, exact: true }).count() === 0, `the signed-in menu offers ${name}`)
       for (const name of ['Sign in', 'Create account', 'Merchant sign-in', 'Start your shop']) check(await surface.locator('footer').getByRole('link', { name, exact: true }).count() === 0, `the signed-in footer offers ${name}`)
-      await surface.keyboard.press('Escape')
+      check(await menu(surface).getByRole('link', {name:'Sign out'}).isVisible(), 'sign-out unavailable')
       await shoot(surface, 'session-signed-in')
       // Logout returns the guest state, and login reaches the issuer again.
       await Promise.all([surface.waitForURL(url => !url.pathname.includes('/auth/'), { timeout: 15000 }), menu(surface).getByRole('link', { name: 'Sign out', exact: true }).click()])
+      await surface.getByRole('heading', {name:'Sign in or sign up'}).waitFor()
       context.subject = null
       await settle(surface, store + '/store')
       await summary(surface).click()
@@ -180,7 +182,7 @@ async page => {
       const { context, surface } = await open({ width: 1280 })
       await surface.goto(store + '/store/' + handle, { waitUntil: 'load' })
       await hydrated(surface)
-      await surface.getByRole('radio', { name: 'Natural', exact: true }).check()
+      check(await surface.getByRole('link', { name: 'Natural', exact: true }).getAttribute('aria-current') === 'true', 'Natural not selected')
       await surface.getByLabel(/quantity/i).first().fill('2')
       await surface.getByRole('button', { name: /^Add Natural to cart/ }).click()
       const toast = toastFor(surface)
@@ -190,6 +192,7 @@ async page => {
       check(await surface.getByLabel(/quantity/i).first().inputValue() === '2', 'the PDP add changed the quantity field')
       seen.pdpAdd = 'added, page kept, quantity 2 retained'
       await shoot(surface, 'pdp-added')
+      check(await cartQuantity(surface) === 2, 'PDP quantity did not reach cart')
       await context.close()
     })
 
@@ -198,7 +201,7 @@ async page => {
       const { context, surface } = await open({ width: 390, javaScriptEnabled: false })
       const before = await cartQuantity(surface)
       await surface.goto(store + '/store/' + handle, { waitUntil: 'load' })
-      await surface.getByRole('radio', { name: 'Natural', exact: true }).check()
+      check(await surface.getByRole('link', { name: 'Natural', exact: true }).getAttribute('aria-current') === 'true', 'Natural not selected')
       await surface.getByLabel(/quantity/i).first().fill('2')
       await Promise.all([surface.waitForURL(url => url.pathname === '/store/cart', { timeout: 15000 }), surface.getByRole('button', { name: /^Add Natural to cart/ }).click()])
       check(await toastFor(surface).count() === 0, 'a no-JS add shows the JS toast')
@@ -211,10 +214,10 @@ async page => {
       const { context, surface } = await open({ width: 390 })
       await surface.goto(store + '/store/' + handle, { waitUntil: 'load' })
       await hydrated(surface)
-      await surface.getByRole('radio', { name: 'Natural', exact: true }).check()
+      check(await surface.getByRole('link', { name: 'Natural', exact: true }).getAttribute('aria-current') === 'true', 'Natural not selected')
       // Above any stock: the form skips browser validation so the server answers the refusal.
-      await surface.evaluate(() => { const form = document.querySelector('form'); if (form) form.noValidate = true })
-      await surface.getByLabel(/quantity/i).first().fill('9999')
+      await surface.evaluate(() => { const form = document.querySelector('form[action="/store/cart/action"]'); if (form) form.noValidate = true })
+      await surface.getByLabel(/quantity/i).first().fill('999')
       let posts = 0
       surface.on('request', request => { if (request.method() === 'POST' && request.url().includes('/store/cart/action')) posts += 1 })
       await surface.getByRole('button', { name: /^Add Natural to cart/ }).click()

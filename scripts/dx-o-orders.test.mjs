@@ -458,6 +458,7 @@ test('"Orders" is in the account menu only for a signed-in shopper where the his
   assert.doesNotMatch(menu({ orders:true }), /Orders/)
   for (const [email, enabled, expected] of [['a@example.test', true, true], ['a@example.test', false, false], [null, true, false]]) {
     const { default:AccountMenu } = load(app('components/account-menu.tsx'), {
+      '../store/account/sign-in/active-supplier':{ activeSupplierBuyer:async () => false },
       '../(merchant)/session':{ readApplicant:async () => null },
       '../store/account/identity':{ shopperEmail:async () => email },
       '../store/account/ownership':{ ownershipEnabled:() => enabled },

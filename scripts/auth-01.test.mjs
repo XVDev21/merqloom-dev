@@ -31,7 +31,7 @@ const app = path => new URL('src/app/' + path, storefrontRoot)
 const returnPath = () => load(app('store/account/return-path.ts'), {})
 // The real auth0.ts supplies the configured address; only its SDK and stores are stubbed.
 const auth0 = () => load(app('store/account/auth0.ts'), {
-  'server-only':{}, '@auth0/nextjs-auth0/server':{ Auth0Client:class {} }, 'node:async_hooks':storefront('node:async_hooks'),
+  'server-only':{}, 'next/headers':{}, '../../active-session':{ otherActorHome:async () => null }, '@auth0/nextjs-auth0/server':{ Auth0Client:class {} }, 'node:async_hooks':storefront('node:async_hooks'),
   'next/server':{ NextRequest, NextResponse }, '../session':{ sessionCookie:'merqloom_session' }, './ownership':{}, './return-path':returnPath(),
 })
 // The session Redis as the pass store: SET NX EX and GETDEL, a clock, an outage and a store that never answers.

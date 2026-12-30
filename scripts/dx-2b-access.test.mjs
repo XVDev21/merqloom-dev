@@ -155,10 +155,10 @@ test('menu: every state offers "Become a supplier", pointing at /start/supplier'
   }
 })
 
-test('menu: a signed-in merchant sees a "Shopper account" label above the shopper links, and nobody else does', () => {
+test('menu: a signed-in merchant sees setup and no shopper login', () => {
   const merchant = renderMenu({ email: null, merchant: true, orders: false })
   assert.match(merchant, /<p[^>]*>Shopper account<\/p>/)
-  assert.ok(merchant.indexOf('Shopper account') < merchant.indexOf('>Sign in<'), 'the label comes before the shopper links')
+  assert.doesNotMatch(merchant, />Sign in<|>Create account<|>Your account</)
   assert.equal(hrefs(merchant)['Shop setup'], '/onboarding')
   assert.doesNotMatch(renderMenu({ email: null, merchant: false, orders: false }), /Shopper account/)
   assert.doesNotMatch(renderMenu({ email: 'b@example.test', merchant: false, orders: true }), /Shopper account/)

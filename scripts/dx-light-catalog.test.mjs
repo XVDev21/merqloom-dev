@@ -125,12 +125,15 @@ test('the list request asks for the variant inventory pair, and the detail reque
 // Review findings on 3f071f6: double submit, accessible names, filter-preserving link, filtered status.
 const storeFile = name => readFileSync(path.join(root, 'apps', 'storefront', 'src', 'app', 'store', name), 'utf8')
 
-test('quick add disables its button on submit, so a double click sends one add', () => {
+test('quick add blocks a second send while preserving focus and resets on history restoration', () => {
   const form = storeFile('quick-add-form.tsx')
-  assert.ok(form.includes('onSubmit={() => setBusy(true)}'), 'busy on submit')
-  assert.ok(form.includes('disabled={busy}'), 'button disabled while busy')
-  assert.ok(form.includes('"pageshow"') && form.includes('event.persisted'), 're-enabled when restored from history')
-  assert.ok(form.includes('Adding…'), 'busy label matches the existing pending behaviour')
+  const hook = storeFile('add-to-cart.tsx')
+  assert.match(form, /onSubmit=\{add.onSubmit\}/)
+  assert.match(form, /aria-disabled=\{add.busy/)
+  assert.match(hook, /if \(sending.current\) return/)
+  assert.match(hook, /pageshow/)
+  assert.match(hook, /\.persisted/)
+  assert.ok(form.includes('Adding…'))
 })
 
 test('each accessible name starts with the visible words, for quick add, choose finish and save', () => {

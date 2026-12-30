@@ -176,7 +176,7 @@ async function signOut({ read, sdkCookies = [], cart = 'a'.repeat(64), sdk = 'ok
     const ts = storefront('typescript')
     const source = await readFile(new URL('../apps/storefront/src/app/store/account/auth0.ts', import.meta.url), 'utf8')
     const compiled = ts.transpileModule(source, { compilerOptions:{ module:ts.ModuleKind.CommonJS, target:ts.ScriptTarget.ES2022 } })
-    const modules = { 'server-only':{}, '@auth0/nextjs-auth0/server':{ Auth0Client }, 'node:async_hooks':storefront('node:async_hooks'),
+    const modules = { 'server-only':{}, 'next/headers':{}, '../../active-session':{ otherActorHome:async () => null }, '@auth0/nextjs-auth0/server':{ Auth0Client }, 'node:async_hooks':storefront('node:async_hooks'),
       'next/server':{ NextRequest, NextResponse }, '../session':parts.store, './ownership':parts.ownership,
       './return-path':{ shopperReturn:value => value } }
     const exports = {}
