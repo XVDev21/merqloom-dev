@@ -6,7 +6,6 @@ import { buyerForCart, checkCartOwner, getSessionCart, readBuyer, signInPath } f
 import { createCart, native, StoreFailure } from '../../cart-native'
 import { browserSessionActive, clearSession, createSession, readSession, saveSession, withSessionLock } from '../../session'
 
-const redirect = redirectForm
 const safeQuantity = (value: FormDataEntryValue | null) => {
   const input = typeof value === 'string' ? value : ''
   const number = Number(input)
@@ -15,16 +14,27 @@ const safeQuantity = (value: FormDataEntryValue | null) => {
 
 export async function POST(request: NextRequest) {
   if (!sameOrigin(request)) return privateResponse(403, 'Forbidden')
+  // Enhance only Add. Native forms and all other actions keep their redirect.
+  // Derive feedback from the final guarded outcome, never from a client flag alone.
+  let inlineAdd = false
+  function respond(path: string) {
+    if (!inlineAdd) return redirectForm(request, path)
+    const added = path === '/store/cart?notice=updated'
+    const response = privateResponse(added ? 200 : 409, JSON.stringify(added ? { added } : { added, next: path }))
+    response.headers.set('Content-Type', 'application/json; charset=utf-8')
+    return response
+  }
   try {
     const form = await readCappedForm(request)
     if (!form) return privateResponse(413, 'Payload Too Large')
     const action = form.get('action')
+    inlineAdd = action === 'add' && request.headers?.get('x-merqloom-add') === '1'
     let current = await readSession()
     if (action === 'reset') {
       if (!current.token || !current.session) {
         await clearSession(current.token)
         if (current.expiredAccount) await createSession(undefined, current.expiredAccount)
-        return redirect(request, '/store/cart?notice=reset')
+        return respond('/store/cart?notice=reset')
       }
       const token = current.token
       const reset = await withSessionLock(token, async () => {
@@ -38,18 +48,18 @@ export async function POST(request: NextRequest) {
         else if (session?.priorExpiry) await createSession(undefined, session.priorExpiry)
         return '/store/cart?notice=reset'
       })
-      return redirect(request, reset.busy ? '/store/cart?error=busy' : reset.value)
+      return respond(reset.busy ? '/store/cart?error=busy' : reset.value)
     }
-    if (!['add', 'update', 'remove'].includes(String(action))) return redirect(request, '/store/cart?error=invalid')
-    if (current.expired && !(current.detached && action === 'add')) return redirect(request, '/store/cart?error=expired')
-    if (!current.session && action !== 'add') return redirect(request, '/store/cart?error=expired')
+    if (!['add', 'update', 'remove'].includes(String(action))) return respond('/store/cart?error=invalid')
+    if (current.expired && !(current.detached && action === 'add')) return respond('/store/cart?error=expired')
+    if (!current.session && action !== 'add') return respond('/store/cart?error=expired')
 
     const quantity = action === 'remove' ? null : safeQuantity(form.get('quantity'))
-    if (action !== 'remove' && quantity === null) return redirect(request, '/store/cart?error=quantity')
+    if (action !== 'remove' && quantity === null) return respond('/store/cart?error=quantity')
     const handle = String(form.get('handle') ?? '')
     const variantId = String(form.get('variant_id') ?? '')
     if (action === 'add' && (!/^[a-z0-9-]{1,128}$/.test(handle) || !/^variant_[A-Za-z0-9]{1,100}$/.test(variantId))) {
-      return redirect(request, '/store/cart?error=unavailable')
+      return respond('/store/cart?error=unavailable')
     }
     if (!current.session) current = { ...await createSession(undefined, current.expiredAccount), expired: false }
     const token = current.token!
@@ -126,13 +136,13 @@ export async function POST(request: NextRequest) {
       await saveSession(token, session)
       return '/store/cart?notice=updated'
     })
-    if (current.session?.account && !await browserSessionActive(token)) return redirect(request, '/store/cart?error=expired')
-    return redirect(request, result.busy ? '/store/cart?error=busy' : result.value)
+    if (current.session?.account && !await browserSessionActive(token)) return respond('/store/cart?error=expired')
+    return respond(result.busy ? '/store/cart?error=busy' : result.value)
   } catch (error) {
-    if (error instanceof StoreFailure && error.status === 401) return redirect(request, signInPath('/store/cart'))
-    if (error instanceof StoreFailure && error.status === 403) return redirect(request, '/store/cart?error=account')
-    if (error instanceof StoreFailure && error.status === 404) return redirect(request, '/store/cart?error=expired')
-    if (error instanceof StoreFailure && error.status >= 400 && error.status < 500) return redirect(request, '/store/cart?error=unavailable')
-    return redirect(request, '/store/cart?error=service')
+    if (error instanceof StoreFailure && error.status === 401) return respond(signInPath('/store/cart'))
+    if (error instanceof StoreFailure && error.status === 403) return respond('/store/cart?error=account')
+    if (error instanceof StoreFailure && error.status === 404) return respond('/store/cart?error=expired')
+    if (error instanceof StoreFailure && error.status >= 400 && error.status < 500) return respond('/store/cart?error=unavailable')
+    return respond('/store/cart?error=service')
   }
 }
