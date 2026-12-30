@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import ActionIcon from '../../components/action-icon'
 import { buyerAuth, buyerRoutes, socialConnections } from './auth0'
 import { buyerAccountExpired, buyerRevoke, buyerRevoked, buyerSubject, ownershipEnabled } from './ownership'
@@ -60,7 +61,7 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
           <a className={styles.secondary} href={buyerRoutes.login+'?mode=signup'}><ActionIcon name="user-plus"/>Create an account</a>
         </div> : <>
           <p role="alert">Account sign-in is temporarily unavailable.</p>
-          <a className={styles.secondary} href="/store/account"><ActionIcon name="refresh"/>Try again</a>
+          <Link prefetch={false} className={styles.secondary} href="/store/account"><ActionIcon name="refresh"/>Try again</Link>
         </>}
         {providers.length > 0 && <div className={styles.social}>{providers.map(provider =>
           <a key={provider} href={buyerRoutes.login+'?provider='+provider}>Continue with {provider === 'google' ? 'Google' : 'Apple'}</a>)}</div>}
