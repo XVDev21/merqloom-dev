@@ -41,6 +41,7 @@ async page => {
     await surface.getByRole('button', { name:`Add ${name} to cart` }).waitFor()
     await surface.getByLabel('Quantity').fill(String(quantity))
     await surface.getByRole('button', { name:`Add ${name} to cart` }).click()
+    if (!['/store/cart', '/store/checkout'].includes(new URL(surface.url()).pathname)) await surface.locator('[data-cart-toast] a').click()
     await surface.waitForURL(url => url.pathname === '/store/cart')
   }
   // What the cart page shows: finish, quantity and line total with its currency, then the subtotal.
@@ -178,6 +179,7 @@ async page => {
       })
       await step(oldProduct, 'F1 · Add from an old product tab', 'press Add on the product tab opened before sign-out', 'only the newly added item, none of the old cart', async () => {
         await oldProduct.getByRole('button', { name:/^Add .* to cart$/ }).click()
+        if (!['/store/cart', '/store/checkout'].includes(new URL(oldProduct.url()).pathname)) await oldProduct.locator('[data-cart-toast] a').click()
         await oldProduct.waitForURL(url => url.pathname === '/store/cart')
         const shown = await cartLines(oldProduct)
         return [shown.join('; ') || 'empty cart', shown.length <= 2 && !shown.some(line => / x2 | x3 | x5 /.test(line))]

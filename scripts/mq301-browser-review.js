@@ -114,6 +114,7 @@ async (page) => {
       await tab
         .getByRole('button', { name: 'Add Walnut to cart' })
         .press('Enter')
+        if (!['/store/cart', '/store/checkout'].includes(new URL(tab.url()).pathname)) await tab.locator('[data-cart-toast] a').press('Enter')
       await tab.waitForURL(/\/store\/cart/)
       await tab.getByRole('link', { name: /checkout/i }).press('Enter')
       await tab.waitForURL(/\/store\/checkout/)

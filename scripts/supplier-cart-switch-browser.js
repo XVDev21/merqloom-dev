@@ -11,7 +11,8 @@ async (active, credentials) => {
       const add = async product => {
         await page.goto(`${origin}/store/${product.handle}`)
         await page.getByRole('button',{name:'Add Natural to cart',exact:true}).click()
-        await page.waitForURL('**/store/cart?*')
+        if (!['/store/cart', '/store/checkout'].includes(new URL(page.url()).pathname)) await page.locator('[data-cart-toast] a').click()
+        await page.waitForURL(url => url.pathname === '/store/cart')
       }
       await page.goto(`${origin}/store/account/sign-in`)
       await page.getByLabel('Email',{exact:true}).fill(credentials.email)

@@ -100,6 +100,7 @@ async page => {
       await add.waitFor()
       await surface.getByLabel('Quantity').fill(String(quantity))
       await add.click()
+      if (!['/store/cart', '/store/checkout'].includes(new URL(surface.url()).pathname)) await surface.locator('[data-cart-toast] a').click()
       await surface.waitForURL(url => url.pathname === '/store/cart')
       await surface.locator('main li').filter({ hasText:finish }).waitFor()
     }

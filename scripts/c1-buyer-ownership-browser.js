@@ -55,6 +55,7 @@ async page => {
     await surface.goto(base + '/store/desk-tray')
     await surface.getByRole('link', { name: finish }).click()
     await surface.getByRole('button', { name: `Add ${finish} to cart` }).click()
+    if (!['/store/cart', '/store/checkout'].includes(new URL(surface.url()).pathname)) await surface.locator('[data-cart-toast] a').click()
     await surface.waitForURL(url => url.pathname === '/store/cart')
     await surface.getByText(finish, { exact: true }).waitFor()
   }

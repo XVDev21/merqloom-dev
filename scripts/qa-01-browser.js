@@ -60,6 +60,7 @@ async page => {
   const submitAdd = async (surface, quantity) => {
     await surface.getByLabel('Quantity').fill(String(quantity))
     await addButton(surface).click()
+    if (!['/store/cart', '/store/checkout'].includes(new URL(surface.url()).pathname)) await surface.locator('[data-cart-toast] a').click()
     await surface.waitForURL(url => url.pathname === '/store/cart')
   }
   // The cart as a shopper reads it: finish, quantity and line total of every line, then the subtotal.
@@ -185,7 +186,8 @@ async page => {
         await step(surface, `Server refuses quantity "${value}"`, `send "${value}" past the browser checks`, `a message containing "${expected}", nothing added`, async () => {
           await surface.goto(store + walnut)
           await surface.getByLabel('Quantity').evaluate((node, text) => { node.type = 'text'; node.value = text }, value)
-          await Promise.all([surface.waitForNavigation(), addButton(surface).click()])
+          await addButton(surface).click()
+          await surface.locator('[data-cart-toast="refused"] a').click()
           const text = await main(surface)
           return [text.slice(0, 160), text.includes(expected) && text.includes('Your cart is empty')]
         })
@@ -305,6 +307,10 @@ async page => {
         await keys.surface.keyboard.press('ControlOrMeta+A')
         await keys.surface.keyboard.type('2')
         seen.push(await tabTo(keys.surface, addButton(keys.surface)) && await ring(keys.surface))
+        await keys.surface.keyboard.press('Enter')
+        const viewCart = keys.surface.locator('[data-cart-toast] a')
+        await viewCart.waitFor()
+        seen.push(await tabTo(keys.surface, viewCart) && await ring(keys.surface))
         await keys.surface.keyboard.press('Enter')
         await keys.surface.waitForURL(url => url.pathname === '/store/cart')
         const shown = await cart(keys.surface)
