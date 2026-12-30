@@ -5,8 +5,8 @@ async page => {
   const { phase, side, before, store, out } = globalThis.DXL
   const browser = page.context().browser()
   const findings = [], seen = {}
-  const widths = [390, 1280]
-  const themes = ['light', 'dark']
+  const widths = [320, 390, 768, 1280, 1440]
+  const themes = ['light', 'dark', 'system']
   const check = (value, message) => { if (!value) { if (before) findings.push(message); else throw new Error(message) } }
   const where = surface => { try { return new URL(surface.url()).pathname } catch { return 'unknown' } }
   const run = async (name, journey) => {
@@ -39,12 +39,14 @@ async page => {
       await route.fulfill({ response, status: 302, headers: { ...response.headers(), location: back.href } })
     })
   }
+  // Appearance: the storefront applies only a stored 'light' or 'dark'. For system nothing is stored, so colour-scheme follows the OS, which is emulated here.
   const open = async ({ width, theme }) => {
     const context = await browser.newContext({ viewport: { width, height: 900 } })
-    await context.addInitScript(value => localStorage.setItem('merqloom-appearance', value), theme)
+    await context.addInitScript(({ stored, value }) => { if (stored) localStorage.setItem('merqloom-appearance', value); else localStorage.removeItem('merqloom-appearance') }, { stored: theme !== 'system', value: theme })
     await wire(context)
     const surface = await context.newPage()
     surface.setDefaultTimeout(30000)
+    await surface.emulateMedia({ colorScheme: theme === 'light' ? 'light' : 'dark' })
     return { context, surface }
   }
 
@@ -69,12 +71,35 @@ async page => {
     check(await surface.getByRole('heading', { name: 'Personal details', exact: true }).isVisible(), `no Personal details heading, ${provider}`)
     check(await surface.getByRole('heading', { name: 'Sign-in method', exact: true }).isVisible(), `no Sign-in method heading, ${provider}`)
     check(await surface.locator('a[href="/store/account/auth/logout"]').count() >= 1, `no sign-out link, ${provider}`)
+    check(await surface.getByRole('heading', { name: 'Your orders', exact: true }).count() === 0, `Your orders shown without the orders flag, ${provider}`)
+    const appearance = await surface.evaluate(() => ({ attr: document.documentElement.dataset.appearance ?? null, scheme: getComputedStyle(document.documentElement).colorScheme }))
+    check(appearance.attr === (theme === 'system' ? null : theme), `appearance attribute is ${appearance.attr} for ${theme}, ${provider}`)
+    check(appearance.scheme === (theme === 'system' ? 'light dark' : theme), `colour scheme is ${appearance.scheme} for ${theme}, ${provider}`)
+    await keyboardOrder(surface, provider === 'google' ? ['Open Google security settings', 'Open Google 2-Step Verification', 'Sign out'] : ['Open the sign-in page', 'Sign out'], provider)
     check(await surface.locator('main').getByText('Cart summary', { exact: true }).count() === 0, `main shows a cart summary, ${provider}`)
     check(await surface.locator('main').getByText('Your cart summary', { exact: true }).count() === 0, `main shows Your cart summary, ${provider}`)
     check(await surface.locator('main').getByRole('heading', { name: 'Your cart', exact: true }).count() === 0, `main shows the cart heading, ${provider}`)
     check(await surface.locator('main ul li[data-handle]').count() === 0, `main lists products, ${provider}`)
     check(!(await surface.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)), `horizontal overflow, ${provider} ${width} ${theme}`)
     await surface.screenshot({ path: `${out}/settings-${provider}-${width}-${theme}-${side}.png`, fullPage: true })
+  }
+
+  // Keyboard: Tab from the start of main reaches the sign-in method links and then the main Sign out link, in order, each with a visible 2px outline.
+  const keyboardOrder = async (surface, expected, provider) => {
+    await surface.evaluate(() => document.activeElement?.blur())
+    const visited = []
+    let inMain = false
+    for (let i = 0; i < 60 && visited[visited.length - 1] !== 'Sign out'; i++) {
+      await surface.keyboard.press('Tab')
+      const item = await surface.evaluate(() => {
+        const el = document.activeElement, css = getComputedStyle(el)
+        return { text: el.innerText.trim(), inMain: el.closest('main') !== null, visible: css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) >= 2 }
+      })
+      if (!inMain) { inMain = item.inMain; if (!inMain) continue }
+      check(item.visible, `no 2px visible focus outline on ${item.text}, ${provider}`)
+      visited.push(item.text)
+    }
+    check(JSON.stringify(visited) === JSON.stringify(expected), `keyboard order is ${JSON.stringify(visited)}, expected ${JSON.stringify(expected)}, ${provider}`)
   }
 
   // Sign-out ends the signed-in state: the menu offers Sign in again.
@@ -122,11 +147,33 @@ async page => {
     await context.close()
   }
 
+  // No-JS at 390: the sign-in and account pages render without scripts, and the sign-out link is a plain link.
+  const noScript = async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 900 }, javaScriptEnabled: false })
+    await wire(context)
+    const surface = await context.newPage()
+    surface.setDefaultTimeout(30000)
+    await run('settings no-JS 390: headings render and sign-out works as a plain link', async () => {
+      context.subject = 'google-oauth2|settings-g'
+      context.email = 'settings-g@example.test'
+      await surface.goto(store + '/store/account/auth/login?returnTo=' + encodeURIComponent('/store/account'))
+      await surface.waitForURL(url => url.pathname === '/store/account' && !url.pathname.includes('/auth/'), { timeout: 10000 })
+      for (const name of ['Your account', 'Personal details', 'Sign-in method']) check(await surface.getByRole('heading', { name, exact: true }).isVisible(), `no-JS: no ${name} heading`)
+      const logout = surface.locator('main a[href="/store/account/auth/logout"]')
+      check(await logout.count() === 1, 'no-JS: sign-out is not a plain link in main')
+      await Promise.all([surface.waitForURL(url => !url.pathname.includes('/auth/logout'), { timeout: 10000 }), logout.click()])
+      await surface.goto(store + '/store/account')
+      check(await surface.getByText(/^Signed in as /).count() === 0, 'no-JS: a fresh account GET still shows a signed-in identity')
+    })
+    await context.close()
+  }
+
   if (phase === 'settings') {
     for (const width of widths) for (const theme of themes) {
       await google({ width, theme })
       await password({ width, theme })
     }
+    await noScript()
   } else throw new Error(`unknown phase ${phase}`)
   return { phase, side, findings, seen }
 }
