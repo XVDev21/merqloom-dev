@@ -101,6 +101,7 @@ test('no /store/products/ paths: the PDP is /store/<handle>', () => {
 
 test('S 56cf9ca: supplier entry is a 404 for a guest, the other-shopper callback keeps the current shopper, and the gaps are recorded', () => {
   assert.ok(body.includes('guestStatus: 404'), 'the guest supplier entry is a 404')
+  assert.ok(body.includes('signed in ${entry.path} answered'), 'the signed-in supplier entry is also checked against its 404')
   assert.ok(body.includes("'auth0|session-q'") && body.includes('a callback for another shopper moved'), 'another shopper callback keeps the current one')
   assert.ok(body.includes('notExercised'), 'the merchant and supplier-buyer redirects are recorded as not exercised')
 })

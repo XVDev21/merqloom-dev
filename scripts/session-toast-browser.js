@@ -66,7 +66,7 @@ async page => {
   }
   // Entries and their expected landing for a guest. Shopper login routes reach the issuer; the rest stay on their page with no hosted hit.
   // Merchant Google: the disposable runtime has no merchant Google config, so the start falls back to /sign-in?error=unavailable.
-  // Supplier proof is off in the disposable runtime: the guest supplier entry is a 404, with no hosted hit (S, 56cf9ca).
+  // Supplier proof is off in the disposable runtime: the supplier entry is a 404 for guests and signed-in shopper alike (S, 6edc3fd), with no hosted hit.
   // /sign-in?mode=signup&return=... is the MERCHANT entry: a signed-in shopper's return is ignored and lands on /store/account.
   const entries = [
     { path: '/sign-in?mode=create', role: 'merchant', guest: '/sign-in' },
@@ -113,10 +113,12 @@ async page => {
       await signIn(context, surface)
       for (const entry of entries) {
         const issuerBefore = context.issuerHits
-        const { hops } = await settle(surface, store + entry.path)
+        const { hops, status } = await settle(surface, store + entry.path)
         check(hops <= 4, `signed in ${entry.path}: ${hops} navigations, a loop is possible`)
         check(context.issuerHits === issuerBefore, `signed in ${entry.path} reached the hosted sign-in`)
-        check(at(surface) === shopperHome, `signed in ${entry.path} did not land on the safe current actor home, it is ${at(surface)}`)
+        // The supplier entry checks supplier proof first and calls notFound(): a 404 for everyone while proof is off (S, 6edc3fd).
+        if (entry.guestStatus) check(status === entry.guestStatus, `signed in ${entry.path} answered ${status}, expected ${entry.guestStatus}`)
+        else check(at(surface) === shopperHome, `signed in ${entry.path} did not land on the safe current actor home, it is ${at(surface)}`)
       }
       // A callback for another shopper while one is signed in keeps the current one (303 to /store/account, S 56cf9ca).
       const otherIssuer = context.issuerHits
