@@ -68,6 +68,7 @@ async page => {
   // Merchant Google: the disposable runtime has no merchant Google config, so the start falls back to /sign-in?error=unavailable.
   // Supplier proof is disabled in the disposable runtime: the supplier entry stays on its page with no hosted hit.
   const entries = [
+    { path: '/sign-in', role: 'merchant', guest: '/sign-in' },
     { path: '/sign-in?mode=create', role: 'merchant', guest: '/sign-in' },
     { path: '/sign-in?mode=signup&return=/store/cart', role: 'merchant', guest: '/sign-in' },
     { path: '/merchant-auth/google', role: 'merchant-google', guest: '/sign-in', guestError: ['unavailable', 'google'] },
@@ -109,6 +110,8 @@ async page => {
     await run('session: signed-in entries, reset, chrome, logout', async () => {
       const { context, surface } = await open({ width: 1280, theme: 'dark' })
       await signIn(context, surface)
+      await settle(surface, store + '/')
+      check(await surface.locator('header,footer').getByRole('link',{name:'Merchant sign-in',exact:true}).count() === 0, 'public page exposed merchant sign-in')
       for (const entry of entries) {
         const issuerBefore = context.issuerHits
         const hops = await settle(surface, store + entry.path)
@@ -259,6 +262,21 @@ async page => {
       }
     })
 
+    await run('toast: synthetic interruption never implies success or resubmits', async () => {
+      const { context, surface } = await open({width:390})
+      let posts = 0
+      await context.route(url => url.pathname === '/store/cart/action', route => {
+        posts++
+        return route.abort('failed')
+      })
+      await surface.goto(store + '/store')
+      await hydrated(surface)
+      await catalogAdd(surface).click()
+      await surface.locator('[data-cart-toast="unknown"]').waitFor({state:'visible'})
+      check(posts === 1 && at(surface) === '/store', 'interruption navigated or repeated the add')
+      await shoot(surface, 'synthetic-interruption')
+      await context.close()
+    })
     await run('toast: synthetic 409 (labelled, not a live result)', async () => {
       // Labelled synthetic: the answer is intercepted, so this proves only how the candidate renders the refused contract.
       const { context, surface } = await open({ width: 390 })
