@@ -88,7 +88,7 @@ test('the product click waits for the exact PDP path before Back, and Back waits
 })
 
 test('add to cart waits for the cart action response, and sign-in waits for the account page', () => {
-  assert.ok(body.includes("waitForResponse(r => r.url().includes('/store/cart/action') && r.status() < 400)"))
+  assert.ok(body.includes("waitForResponse(r => new URL(r.url()).pathname === '/store/cart/action')"))
   assert.ok(body.includes("url.pathname.startsWith('/store/account') && !url.pathname.includes('/auth/')"))
 })
 
@@ -103,4 +103,35 @@ test('the Back step asserts the filter is on before the product click and does n
   assert.ok(back.includes("aria-pressed') === 'true'"), 'asserts on before the product click')
   assert.ok(!/getByRole\('button', \{ name: 'Saved on this page', exact: true \}\)\.click\(\)/.test(back), 'does not click the filter in the Back step')
   assert.ok(back.includes("ul li[data-handle]:not([hidden]) a"), 'the click targets a visible card')
+})
+
+// Correction per Astra's recorded release of 023b60e: exact PDP with a visible h1, hydrated same-handle check, filter off after Back and reload,
+// exact cart POST pathname, and response status checked separately.
+test('the Back step waits for the exact PDP with a visible h1 before going back', () => {
+  const back = body.slice(body.indexOf('favorites: Back after a product link'))
+  assert.ok(back.includes("getByRole('heading', { level: 1 })"), 'waits for the PDP heading')
+  assert.ok(back.includes('.waitFor({ state: \'visible\'') || back.includes("state: 'visible'"), 'the h1 must be visible')
+})
+
+test('after Back the saved product is polled by handle for pressed after hydration', () => {
+  const back = body.slice(body.indexOf('favorites: Back after a product link'))
+  assert.ok(back.includes('data-handle="${handle}"') || back.includes('data-handle=${handle}') || back.includes("[data-handle=\"${"), 'selects the same product by handle')
+  assert.ok(back.includes('attempt < 40') && back.includes('aria-pressed") === \'true\'') || back.includes("aria-pressed') === 'true'"), 'polls until pressed')
+})
+
+test('the filter is checked off after Back and again after reload', () => {
+  const back = body.slice(body.indexOf('favorites: Back after a product link'))
+  assert.ok(back.includes('reload('), 'reloads the catalog')
+  const offChecks = back.match(/aria-pressed'\) === 'false'/g) || []
+  assert.ok(offChecks.length >= 2, 'filter-off checked after Back and after reload')
+})
+
+test('the cart action is matched by its exact pathname, and its status is checked separately from the wait', () => {
+  assert.ok(body.includes("new URL(r.url()).pathname === '/store/cart/action'"), 'exact pathname, not a substring')
+  assert.ok(!body.includes("r.url().includes('/store/cart/action')"), 'no substring match left')
+  assert.ok(body.includes("cartResponse.status() < 400"), 'status below 400, checked on the response')
+})
+
+test('every cart add checks the response status separately', () => {
+  assert.equal((body.match(/cartResponse\.status\(\) < 400/g) || []).length, 3)
 })
