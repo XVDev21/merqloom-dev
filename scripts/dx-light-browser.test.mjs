@@ -165,7 +165,7 @@ test('the add goes through the product page helper, which proves the add by URL 
   const helper = body.slice(body.indexOf('const addFromProduct'), body.indexOf('const addFromProduct') + 1600)
   assert.ok(helper.length > 200, 'the helper exists')
   assert.ok(helper.includes("searchParams.has('error')"), 'a refused add is detected from the final URL')
-  assert.ok(helper.includes('innerText()') && helper.includes('includes(title)'), 'the cart must show the product line')
+  assert.ok(helper.includes("getByRole('heading', { level: 2, name: title, exact: true })"), 'the cart must show the product line as its h2')
   assert.ok(helper.includes("r.request().method() === 'POST'") && helper.includes('status() === 303'), 'POST and the 303 are still checked')
 })
 
@@ -268,4 +268,30 @@ test('the PDP add gets the same 303 and location handling as the card add', () =
   assert.ok(pdp.includes('response.headers().location'), 'the PDP add reads the location')
   assert.ok(pdp.includes('waitForURL'), 'the PDP add waits at the location')
   assert.ok(!pdp.includes("const after = new URL(surface.url())"), 'it no longer reads the URL before the redirect commits')
+})
+
+// Addendum J.1 (Q): success is a 303 to same-origin /store/cart?notice=updated with no error; the cart line's h2 must match the product heading with
+// quantity 1; the cart is read at the real landing, with no forced goto; diagnostics carry paths only. Required in both the card and the PDP helper.
+test('both helpers require a same-origin 303 to /store/cart?notice=updated, with no error', () => {
+  const card = body.slice(body.indexOf('const cardAdd'), body.indexOf('const noJs'))
+  const pdp = body.slice(body.indexOf('const addFromProduct'), body.indexOf('const addFromProduct') + 1800)
+  for (const [name, slice] of [['card', card], ['pdp', pdp]]) {
+    assert.ok(slice.includes('location.origin === new URL(store).origin'), `${name}: the location is same-origin`)
+    assert.ok(slice.includes("location.pathname === '/store/cart'") && slice.includes("location.searchParams.get('notice') === 'updated'"), `${name}: the location is the cart with notice=updated`)
+  }
+})
+
+test('the cart line h2 must equal the product heading, and the cart is read at the real landing with no forced goto', () => {
+  const card = body.slice(body.indexOf('const cardAdd'), body.indexOf('const noJs'))
+  const pdp = body.slice(body.indexOf('const addFromProduct'), body.indexOf('const addFromProduct') + 2400)
+  for (const [name, slice] of [['card', card], ['pdp', pdp]]) {
+    assert.ok(slice.includes("getByRole('heading', { level: 2, name: title, exact: true })"), `${name}: the cart line h2 matches the title`)
+    assert.ok(!slice.includes("surface.goto(store + '/store/cart')"), `${name}: no forced goto masks the landing`)
+  }
+})
+
+test('diagnostics carry paths only in both helpers', () => {
+  const card = body.slice(body.indexOf('const cardAdd'), body.indexOf('const noJs'))
+  const pdp = body.slice(body.indexOf('const addFromProduct'), body.indexOf('const addFromProduct') + 2400)
+  assert.ok(!/\$\{location\.href\}|\$\{surface\.url\(\)\}/.test(card + pdp), 'no full URL in a message')
 })
