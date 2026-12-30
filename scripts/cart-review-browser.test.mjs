@@ -1,0 +1,70 @@
+// CR1 lane q: structure of the cart review browser spec. Offline: the spec is read as text and parsed, never run against a stack.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
+
+const file = path.join(path.dirname(fileURLToPath(import.meta.url)), 'cart-review-browser.js')
+const source = readFileSync(file, 'utf8')
+// The runner's rule: comment lines are dropped, and what remains is one "async page => { ... }" expression with nothing after it.
+const body = source.split('\n').filter(line => !line.trimStart().startsWith('//')).join('\n').trim()
+
+test('the spec is one async page expression with nothing after it', () => {
+  assert.ok(body.startsWith('async page =>') || body.startsWith('async (page) =>') || body.startsWith('async page => {'), 'one async page function')
+  assert.doesNotThrow(() => new vm.Script('(' + body + ')'), 'parses as one expression')
+  assert.ok(!/\brequire\(|\bimport\s|'use strict'/.test(body), 'no module syntax')
+})
+
+test('the five phases are continuity, review-edit, guest-auth, conflict and matrix, in that order', () => {
+  const phases = ['continuity', 'review-edit', 'guest-auth', 'conflict', 'matrix']
+  let at = -1
+  for (const phase of phases) {
+    const next = body.indexOf(`phase === '${phase}'`, at + 1)
+    assert.ok(next > at, `phase ${phase} is present after the previous one`)
+    at = next
+  }
+})
+
+test('two-line continuity compares unchanged lines and the subtotal at update, review, edit, Back, reload and another tab', () => {
+  const continuity = body.slice(body.indexOf('const continuity'), body.indexOf('const reviewEdit'))
+  for (const point of ['update', 'review', 'edit', 'back', 'reload', 'another tab']) {
+    assert.ok(continuity.toLowerCase().includes(point), `the continuity check covers ${point}`)
+  }
+  assert.ok(continuity.includes('subtotal'), 'the subtotal is compared')
+  assert.ok(continuity.includes('snapshot'), 'lines are compared as a snapshot')
+  assert.ok(continuity.includes('context.newPage()'), 'another tab is a second page in the same context')
+})
+
+test('the Review cart and Edit cart controls are named and their paths are checked', () => {
+  assert.ok(body.includes("name: 'Review cart'"), 'Review cart is found by name')
+  assert.ok(body.includes("name: 'Edit cart'"), 'Edit cart is found by name')
+  assert.ok(body.includes("'/store/cart/review'"), 'the review path is checked')
+})
+
+test('guest-auth hides the signed-in Review cart for a guest and keeps the sign-in return path', () => {
+  const guest = body.slice(body.indexOf('const guestAuth'), body.indexOf('const conflict'))
+  assert.ok(guest.includes('returnTo'), 'the sign-in return path is checked')
+  assert.ok(guest.includes("name: 'Review cart'") && guest.includes('count()'), 'a guest does not see Review cart')
+})
+
+test('conflict uses an independent identity for each journey, never a reused buyer', () => {
+  const conflict = body.slice(body.indexOf('const conflict'), body.indexOf('const matrix'))
+  assert.ok(conflict.includes("identity = 'e'"), 'the conflict buyer e is its own, built in this phase')
+  assert.ok(!/identity = '[acd]'/.test(conflict), 'no buyer from another journey is reused')
+  assert.ok(!conflict.includes('Continue to checkout') && !conflict.includes('Place order'), 'no checkout is started')
+})
+
+test('the matrix covers 320, 390, 768, 1280 and 1440 widths in light, dark and system themes, before and after', () => {
+  const matrix = body.slice(body.indexOf('const matrix'))
+  assert.ok(body.includes('const widths = [320, 390, 768, 1280, 1440]'), 'the five widths')
+  assert.ok(body.includes("const themes = ['light', 'dark', 'system']"), 'the three themes')
+  assert.ok(matrix.includes('for (const width of widths)') && matrix.includes('for (const theme of themes)'), 'the matrix loops over both')
+  assert.ok(matrix.includes('side') && matrix.includes('motif'), 'captures are labelled by side and motifs')
+})
+
+test('nothing in the spec submits payment, places an order, or types into a form', () => {
+  assert.equal((body.match(/\.fill\(/g) || []).length, 1, 'the only fill is the quantity of one line')
+  assert.ok(!/\.type\(|Place order|Pay now|checkout\/action/.test(body), 'no payment or typing')
+})
