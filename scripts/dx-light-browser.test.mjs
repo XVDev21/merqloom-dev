@@ -177,7 +177,7 @@ test('no-JS adds from the product page helper, not a catalog form', () => {
 test('a sign-in with cart lines lands on the account page, and the signed-in phase checks the identity there', () => {
   const signed = body.slice(body.indexOf('const signedIn'), body.indexOf('const conflict'))
   assert.ok(signed.includes("choose(surface, 'Sign in', '/store/account')"), 'the signed-in landing is the account page')
-  assert.ok(signed.includes('Signed in as dxl-a@example.test'), 'the identity is the synthetic buyer')
+  assert.ok(signed.includes("expectSignedIn(surface, 'dxl-a@example.test')"), 'the identity is the synthetic buyer, checked by the shared check')
 })
 
 test('the conflict phase adds through the helper and expects the account landing on both sign-ins', () => {
@@ -185,4 +185,26 @@ test('the conflict phase adds through the helper and expects the account landing
   assert.ok(conflict.includes("addFromProduct(first.surface, fixture)") && conflict.includes("addFromProduct(second.surface, fixture)"), 'both carts get a real line')
   assert.ok((conflict.match(/choose\((first|second)\.surface, 'Sign in', '\/store\/account'\)/g) || []).length === 2, 'both sign-ins expect the account landing')
   assert.ok(!conflict.includes('quickAdds('), 'no catalog quick add remains')
+})
+
+// Addendum I (Q): a real cart line with quantity 1 after Add; signed-in state checked after each sign-in; the sign-in return path matches the
+// page it was opened from; findings.push only records the baseline and nothing else.
+test('after Add the cart shows the line with quantity 1, not just the title', () => {
+  const helper = body.slice(body.indexOf('const addFromProduct'), body.indexOf('const addFromProduct') + 2600)
+  assert.ok(helper.includes('input[name="quantity"]'), 'reads the line quantity input')
+  assert.ok(helper.includes("inputValue() === '1'"), 'the quantity must be 1')
+})
+
+test('signed-in state is checked after both sign-ins, by the same helper', () => {
+  assert.ok(body.includes('const expectSignedIn'), 'a shared signed-in check exists')
+  assert.ok((body.match(/expectSignedIn\(/g) || []).length >= 3, 'used by signed-in and both conflict sign-ins')
+})
+
+test('the sign-in link returnTo equals the page the shopper opened it from', () => {
+  assert.ok(body.includes("searchParams.get('returnTo')"), 'reads the returnTo the link carries')
+  assert.ok(body.includes("pathname"), 'compares it with the current path')
+})
+
+test('findings.push only records the baseline, never a missing add or form', () => {
+  assert.equal((body.match(/findings\.push\(/g) || []).length, 2, 'two baseline recorders: check and run')
 })

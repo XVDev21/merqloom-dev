@@ -60,7 +60,15 @@ async page => {
   // an empty guest cart stays on the page it was opened from. The landing is passed in, never guessed.
   const choose = async (surface, name, landing) => {
     await summary(surface).click()
+    const returnTo = new URL(await menu(surface).getByRole('link', { name, exact: true }).getAttribute('href'), store).searchParams.get('returnTo')
+    check(returnTo === new URL(surface.url()).pathname, `sign-in returnTo is ${returnTo}, expected ${new URL(surface.url()).pathname}`)
     await Promise.all([surface.waitForURL(url => url.pathname.startsWith(landing) && !url.pathname.includes('/auth/'), { timeout: 10000 }), menu(surface).getByRole('link', { name, exact: true }).click()])
+  }
+  // The signed-in state is read from the header menu after a sign-in, as the synthetic buyer's email.
+  const expectSignedIn = async (surface, email) => {
+    await summary(surface).click()
+    check(await menu(surface).getByText(`Signed in as ${email}`).count() === 1, `not signed in as ${email}, at ${where(surface)}`)
+    await surface.keyboard.press('Escape')
   }
   // The fixture product for every add on this stack: the catalog has no quick-add form, so the shopper adds from the product page.
   const fixture = 'desk-tray'
@@ -79,6 +87,9 @@ async page => {
     check(!after.searchParams.has('error'), `cart refused the add at ${after.pathname}, error ${after.searchParams.get('error')}`)
     await surface.goto(store + '/store/cart')
     check((await surface.locator('body').innerText()).includes(title), `the cart has no line for ${title}`)
+    const lines = surface.locator('form[action="/store/cart/action"]').filter({ has: surface.locator('input[name="action"][value="update"]') })
+    check(await lines.count() === 1, `expected one cart line after the add, found ${await lines.count()}`)
+    check(await lines.first().locator('input[name="quantity"]').inputValue() === '1', `the cart line for ${title} is not quantity 1`)
   }
   // Header amendment F, by geometry. Class names are CSS-module hashes in a built app, so only structure and attributes are used.
   // The header is the one whose navigation is the store nav; its outer edges are flush and it has no top gap. The utility band is the
@@ -276,9 +287,7 @@ async page => {
       context.identity = 'a'
       await choose(surface, 'Sign in', '/store/account')
       check(new URL(surface.url()).pathname === '/store/account', `sign-in with lines landed on ${new URL(surface.url()).pathname}`)
-      await summary(surface).click()
-      check(await menu(surface).getByText('Signed in as dxl-a@example.test').count() === 1, 'the signed-in identity is not shown in the menu')
-      await surface.keyboard.press('Escape')
+      await expectSignedIn(surface, 'dxl-a@example.test')
       await surface.goto(store + '/store/cart')
       await shoot(surface, 'signed-in-390-light')
       await surface.getByRole('heading', { name: 'Your cart' }).waitFor()
@@ -299,6 +308,7 @@ async page => {
       await first.surface.goto(store + '/store/cart')
       first.context.identity = 'a'
       await choose(first.surface, 'Sign in', '/store/account')
+      await expectSignedIn(first.surface, 'dxl-a@example.test')
     })
     await first.context.close()
     const second = await open({ width: 390 })
@@ -308,6 +318,7 @@ async page => {
       await shoot(second.surface, 'conflict-390-light-before')
       second.context.identity = 'a'
       await choose(second.surface, 'Sign in', '/store/account')
+      await expectSignedIn(second.surface, 'dxl-a@example.test')
       await shoot(second.surface, 'conflict-390-light')
       if (!await present(second.surface.getByRole('heading', { name: 'Your account already has an open cart' }), 'no conflict view')) return
       check(await second.surface.getByRole('heading', { name: 'This account view is not available' }).count() === 0, 'conflict shows the denied view')
