@@ -383,7 +383,7 @@ test('the move is one absolute private hop, both ways round, and the pass never 
   assert.deepEqual([...passes.map.values()].map(({ value }) => JSON.parse(value)), [{ host:'127.0.0.1:18000', page:'/store/cart', method:'GET' }])
 })
 
-test('a pass works once, for ten seconds, for its own host and method, and only on the bare handler path', async () => {
+test('a pass works once, for ten seconds, for its own host and method, on the bare handler or matching original URL', async () => {
   resetPasses()
   const use = (pass, path, options = {}, env = local) => environment(env, () => handler()[options.method ?? 'GET'](
     new NextRequest('http://127.0.0.1:18000' + path, { method:options.method ?? 'GET', headers:{ host:options.host ?? '127.0.0.1:18000', 'x-merqloom-origin-pass':pass } })))
@@ -396,6 +396,12 @@ test('a pass works once, for ten seconds, for its own host and method, and only 
   let pass = await issue()
   assert.equal(target(await use(pass, '/shopper-redirect')), 'http://localhost:18000/store/cart')
   refusedPrivately(await use(pass, '/shopper-redirect'), 'replay')
+  // Next dev may dispatch the rewrite with the original URL.
+  pass = await issue('/store?q=tray')
+  assert.equal(target(await use(pass, '/store?q=tray')), 'http://localhost:18000/store?q=tray')
+  refusedPrivately(await use(pass, '/store?q=tray'), 'original replay')
+  refusedPrivately(await use(await issue(), '/store/account'), 'different original path')
+  refusedPrivately(await use(await issue('/store?q=tray'), '/store?q=desk'), 'different search')
   // Expiry.
   pass = await issue(); passes.now += 10_001
   refusedPrivately(await use(pass, '/shopper-redirect'), 'expired')
