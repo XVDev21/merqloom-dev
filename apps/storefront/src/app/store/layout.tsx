@@ -6,6 +6,7 @@ import palette from "../components/palette.module.css"
 import AccountMenu from '../components/account-menu'
 import StoreUtilities from './store-utilities'
 import styles from "./store.module.css"
+import motifs from './store-motifs.module.css'
 
 export default function StoreLayout({ children }: { children: React.ReactNode }) {
   return <div className={`${palette.site} ${styles.store}`}>
@@ -21,6 +22,7 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
         </nav>
       </div>
     </header>
+    <div className={motifs.motifs} aria-hidden="true" data-store-motifs />
     <main id="store-content" tabIndex={-1}>{children}</main>
     <footer className={styles.footer}>
       <span>Merqloom Store</span>
