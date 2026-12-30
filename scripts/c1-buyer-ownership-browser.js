@@ -303,14 +303,14 @@ async page => {
       }
     } finally { await other.close() }
   } else if (phase === 'recover') {
-    // The fixture dropped the adoption result, as a lost response would. The same intent is repeated.
-    await signIn(page, 'c', null)
-    await toSavedCart(page)
+    // The fixture dropped the adoption result, as a lost response would. The same intent is repeated, and its answer is
+    // shown on the saved-cart page, never skipped past.
+    await signIn(page, 'c', '/store/account/saved-cart')
     await page.getByText(/Your cart is saved to your account/).waitFor()
   } else if (phase === 'adopted-revoked') {
     // The fixture revoked this buyer's binding after adoption.
-    await signIn(page, 'c', null)
-    await toSavedCart(page)
+    // A refused sign-in is explained on the saved-cart page, never skipped past.
+    await signIn(page, 'c', '/store/account/saved-cart')
     await heading(page, 'This account view is not available')
     check(!/Walnut|PHP/.test(await text(page)), 'Denied shows cart data')
     await noContents(page)
