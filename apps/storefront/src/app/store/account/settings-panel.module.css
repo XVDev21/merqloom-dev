@@ -14,8 +14,33 @@
 .card dd { margin:0; font-weight:700; }
 .card dd small { display:block; font-size:.875rem; font-weight:400; color:var(--muted); }
 .settings a.link { display:inline-flex; align-items:center; justify-content:center; gap:.4em; min-height:46px; padding:.6rem 1.2rem; border:1px solid var(--edge); border-radius:var(--radius-pill); background:var(--canvas); color:var(--ink); font-weight:700; text-align:center; text-decoration:none; box-shadow:var(--elevation-1); }
-.links { display:flex; flex-wrap:wrap; gap:.7rem; margin-top:1rem; }
+.card p + a.link { margin-top:.75rem; }
 .link > svg { flex:none; margin:0; }
 .settings a.link:hover { background:var(--wash-1); box-shadow:var(--elevation-2); }
 .settings a.link:active { box-shadow:var(--elevation-pressed); }
 .settings a.link:focus-visible { outline:var(--focus-width) solid var(--focus-color); outline-offset:var(--focus-offset); }
+/* PROFILE · the details form spans the row. Field shape follows the store's form fields: labels above, 2px danger edge and a message when refused. */
+.details { grid-column:1 / -1; }
+.details dl.email { margin-bottom:1.25rem; }
+.card p.notice { margin:0 0 1rem; padding:.75rem 1rem; border:1px solid var(--edge); border-radius:var(--radius-m); background:var(--canvas); color:var(--ink); font-weight:650; }
+.card p.off { margin-top:1.25rem; }
+.form { display:grid; gap:1.25rem; }
+.fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); align-items:start; gap:1rem; }
+.address .fields { grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr)); }
+.field { display:grid; gap:.35rem; min-width:0; }
+.field label, .work legend, .address legend { font-weight:650; }
+.field input { width:100%; min-width:0; min-height:2.9rem; padding:.55rem .75rem; border:1px solid var(--edge); border-radius:var(--radius-m); background:var(--canvas); color:var(--ink); font:inherit; }
+.field input[aria-invalid="true"] { border:2px solid var(--danger); }
+.card p.problem { color:var(--danger); font-weight:650; }
+.work, .address { min-width:0; margin:0; padding:0; border:0; }
+.work legend, .address legend { padding:0; margin-bottom:.5rem; }
+.choices { display:flex; flex-wrap:wrap; gap:0 1.5rem; }
+.choices label { display:inline-flex; align-items:center; gap:.5rem; min-height:44px; }
+.choices input { width:1.15rem; height:1.15rem; margin:0; accent-color:var(--action); }
+/* The company name is asked only of a company, with no script. */
+.company { display:none; margin-top:.75rem; }
+.work:has(input[value="company"]:checked) .company { display:block; }
+.form button { justify-self:start; display:inline-flex; align-items:center; justify-content:center; gap:.4em; min-height:46px; padding:.6rem 1.4rem; border:0; border-radius:var(--radius-pill); background:var(--action); color:var(--on-action); font:inherit; font-weight:750; box-shadow:var(--elevation-1); cursor:pointer; }
+.form button > svg { flex:none; margin:0; }
+.form button:disabled { cursor:default; opacity:.7; }
+.field input:focus-visible, .choices input:focus-visible, .form button:focus-visible { outline:var(--focus-width) solid var(--focus-color); outline-offset:3px; }

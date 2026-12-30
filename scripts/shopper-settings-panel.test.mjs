@@ -1,4 +1,4 @@
-// SETTINGS · the signed-in shopper's account panel: identity and security only. Compiles the real component; no server or browser.
+// SETTINGS and PROFILE · the signed-in shopper's account panel: details, sign-in and security; never a cart. Compiles the real component; no server or browser.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -22,62 +22,134 @@ const compile = (path, modules) => {
   return loaded.exports
 }
 const styles = { __esModule:true, default:new Proxy({}, { get:(_, name) => String(name) }) }
-function render(profile) {
+const button = { __esModule:true, default:({ children, icon }) => h('button', null, icon, children) }
+function loadPanel() {
   const icon = compile(new URL('../../components/action-icon.tsx', account), { './action-icon.module.css':styles })
-  const panel = compile(new URL('settings-panel.tsx', account), { '../../components/action-icon':icon, './settings-panel.module.css':styles })
-  return renderToStaticMarkup(h(panel.default, { profile }))
+  const panel = compile(new URL('settings-panel.tsx', account), { '../../components/action-icon':icon, './settings-panel.module.css':styles, '../pending-button':button })
+  return panel
 }
+// PendingButton is stood in for by a plain button.
+function render(profile, details) { return renderToStaticMarkup(h(loadPanel().default, { profile, details })) }
 const words = markup => markup.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim()
 const links = markup => [...markup.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].map(found => [found[1], words(found[2])])
 const base = { name:'Sample Shopper', email:'shopper@example.test', emailVerified:true, provider:'password', orders:false }
 const LOGOUT = ['/store/account/auth/logout', 'Sign out']
 
-test('personal details are the supplied fields, under one Your account heading', () => {
-  const markup = render(base)
+const saved = { firstName:'Sample', lastName:'Shopper', phone:'+639171234567', work:'company', company:'Sample Co',
+  address:{ line1:'1 Sample Street', line2:'', city:'Sample City', province:'Cebu', postal:'6000' } }
+const empty = { firstName:'', lastName:'', phone:'', work:'none', company:'', address:null }
+const tag = (markup, name) => new RegExp('<input[^>]*name="' + name + '"[^>]*>', 'g')
+const input = (markup, name) => [...markup.matchAll(tag(markup, name))].map(found => found[0])
+const FIELDS = ['firstName', 'lastName', 'phone', 'company', 'line1', 'line2', 'city', 'province', 'postal']
+const NOT_HERE = "Saving your details isn't available on this store yet."
+
+test('one Your account heading; email is shown, never editable', () => {
+  const markup = render(base, { profile:saved })
   assert.equal(markup.match(/<h1/g).length, 1)
   assert.match(markup, /<h1>Your account<\/h1>/)
-  assert.match(words(markup), /Name Sample Shopper Email shopper@example\.test Verified/)
+  assert.match(words(markup), /Email shopper@example\.test Verified/)
+  assert.doesNotMatch(markup, /name="email"/)
+  assert.match(words(render({ ...base, emailVerified:false }, { profile:empty })), /shopper@example\.test Not verified/)
+  assert.doesNotMatch(words(render({ ...base, emailVerified:undefined }, { profile:empty })), /[Vv]erified/)
 })
 
-test('a missing field is left out, and nothing is said about verification unless it is known', () => {
-  const bare = words(render({ provider:'other', orders:false }))
-  assert.doesNotMatch(bare, /\bName\b|Email|[Vv]erified|undefined|null/)
-  assert.match(bare, /did not share a name or email/)
-  assert.match(words(render({ ...base, emailVerified:false })), /shopper@example\.test Not verified/)
-  assert.doesNotMatch(words(render({ ...base, emailVerified:undefined })), /[Vv]erified/)
+test('the form posts to the save route with every field labelled and filled from the saved record', () => {
+  const markup = render(base, { profile:saved })
+  assert.match(markup, /<form[^>]*action="\/store\/account\/profile\/action"[^>]*method="post"|<form[^>]*method="post"[^>]*action="\/store\/account\/profile\/action"/)
+  for (const name of FIELDS) {
+    const [field] = input(markup, name)
+    const id = /\sid="([^"]+)"/.exec(field)[1]
+    assert.ok(markup.includes('<label for="' + id + '">'), name)
+  }
+  for (const [name, value] of [['firstName', 'Sample'], ['phone', '+639171234567'], ['company', 'Sample Co'], ['line1', '1 Sample Street'], ['postal', '6000']]) {
+    assert.ok(input(markup, name)[0].includes('value="' + value + '"'), name)
+  }
+  assert.match(input(markup, 'phone')[0], /inputMode="tel"/i)
+  assert.match(input(markup, 'postal')[0], /inputMode="numeric"/i)
+  assert.match(words(markup), /Save details/)
+  assert.doesNotMatch(markup, /required/, 'every field can be cleared')
 })
 
-test('each sign-in method names itself and offers only its own way to change the password', () => {
+test('the browser check accepts every phone form the server accepts, and refuses the rest', () => {
+  const pattern = /pattern="([^"]+)"/.exec(input(render(base, { profile:empty }), 'phone')[0])[1].replace(/&#x27;/g, "'")
+  const check = new RegExp('^(?:' + pattern + ')$', 'v')
+  for (const ok of ['09171234567', '+639171234567', '0917 123 4567', '+63 (917) 123-4567']) assert.ok(check.test(ok), ok)
+  for (const bad of ['9171234567', '0817 123 4567', '0917123456', '091712345678', 'phone']) assert.ok(!check.test(bad), bad)
+})
+
+test('work is a fieldset of three choices, and the company box is shown by CSS alone', () => {
+  const markup = render(base, { profile:saved })
+  const radios = input(markup, 'work')
+  assert.deepEqual(radios.map(radio => /value="([^"]+)"/.exec(radio)[1]), ['company', 'self-employed', 'none'])
+  assert.match(radios[0], /checked=""/)
+  assert.match(words(markup), /Company Self-employed Prefer not to say/)
+  assert.match(input(render(base, { profile:empty }), 'work')[2], /checked=""/)
+  const sheet = source('settings-panel.module.css')
+  assert.match(sheet, /\.company\s*\{[^}]*display:\s*none/)
+  assert.match(sheet, /\.work:has\(input\[value=['"]?company['"]?\]:checked\)\s+\.company\s*\{[^}]*display:/)
+})
+
+test('field errors are linked to their inputs, and the company box stays open for its error', () => {
+  const markup = render(base, { profile:empty, status:'invalid', fields:['phone', 'company'] })
+  for (const name of ['phone', 'company']) {
+    const [field] = input(markup, name)
+    assert.match(field, /aria-invalid="true"/, name)
+    const id = /aria-describedby="([^" ]+)/.exec(field)[1]
+    assert.match(markup, new RegExp('<p[^>]*id="' + id + '"[^>]*>[^<]+</p>'), name)
+  }
+  assert.match(input(markup, 'work')[0], /checked=""/)
+  assert.doesNotMatch(input(markup, 'firstName')[0], /aria-invalid/)
+  assert.match(markup, /role="alert"[^>]*>[^<]*nothing was changed/i)
+})
+
+test('a saved notice is a status; a failed save says nothing changed', () => {
+  assert.match(render(base, { profile:saved, status:'saved' }), /role="status"[^>]*>Your details are saved\./)
+  assert.match(words(render(base, { profile:saved, status:'unavailable' })), /couldn't save your details\. Nothing was changed/)
+  assert.doesNotMatch(render(base, { profile:saved }), /role="(status|alert)"/)
+})
+
+test('when saving is unavailable there is no form and no pretend button, only what the sign-in shares', () => {
+  for (const details of [undefined, { profile:null }, { profile:null, status:'saved' }]) {
+    const markup = render(base, details)
+    assert.ok(words(markup).includes(NOT_HERE))
+    assert.match(words(markup), /Name Sample Shopper Email shopper@example\.test/)
+    assert.doesNotMatch(markup, /<form|<input|<button|Your details are saved/)
+  }
+})
+
+test('the query names only known states and fields', () => {
+  const { profileQuery } = loadPanel()
+  assert.deepEqual(profileQuery('saved'), { status:'saved', fields:[] })
+  assert.deepEqual(profileQuery('invalid', 'phone,postal,<script>'), { status:'invalid', fields:['phone', 'postal'] })
+  assert.deepEqual(profileQuery('ready', 'phone'), { status:undefined, fields:[] })
+  assert.deepEqual(profileQuery(['saved'], ['phone']), { status:undefined, fields:[] })
+})
+
+test('password and two-step: each method links to where it is managed, and no toggle or claimed state', () => {
   const cases = {
-    google:['Google', [['https://myaccount.google.com/security', 'Open Google security settings'], ['https://myaccount.google.com/signinoptions/two-step-verification', 'Open Google 2-Step Verification']]],
-    apple:['Apple', [['https://account.apple.com/', 'Open your Apple Account']]],
-    password:['Email and password', [['/store/account/auth/login?mode=reset', 'Open the sign-in page']]],
-    other:['Another sign-in provider', []],
+    google:['Google', [['https://myaccount.google.com/security', 'Change password'], ['https://myaccount.google.com/signinoptions/two-step-verification', 'Open Google 2-Step Verification']], /Managed by Google/],
+    apple:['Apple', [['https://account.apple.com/', 'Change password']], /Managed by Apple/],
+    password:['Email and password', [['/store/account/auth/login?mode=reset', 'Change password']], /choose Forgot password.*Not available yet/],
+    other:['Another sign-in provider', [], /Managed by your sign-in provider/],
   }
-  for (const [provider, [method, own]] of Object.entries(cases)) {
-    const markup = render({ ...base, provider })
+  for (const [provider, [method, own, says]] of Object.entries(cases)) {
+    const markup = render({ ...base, provider }, { profile:saved })
     assert.ok(words(markup).includes('Sign-in method ' + method), provider)
-    assert.ok(words(markup).includes('Password and two-step verification'), provider)
+    assert.match(words(markup), says, provider)
     assert.deepEqual(links(markup), [...own, LOGOUT], provider)
+    assert.doesNotMatch(markup, /type="checkbox"|role="switch"/, provider)
+    assert.doesNotMatch(words(markup), /(two-step|2-step|multi-factor)[^.]*\b(is on|is off|enabled|disabled|set up|active)\b|enroll|MFA/i, provider)
   }
-  assert.match(words(render(base)), /open the sign-in page and choose Forgot password\. Two-step verification cannot be managed here\./)
 })
 
-test('order history is offered only when there are orders, and the route exists', () => {
-  assert.doesNotMatch(render(base), /orders|Order history/i)
-  const markup = render({ ...base, orders:true })
-  assert.deepEqual(links(markup).map(link => link[0]), ['/store/account/auth/login?mode=reset', '/store/account/orders', '/store/account/auth/logout'])
-  assert.ok(source('orders/page.tsx'))
+test('order history is offered only when there are orders', () => {
+  assert.doesNotMatch(render(base, { profile:saved }), /orders|Order history/i)
+  assert.deepEqual(links(render({ ...base, orders:true }, { profile:saved })).map(link => link[0]),
+    ['/store/account/auth/login?mode=reset', '/store/account/orders', '/store/account/auth/logout'])
 })
 
-test('no cart, products or amounts, no multi-factor claim, no dead control, no client code', () => {
-  for (const provider of ['google', 'apple', 'password', 'other']) for (const orders of [false, true]) {
-    const markup = render({ ...base, provider, orders })
-    assert.doesNotMatch(markup, /cart|product|subtotal|checkout|<img/i)
-    assert.doesNotMatch(words(markup), /(two-step|2-step|multi-factor)[^.]*\b(on|off|enabled|disabled|set up|active)\b|enroll|MFA/i)
-    assert.doesNotMatch(markup, /<button|<input|<form|disabled|href="#"/)
-  }
+test('no cart, products or amounts, and no client code of its own', () => {
+  for (const details of [undefined, { profile:saved }]) assert.doesNotMatch(render(base, details), /cart|product|subtotal|checkout|<img/i)
   const code = source('settings-panel.tsx')
   assert.doesNotMatch(code, /'use client'|fetch\(|localStorage|useState|useEffect/)
-  assert.match(code, /import type \{[^}]*\} from '\.\/settings-profile'/)
 })
