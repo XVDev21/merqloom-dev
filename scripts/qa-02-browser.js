@@ -358,9 +358,8 @@ async page => {
       await context.close()
       const later = await open()
       await step(later.surface, 'F4 · Owner returns on another device', 'sign in as the owner in a new browser', 'the saved cart', async () => {
-        // A saved cart found at sign-in, with no guest cart to move, lands on the account page; it is shown on the saved-cart page.
-        await signIn(later.context, later.surface, 'owner')
-        await go(later.surface, '/store/account/saved-cart')
+        // A saved cart found at sign-in, with no guest cart to move, is shown on the saved-cart page (SETTINGS, Xyrel 30 Dec).
+        await signIn(later.context, later.surface, 'owner', '/store/account/saved-cart')
         const shown = await accountLines(later.surface)
         return [shown.join('; ') || 'Your cart is empty', shown.length > 0]
       })

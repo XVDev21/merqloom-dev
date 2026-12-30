@@ -67,7 +67,8 @@ test('signed in: one of each is singular', async () => {
 test('guests, and a merchant who is not signed in as a buyer, keep the sign-in step', async () => {
   const { aside, words, asked } = await cartPage()
   assert.equal(asked, 1)
-  assert.match(aside, /<a class="action" href="\/store\/account">Continue to your account<\/a>/)
+  // SETTINGS: account mode signs the guest in and returns to the read-only review of the signed-in cart.
+  assert.match(aside, /<a class="action" href="\/store\/account\/auth\/login\?returnTo=%2Fstore%2Fcart%2Freview">Continue to your account<\/a>/)
   assert.equal(words, 'Cart summary Item subtotal PHP 2,280.00 Continue to your account Sign in or create an account to review this cart. No payment is taken.')
 })
 

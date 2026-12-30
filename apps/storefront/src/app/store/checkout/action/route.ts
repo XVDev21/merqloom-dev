@@ -6,6 +6,7 @@ import { checkoutCurrency, completeCart, prepareCart, StoreFailure, supplierAvai
 import { privateResponse, redirectForm, sameOrigin } from '../../form-security'
 import { browserSessionActive, readSession, saveSession, withSessionLock, type StoreCurrency } from '../../session'
 import { isSimulationCheckout } from '../../checkout-mode'
+import { accountReviewPath } from '../../account/review-path'
 import { checkoutInput, invalidFields } from '../validation'
 
 async function available(cart: Cart, access?: BuyerAccess) {
@@ -29,7 +30,7 @@ function paymentMatches(cart: Cart, currency: StoreCurrency) {
 
 export async function POST(request: NextRequest) {
   if (!sameOrigin(request)) return privateResponse(403, 'Forbidden')
-  if (!isSimulationCheckout()) return redirectForm(request, '/store/account')
+  if (!isSimulationCheckout()) return redirectForm(request, await accountReviewPath())
   const redirect = (path: string) => redirectForm(request, path)
   try {
     const form = await readCappedForm(request)
