@@ -2,9 +2,9 @@ import Link from "next/link"
 import Brand from "./brand"
 import styles from "./site.module.css"
 
-// SESSION + TOAST v1: a signed-in shopper (and no merchant session) is offered no merchant sign-in or sign-up.
-export default function SiteFooter({signedIn, shopper=false, action, destination}:{signedIn:boolean; shopper?:boolean; action:string; destination:string}) {
-  const merchantEntry = signedIn || !shopper
+// SESSION + TOAST v1: another actor (shopper or supplier-proof buyer, no merchant session) is offered no merchant sign-in or sign-up.
+export default function SiteFooter({signedIn, elsewhere=false, action, destination}:{signedIn:boolean; elsewhere?:boolean; action:string; destination:string}) {
+  const merchantEntry = signedIn || !elsewhere
   return <footer className={styles.footer}><div className={styles.wrap}>
     <div className={styles.footerBrand}><Link href="/" aria-label="Merqloom home"><Brand/></Link><p>Commerce for independent shops.</p></div>
     <nav className={styles.footerNav} aria-label="Footer">

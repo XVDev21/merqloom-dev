@@ -35,7 +35,8 @@ export default function AccountMenuPanel({ email, merchant, supplier = false, or
     <summary><ActionIcon name="account"/>Account<ActionIcon name="chevron"/></summary>
     <div className={styles.panel}>
       {/* A signed-in merchant also has a shopper side. The label says which account these links are for. */}
-      {merchant && <p className={styles.label}>Shopper account</p>}
+      {/* Only when both are signed in; a merchant alone sees just Shop setup, with no shopper label. */}
+      {merchant && email !== null && <p className={styles.label}>Shopper account</p>}
       {/* SESSION + TOAST v1: a merchant with no shopper session is offered no shopper sign-in, and a shopper no merchant sign-up. */}
       {email !== null ? <p>{email ? "Signed in as " + email : "Signed in"}</p> : !elsewhere && <>
         <a href={auth + "login?" + new URLSearchParams({ returnTo })}><ActionIcon name="sign-in"/>Sign in</a>

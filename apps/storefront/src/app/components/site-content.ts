@@ -1,7 +1,10 @@
 // Shared words and destinations for the landing page and the start-selling pages. One label and one destination for the primary action.
 export type Question = { question:string; answer:string; href?:string; label?:string }
 
-export function siteAction(signedIn:boolean, quote:boolean) {
+// SESSION + TOAST v1: `elsewhere` is another actor's home (a shopper or supplier-proof buyer signed in, no merchant). That visitor is
+// never offered the merchant sign-up; the action leads back to their own side instead.
+export function siteAction(signedIn:boolean, quote:boolean, elsewhere?:string | null) {
+  if (!signedIn && elsewhere) return { destination:elsewhere, action:elsewhere === "/store/cart" ? "Go to your cart" : "Go to your account" }
   const destination = quote ? (signedIn ? "/onboarding/quote" : "/sign-in?mode=create") : (signedIn ? "/onboarding" : "/sign-in?mode=create")
   const action = quote ? "Request a quote" : signedIn ? "Resume shop setup" : "Start your shop"
   return { destination, action }

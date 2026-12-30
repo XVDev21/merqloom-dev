@@ -1,3 +1,4 @@
+import { publicEntryElsewhere } from "./entry-guard"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { readApplicant } from "./(merchant)/session"
@@ -27,10 +28,11 @@ const reasons = [
 
 export default async function Platform() {
   const signedIn = !!await readApplicant().catch(()=>null)
+  const elsewhere = await publicEntryElsewhere(signedIn)
   const quote = quoteActionEnabled()
   const offer = platformOffer()
   // One label and one destination for the primary action, repeated in the hero, the closing band and the footer.
-  const { destination, action } = siteAction(signedIn, quote)
+  const { destination, action } = siteAction(signedIn, quote, elsewhere)
   const faq = quote ? [...questions, commitment] : questions
   const steps = setupSteps(quote)
   const closing = signedIn
