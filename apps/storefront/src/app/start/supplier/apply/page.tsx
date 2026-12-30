@@ -1,3 +1,4 @@
+import { publicEntryElsewhere } from "../../../entry-guard"
 import { randomUUID } from "node:crypto"
 import type { Metadata } from "next"
 import Link from "next/link"
@@ -31,7 +32,8 @@ export default async function ApplyAsSupplier({ searchParams }: { searchParams: 
   const query = await searchParams
   if (!supplierApplicationsEnabled()) notFound()
   const signedIn = !!await readApplicant().catch(()=>null)
-  const { destination, action } = siteAction(signedIn, quoteActionEnabled())
+  const elsewhere = await publicEntryElsewhere(signedIn)
+  const { destination, action } = siteAction(signedIn, quoteActionEnabled(), elsewhere)
   const error = typeof query.error === "string" && Object.hasOwn(errors, query.error) ? errors[query.error] : null
   // A query alone never confirms: the page says "received" only for this browser's own one-time receipt.
   const confirmed = query.sent === "1" && await confirmReceipt()

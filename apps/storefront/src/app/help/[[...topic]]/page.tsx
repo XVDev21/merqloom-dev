@@ -1,6 +1,8 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
+import { readApplicant } from "../../(merchant)/session"
 import site from "../../components/site.module.css"
+import { publicEntryElsewhere } from "../../entry-guard"
 import { chapters, chapterUrl } from "../chapters"
 import styles from "../help.module.css"
 
@@ -18,6 +20,7 @@ export async function generateMetadata({ params }: Props) {
 }
 
 export default async function Help({ params }: Props) {
+  const elsewhere = await publicEntryElsewhere(!!await readApplicant().catch(() => null))
   const index = chapterIndex((await params).topic)
   const chapter = chapters[index]
   const previous = chapters[index - 1]
@@ -38,7 +41,8 @@ export default async function Help({ params }: Props) {
         {chapter.answers.map(([question, answer], number) => <section key={question} id={'answer-'+(number+1)}>
           <h2 className={styles.question}>{question}</h2><p>{answer}</p>
         </section>)}
-        <a className={styles.action} href={chapter.href}>{chapter.action} <span aria-hidden="true">↗</span></a>
+        {/* SESSION + TOAST v1: another actor's session is offered no merchant sign-up from the guide. */}
+        {!(elsewhere && chapter.href.startsWith("/sign-in")) && <a className={styles.action} href={chapter.href}>{chapter.action} <span aria-hidden="true">↗</span></a>}
         <nav className={styles.pagination} aria-label="Guide pagination">
           {previous && <Link href={chapterUrl(previous.slug)}><small>← Previous</small>{previous.title}</Link>}
           {next && <Link href={chapterUrl(next.slug)}><small>Next →</small>{next.title}</Link>}

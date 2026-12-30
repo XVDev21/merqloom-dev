@@ -1,4 +1,5 @@
 import { shopperEmail } from "../store/account/identity"
+import { activeSupplierBuyer } from "../store/account/sign-in/active-supplier"
 import AccountMenu from "./account-menu"
 import SiteFooter from "./site-footer"
 import SiteHeader from "./site-header"
@@ -12,10 +13,12 @@ export default async function SiteFrame({signedIn, kind, action, destination, ch
   const email = await shopperEmail()
   // Signed out there is no slot at all, so the public header stays as designed.
   const account = email === null ? undefined : <AccountMenu email={email} merchant={signedIn} />
+  // SESSION + TOAST v1: a supplier-proof buyer (no shopper, no merchant) is offered no merchant sign-in either. Read only then.
+  const supplier = email === null && !signedIn && await activeSupplierBuyer().catch(() => false)
   return <div id="site-top" className={`${palette.site} ${styles.page}`}>
     <a className={styles.skip} href="#site-content">Skip to content</a>
-    <SiteHeader signedIn={signedIn} kind={kind} account={account} />
+    <SiteHeader signedIn={signedIn} kind={kind} account={account} other={supplier} />
     <main id="site-content" tabIndex={-1}>{children}</main>
-    <SiteFooter signedIn={signedIn} shopper={email !== null} action={action} destination={destination} />
+    <SiteFooter signedIn={signedIn} elsewhere={email !== null || supplier} action={action} destination={destination} />
   </div>
 }

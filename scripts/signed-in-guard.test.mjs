@@ -463,7 +463,7 @@ test('cross-actor links: header, mobile menu and footer drop the merchant entry 
   const SiteFooter = load('app/components/site-footer.tsx', siteModules).default
   const render = (shopper) => [
     renderToStaticMarkup(React.createElement(SiteHeader, { signedIn:false, kind:'landing', account:shopper ? React.createElement('span') : undefined })),
-    renderToStaticMarkup(React.createElement(SiteFooter, { signedIn:false, shopper, action:'Start your shop', destination:'/sign-in?mode=create' })),
+    renderToStaticMarkup(React.createElement(SiteFooter, { signedIn:false, elsewhere:shopper, action:'Start your shop', destination:'/sign-in?mode=create' })),
   ]
   // The footer's "Become a merchant" is the /start/merchant explainer, not an entry; the sign-in and sign-up links are what go.
   for (const html of render(true)) assert.doesNotMatch(html, /href="\/sign-in[^"]*"|Merchant sign-in|Start your shop/)
@@ -567,4 +567,79 @@ test('cross-actor: a second tab\'s callback for another shopper keeps the curren
     assert.ok(response.cookies.get('merqloom_store_account'), name)
     assert.equal(flow.signedIn.length, 1, name)
   }
+})
+
+// SESSION + TOAST v1 follow-up (lane S, second commit): public bodies, help and the supplier-proof frame.
+test('cross-actor: the public primary action never offers merchant sign-up to another actor', () => {
+  const { siteAction } = load('app/components/site-content.ts', {})
+  for (const quote of [false, true]) {
+    assert.equal(siteAction(false, quote).destination, '/sign-in?mode=create', 'guest keeps the merchant sign-up')
+    assert.equal(siteAction(false, quote, null).destination, '/sign-in?mode=create')
+    assert.match(siteAction(true, quote, '/store/account').destination, /^\/onboarding/, 'the merchant session decides first')
+    assert.deepEqual(siteAction(false, quote, '/store/account'), { destination:'/store/account', action:'Go to your account' })
+    assert.deepEqual(siteAction(false, quote, '/store/cart'), { destination:'/store/cart', action:'Go to your cart' })
+  }
+})
+
+test('cross-actor: public pages read another actor only when no merchant is signed in, and pass it to the action', async () => {
+  const seen = []
+  const guard = load('app/entry-guard.ts', { 'next/server':server,
+    './active-session':{ otherActorHome:async (self, shopper) => { seen.push(self); return (await shopper()) ? '/store/account' : null } },
+    './store/account/auth0':{ shopperActive:async () => true } })
+  assert.equal(await guard.publicEntryElsewhere(true), null)
+  assert.deepEqual(seen, [], 'a merchant session reads nothing more')
+  assert.equal(await guard.publicEntryElsewhere(false), '/store/account')
+  for (const file of ['app/page.tsx', 'app/start/page.tsx', 'app/start/merchant/page.tsx', 'app/start/supplier/page.tsx',
+    'app/start/supplier/apply/page.tsx', 'app/help/layout.tsx']) {
+    const source = readFileSync(new URL('src/' + file, root), 'utf8')
+    assert.match(source, /const elsewhere = await publicEntryElsewhere\(signedIn\)/, file)
+    assert.match(source, /siteAction\(signedIn, [^,()]+(?:\(\))?, elsewhere\)/, file)
+    assert.match(source, /<SiteFrame signedIn=\{signedIn\}/, file)
+  }
+})
+
+test('cross-actor: the help guide drops its merchant sign-up action for another actor and keeps it for a guest', async () => {
+  const render = async home => {
+    const Help = load('app/help/[[...topic]]/page.tsx', {
+      'next/link':linkStub, 'next/navigation':{ notFound:() => { throw new Error('404') } },
+      '../chapters':load('app/help/chapters.ts', {}), '../../entry-guard':{ publicEntryElsewhere:async signedIn => { assert.equal(signedIn, false); return home } },
+      '../../(merchant)/session':{ readApplicant:async () => null },
+    }).default
+    return renderToStaticMarkup(await Help({ params:Promise.resolve({}) }))
+  }
+  assert.match(await render(null), /href="\/sign-in\?mode=create"/)
+  for (const home of ['/store/account', '/store/cart']) assert.doesNotMatch(await render(home), /href="\/sign-in/, home)
+})
+
+test('cross-actor: with a supplier-proof buyer the frame shows no merchant sign-in in header, menu or footer', async () => {
+  const render = async ({ email = null, merchant = false, supplier = false }) => {
+    let read = 0
+    const SiteMenu = load('app/components/site-menu.tsx', siteModules).default
+    const SiteHeader = load('app/components/site-header.tsx', { ...siteModules, './site-menu':{ __esModule:true, default:SiteMenu } }).default
+    const Frame = load('app/components/site-frame.tsx', {
+      '../store/account/identity':{ shopperEmail:async () => email }, './account-menu':{ __esModule:true, default:() => null },
+      '../store/account/sign-in/active-supplier':{ activeSupplierBuyer:async () => { read++; return supplier } },
+      './site-footer':{ __esModule:true, default:load('app/components/site-footer.tsx', siteModules).default },
+      './site-header':{ __esModule:true, default:SiteHeader },
+    }).default
+    const html = renderToStaticMarkup(await Frame({ signedIn:merchant, kind:'site', action:'Start your shop', destination:'/sign-in?mode=create', children:null }))
+    return { html, read }
+  }
+  const supplier = await render({ supplier:true })
+  assert.equal(supplier.read, 1)
+  assert.doesNotMatch(supplier.html, /href="\/sign-in[^"]*"|Merchant sign-in|Start your shop/)
+  assert.match(supplier.html, /href="\/start\/supplier"/, 'the public /start information stays')
+  const guest = await render({})
+  assert.match(guest.html, /Merchant sign-in/)
+  assert.equal((await render({ email:'one@example.test', supplier:true })).read, 0, 'a shopper is not read twice')
+  assert.equal((await render({ merchant:true, supplier:true })).read, 0, 'a merchant needs no supplier read')
+})
+
+test('cross-actor: the Shopper account label appears only when both a merchant and a shopper are signed in', () => {
+  const Panel = panel()
+  const html = props => renderToStaticMarkup(React.createElement(Panel, { orders:false, ...props }))
+  assert.doesNotMatch(html({ email:null, merchant:true }), /Shopper account/)
+  assert.match(html({ email:null, merchant:true }), /Shop setup/)
+  assert.match(html({ email:'one@example.test', merchant:true }), /Shopper account/)
+  assert.doesNotMatch(html({ email:'one@example.test', merchant:false }), /Shopper account/)
 })

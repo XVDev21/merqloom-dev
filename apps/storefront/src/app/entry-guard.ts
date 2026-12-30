@@ -8,3 +8,8 @@ import { shopperActive } from './store/account/auth0'
 export function merchantEntryElsewhere(request?:NextRequest):Promise<string | null> {
   return otherActorHome('merchant', () => shopperActive(request))
 }
+
+// Public pages (landing, start, help) that already read the merchant session: another actor's home, or null for a merchant or guest.
+export async function publicEntryElsewhere(signedIn:boolean):Promise<string | null> {
+  return signedIn ? null : merchantEntryElsewhere()
+}
