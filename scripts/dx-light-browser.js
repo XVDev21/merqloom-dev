@@ -54,12 +54,31 @@ async page => {
   const shoot = (surface, name) => surface.screenshot({ path: `${out}/${name}.png`, animations: 'disabled' })
   const cards = surface => surface.locator('ul li[data-handle]')
   const saveButtons = surface => surface.locator('button[aria-label^="Save "]')
-  const quickAdds = surface => surface.locator('form[action="/store/cart/action"] button[type="submit"]')
   const summary = surface => surface.locator('header summary', { hasText: /^Account$/ })
   const menu = surface => surface.locator('header details').filter({ has: surface.locator('summary', { hasText: /^Account$/ }) })
-  const choose = async (surface, name) => {
+  // The sign-in link carries the page it was opened from as returnTo. Adoption moves a guest with lines to the account page;
+  // an empty guest cart stays on the page it was opened from. The landing is passed in, never guessed.
+  const choose = async (surface, name, landing) => {
     await summary(surface).click()
-    await Promise.all([surface.waitForURL(url => url.pathname.startsWith('/store/account') && !url.pathname.includes('/auth/'), { timeout: 10000 }), menu(surface).getByRole('link', { name, exact: true }).click()])
+    await Promise.all([surface.waitForURL(url => url.pathname.startsWith(landing) && !url.pathname.includes('/auth/'), { timeout: 10000 }), menu(surface).getByRole('link', { name, exact: true }).click()])
+  }
+  // The fixture product for every add on this stack: the catalog has no quick-add form, so the shopper adds from the product page.
+  const fixture = 'desk-tray'
+  // A cart action answers 303 even when it refuses, so an add is proven by a final URL with no error and a line in the cart.
+  const addFromProduct = async (surface, handle) => {
+    await surface.goto(store + '/store/' + handle)
+    const title = (await surface.getByRole('heading', { level: 1 }).first().innerText()).trim()
+    check(title.length > 0, `no product title on ${handle}`)
+    const add = surface.locator('form[action="/store/cart/action"] button[type="submit"]').first()
+    check(await add.count() === 1, `no add control on ${handle}`)
+    if (await add.count() !== 1) return
+    const [response] = await Promise.all([surface.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/store/cart/action'), add.click()])
+    check(response.status() < 400, `cart action answered ${response.status()}`)
+    await surface.waitForLoadState('load')
+    const after = new URL(surface.url())
+    check(!after.searchParams.has('error'), `cart refused the add at ${after.pathname}, error ${after.searchParams.get('error')}`)
+    await surface.goto(store + '/store/cart')
+    check((await surface.locator('body').innerText()).includes(title), `the cart has no line for ${title}`)
   }
   // Header amendment F, by geometry. Class names are CSS-module hashes in a built app, so only structure and attributes are used.
   // The header is the one whose navigation is the store nav; its outer edges are flush and it has no top gap. The utility band is the
@@ -209,16 +228,14 @@ async page => {
 
   const noJs = async () => {
     const { context, surface } = await open({ width: 390, javaScriptEnabled: false })
-    await run('no-js: Save and Saved hidden, quick add still posts as a plain form', async () => {
+    await run('no-js: Save and Saved hidden, the product page add submits as a plain form with cart evidence', async () => {
       await surface.goto(store + '/store')
       await shoot(surface, 'no-js-390-light')
       if (!await present(surface.locator('ul li[data-handle]'), 'no product cards')) return
       for (const control of [saveButtons(surface).first(), surface.getByRole('button', { name: 'Saved on this page', exact: true })]) {
         check(await control.count() === 0 || !(await control.isVisible()), 'a favourite control shows without script')
       }
-      const form = surface.locator('form[action="/store/cart/action"][method="post"]').first()
-      if (await form.count()) check(await form.locator('input[name="quantity"]').inputValue() === '1', 'quick add form does not post quantity 1')
-      else findings.push('no-js: no quick add form renders for this catalog')
+      await addFromProduct(surface, fixture)
     })
     await context.close()
   }
@@ -252,12 +269,16 @@ async page => {
 
   const signedIn = async () => {
     const { context, surface } = await open({ width: 390 })
-    await run('signed-in: unlinked guest cart keeps its prompt-free summary and account menu', async () => {
-      await catalog(surface)
-      const add = quickAdds(surface).first()
-      if (await add.count()) { const [cartResponse] = await Promise.all([surface.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/store/cart/action'), add.click()]); check(cartResponse.status() < 400, `cart action answered ${cartResponse.status()}`); await surface.waitForLoadState('load') }
+    await run('signed-in: a guest cart with lines signs in, lands on the account page, and shows the identity', async () => {
+      await addFromProduct(surface, fixture)
+      await surface.goto(store + '/store/cart')
+      await shoot(surface, 'signed-in-guest-390-light')
       context.identity = 'a'
-      await choose(surface, 'Sign in')
+      await choose(surface, 'Sign in', '/store/account')
+      check(new URL(surface.url()).pathname === '/store/account', `sign-in with lines landed on ${new URL(surface.url()).pathname}`)
+      await summary(surface).click()
+      check(await menu(surface).getByText('Signed in as dxl-a@example.test').count() === 1, 'the signed-in identity is not shown in the menu')
+      await surface.keyboard.press('Escape')
       await surface.goto(store + '/store/cart')
       await shoot(surface, 'signed-in-390-light')
       await surface.getByRole('heading', { name: 'Your cart' }).waitFor()
@@ -274,20 +295,19 @@ async page => {
     // Buyer a has an open account cart; a second, guest session with its own lines then signs in as the same buyer.
     const first = await open({ width: 390 })
     await run('conflict: buyer a opens an account cart', async () => {
+      await addFromProduct(first.surface, fixture)
+      await first.surface.goto(store + '/store/cart')
       first.context.identity = 'a'
-      await choose(first.surface, 'Sign in')
-      await catalog(first.surface)
-      const add = quickAdds(first.surface).first()
-      if (await add.count()) { const [cartResponse] = await Promise.all([first.surface.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/store/cart/action'), add.click()]); check(cartResponse.status() < 400, `cart action answered ${cartResponse.status()}`); await first.surface.waitForLoadState('load') }
+      await choose(first.surface, 'Sign in', '/store/account')
     })
     await first.context.close()
     const second = await open({ width: 390 })
     await run('conflict: a guest cart meets an account cart and the review link appears', async () => {
-      await catalog(second.surface)
-      const add = quickAdds(second.surface).first()
-      if (await add.count()) { const [cartResponse] = await Promise.all([second.surface.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/store/cart/action'), add.click()]); check(cartResponse.status() < 400, `cart action answered ${cartResponse.status()}`); await second.surface.waitForLoadState('load') }
+      await addFromProduct(second.surface, fixture)
+      await second.surface.goto(store + '/store/cart')
+      await shoot(second.surface, 'conflict-390-light-before')
       second.context.identity = 'a'
-      await choose(second.surface, 'Sign in')
+      await choose(second.surface, 'Sign in', '/store/account')
       await shoot(second.surface, 'conflict-390-light')
       if (!await present(second.surface.getByRole('heading', { name: 'Your account already has an open cart' }), 'no conflict view')) return
       check(await second.surface.getByRole('heading', { name: 'This account view is not available' }).count() === 0, 'conflict shows the denied view')

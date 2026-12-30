@@ -87,11 +87,10 @@ test('the product click waits for the exact PDP path before Back, and Back waits
   assert.ok(!/goBack\(\);\s*\n\s*if \(!await present/.test(body), 'no check runs straight after a bare goBack')
 })
 
-test('add to cart waits for the cart action response, and sign-in waits for the account page', () => {
+test('the add waits for a POST to the exact cart path, and sign-in takes its landing as an argument', () => {
   assert.ok(body.includes("waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/store/cart/action')"))
-  assert.ok(body.includes("url.pathname.startsWith('/store/account') && !url.pathname.includes('/auth/')"))
+  assert.ok(body.includes("url.pathname.startsWith(landing) && !url.pathname.includes('/auth/')"))
 })
-
 test('diagnostics carry the sanitized path only, never a query or a hash', () => {
   assert.ok(body.includes('new URL(surface.url()).pathname'))
   assert.ok(body.includes('at ${where(surface)}'))
@@ -129,22 +128,61 @@ test('the filter is checked off after Back and again after reload', () => {
 test('the cart action is matched by its exact pathname, and its status is checked separately from the wait', () => {
   assert.ok(body.includes("new URL(r.url()).pathname === '/store/cart/action'"), 'exact pathname, not a substring')
   assert.ok(!body.includes("r.url().includes('/store/cart/action')"), 'no substring match left')
-  assert.ok(body.includes("cartResponse.status() < 400"), 'status below 400, checked on the response')
+  assert.ok(body.includes('response.status() < 400'), 'status below 400, checked on the response')
 })
-
-test('every cart add checks the response status separately', () => {
-  assert.equal((body.match(/cartResponse\.status\(\) < 400/g) || []).length, 3)
+test('the add checks the response status separately, once', () => {
+  assert.equal((body.match(/response\.status\(\) < 400/g) || []).length, 1)
 })
-
-// Addendum H: each cart wait matches method POST and the exact path; the same saved handle is polled after Back and after reload.
-test('every cart wait matches request method POST and the exact path, then asserts status', () => {
-  assert.equal((body.match(/r\.request\(\)\.method\(\) === 'POST' && new URL\(r\.url\(\)\)\.pathname === '\/store\/cart\/action'/g) || []).length, 3)
-  assert.equal((body.match(/cartResponse\.status\(\) < 400/g) || []).length, 3)
+test('the add wait matches request method POST and the exact path, once', () => {
+  assert.equal((body.match(/r\.request\(\)\.method\(\) === 'POST' && new URL\(r\.url\(\)\)\.pathname === '\/store\/cart\/action'/g) || []).length, 1)
 })
-
 test('after reload the same saved handle is polled until pressed, replacing the first-button check', () => {
   const reload = body.slice(body.indexOf('await surface.reload()'))
   assert.ok(reload.includes('ul li[data-handle="${handle}"]') || reload.includes('data-handle="${handle}"'), 'polls the same handle after reload')
   assert.ok(reload.includes('attempt < 40'), 'polls until pressed after reload')
   assert.ok(!body.includes("check(await saveButtons(surface).first().getAttribute('aria-pressed') === 'true', `saved list lost after Back"), 'the first-button check is gone')
+})
+
+// 64aa490 diagnosis: a missing Add or form must fail, never pass silently; no-JS must submit and show cart evidence; signed-in
+// starts from the cart and returns to it (the sign-in link carries the current page as returnTo), with the signed-in identity checked.
+test('no Add is skipped silently when it is missing', () => {
+  assert.ok(!body.includes('if (await add.count())'), 'no conditional skip of an Add')
+  assert.ok(!body.includes('if (await form.count())'), 'no conditional skip of the no-JS form')
+  assert.ok(!body.includes("findings.push('no-js: no quick add"), 'a missing no-JS form is a failure, not a finding')
+  assert.ok(body.includes("check(await add.count() === 1, `no add control on ${handle}`)"), 'the helper requires its Add')
+})
+test('the no-JS phase runs with script disabled and adds through the helper', () => {
+  const noJs = body.slice(body.indexOf('const noJs'), body.indexOf('const zoom'))
+  assert.ok(noJs.includes('javaScriptEnabled: false'), 'opened without script')
+  assert.ok(noJs.includes('addFromProduct(surface, fixture)'), 'adds through the helper')
+})
+test('the pre-sign-in shot is taken before the sign-in wait, so an early stop keeps it', () => {
+  const signed = body.slice(body.indexOf('const signedIn'), body.indexOf('const conflict'))
+  assert.ok(signed.indexOf("shoot(surface, 'signed-in-guest-390-light')") < signed.indexOf("choose(surface, 'Sign in'"), 'the shot comes before the wait')
+})
+test('the add goes through the product page helper, which proves the add by URL and cart line, not by status alone', () => {
+  const helper = body.slice(body.indexOf('const addFromProduct'), body.indexOf('const addFromProduct') + 1600)
+  assert.ok(helper.length > 200, 'the helper exists')
+  assert.ok(helper.includes("searchParams.has('error')"), 'a refused add is detected from the final URL')
+  assert.ok(helper.includes('innerText()') && helper.includes('includes(title)'), 'the cart must show the product line')
+  assert.ok(helper.includes("r.request().method() === 'POST'") && helper.includes('status() < 400'), 'POST and status are still checked')
+})
+
+test('no-JS adds from the product page helper, not a catalog form', () => {
+  const noJsBlock = body.slice(body.indexOf('const noJs'), body.indexOf('const zoom'))
+  assert.ok(noJsBlock.includes('addFromProduct(surface, fixture)'), 'the no-JS phase adds through the helper')
+  assert.ok(!noJsBlock.includes("form[action=\"/store/cart/action\"][method=\"post\"]"), 'no catalog form lookup remains')
+})
+
+test('a sign-in with cart lines lands on the account page, and the signed-in phase checks the identity there', () => {
+  const signed = body.slice(body.indexOf('const signedIn'), body.indexOf('const conflict'))
+  assert.ok(signed.includes("choose(surface, 'Sign in', '/store/account')"), 'the signed-in landing is the account page')
+  assert.ok(signed.includes('Signed in as dxl-a@example.test'), 'the identity is the synthetic buyer')
+})
+
+test('the conflict phase adds through the helper and expects the account landing on both sign-ins', () => {
+  const conflict = body.slice(body.indexOf('const conflict'), body.indexOf('const journeys'))
+  assert.ok(conflict.includes("addFromProduct(first.surface, fixture)") && conflict.includes("addFromProduct(second.surface, fixture)"), 'both carts get a real line')
+  assert.ok((conflict.match(/choose\((first|second)\.surface, 'Sign in', '\/store\/account'\)/g) || []).length === 2, 'both sign-ins expect the account landing')
+  assert.ok(!conflict.includes('quickAdds('), 'no catalog quick add remains')
 })
