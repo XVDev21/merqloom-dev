@@ -1,5 +1,7 @@
 import ActionIcon from '../../components/action-icon'
 import Link from 'next/link'
+import PendingButton from '../pending-button'
+import type { FieldName, ShopperProfile } from './profile-fields'
 import type { SettingsProfile } from './settings-profile'
 import styles from './settings-panel.module.css'
 
@@ -7,43 +9,129 @@ import styles from './settings-panel.module.css'
 const login = '/store/account/auth/login'
 const logout = '/store/account/auth/logout'
 
-// The signed-in shopper's account: who is signed in, how, and where the password is managed. Nothing is changed here, so
-// every control is a plain link, and nothing is said about two-step verification that this page cannot see.
-const methods: Record<SettingsProfile['provider'], { name: string; text: string; links?: { href: string; label: string }[] }> = {
-  google: { name: 'Google', text: 'Your password and two-step verification are managed in your Google Account.',
-    links: [{ href: 'https://myaccount.google.com/security', label: 'Open Google security settings' },
-      { href: 'https://myaccount.google.com/signinoptions/two-step-verification', label: 'Open Google 2-Step Verification' }] },
-  apple: { name: 'Apple', text: 'Your password and two-step verification are managed in your Apple Account.',
-    links: [{ href: 'https://account.apple.com/', label: 'Open your Apple Account' }] },
+// The signed-in shopper's account: their saved details, how they sign in, and where the password is managed. Passwords and
+// two-step verification are never changed here, and nothing is claimed about a setting this page cannot see.
+type Method = { name: string; password: string; twoStep: string; change?: { href: string; label: string }; manage?: { href: string; label: string } }
+const methods: Record<SettingsProfile['provider'], Method> = {
+  google: { name: 'Google', password: 'Your password is managed in your Google Account.', twoStep: 'Managed by Google.',
+    change: { href: 'https://myaccount.google.com/security', label: 'Change password' },
+    manage: { href: 'https://myaccount.google.com/signinoptions/two-step-verification', label: 'Open Google 2-Step Verification' } },
+  apple: { name: 'Apple', password: 'Your password is managed in your Apple Account.', twoStep: 'Managed by Apple.',
+    change: { href: 'https://account.apple.com/', label: 'Change password' } },
   // The reset mode asks the sign-in route for the sign-in page even while a sign-in is still active.
-  password: { name: 'Email and password', text: 'To change your password, open the sign-in page and choose Forgot password. Two-step verification cannot be managed here.',
-    links: [{ href: login + '?mode=reset', label: 'Open the sign-in page' }] },
-  other: { name: 'Another sign-in provider', text: 'Manage your password and two-step verification with the provider you used to sign in.' },
+  password: { name: 'Email and password', password: 'On the sign-in page, choose Forgot password.', twoStep: 'Not available yet.',
+    change: { href: login + '?mode=reset', label: 'Change password' } },
+  other: { name: 'Another sign-in provider', password: 'Change it with the provider you used to sign in.', twoStep: 'Managed by your sign-in provider.' },
 }
 
-export default function SettingsPanel({ profile }: { profile: SettingsProfile }) {
+// The server drops spaces, dashes and brackets before it checks a number, so the browser allows them too.
+const gap = '[ \\(\\)\\-]*'
+const mobile = `${gap}(0|\\+${gap}6${gap}3)${gap}9(${gap}[0-9]){9}${gap}`
+
+// Each message names the field to type again: refused input is not kept, so the saved value is what shows.
+const messages: Record<FieldName, string> = {
+  firstName: 'Enter your first name again, using at most 80 characters.',
+  lastName: 'Enter your last name again, using at most 80 characters.',
+  phone: 'Enter your phone number again, as 09XXXXXXXXX or +639XXXXXXXXX.',
+  work: 'Choose Company, Self-employed or Prefer not to say again.',
+  company: 'Enter your company name again, using at most 120 characters.',
+  line1: 'Enter your street address again. An address needs street, city, province and postal code.',
+  line2: 'Enter the second address line again, using at most 120 characters.',
+  city: 'Enter your city or municipality again. An address needs street, city, province and postal code.',
+  province: 'Enter your province again. An address needs street, city, province and postal code.',
+  postal: 'Enter your 4-digit postal code again.',
+}
+
+export type ProfileStatus = 'saved' | 'invalid' | 'unavailable'
+// `profile` is null when saving is not available here. `status` and `fields` describe the last save.
+export type ProfileDetails = { profile: ShopperProfile | null; status?: ProfileStatus; fields?: FieldName[] }
+
+// Only known words from the address are used; anything else there is ignored and never printed.
+export function profileQuery(profile?: unknown, fields?: unknown): { status?: ProfileStatus; fields: FieldName[] } {
+  const status = profile === 'saved' || profile === 'invalid' || profile === 'unavailable' ? profile : undefined
+  const named = status === 'invalid' && typeof fields === 'string' ? fields.split(',') : []
+  return { status, fields: (Object.keys(messages) as FieldName[]).filter(name => named.includes(name)) }
+}
+
+type InputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'name' | 'value'>
+
+function Field({ name, label, value, invalid, ...input }: { name: FieldName; label: string; value: string; invalid: boolean }
+  & InputProps) {
+  const id = 'profile-' + name
+  return <div className={styles.field}>
+    <label htmlFor={id}>{label}</label>
+    <input id={id} name={name} defaultValue={value} aria-invalid={invalid || undefined} aria-describedby={invalid ? id + '-error' : undefined} {...input}/>
+    {invalid && <p id={id + '-error'} className={styles.problem}>{messages[name]}</p>}
+  </div>
+}
+
+function ProfileForm({ saved, fields = [] }: { saved: ShopperProfile; fields?: FieldName[] }) {
+  const bad = (name: FieldName) => fields.includes(name)
+  // A refused company name keeps Company chosen, so its box and message are on screen.
+  const work = bad('company') ? 'company' : saved.work
+  const address = saved.address
+  const text = (name: FieldName, label: string, value: string, input: InputProps) =>
+    <Field name={name} label={label} value={value} invalid={bad(name)} {...input}/>
+  return <form className={styles.form} action="/store/account/profile/action" method="post">
+    <div className={styles.fields}>
+      {text('firstName', 'First name', saved.firstName, { autoComplete: 'given-name', maxLength: 80 })}
+      {text('lastName', 'Last name', saved.lastName, { autoComplete: 'family-name', maxLength: 80 })}
+      {text('phone', 'Mobile number', saved.phone, { type: 'tel', inputMode: 'tel', autoComplete: 'tel', maxLength: 24, pattern: mobile, title: '09XXXXXXXXX or +639XXXXXXXXX' })}
+    </div>
+    <fieldset className={styles.work} aria-describedby={bad('work') ? 'profile-work-error' : undefined}>
+      <legend>Work</legend>
+      <div className={styles.choices}>{([['company', 'Company'], ['self-employed', 'Self-employed'], ['none', 'Prefer not to say']] as const).map(([value, label]) =>
+        <label key={value}><input type="radio" name="work" value={value} defaultChecked={work === value}/>{label}</label>)}</div>
+      {bad('work') && <p id="profile-work-error" className={styles.problem}>{messages.work}</p>}
+      <div className={styles.company}>{text('company', 'Company name', saved.company, { autoComplete: 'organization', maxLength: 120 })}</div>
+    </fieldset>
+    <fieldset className={styles.address}>
+      <legend>Address in the Philippines</legend>
+      <div className={styles.fields}>
+        {text('line1', 'Street address', address?.line1 ?? '', { autoComplete: 'address-line1', maxLength: 120 })}
+        {text('line2', 'Unit, building or barangay (optional)', address?.line2 ?? '', { autoComplete: 'address-line2', maxLength: 120 })}
+        {text('city', 'City or municipality', address?.city ?? '', { autoComplete: 'address-level2', maxLength: 120 })}
+        {text('province', 'Province', address?.province ?? '', { autoComplete: 'address-level1', maxLength: 120 })}
+        {text('postal', 'Postal code', address?.postal ?? '', { inputMode: 'numeric', autoComplete: 'postal-code', maxLength: 4, pattern: '[0-9]{4}', title: '4 digits' })}
+      </div>
+    </fieldset>
+    <PendingButton pending="Saving…" icon={<ActionIcon name="save"/>}>Save details</PendingButton>
+  </form>
+}
+
+export default function SettingsPanel({ profile, details }: { profile: SettingsProfile; details?: ProfileDetails }) {
   const { name, email, emailVerified, orders } = profile
   const method = methods[profile.provider] ?? methods.other
+  const saved = details?.profile
+  const emailRow = email && <div><dt>Email</dt><dd>{email}{emailVerified !== undefined && <small>{emailVerified ? 'Verified' : 'Not verified'}</small>}</dd></div>
   return <section className={styles.settings}>
     <div className={styles.intro}>
       <p>Shopper account</p>
       <h1>Your account</h1>
     </div>
     <div className={styles.cards}>
-      <section className={styles.card} aria-labelledby="settings-details">
+      <section className={`${styles.card} ${styles.details}`} aria-labelledby="settings-details">
         <h2 id="settings-details"><ActionIcon name="account"/>Personal details</h2>
-        {name || email ? <dl>
-          {name && <div><dt>Name</dt><dd>{name}</dd></div>}
-          {email && <div><dt>Email</dt><dd>{email}{emailVerified !== undefined && <small>{emailVerified ? 'Verified' : 'Not verified'}</small>}</dd></div>}
-        </dl> : <p>Your sign-in provider did not share a name or email.</p>}
+        {saved ? <>
+          {details.status === 'saved' && <p className={styles.notice} role="status">Your details are saved.</p>}
+          {details.status === 'invalid' && <p className={styles.notice} role="alert">Check the marked fields. Your saved details are shown; nothing was changed.</p>}
+          {details.status === 'unavailable' && <p className={styles.notice} role="alert">We couldn&apos;t save your details. Nothing was changed. Try again.</p>}
+          {emailRow && <dl className={styles.email}>{emailRow}</dl>}
+          <ProfileForm saved={saved} fields={details.fields}/>
+        </> : <>
+          {name || email ? <dl>{name && <div><dt>Name</dt><dd>{name}</dd></div>}{emailRow}</dl> : <p>Your sign-in provider did not share a name or email.</p>}
+          <p className={styles.off}>Saving your details isn&apos;t available on this store yet.</p>
+        </>}
       </section>
       <section className={styles.card} aria-labelledby="settings-method">
         <h2 id="settings-method"><ActionIcon name="sign-in"/>Sign-in method</h2>
         <p className={styles.method}>{method.name}</p>
-        <h3>Password and two-step verification</h3>
-        <p>{method.text}</p>
-        {method.links && <div className={styles.links}>{method.links.map(link =>
-          <a key={link.href} className={styles.link} href={link.href}>{link.label}<ActionIcon name="forward"/></a>)}</div>}
+        <h3>Password</h3>
+        <p>{method.password}</p>
+        {method.change && <a className={styles.link} href={method.change.href}>{method.change.label}<ActionIcon name="forward"/></a>}
+        <h3>Two-step verification</h3>
+        <p>{method.twoStep}</p>
+        {method.manage && <a className={styles.link} href={method.manage.href}>{method.manage.label}<ActionIcon name="forward"/></a>}
       </section>
       {orders && <section className={styles.card} aria-labelledby="settings-orders">
         <h2 id="settings-orders"><ActionIcon name="orders"/>Your orders</h2>

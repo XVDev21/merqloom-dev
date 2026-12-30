@@ -415,13 +415,39 @@ test('the account shows settings without reading products and suppresses a revok
     const page = load('app/store/account/page.tsx', {
       'next/link':link,
       './auth0':{ buyerAuth:() => ({getSession:async () => session}), buyerRoutes:{login:'/login',logout:'/logout'}, socialConnections:() => ({}) },
-      './ownership':{ ownershipEnabled:() => proof, buyerAccountExpired:async () => false, buyerRevoked:async () => revoked },
+      './ownership':{ ownershipEnabled:() => proof, buyerAccountExpired:async () => false, buyerRevoked:async () => revoked,
+        shopperProfile:async () => 'unavailable' },
       '../session':{ readSession:async () => { assert.ok(proof); return {} } },
       './settings-profile':load('app/store/account/settings-profile.ts'),
-      './settings-panel':{__esModule:true,default:({profile}) => React.createElement('section',null,profile.email)},
+      './settings-panel':{__esModule:true,profileQuery:() => ({fields:[]}),default:({profile}) => React.createElement('section',null,profile.email)},
     }, {loose:true}).default
     const html = renderToStaticMarkup(await page({searchParams:Promise.resolve({})}))
     assert.equal(html.includes('person@example.test'), !revoked)
     assert.doesNotMatch(html, /cart|product|subtotal|checkout/i)
+  }
+})
+
+// PROFILE: the page reads the saved details for the current sign-in only, and anything short of a record is the read-only state.
+test('the account page loads saved details after its guards, and passes only known query words', async () => {
+  const saved = { firstName:'Test', lastName:'Person', phone:'', work:'none', company:'', address:null }
+  for (const [name, options, expected] of [
+    ['saved record', { answer:{ profile:saved } }, saved], ['unavailable', { answer:'unavailable' }, null], ['invalid', { answer:'invalid' }, null],
+    ['failing read', { answer:new Error('x') }, null], ['ownership off', { proof:false }, null], ['revoked', { revoked:true }, undefined],
+  ]) {
+    const { proof = true, revoked = false, answer } = options, calls = [], shown = []
+    const session = { user:{sub:'google-oauth2|one', email:'person@example.test'}, internal:{sid:'one'} }
+    const page = load('app/store/account/page.tsx', {
+      'next/link':link,
+      './auth0':{ buyerAuth:() => ({getSession:async () => session}), buyerRoutes:{login:'/login',logout:'/logout'}, socialConnections:() => ({}) },
+      './ownership':{ ownershipEnabled:() => proof, buyerAccountExpired:async () => false, buyerRevoked:async () => revoked,
+        shopperProfile:async (...args) => { calls.push(args); if (answer instanceof Error) throw answer; return answer } },
+      '../session':{ readSession:async () => ({}) },
+      './settings-profile':load('app/store/account/settings-profile.ts'),
+      './settings-panel':{__esModule:true,profileQuery:(profile, fields) => ({ status:profile, fields }),
+        default:({details}) => { shown.push(details); return React.createElement('section') }},
+    }, {loose:true}).default
+    renderToStaticMarkup(await page({searchParams:Promise.resolve({ profile:'invalid', fields:'phone' })}))
+    assert.deepEqual(calls, expected === undefined || !proof ? [] : [[{sub:session.user.sub, sid:'one'}, {purpose:'profile'}]], name)
+    assert.deepEqual(shown, expected === undefined ? [] : [{ profile:expected, status:'invalid', fields:'phone' }], name)
   }
 })

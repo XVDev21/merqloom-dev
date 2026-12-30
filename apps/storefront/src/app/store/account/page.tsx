@@ -1,19 +1,19 @@
 import Link from 'next/link'
 import ActionIcon from '../../components/action-icon'
 import { buyerAuth, buyerRoutes, socialConnections } from './auth0'
-import { buyerAccountExpired, buyerRevoke, buyerRevoked, buyerSubject, ownershipEnabled } from './ownership'
+import { buyerAccountExpired, buyerRevoke, buyerRevoked, buyerSubject, ownershipEnabled, shopperProfile } from './ownership'
 import { disconnectSession, readSession } from '../session'
 import { consumeEntry } from './entry-notice'
 import { settingsProfile } from './settings-profile'
-import SettingsPanel from './settings-panel'
+import SettingsPanel, { profileQuery } from './settings-panel'
 import view from '../transaction.module.css'
 import styles from './account.module.css'
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title:'Shopper account | Merqloom Store', robots:{index:false, follow:false} }
 
-export default async function AccountPage({searchParams}:{searchParams:Promise<{error?:string}>}) {
-  const {error} = await searchParams
+export default async function AccountPage({searchParams}:{searchParams:Promise<{error?:string; profile?:string|string[]; fields?:string|string[]}>}) {
+  const {error, profile, fields} = await searchParams
   const auth = buyerAuth()
   let session = auth && await auth.getSession()
   const ownership = ownershipEnabled()
@@ -40,10 +40,15 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
       session = null
     }
   }
-  if (session) return <>
-    {notice && <p role="status">{notice}</p>}
-    <SettingsPanel profile={settingsProfile(session.user, ownership)}/>
-  </>
+  if (session) {
+    // PROFILE: the saved details are read for this sign-in only, after the guards above. Any doubt shows the read-only state.
+    const saved = ownership ? await shopperProfile({sub:session.user.sub, sid:session.internal.sid}, {purpose:'profile'}).catch(() => 'unavailable' as const) : 'unavailable'
+    return <>
+      {notice && <p role="status">{notice}</p>}
+      <SettingsPanel profile={settingsProfile(session.user, ownership)}
+        details={{profile:typeof saved === 'string' ? null : saved.profile, ...profileQuery(profile, fields)}}/>
+    </>
+  }
   const connections = socialConnections()
   const providers = auth ? (['google','apple'] as const).filter(provider => connections[provider]) : []
   return <section className={view.journey}>
