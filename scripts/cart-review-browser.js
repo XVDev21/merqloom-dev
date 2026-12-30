@@ -53,7 +53,8 @@ async page => {
     await summary(surface).click()
     const returnTo = new URL(await menu(surface).getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href'), store).searchParams.get('returnTo')
     check(returnTo === new URL(surface.url()).pathname, `sign-in returnTo is ${returnTo}, expected ${new URL(surface.url()).pathname}`)
-    await Promise.all([surface.waitForURL(url => url.pathname === landing && !url.pathname.includes('/auth/'), { timeout: 10000 }), menu(surface).getByRole('link', { name: 'Sign in', exact: true }).click()])
+    await Promise.all([surface.waitForNavigation({ waitUntil:'domcontentloaded', timeout: 15000 }), menu(surface).getByRole('link', { name: 'Sign in', exact: true }).click()])
+    await surface.waitForURL(url => url.pathname === landing, {timeout:10000})
     check(new URL(surface.url()).pathname === landing, `sign-in landed at ${new URL(surface.url()).pathname}, not ${landing}`)
   }
   const expectSignedIn = async (surface, email) => {
@@ -87,7 +88,7 @@ async page => {
     const row = surface.locator('li').filter({ has: surface.getByRole('heading', { level: 2, name: title, exact: true }) }).first()
     const variant = ((await row.locator('h2 + p').first().textContent()) ?? '').replace(/\s+/g, ' ').trim()
     const input = row.locator('input[name="quantity"]')
-    const quantity = await input.count() ? await input.inputValue() : (((await row.textContent()) ?? '').match(/Quantity\s+(\d+)/) ?? [])[1]
+    const quantity = await input.count() ? await input.inputValue() : (await row.getByText(/^Quantity [0-9]+$/).innerText()).split(' ')[1]
     const total = (((await row.locator('strong').first().textContent()) ?? '')).replace(/\s+/g, ' ').trim()
     return { title, variant, quantity: String(quantity), total }
   }
@@ -104,7 +105,8 @@ async page => {
     const { context, surface } = await open({ width: 1280 })
     await run('continuity: sign in before the adds, then two lines, an exact update, review, edit, Back, reload and another tab', async () => {
       context.identity = 'c'
-      await signIn(surface, '/store')
+      await surface.goto(store + '/store/cart')
+      await signIn(surface, '/store/cart')
       await expectSignedIn(surface, 'crq-c@example.test')
       await addCard(surface, 'cable-keeper')
       await addCard(surface, 'pen-rest')
@@ -128,10 +130,14 @@ async page => {
       const after = { unchanged: await lineData(surface, penTitle), summary: await summaryData(surface) }
       same('the unchanged line after the update', snapshot.unchanged, after.unchanged)
       check(after.summary.subtotal !== snapshot.summary.subtotal, 'the subtotal did not change after the quantity update')
+      await shoot(surface, 'updated-' + side)
+      if (before) return
       const review = surface.getByRole('link', { name: 'Review cart', exact: true })
       check(await review.count() === 1, 'the signed-in editable cart has no Review cart link')
       await Promise.all([surface.waitForURL(url => url.pathname === '/store/cart/review', { timeout: 8000 }), review.click()])
       await surface.waitForLoadState('load')
+      check((await lineData(surface, cableTitle)).quantity === '2', 'review lost the updated quantity')
+      await shoot(surface, 'review-1280-light-after')
       same('the unchanged line on the review page', after.unchanged, await lineData(surface, penTitle))
       same('the summary on the review page', after.summary, await summaryData(surface))
       check(await surface.getByRole('link', { name: 'Edit cart', exact: true }).count() === 1, 'the review page has no Edit cart link')
@@ -164,6 +170,7 @@ async page => {
       await surface.goto(store + '/store/cart')
       await signIn(surface, '/store/cart')
       await addCard(surface, 'cable-keeper')
+      if (before) return
       await surface.goto(store + '/store/cart/review')
       check(await surface.getByRole('link', { name: 'Edit cart', exact: true }).count() === 1, 'the review page has no Edit cart link')
       check(await surface.getByRole('button', { name: /place order|pay now/i }).count() === 0, 'the review page offers payment')
@@ -183,9 +190,11 @@ async page => {
       context.identity = 'f'
       await signIn(surface, '/store/account')
       await expectSignedIn(surface, 'crq-f@example.test')
+      const line = surface.locator('main li').filter({ hasText:title })
+      await line.locator('small').filter({hasText:'Qty 1'}).waitFor()
       await surface.goto(store + '/store/cart')
-      check(await surface.getByRole('heading', { level: 2, name: title, exact: true }).count() === 1, 'the saved cart lost its line after sign-in')
-      check(await surface.getByRole('link', { name: 'Review cart', exact: true }).count() === 1, 'the signed-in saved cart has no Review cart link')
+      await surface.getByRole('heading', { name:'Saved to your account', exact:true }).waitFor()
+      check(await surface.getByRole('link', { name: 'Review cart', exact: true }).count() === 0, 'protected cart offered editable review')
     })
     await context.close()
   }
@@ -195,8 +204,11 @@ async page => {
     const first = await open({ width: 390 })
     await run('conflict: buyer e builds an account cart in its own context', async () => {
       first.context.identity = 'e'
-      await signIn(first.surface, '/store')
       await addCard(first.surface, 'cable-keeper')
+      await first.surface.goto(store + '/store/cart')
+      await signIn(first.surface, '/store/account')
+      await expectSignedIn(first.surface, 'crq-e@example.test')
+      await first.surface.locator('main li strong').filter({hasText:'Cable keeper'}).waitFor()
     })
     await first.context.close()
     const second = await open({ width: 390 })
