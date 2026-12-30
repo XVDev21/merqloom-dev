@@ -108,6 +108,8 @@ async page => {
       await context.close()
     })
 
+    await run('session: signed-in landing actions and help', signedInLandings)
+    await run('session: guest landing actions and help', guestLandings)
     await run('session: signed-in entries, reset, chrome, logout', async () => {
       const { context, surface } = await open({ width: 1280, theme: 'dark' })
       await signIn(context, surface)
@@ -152,6 +154,47 @@ async page => {
       check(context.issuerHits === afterLogout + 1, 'login did not reach the issuer after sign-out')
       await context.close()
     })
+  }
+
+  // Landing, start and help primary actions (S 6edc3fd). A signed-in shopper with no merchant session sees no sign-in link and
+  // "Go to your account"; a guest sees the merchant start and Help shows merchant setup. The cart action needs supplier proof and is not exercised here.
+  const hrefsOf = surface => surface.$$eval('a[href]', els => els.map(el => el.getAttribute('href')))
+  const landingPages = ['/', '/start', '/start/merchant', '/start/supplier', '/help']
+  const signedInLandings = async () => {
+    const { context, surface } = await open({ width: 1280 })
+    await signIn(context, surface)
+    for (const page of landingPages) {
+      await settle(surface, store + page)
+      const hrefs = await hrefsOf(surface)
+      check(!hrefs.some(href => href.startsWith('/sign-in')), `signed-in ${page} links to a sign-in route`)
+      check(await surface.getByRole('link', { name: 'Go to your account', exact: true }).count() >= 1, `signed-in ${page} has no Go to your account link`)
+      check(await surface.getByRole('link', { name: 'Go to your account', exact: true }).first().getAttribute('href') === '/store/account', `signed-in ${page}: Go to your account is not /store/account`)
+    }
+    // The hero and the closing band both use it on the landing page.
+    await settle(surface, store + '/')
+    check(await surface.getByRole('link', { name: 'Go to your account', exact: true }).count() >= 2, 'the landing page has fewer than two Go to your account links (hero and closing band)')
+    check(await surface.locator('footer').getByText('Merchants', { exact: true }).count() === 0, 'the signed-in footer has a Merchants column')
+    // Help: no merchant setup link; the other chapters keep Browse the store.
+    await settle(surface, store + '/help')
+    check(await surface.getByRole('link', { name: 'Go to merchant setup', exact: true }).count() === 0, 'signed-in Help offers Go to merchant setup')
+    check(await surface.getByRole('link', { name: 'Browse the store', exact: true }).count() >= 1, 'signed-in Help lost Browse the store')
+    // The apply page is skipped unless the runtime enables it.
+    const apply = await surface.request.get(store + '/start/supplier/apply', { maxRedirects: 0 }).catch(() => null)
+    if (apply && apply.status() === 404) seen.supplierApply = 'skipped: not enabled in this runtime'
+    else if (apply) check(apply.status() < 500, `supplier apply answered ${apply.status()}`)
+    seen.cart = 'not exercised: Go to your cart needs supplier proof, which is off'
+    await context.close()
+  }
+  const guestLandings = async () => {
+    const { context, surface } = await open({ width: 1280 })
+    for (const page of landingPages) {
+      await settle(surface, store + page)
+      const start = surface.getByRole('link', { name: /^(Start your shop|Request a quote)$/ }).first()
+      if (await start.count()) check((await start.getAttribute('href') ?? '').startsWith('/sign-in?mode=create'), `guest ${page}: the start action is not /sign-in?mode=create`)
+    }
+    await settle(surface, store + '/help')
+    check(await surface.getByRole('link', { name: 'Go to merchant setup', exact: true }).count() >= 1, 'guest Help has no Go to merchant setup')
+    await context.close()
   }
 
   // TOAST. The visible toast is [data-cart-toast] (added | refused | unknown); the announcer is a hidden status that holds the same sentence.

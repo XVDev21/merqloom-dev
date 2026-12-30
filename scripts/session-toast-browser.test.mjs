@@ -105,3 +105,14 @@ test('S 56cf9ca: supplier entry is a 404 for a guest, the other-shopper callback
   assert.ok(body.includes("'auth0|session-q'") && body.includes('a callback for another shopper moved'), 'another shopper callback keeps the current one')
   assert.ok(body.includes('notExercised'), 'the merchant and supplier-buyer redirects are recorded as not exercised')
 })
+
+test('S 6edc3fd: landing and help actions for a signed-in shopper and a guest, footer Merchants column, apply skipped or checked', () => {
+  assert.ok(body.includes("'/start/supplier'") && body.includes("'/help'"), 'the five landing pages are checked')
+  assert.ok(body.includes("'Go to your account'") && body.includes("'/store/account'"), 'the primary action is Go to your account to /store/account')
+  assert.ok(body.includes("startsWith('/sign-in')"), 'no link to a sign-in route for a signed-in shopper')
+  assert.ok(body.includes("'Merchants'") && body.includes('footer'), 'the footer has no Merchants column')
+  assert.ok(body.includes("'Go to merchant setup'") && body.includes("'Browse the store'"), 'Help: merchant setup gone for shopper, Browse the store kept')
+  assert.ok(body.includes('supplierApply') && body.includes('skipped'), 'the apply page is skipped and said so when disabled')
+  assert.ok(body.includes("/^(Start your shop|Request a quote)$/"), 'guest start action matches Start your shop or Request a quote')
+  assert.ok(body.includes("startsWith('/sign-in?mode=create')"), 'guest start goes to /sign-in?mode=create')
+})
