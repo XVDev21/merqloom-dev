@@ -104,3 +104,20 @@ test('the lock owner note names the process and time, never the approval token',
     assert.equal(existsSync(lock), false, 'released after the run')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+// ACCOUNT-1 Addendum B1 (offline): the DB test file covers every required case and uses only synthetic data. It never runs here.
+test('the DB test covers native binding, distinct customers, exact reads, isolation, replay, refusal, clear and cleanup', () => {
+  const source = readFileSync(join(repoRoot, 'scripts/profile-route-db.test.mjs'), 'utf8')
+  for (const needle of [
+    "purpose: 'resolve'", "'/internal/buyer/session'", "assert.notEqual(customerA, customerB", // binding and distinct customers
+    "purpose: 'profile-update'", "purpose: 'profile'", "'private, no-store'", // exact reads and the update purpose
+    "'BUYER_BINDING_UNAVAILABLE'", // the one deny answer for replay, refusal and unbound
+    "postal: '10001'", // refused value
+    "the replay wrote nothing", "A is unchanged by B", // replay and isolation
+    "from customer where id = $1", // the email is read natively
+    "customer_address", "after the clear both records are empty", // cleanup
+  ]) assert.ok(source.includes(needle), `covers: ${needle}`)
+  for (const real of ['+639171234567', 'Acme Trading', '1 Rizal St', 'Ana Cruz']) assert.equal(source.includes(real), false, `no real-looking value: ${real}`)
+  assert.ok(source.includes('+639170001234'), 'the synthetic phone is in the +63917000 range')
+  assert.equal(/revoked/i.test(source), false, 'no revocation case: the backend has no revocation in main')
+})
