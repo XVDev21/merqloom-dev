@@ -31,3 +31,15 @@ Persist the business change and pending work atomically or prove equivalent reco
 ## Compatibility and rollback
 
 Start from an empty isolated installation and separately rehearse an upgrade from the accepted demo schema on synthetic data. Use compatible schema expansion and a single migrator. Restore the prior shop publication without rolling back native inventory or payments. Disable an affected route or intake first. Roll back an image only with proven data compatibility. Otherwise preserve writes and use the reviewed recovery procedure. See [release plan](../roadmap/COMMERCIAL_PILOT.md) and [MQ-401](../roadmap/TASKS.md#mq-401-predeployment-engineering-acceptance).
+
+## Addendum · local preview buyer binding (PREVIEW-BINDING, 30 Dec 2026)
+
+Status: decided by Xyrel on 30 Dec 2026 (20:12 PHT, with the Opus acting lead). Code lane PB-Q, not yet merged or rolled out.
+
+- A third, named binding target, **local preview**: only the database `merqloom` on the owner's Docker Desktop preview, reached through the Compose service `postgres`. Never a hosted or shared database. The two disposable proof databases work exactly as before.
+- The target is allowed only when `MERQLOOM_C1_BINDING_TARGET=local-preview`, the database name is `merqloom`, the host is `postgres`, the database marker `merqloom.c1_buyer_binding` is `local-preview`, `NODE_ENV` is not production, and `MERQLOOM_C1_BINDING_DATABASE_URL` equals `DATABASE_URL`. Everything else is refused. One function (`modules/buyer-ownership/target.ts`) makes that decision for config, migrations and runtime.
+- Real sign-ins create native customers and buyer bindings in that database. Retention matches PROFILE: kept while the account exists, never in logs, sessions or cookies.
+- Expired binding nonces are pruned in bounded batches on use and by a scheduled job.
+- On the local preview, internal buyer routes answer only the Compose service name; a host-port request is refused.
+- A binding is revoked only by the owner's one-binding command. Sign-out and the browser revoke end a session and do not revoke a binding.
+- Not covered here: an independent review of the Auth0 tenant settings, the live rollout (each run needs Xyrel's approval), and any hosted deployment. Those stay held.
