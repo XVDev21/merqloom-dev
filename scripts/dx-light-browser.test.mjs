@@ -79,3 +79,20 @@ test('model: with both statuses present, the status after the Saved button is th
   const saved = 1, total = 2
   assert.equal(following(tree, button).text, `Showing ${saved} of ${total} products on this page.`)
 })
+
+// Navigation regression for the Back rerun: each navigation is waited for by its destination, and diagnostics carry paths only.
+test('the product click waits for the exact PDP path before Back, and Back waits for the catalog path', () => {
+  assert.ok(body.includes('waitForURL(url => url.pathname === pdp'), 'waits for the exact PDP')
+  assert.ok(body.includes("waitForURL(url => url.pathname === '/store'"), 'waits for the catalog on return')
+  assert.ok(!/goBack\(\);\s*\n\s*if \(!await present/.test(body), 'no check runs straight after a bare goBack')
+})
+
+test('add to cart waits for the cart action response, and sign-in waits for the account page', () => {
+  assert.ok(body.includes("waitForResponse(r => r.url().includes('/store/cart/action'))"))
+  assert.ok(body.includes("url.pathname.startsWith('/store/account') && !url.pathname.includes('/auth/')"))
+})
+
+test('diagnostics carry the sanitized path only, never a query or a hash', () => {
+  assert.ok(body.includes('new URL(surface.url()).pathname'))
+  assert.ok(body.includes('at ${where(surface)}'))
+})

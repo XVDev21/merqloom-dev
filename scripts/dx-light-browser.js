@@ -49,13 +49,18 @@ async page => {
     surface.setDefaultTimeout(8000)
     return { context, surface }
   }
+  // Sanitized location for diagnostics: the path only, never a query or hash.
+  const where = surface => { try { return new URL(surface.url()).pathname } catch { return 'unknown' } }
   const shoot = (surface, name) => surface.screenshot({ path: `${out}/${name}.png`, animations: 'disabled' })
   const cards = surface => surface.locator('ul li[data-handle]')
   const saveButtons = surface => surface.locator('button[aria-label^="Save "]')
   const quickAdds = surface => surface.locator('form[action="/store/cart/action"] button[type="submit"]')
   const summary = surface => surface.locator('header summary', { hasText: /^Account$/ })
   const menu = surface => surface.locator('header details').filter({ has: surface.locator('summary', { hasText: /^Account$/ }) })
-  const choose = async (surface, name) => { await summary(surface).click(); await menu(surface).getByRole('link', { name, exact: true }).click() }
+  const choose = async (surface, name) => {
+    await summary(surface).click()
+    await Promise.all([surface.waitForURL(url => url.pathname.startsWith('/store/account') && !url.pathname.includes('/auth/'), { timeout: 10000 }), menu(surface).getByRole('link', { name, exact: true }).click()])
+  }
   // Header amendment F, by geometry. Class names are CSS-module hashes in a built app, so only structure and attributes are used.
   // The header is the one whose navigation is the store nav; its outer edges are flush and it has no top gap. The utility band is the
   // header's first block and holds the Help link. The full header box sits 1.25rem (650 px and below) or clamp(1.75rem, 2.5vw, 2rem) above the featured desk tray section.
@@ -137,11 +142,16 @@ async page => {
     await run('favorites: Back after a product link keeps the saved list and resets the filter', async () => {
       if (!await present(surface.getByRole('button', { name: 'Saved on this page', exact: true }), 'no Saved on this page control')) return
       await surface.getByRole('button', { name: 'Saved on this page', exact: true }).click()
-      await cards(surface).first().locator('a').first().click()
+      const link = cards(surface).first().locator('a').first()
+      const pdp = new URL(await link.getAttribute('href'), store).pathname
+      await Promise.all([surface.waitForURL(url => url.pathname === pdp, { timeout: 8000 }), link.click()])
+      check(where(surface) === pdp, `product click did not reach ${pdp}, at ${where(surface)}`)
+      await surface.waitForLoadState('load')
       await surface.goBack()
-      if (!await present(cards(surface), 'no product cards')) return
-      check(await surface.getByRole('button', { name: 'Saved on this page', exact: true }).getAttribute('aria-pressed') === 'false', 'filter stays on after Back')
-      check(await saveButtons(surface).first().getAttribute('aria-pressed') === 'true', 'saved list lost after Back')
+      await surface.waitForURL(url => url.pathname === '/store', { timeout: 8000 })
+      if (!await present(cards(surface), 'no product cards after Back')) return
+      check(await surface.getByRole('button', { name: 'Saved on this page', exact: true }).getAttribute('aria-pressed') === 'false', `filter stays on after Back, at ${where(surface)}`)
+      check(await saveButtons(surface).first().getAttribute('aria-pressed') === 'true', `saved list lost after Back, at ${where(surface)}`)
     })
     await context.close()
     const refused = await open({ width: 390, refuseStorage: true })
@@ -223,7 +233,7 @@ async page => {
     await run('signed-in: unlinked guest cart keeps its prompt-free summary and account menu', async () => {
       await catalog(surface)
       const add = quickAdds(surface).first()
-      if (await add.count()) { await add.click(); await surface.waitForLoadState() }
+      if (await add.count()) { await Promise.all([surface.waitForResponse(r => r.url().includes('/store/cart/action')), add.click()]); await surface.waitForLoadState('load') }
       context.identity = 'a'
       await choose(surface, 'Sign in')
       await surface.goto(store + '/store/cart')
@@ -246,14 +256,14 @@ async page => {
       await choose(first.surface, 'Sign in')
       await catalog(first.surface)
       const add = quickAdds(first.surface).first()
-      if (await add.count()) { await add.click(); await first.surface.waitForLoadState() }
+      if (await add.count()) { await Promise.all([first.surface.waitForResponse(r => r.url().includes('/store/cart/action')), add.click()]); await first.surface.waitForLoadState('load') }
     })
     await first.context.close()
     const second = await open({ width: 390 })
     await run('conflict: a guest cart meets an account cart and the review link appears', async () => {
       await catalog(second.surface)
       const add = quickAdds(second.surface).first()
-      if (await add.count()) { await add.click(); await second.surface.waitForLoadState() }
+      if (await add.count()) { await Promise.all([second.surface.waitForResponse(r => r.url().includes('/store/cart/action')), add.click()]); await second.surface.waitForLoadState('load') }
       second.context.identity = 'a'
       await choose(second.surface, 'Sign in')
       await shoot(second.surface, 'conflict-390-light')
