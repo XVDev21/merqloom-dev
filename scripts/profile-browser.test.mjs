@@ -22,7 +22,7 @@ test('the journeys: save, reload, clear, invalid and unavailable', () => {
 
 test('the invalid journey keeps only field names in the URL and re-shows the saved values', () => {
   assert.ok(body.includes("=== 'invalid'") && body.includes("searchParams.get('fields')"), 'the URL carries the outcome and field names')
-  assert.ok(body.includes("toString().includes('Ana')"), 'no typed value is in the URL')
+  assert.ok(body.includes("decodeURIComponent(url.search + url.hash)") && body.includes("carried.includes('Ana')"), 'no typed value is in the URL')
   assert.ok(body.includes("noValidate = true"), 'the native pattern is bypassed so the server refusal is what is tested')
 })
 
@@ -53,7 +53,7 @@ test('one after screenshot per journey, named profile-<state>-<width>-<theme>-af
 
 test('invalid marks both phone and postal, and the URL names both fields', () => {
   assert.ok(body.includes("'phone,postal'") || body.includes("fields === 'phone,postal'"), 'the URL names phone and postal')
-  assert.ok(body.includes("getByLabel('Postal code').fill('12')") || body.includes("postal.fill('12')"), 'postal is refused too')
+  assert.ok(body.includes("postal.fill('1x')"), 'postal is refused too')
 })
 
 test('keyboard: tab from the start of main through the form in order, each field visibly outlined', () => {
@@ -70,4 +70,11 @@ test('the no-JS pass: Company shows the company input, save works and the redire
   assert.ok(body.includes('javaScriptEnabled: false'), 'a no-JS context')
   assert.ok(body.includes("getByLabel('Company name')") && body.includes('isVisible()'), 'the company input is visible for Company')
   assert.ok(body.includes("profile=saved") || body.includes("=== 'saved'"), 'the redirect shows saved')
+})
+
+// The URL check reads only the query and hash, decoded, so the host or path can never cause a false positive.
+test('the invalid URL check reads only the decoded query and hash, never the whole URL', () => {
+  assert.ok(!body.includes('url.toString().includes'), 'no whole-URL substring check')
+  assert.ok(body.includes('decodeURIComponent(url.search + url.hash)'), 'the decoded query and hash are checked')
+  assert.ok(body.includes("'1x'") && !body.includes("postal.fill('12')"), 'the postal probe is unambiguous')
 })
