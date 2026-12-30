@@ -44,8 +44,8 @@ test('enhanced add returns JSON only after a confirmed write and never navigates
 test('no false toast, duplicate or private error when an add is refused or uncertain', async()=>{
   for(const [options,error,count] of [[{busy:true},'busy',0],[{protectedCart:true},'account',0],[{fields:{quantity:'3'}},'unavailable',0],[{fields:{quantity:'0'}},'quantity',0],[{failure:true},'service',1]]){
     const {response,writes}=await post(options)
-    assert.equal(response.status,409)
-    assert.deepEqual(await response.json(),{added:false,next:'/store/cart?error='+error})
+    assert.equal(response.status,error === "service" ? 503 : 409)
+    assert.deepEqual(await response.json(),error === "service" ? {added:null} : {added:false,next:'/store/cart?error='+error})
     assert.equal(writes.length,count)
   }
 })

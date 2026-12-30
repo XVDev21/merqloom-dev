@@ -20,7 +20,10 @@ export async function POST(request: NextRequest) {
   function respond(path: string) {
     if (!inlineAdd) return redirectForm(request, path)
     const added = path === '/store/cart?notice=updated'
-    const response = privateResponse(added ? 200 : 409, JSON.stringify(added ? { added } : { added, next: path }))
+    // A transport or session-save failure can follow a committed write.
+    const uncertain = path === '/store/cart?error=service'
+    const body = uncertain ? { added: null } : added ? { added } : { added, next: path }
+    const response = privateResponse(uncertain ? 503 : added ? 200 : 409, JSON.stringify(body))
     response.headers.set('Content-Type', 'application/json; charset=utf-8')
     return response
   }
