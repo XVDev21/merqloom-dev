@@ -126,3 +126,10 @@ test('every new journey runs in the matrix or the one-off pass, and the before s
   assert.ok(body.includes('await run(`navigation'), 'navigation is run through the same run wrapper')
   assert.ok(body.includes('if (!before) throw error'), 'a failing journey throws only on the after side')
 })
+
+// ACCOUNT-1 Addendum B2: the disabled phase runs only the disabled journey; the enabled matrix and the no-JS pass are skipped.
+test('the disabled phase skips the enabled matrix and the no-JS pass', () => {
+  assert.ok(body.includes('if (!globalThis.DXL.profileOff) {'), 'the matrix and the no-JS pass sit behind the profileOff gate')
+  assert.ok(body.indexOf('if (!globalThis.DXL.profileOff) {') < body.indexOf('for (const width of widths)'), 'the gate opens before the matrix')
+  assert.ok(body.indexOf('if (globalThis.DXL.profileOff) {') > body.indexOf('javaScriptEnabled: false'), 'the disabled variant comes after the gated no-JS pass')
+})

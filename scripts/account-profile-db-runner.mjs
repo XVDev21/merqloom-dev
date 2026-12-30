@@ -68,6 +68,21 @@ export function acquireLock(path, owner) {
 }
 export function releaseLock(path) { rmSync(path, { recursive: true, force: true }) }
 
+// Phase result contract for the browser spec (Addendum B2): the run-code output must hold one JSON value from the matching phase,
+// side after, and no findings. Anything else is refused, so a malformed or failing spec cannot pass silently.
+export function resultOf(output) {
+  const at = output.indexOf('### Result')
+  if (at === -1 || output.includes('### Error')) throw new Error('browser phase gave no result')
+  const body = output.slice(at + '### Result'.length).trim().split(/\n### /)[0].trim()
+  try { return JSON.parse(body) } catch { throw new Error('browser phase result is malformed') }
+}
+export function checkPhaseResult(value, phase) {
+  if (!value || value.phase !== phase) throw new Error(`browser result is for phase ${value?.phase}, not ${phase}`)
+  if (value.side !== 'after') throw new Error(`browser result side is ${value.side}, not after`)
+  if (!Array.isArray(value.findings) || value.findings.length !== 0) throw new Error('browser result has findings')
+  return value
+}
+
 const defaultExec = argv => spawnSync('docker', argv, { stdio: 'inherit', timeout: 900_000 })
 
 // Approval first (exact match with the environment token), then the guard, then the lock. The lock is always released.

@@ -121,3 +121,16 @@ test('the DB test covers native binding, distinct customers, exact reads, isolat
   assert.ok(source.includes('+639170001234'), 'the synthetic phone is in the +63917000 range')
   assert.equal(/revoked/i.test(source), false, 'no revocation case: the backend has no revocation in main')
 })
+
+// ACCOUNT-1 Addendum B2 (offline, test first): the opt-in dx-a --profile mode, its result contract and the unchanged dispatch.
+import { checkPhaseResult, resultOf } from './account-profile-db-runner.mjs'
+test('profile result: one well-formed JSON from the matching phase, side after, and no findings', () => {
+  const good = JSON.stringify({ phase: 'enabled', side: 'after', findings: [], seen: {} })
+  assert.deepEqual(checkPhaseResult(resultOf(`### Result\n${good}\n### Ran Playwright code\n`), 'enabled'), { phase: 'enabled', side: 'after', findings: [], seen: {} })
+  assert.throws(() => resultOf('### Error\nboom'), /no result/)
+  assert.throws(() => resultOf('### Result\n{not json\n'), /malformed/)
+  assert.throws(() => checkPhaseResult(JSON.parse(good), 'disabled'), /phase/)
+  assert.throws(() => checkPhaseResult({ phase: 'enabled', side: 'before', findings: [], seen: {} }, 'enabled'), /side/)
+  assert.throws(() => checkPhaseResult({ phase: 'enabled', side: 'after', findings: ['x'], seen: {} }, 'enabled'), /findings/)
+  assert.throws(() => checkPhaseResult({ phase: 'enabled', side: 'after', seen: {} }, 'enabled'), /findings/)
+})

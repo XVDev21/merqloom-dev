@@ -251,6 +251,8 @@ async page => {
     check(!/Subtotal|Add to cart|\$\d|₱\d/.test(text), `cart or product money is on the account page, ${width} ${theme}`)
   }
 
+  // Enabled phases only: a disabled phase (profileOff) skips the matrix and the no-JS pass below.
+  if (!globalThis.DXL.profileOff) {
   // The full matrix: every width and theme runs the journeys in order, each with its own screenshot.
   for (const width of widths) for (const theme of themes) {
     const { context, surface } = await open({ width, theme })
@@ -287,6 +289,7 @@ async page => {
       check(await surface.getByRole('status').filter({ hasText: 'Your details are saved.' }).isVisible(), 'no-JS: no saved notice')
     })
     await context.close()
+  }
   }
   // The disabled variant is a separate run: the runner sets profileOff, and the same account page shows the off notice.
   if (globalThis.DXL.profileOff) {
