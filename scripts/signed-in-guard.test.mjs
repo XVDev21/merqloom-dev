@@ -643,3 +643,26 @@ test('cross-actor: the Shopper account label appears only when both a merchant a
   assert.match(html({ email:'one@example.test', merchant:true }), /Shopper account/)
   assert.doesNotMatch(html({ email:'one@example.test', merchant:false }), /Shopper account/)
 })
+
+test('cross-actor: if the current shopper cannot be read a second time, the callback keeps it (fail closed)', async () => {
+  let options, reads = 0
+  class Auth0Client {
+    constructor(value) { options = value }
+    async getSession() { reads++; if (reads > 1) throw new Error('unreadable'); return active }
+    async middleware() {
+      const response = await options.onCallback(null, { returnTo:'/store' }, { user:{ sub:'auth0|two' }, internal:{ sid:'sid-new' } })
+      response.cookies.set('merqloom_store_account', 'new-session')
+      return response
+    }
+  }
+  const module = load('app/store/account/auth0.ts', {
+    '@auth0/nextjs-auth0/server':{ Auth0Client }, 'node:async_hooks':storefront('node:async_hooks'), 'next/server':server,
+    '../session':{ sessionCookie:'merqloom_session', browserSession:async () => ({}), readSession:async () => ({}) },
+    './ownership':{ buyerSignedIn:async () => 'linked', buyerSignedOut:async () => false, buyerCancelled:async () => false,
+      ownershipEnabled:() => false, buyerRevoked:async () => false, buyerSubject:hash },
+    './return-path':load('app/store/account/return-path.ts', {}), '../../active-session':{ otherActorHome:async () => null },
+  })
+  const response = await module.handleBuyerAuth(new server.NextRequest(shop + '/store/account/auth/callback?code=c&state=s', { headers:{ host:'shop.example.test' } }))
+  assert.equal(response.headers.get('location'), shop + '/store/account')
+  assert.equal(response.cookies.get('merqloom_store_account'), undefined, 'no new session cookie')
+})

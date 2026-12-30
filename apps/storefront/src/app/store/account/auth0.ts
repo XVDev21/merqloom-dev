@@ -123,7 +123,8 @@ export async function handleBuyerAuth(request:NextRequest) {
   if (path === buyerRoutes.callback) {
     const away = await elsewhere()
     if (away) return away
-    if (await shopperActive(request)) holder = (await auth.getSession(request).catch(() => null))?.user.sub
+    // Fail closed: a shopper who is signed in but cannot be read again is still the one to keep ('' matches no account).
+    if (await shopperActive(request)) holder = (await auth.getSession(request).catch(() => null))?.user.sub ?? ''
     url.search = request.nextUrl.search
   } else if (path === buyerRoutes.login) {
     const mode = request.nextUrl.searchParams.get('mode')
@@ -172,7 +173,7 @@ export async function handleBuyerAuth(request:NextRequest) {
       return cleanup(recovery)
     }
     response.headers.set('Cache-Control', privateHeaders['Cache-Control'])
-    if (holder && result.buyer && result.buyer.sub !== holder) {
+    if (holder !== undefined && result.buyer && result.buyer.sub !== holder) {
       // Only the SDK's transaction cleanup is kept: the other account's session cookie never reaches the browser.
       const kept = new NextResponse(null, {status:303, headers:{...privateHeaders, Location:new URL(accountPath, base).href}})
       for (const cookie of response.cookies.getAll()) if (cookie.name.startsWith('merqloom_store_tx_')) kept.cookies.set(cookie)
