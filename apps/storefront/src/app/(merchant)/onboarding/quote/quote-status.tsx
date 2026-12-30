@@ -1,3 +1,4 @@
+import ActionIcon from '../../../components/action-icon'
 import PendingButton from '../../../store/pending-button'
 import QuoteForm, { type QuoteAction } from './quote-form'
 import styles from './quote.module.css'
@@ -43,7 +44,7 @@ function Withdraw({ request, action }: { request: QuoteSummary; action: (formDat
       <p>{copy.withdrawWarning}</p>
       <input type="hidden" name="id" value={request.id} />
       <input type="hidden" name="revision" value={request.revision} />
-      <div className={styles.actions}><PendingButton pending={copy.withdrawing}>{copy.withdraw}</PendingButton></div>
+      <div className={styles.actions}><PendingButton pending={copy.withdrawing} icon={<ActionIcon name="withdraw"/>}>{copy.withdraw}</PendingButton></div>
     </form>
   </details>
 }

@@ -1,3 +1,4 @@
+import ActionIcon from '../components/action-icon'
 import type { Metadata } from "next"
 import Image from "next/image"
 import Form from "next/form"
@@ -9,6 +10,9 @@ import ProductImage from "./product-image"
 import NavigationPending from "./navigation-pending"
 import TestModeNotice from './test-mode-notice'
 import StoreState from "./store-state"
+import { CatalogActions, quickAdd } from "./catalog-actions"
+import { SavedFilter, SavedProvider, SavedSlot } from "./catalog-favorites"
+import { checkoutCurrency } from "./cart-native"
 import styles from "./store.module.css"
 
 export const metadata: Metadata = {
@@ -69,7 +73,7 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
             {collections.map(collection => <option key={collection.id} value={collection.handle}>{collection.title}</option>)}
           </select>
         </label>
-        <button type="submit">Apply filters</button>
+        <button type="submit"><ActionIcon name="filter"/>Apply filters</button>
       </Form>
     </div>
     {applied.length > 0 && <p className={styles.applied}><strong>Applied filters:</strong> {applied.join(" · ")} · <Link href="/store">Clear filters</Link></p>}
@@ -77,8 +81,10 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
       Some prices are unavailable. <a href={catalogHref(filters)}>Retry prices</a>
     </p>}
     {products.length ? <>
+      <SavedProvider>
+      <SavedFilter pageHandles={products.map(product => product.handle)} />
       <ul className={styles.grid}>
-        {cards.map(({ product, price }, index) => <li key={product.id}>
+        {cards.map(({ product, price }, index) => <SavedSlot key={product.id} handle={product.handle}>
           <article className={styles.productCard}>
             <Link className={styles.productLink} aria-labelledby={`product-${product.id}`} aria-describedby={product.metadata?.source === "supplier" ? `price-${product.id} source-${product.id}` : `price-${product.id}`} href={catalogHref(filters, "/" + encodeURIComponent(product.handle))}>
               <ProductImage handle={product.handle} eager={index === 0} />
@@ -89,9 +95,11 @@ async function CatalogResults({ filters }: { filters: CatalogFilters }) {
               <NavigationPending label="Loading product…" />
             </Link>
             {product.metadata?.source === "supplier" && <p id={`source-${product.id}`} className={styles.cardSource}>{fulfillmentSource(product)}</p>}
+            <CatalogActions product={{ handle: product.handle, title: product.title }} decision={quickAdd(product, checkoutCurrency())} chooseHref={catalogHref(filters, "/" + encodeURIComponent(product.handle))} />
           </article>
-        </li>)}
+        </SavedSlot>)}
       </ul>
+      </SavedProvider>
       {count > pageSize && <nav className={styles.pagination} aria-label="Catalog pages">
         {filters.page > 1 && <Link href={catalogHref({ ...filters, page: filters.page - 1 })}>Previous page</Link>}
         <span>Page {filters.page} of {Math.ceil(count / pageSize)}</span>

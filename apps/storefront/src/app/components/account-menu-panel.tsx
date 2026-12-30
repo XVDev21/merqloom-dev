@@ -1,5 +1,6 @@
 "use client"
 
+import ActionIcon from './action-icon'
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { useEffect, useRef } from "react"
@@ -29,23 +30,23 @@ export default function AccountMenuPanel({ email, merchant, orders }: { email: s
       event.stopPropagation()
     }
   }}>
-    <summary>Account</summary>
+    <summary><ActionIcon name="account"/>Account<ActionIcon name="chevron"/></summary>
     <div className={styles.panel}>
       {/* A signed-in merchant also has a shopper side. The label says which account these links are for. */}
       {merchant && <p className={styles.label}>Shopper account</p>}
       {email ? <p>Signed in as {email}</p> : <>
-        <a href={auth + "login?" + new URLSearchParams({ returnTo })}>Sign in</a>
-        <a href={auth + "login?" + new URLSearchParams({ mode: "signup", returnTo })}>Create account</a>
+        <a href={auth + "login?" + new URLSearchParams({ returnTo })}><ActionIcon name="sign-in"/>Sign in</a>
+        <a href={auth + "login?" + new URLSearchParams({ mode: "signup", returnTo })}><ActionIcon name="user-plus"/>Create account</a>
       </>}
-      <Link href="/store/account" prefetch={false} onClick={close}>Your account</Link>
-      {email && orders && <Link href="/store/account/orders" prefetch={false} onClick={close}>Orders</Link>}
+      <Link href="/store/account" prefetch={false} onClick={close}><ActionIcon name="account"/>Your account</Link>
+      {email && orders && <Link href="/store/account/orders" prefetch={false} onClick={close}><ActionIcon name="orders"/>Orders</Link>}
       {/* A full navigation: the sign-out route is answered before any page, so it must never be prefetched. */}
       {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-      {email && <a href={auth + "logout"}>Sign out</a>}
+      {email && <a href={auth + "logout"}><ActionIcon name="sign-out"/>Sign out</a>}
       {merchant
-        ? <Link className={styles.work} href="/onboarding" prefetch={false} onClick={close}>Shop setup</Link>
-        : <Link className={styles.work} href="/sign-in?mode=create" prefetch={false} onClick={close}>Become a merchant</Link>}
-      <Link className={`${styles.work}`} href="/start/supplier" prefetch={false} onClick={close}>Become a supplier</Link>
+        ? <Link className={styles.work} href="/onboarding" prefetch={false} onClick={close}><ActionIcon name="setup"/>Shop setup</Link>
+        : <Link className={styles.work} href="/sign-in?mode=create" prefetch={false} onClick={close}><ActionIcon name="shop"/>Become a merchant</Link>}
+      <Link className={`${styles.work}`} href="/start/supplier" prefetch={false} onClick={close}><ActionIcon name="supplier"/>Become a supplier</Link>
     </div>
   </details>
 }

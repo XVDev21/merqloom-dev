@@ -1,0 +1,35 @@
+/* DX-LIGHT: the catalog card's own actions (store/catalog-actions.tsx, store/catalog-favorites.tsx). They sit beside the card's link,
+   never inside it. State comes from the controls' ARIA only: :disabled or aria-disabled while adding, aria-pressed for a saved item and
+   the Saved filter. Every target is at least 44px. Icons are svg[data-action-icon]; the gap spaces them. */
+.actions { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin-top:.65rem; padding:0 .35rem .35rem; }
+.actions [data-action-icon], .savedFilter [data-action-icon] { margin-inline-end:0; }
+.quickAdd, .choose, .favorite, .savedFilter {
+  display:inline-flex; align-items:center; justify-content:center; gap:.45rem; min-height:44px; box-sizing:border-box;
+  border-radius:var(--radius-pill); font:750 .9rem/1.2 var(--font); text-decoration:none; cursor:pointer; overflow-wrap:anywhere;
+}
+.quickAdd { flex:1 1 9rem; min-width:0; padding:.55rem 1rem; border:0; background:var(--action); color:var(--on-action); box-shadow:var(--elevation-1); }
+/* Quick add is a button inside its own form: the form is the flex item, so it grows exactly like Choose finish. */
+.actions > form { display:flex; flex:1 1 9rem; min-width:0; margin:0; }
+.actions > form > .quickAdd { flex:1 1 auto; }
+.quickAdd:hover { filter:brightness(1.06); box-shadow:var(--elevation-2); }
+.quickAdd:active { box-shadow:var(--elevation-pressed); }
+.quickAdd:disabled, .quickAdd[aria-disabled="true"] { opacity:.65; cursor:wait; filter:none; box-shadow:var(--elevation-flat); }
+.choose { flex:1 1 9rem; min-width:0; padding:.55rem 1rem; border:1px solid var(--edge); background:var(--canvas); color:var(--ink); box-shadow:var(--elevation-1); }
+.choose:hover { background:var(--wash-1); box-shadow:var(--elevation-2); }
+.favorite { flex:none; min-width:44px; padding:0 .7rem; border:1px solid var(--edge); background:var(--canvas); color:var(--ink); box-shadow:var(--elevation-1); }
+.favorite:hover { background:var(--wash-1); box-shadow:var(--elevation-2); }
+.favorite[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); background:var(--wash-1); box-shadow:var(--elevation-pressed); }
+/* It follows the filter fields: the same 1rem above it that the applied-filters line uses, so it never touches the search field. */
+.savedFilter { margin-block-start:1rem; padding:.5rem 1rem; border:1px solid var(--edge); background:var(--canvas); color:var(--ink); box-shadow:var(--elevation-1); }
+.savedFilter:hover { background:var(--wash-1); }
+.savedFilter[aria-pressed="true"], .savedFilter[aria-current="page"] { border-color:var(--action); background:var(--action); color:var(--on-action); box-shadow:var(--elevation-1); }
+/* The filtered count: a plain status line, like the catalog's result count. */
+.savedCount { margin-block:.75rem 0; color:var(--muted); font-size:.9rem; }
+.savedCount:empty { margin:0; }
+.savedEmpty { margin-top:1rem; padding:1.25rem; border-radius:var(--radius-l); background:var(--wash-1); color:var(--ink); }
+:is(.quickAdd, .choose, .favorite, .savedFilter):focus-visible { outline:var(--focus-width) solid var(--focus-color); outline-offset:3px; }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.quickAdd, .choose, .favorite, .savedFilter) { transition:background-color var(--motion-quick) ease-out, box-shadow var(--motion-quick) ease-out, filter var(--motion-quick) ease-out; }
+}
+/* Saving lives in this browser and needs script: without it the controls are not shown at all, rather than shown dead. */
+@media (scripting: none) { .favorite, .savedFilter { display:none; } }

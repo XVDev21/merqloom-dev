@@ -177,7 +177,7 @@ test('Store renders one introduction before the catalog and retains the catalog 
       './shop-introduction':({presentation})=>jsx.jsx('section',{children:presentation.name}),
     }
     const exports = {}
-    new Function('exports','require',outputText)(exports,id=>stubs[id]??{})
+    new Function('exports','require',outputText)(exports,id=>id.endsWith('/action-icon')?{__esModule:true,default:()=>null}:stubs[id]??{}) // DX-LIGHT: icons are dx-light-icons' subject
     const page = await exports.default({searchParams:Promise.resolve({})})
     const results = page.props.children
     const html = load('react-dom/server').renderToStaticMarkup(await results.type(results.props))

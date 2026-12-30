@@ -1,3 +1,4 @@
+import ActionIcon from '../components/action-icon'
 import { Appearance } from '../components/appearance'
 import palette from '../components/palette.module.css'
 import { signOutApplicant } from '../(merchant)/actions'
@@ -12,7 +13,7 @@ export default function PreviewLayout({children}:{children:React.ReactNode}) {
       <a href="/onboarding/presentation">Edit presentation</a>
       <a href="/onboarding">Back to setup</a>
       <Appearance />
-      <form action={signOutApplicant}><button>Sign out</button></form>
+      <form action={signOutApplicant}><button><ActionIcon name="sign-out"/>Sign out</button></form>
     </header>
     <main className={styles.content}>{children}</main>
   </div>

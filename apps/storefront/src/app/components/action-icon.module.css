@@ -1,0 +1,6 @@
+/* Decorative icons beside the words of navigation entries and actions. The size follows the text (18px at the store nav's size,
+   as the Appearance icon). A parent that already spaces its children may set the margin of [data-action-icon] to 0. */
+.icon { display: inline-block; flex: none; width: clamp(18px, 1.25em, 20px); height: clamp(18px, 1.25em, 20px); margin-inline-end: .45em; vertical-align: -.25em; pointer-events: none; }
+
+/* A dropdown mark follows its words. Low specificity on purpose, so the menu that holds it can place and turn it. */
+.icon:where([data-action-icon="chevron"]) { margin-inline: .35em 0; }

@@ -1,3 +1,4 @@
+import ActionIcon from '../../components/action-icon'
 import type { Metadata } from "next"
 import Link from "next/link"
 import { cache } from "react"
@@ -117,7 +118,7 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
             <input type="hidden" name="handle" value={product.handle} />
             <input type="hidden" name="variant_id" value={selected.id} />
             <label>Quantity <input type="number" name="quantity" min="1" max={selected.inventory_quantity} step="1" defaultValue="1" required /></label>
-            <PendingButton pending="Adding…">Add {selected.title} to cart</PendingButton>
+            <PendingButton pending="Adding…" icon={<ActionIcon name="add-to-cart"/>}>Add {selected.title} to cart</PendingButton>
           </form>}
 
         <section className={styles.productDetails}>

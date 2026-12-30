@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react'
 
-export default function PendingButton({ children, pending = 'Please wait…', autoFocus }: { children: React.ReactNode; pending?: string; autoFocus?: boolean }) {
+// `icon` is decoration beside the label: it stays while the button waits and is not part of what is announced.
+export default function PendingButton({ children, pending = 'Please wait…', autoFocus, icon }: { children: React.ReactNode; pending?: string; autoFocus?: boolean; icon?: React.ReactNode }) {
   const ref = useRef<HTMLButtonElement>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
@@ -19,5 +20,5 @@ export default function PendingButton({ children, pending = 'Please wait…', au
     window.addEventListener('pageshow', onPageShow)
     return () => { form.removeEventListener('submit', onSubmit); window.removeEventListener('pageshow', onPageShow) }
   }, [])
-  return <button ref={ref} type="submit" disabled={busy} aria-disabled={busy} autoFocus={autoFocus}><span aria-live="polite">{busy ? pending : children}</span></button>
+  return <button ref={ref} type="submit" disabled={busy} aria-disabled={busy} autoFocus={autoFocus}>{icon}<span aria-live="polite">{busy ? pending : children}</span></button>
 }

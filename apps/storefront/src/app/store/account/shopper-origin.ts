@@ -126,7 +126,8 @@ export async function shopperOriginRewrite(request: NextRequest, base: URL | nul
 export async function shopperOriginAnswer(request: NextRequest, base: URL | null) {
   const refused = new NextResponse(null, { status: 404, headers: privateHeaders })
   const pass = request.headers.get(passHeader) ?? ''
-  if (!base || request.nextUrl.pathname !== originRoute || request.nextUrl.search || !passShape.test(pass)) return refused
+  const internal = request.nextUrl.pathname === originRoute
+  if (!base || (internal && request.nextUrl.search) || !passShape.test(pass)) return refused
   const saved = await bounded(sessionRedis().getdel(passKey(pass))).catch(() => null)
   if (!saved) return refused
   let record: { host?: unknown; page?: unknown; method?: unknown }
@@ -137,6 +138,9 @@ export async function shopperOriginAnswer(request: NextRequest, base: URL | null
   const headers = new Headers(request.headers)
   headers.set('host', record.host)
   headers.delete(passHeader)
+  // Next dev can preserve the original URL on an internal rewrite. Revalidate it
+  // against the same stored destination before accepting that representation.
+  if (!internal && freshEntry(new NextRequest(request.nextUrl.href, { method: request.method, headers }), base) !== page) return refused
   const original = new NextRequest(new URL(page, request.url), { method: request.method, headers })
   if (freshEntry(original, base) !== page) return refused
   return new NextResponse(null, { status: 303, headers: { ...privateHeaders, Location: base.origin + page } })

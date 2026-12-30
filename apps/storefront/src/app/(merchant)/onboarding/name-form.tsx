@@ -1,5 +1,6 @@
 'use client'
 
+import ActionIcon from '../../components/action-icon'
 import { useActionState, useState } from 'react'
 import { submitShopName, type ShopNameFeedback } from '../actions'
 import styles from '../merchant.module.css'
@@ -23,8 +24,8 @@ export default function ShopNameForm({name,revision,editing}:{name:string | null
         : <>The saved name changed to <strong>{feedback.currentName}</strong>. Your edit is still here if you want to save it.</>}
     </p>}
     <button className={styles.primary} disabled={pending}>
-      <span className={styles.buttonWidth} aria-hidden="true">{name === null ? 'Save and continue' : 'Save shop name'}</span>
-      <span className={styles.buttonLabel} aria-live="polite">{pending ? 'Saving…' : name === null ? 'Save and continue' : 'Save shop name'}</span>
+      <span className={styles.buttonWidth} aria-hidden="true"><ActionIcon name="save"/>{name === null ? 'Save and continue' : 'Save shop name'}</span>
+      <span className={styles.buttonLabel} aria-live="polite"><ActionIcon name="save"/>{pending ? 'Saving…' : name === null ? 'Save and continue' : 'Save shop name'}</span>
     </button>
   </form>
 }

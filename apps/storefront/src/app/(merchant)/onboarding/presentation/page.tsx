@@ -1,3 +1,4 @@
+import ActionIcon from '../../../components/action-icon'
 import { redirect } from 'next/navigation'
 import { readPresentation } from '../../session'
 import { signOutApplicant, submitPresentation } from '../../actions'
@@ -17,8 +18,8 @@ export default async function Editor({searchParams}:{searchParams:Promise<{saved
       <p>Your changes were not saved. Sign in again to continue.</p><a href={signIn}>Sign in</a></section>
   return <div className={styles.activation}>
     <aside className={styles.rail} aria-label="Merchant workspace">
-      <a className={styles.railItem} href="/onboarding">Back to setup</a>
-      <form className={styles.signOut} action={signOutApplicant}><button>Sign out</button></form>
+      <a className={styles.railItem} href="/onboarding"><ActionIcon name="back"/>Back to setup</a>
+      <form className={styles.signOut} action={signOutApplicant}><button><ActionIcon name="sign-out"/>Sign out</button></form>
     </aside>
     <section className={styles.panel}>
       {!draft ? <><h1>Presentation is temporarily unavailable.</h1><a href="/onboarding/presentation">Try again</a></>
@@ -28,7 +29,7 @@ export default async function Editor({searchParams}:{searchParams:Promise<{saved
           <h1>Edit presentation</h1>
           <p>Shop name: <strong>{draft.name}</strong></p>
           <p>Introduce your shop to buyers. Saving here keeps your changes private.</p>
-          <PresentationForm saved={query.saved === '1'} draft={draft} action={submitPresentation} />
+          <PresentationForm saved={query.saved === '1'} draft={draft} action={submitPresentation} icons={{ save:<ActionIcon name="save"/>, preview:<ActionIcon name="preview"/> }} />
           <a href="/onboarding/preview">Preview saved details</a>
         </>}
     </section>

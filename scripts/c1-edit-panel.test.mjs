@@ -32,6 +32,7 @@ function loader(modules) {
     const loaded = { exports:{} }
     cache.set(path, loaded)
     new Function('require', 'module', 'exports', js)(id => {
+      if (id.endsWith('/action-icon')) return { __esModule:true, default:() => null } // DX-LIGHT: icons are dx-light-icons' subject
       if (id in modules) return modules[id]
       if (id in runtime) return runtime[id]
       assert.ok(id.startsWith('.'), path + ': unexpected import ' + id)

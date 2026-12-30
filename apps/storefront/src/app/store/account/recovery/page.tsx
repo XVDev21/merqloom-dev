@@ -1,3 +1,4 @@
+import ActionIcon from '../../../components/action-icon'
 import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { appOrigin } from '../auth0'
@@ -28,8 +29,8 @@ export default async function RecoveryPage({ searchParams }: { searchParams: Pro
         <h2>A cart here stays here</h2>
         <p>Any cart you started at {view.here} stays at this address. It does not move to {view.there} when you sign in there.</p>
         <div className={panel.actions}>
-          <a className={layout.action} href={view.signIn}>Continue to sign in</a>
-          <a className={styles.secondary} href={view.cart}>Return to cart</a>
+          <a className={layout.action} href={view.signIn}><ActionIcon name="sign-in"/>Continue to sign in</a>
+          <a className={styles.secondary} href={view.cart}><ActionIcon name="back"/>Return to cart</a>
         </div>
       </div>
     </div>

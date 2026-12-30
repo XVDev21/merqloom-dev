@@ -1,20 +1,25 @@
+import ActionIcon from '../components/action-icon'
 import { Appearance } from "../components/appearance"
 import Link from "next/link"
 import Brand from "../components/brand"
 import palette from "../components/palette.module.css"
 import AccountMenu from '../components/account-menu'
+import StoreUtilities from './store-utilities'
 import styles from "./store.module.css"
 
 export default function StoreLayout({ children }: { children: React.ReactNode }) {
   return <div className={`${palette.site} ${styles.store}`}>
     <a className={styles.skip} href="#store-content">Skip to content</a>
     <header className={styles.header}>
-      <Link className={styles.brand} href="/store"><Brand /> <span className={styles.brandSuffix}>Store</span></Link>
-      <nav aria-label="Store">
-        <Link href="/">Merqloom</Link>
-        <AccountMenu />
-        <Link href="/store/cart">Cart</Link><Appearance />
-      </nav>
+      <StoreUtilities />
+      <div className={styles.headerRail}>
+        <Link className={styles.brand} href="/store"><Brand /> <span className={styles.brandSuffix}>Store</span></Link>
+        <nav aria-label="Store">
+          <Link href="/"><ActionIcon name="home"/>Merqloom</Link>
+          <AccountMenu />
+          <Link href="/store/cart"><ActionIcon name="cart"/>Cart</Link><Appearance />
+        </nav>
+      </div>
     </header>
     <main id="store-content" tabIndex={-1}>{children}</main>
     <footer className={styles.footer}>

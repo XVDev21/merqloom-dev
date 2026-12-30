@@ -105,6 +105,7 @@ function loadPanel() {
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText
   const loaded = { exports: {} }
   new Function('require', 'module', 'exports', js)(id => {
+    if (id.endsWith('/action-icon')) return { __esModule:true, default:() => null } // DX-LIGHT: icons are dx-light-icons' subject
     if (id.endsWith('.module.css')) return { __esModule: true, default: css }
     assert.ok(id in stubs, 'unexpected import ' + id)
     return stubs[id]

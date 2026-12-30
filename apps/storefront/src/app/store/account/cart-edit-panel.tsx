@@ -3,6 +3,7 @@
 
 // CART-EDIT: the saved cart with quantity forms. Rendering only: the view says what is known, the server actions decide.
 // A client component because each form shows its own waiting state; without JavaScript the same forms post natively.
+import ActionIcon from '../../components/action-icon'
 import { useEffect, useRef } from 'react'
 import { useFormStatus } from 'react-dom'
 import { checkCartEdit, editCartLine, refreshCartTotals } from './cart-edit'
@@ -75,9 +76,9 @@ function result(view: View): Said | null {
     (!verified ? said('Your totals aren’t confirmed yet.') : view.adopted ? null : said('This is the cart saved to your account.'))
 }
 
-function Submit({ pending, children }: { pending: string; children: React.ReactNode }) {
+function Submit({ pending, icon, children }: { pending: string; icon: React.ReactNode; children: React.ReactNode }) {
   const busy = useFormStatus().pending
-  return <button type="submit" disabled={busy} aria-disabled={busy}><span aria-live="polite">{busy ? pending : children}</span></button>
+  return <button type="submit" disabled={busy} aria-disabled={busy}>{icon}<span aria-live="polite">{busy ? pending : children}</span></button>
 }
 
 // The currency code may wrap away from the number; the number never breaks.
@@ -104,13 +105,13 @@ export default function CartEditPanel({ view, amounts }: { view: View; amounts?:
   if (view.state === 'read-failed') return <div className={styles.panel} data-saved-cart="unavailable">
     {status}
     <p role="alert">We couldn’t load your saved cart right now.</p>
-    <div className={account.actions}><a className={layout.action} href="/store/account">Try again</a></div>
+    <div className={account.actions}><a className={layout.action} href="/store/account"><ActionIcon name="refresh"/>Try again</a></div>
   </div>
 
   const checkout = <p>Checkout isn’t available. No order or payment has been submitted.</p>
   if (view.state === 'updating') return <div className={styles.panel} data-saved-cart="updating">
     {status}
-    <div className={styles.recover}><a className={account.secondary} href="/store/account">Check again</a></div>
+    <div className={styles.recover}><a className={account.secondary} href="/store/account"><ActionIcon name="refresh"/>Check again</a></div>
     {checkout}
   </div>
 
@@ -133,7 +134,7 @@ export default function CartEditPanel({ view, amounts }: { view: View; amounts?:
           <input type="hidden" name="revision" value={view.revision}/>
           <label>Quantity <input key={item.quantity} type="number" name="quantity" min="1" max="999" step="1" required
             defaultValue={item.quantity} aria-label={`Quantity, ${item.title} ${item.variantTitle}`}/></label>
-          <Submit pending="Updating…">Update<span className={layout.srOnly}> {item.title} {item.variantTitle}</span></Submit>
+          <Submit pending="Updating…" icon={<ActionIcon name="update"/>}>Update<span className={layout.srOnly}> {item.title} {item.variantTitle}</span></Submit>
         </form>
       </div>}
     </li>)}</ul>}
@@ -142,15 +143,15 @@ export default function CartEditPanel({ view, amounts }: { view: View; amounts?:
       <dd>{shown ? <Amount text={shown.subtotal} value={verified.subtotal}/> : 'Not confirmed'}</dd></div></dl>}
     {view.state === 'unknown' && <div className={styles.recover}>
       {!wasRefusedBusy(view) && <p>Check again doesn’t send your change again.</p>}
-      <form className={styles.check} action={checkCartEdit} onSubmit={submitted}><Submit pending="Checking…">Check again</Submit></form>
+      <form className={styles.check} action={checkCartEdit} onSubmit={submitted}><Submit pending="Checking…" icon={<ActionIcon name="refresh"/>}>Check again</Submit></form>
     </div>}
     {view.state === 'ready' && view.totals === 'pending' && !fixed && <div className={styles.recover}>
       <p>Update totals doesn’t change your quantities. Check again doesn’t update totals.</p>
       <form className={account.actions} action={refreshCartTotals} onSubmit={submitted}>
         <input type="hidden" name="revision" value={view.revision}/>
-        <Submit pending="Updating…">Update totals</Submit>
+        <Submit pending="Updating…" icon={<ActionIcon name="orders"/>}>Update totals</Submit>
       </form>
-      <div className={styles.check}><a className={account.secondary} href="/store/account">Check again</a></div>
+      <div className={styles.check}><a className={account.secondary} href="/store/account"><ActionIcon name="refresh"/>Check again</a></div>
     </div>}
     {checkout}
   </div>
