@@ -118,12 +118,14 @@ async page => {
   // Invalid: phone and postal are refused; the URL carries the outcome and only their field names; the saved values are shown again.
   const invalidJourney = async (surface, width, theme) => {
     const d = details(surface)
-    await d.phone.fill('not a number'); await d.postal.fill('12')
+    await d.phone.fill('not a number'); await d.postal.fill('1x')
     await surface.evaluate(() => { document.querySelector('form[action="/store/account/profile/action"]').noValidate = true })
     check(await save(surface) === 'invalid', 'the refused save did not answer invalid')
     const url = where(surface)
     check(url.searchParams.get('fields') === 'phone,postal', `the URL names ${url.searchParams.get('fields')}, not phone,postal`)
-    check(!url.toString().includes('Ana') && !url.toString().includes('0917') && !url.toString().includes('not a number') && !url.toString().includes('12'), 'a typed or saved value is in the URL')
+    // Only the query and hash are read, decoded: the host and path are never part of this check.
+    const carried = decodeURIComponent(url.search + url.hash)
+    check(!carried.includes('Ana') && !carried.includes('0917') && !carried.includes('not a number') && !carried.includes('1x'), 'a typed or saved value is in the URL')
     check(await surface.getByRole('alert').filter({ hasText: 'Check the marked fields.' }).isVisible(), 'no invalid alert')
     check(await details(surface).phone.getAttribute('aria-invalid') === 'true', 'the phone field is not marked')
     check(await details(surface).postal.getAttribute('aria-invalid') === 'true', 'the postal field is not marked')
