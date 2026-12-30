@@ -35,3 +35,14 @@ Read the [C0 plan and decision register](docs/roadmap/COMMERCIAL_PILOT.md), [com
 - Validate and authorize at each trust boundary. Bound input size, batch size and retries where applicable. Preserve Medusa's authority over commerce transactions. For writes that can repeat or fail partway, use a stable idempotency key with a database constraint where needed, and use transactional writes or documented compensation. Bring changes to commerce ownership or recovery semantics to Astra.
 - Reproduce a regression before correcting it and verify the smallest case that would fail without the fix. Run focused checks during implementation and the relevant acceptance gate on the final revision. Reuse evidence when the code, inputs and runtime still match.
 - Measure before optimizing. Record the workload, before and after results, and correctness checks for performance changes. Use synthetic data in a [verified disposable environment](docs/architecture/LOCAL_ENVIRONMENT.md#disposable-integration-verification) for load or order-creating checks.
+
+## TIME-AWARE ENGINEERING
+
+- Record the actual task start time and timezone.
+- Measure elapsed wall-clock time using runtime tools rather than estimating from token usage.
+- Check elapsed time after builds, tests, and major implementation steps.
+- Provide a concise progress checkpoint every 15–20 minutes where supported.
+- After repeated failures, reassess the approach instead of repeating the same action indefinitely.
+- Respect agreed task budgets. If a budget is reached, preserve the work and report completed items, blockers and next steps.
+- Report measured duration separately from estimated remaining effort.
+- Never skip essential verification merely to meet a deadline.
