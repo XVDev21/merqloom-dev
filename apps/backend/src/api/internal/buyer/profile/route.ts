@@ -2,8 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { MedusaRequest, MedusaResponse } from '@medusajs/framework/http'
 import { ContainerRegistrationKeys, MedusaError } from '@medusajs/framework/utils'
 import { z } from '@medusajs/framework/zod'
-import { createCustomerAddressesWorkflow, deleteCustomerAddressesWorkflow, updateCustomerAddressesWorkflow, updateCustomersWorkflow } from '@medusajs/medusa/core-flows'
-import { boundCustomer } from '../orders/binding'
+import { deps } from './deps'
 
 // The same signed-assertion shape as internal/buyer/orders/route.ts. The values travel inside the signature; nothing else is read from the request.
 const base = {
@@ -47,28 +46,61 @@ function verified(header: string | undefined) {
   } catch { return null }
 }
 
-type Row = {
-  id: string; first_name?: string | null; last_name?: string | null; phone?: string | null; company_name?: string | null
-  metadata?: Record<string, unknown> | null
-  addresses?: { id: string; address_1?: string | null; address_2?: string | null; city?: string | null; province?: string | null
-    postal_code?: string | null; metadata?: Record<string, unknown> | null; deleted_at?: unknown }[]
-}
+type Address = { id: string; address_1?: string | null; address_2?: string | null; city?: string | null; province?: string | null
+  postal_code?: string | null; metadata?: Record<string, unknown> | null; deleted_at?: unknown }
+type Row = { id: string; first_name?: string | null; last_name?: string | null; phone?: string | null; company_name?: string | null
+  metadata?: Record<string, unknown> | null; addresses?: Address[] }
+
+const marked = (row: Row) => (row.addresses ?? []).filter(item => item.metadata?.merqloom_profile === true && !item.deleted_at)
+const work = (row: Row) => (row.metadata?.merqloom_work === 'company' || row.metadata?.merqloom_work === 'self-employed' ? row.metadata.merqloom_work : 'none')
 
 // The shopper's own record, shaped for the page. Email is never read here, so it can never be shown as an input.
 function shape(row: Row): Profile {
-  const work = row.metadata?.merqloom_work === 'company' || row.metadata?.merqloom_work === 'self-employed' ? row.metadata.merqloom_work : 'none'
-  const found = row.addresses?.find(item => item.metadata?.merqloom_profile === true && !item.deleted_at)
+  const kind = work(row)
+  const found = marked(row)[0]
   return {
-    firstName: row.first_name ?? '', lastName: row.last_name ?? '', phone: row.phone ?? '', work,
-    company: work === 'company' ? row.company_name ?? '' : '',
+    firstName: row.first_name ?? '', lastName: row.last_name ?? '', phone: row.phone ?? '', work: kind,
+    company: kind === 'company' ? row.company_name ?? '' : '',
     address: found ? { line1: found.address_1 ?? '', line2: found.address_2 ?? '', city: found.city ?? '', province: found.province ?? '', postal: found.postal_code ?? '' } : null,
   }
 }
 
-async function readRow(req: MedusaRequest, customer: string): Promise<Row> {
+async function readRow(req: MedusaRequest, customer: string): Promise<Row | null> {
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
   const { data } = await query.graph({ entity: 'customer', fields: ['id', 'first_name', 'last_name', 'phone', 'company_name', 'metadata', 'addresses.*'], filters: { id: customer } })
-  return data[0] as unknown as Row
+  return (data[0] as unknown as Row) ?? null
+}
+
+const addressFields = (value: Profile['address']) => value && {
+  address_1: value.line1, address_2: value.line2, city: value.city, province: value.province,
+  postal_code: value.postal, country_code: 'ph', metadata: { merqloom_profile: true },
+}
+
+// Writes the profile. If any step fails, the previous record is put back, so the answer matches what is stored.
+async function writeProfile(req: MedusaRequest, customer: string, before: Row, next: Profile) {
+  const kind = next.work
+  const names = (row: Row) => ({ first_name: row.first_name ?? '', last_name: row.last_name ?? '', phone: row.phone || null, company_name: row.company_name ?? null, metadata: row.metadata ?? {} })
+  const update = (row: Row, value: Profile) => ({ ...names(row), first_name: value.firstName, last_name: value.lastName, phone: value.phone || null,
+    company_name: value.work === 'company' ? value.company : null, metadata: { ...(row.metadata ?? {}), merqloom_work: value.work } })
+  const current = marked(before)
+  const fields = addressFields(next.address)
+  try {
+    await deps.writes.updateCustomers(req.scope, { selector: { id: [customer] }, update: update(before, next) })
+    if (!fields) { if (current.length) await deps.writes.deleteAddresses(req.scope, current.map(item => item.id)) }
+    else if (current.length) {
+      await deps.writes.updateAddress(req.scope, current[0].id, fields)
+      if (current.length > 1) await deps.writes.deleteAddresses(req.scope, current.slice(1).map(item => item.id))
+    } else await deps.writes.createAddress(req.scope, { customer_id: customer, ...fields })
+  } catch (error) {
+    try {
+      await deps.writes.updateCustomers(req.scope, { selector: { id: [customer] }, update: names(before) })
+      const now = marked(await readRow(req, customer) ?? before)
+      if (now.length) await deps.writes.deleteAddresses(req.scope, now.map(item => item.id))
+      const was = addressFields(shape(before).address)
+      if (was) await deps.writes.createAddress(req.scope, { customer_id: customer, ...was })
+    } catch { /* the stored state may be partial; the answer below is still unavailable */ }
+    throw error
+  }
 }
 
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
@@ -81,30 +113,14 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const identity = verified(req.get('authorization'))
   if (!identity) return deny()
   try {
-    const customer = await boundCustomer(req.scope, identity)
+    const customer = await deps.boundCustomer(req.scope, identity)
     if (!customer) return deny()
     const row = await readRow(req, customer)
     if (!row) return deny()
-
     if (identity.purpose === 'profile') return res.json({ profile: shape(row) })
-
-    const next = identity.profile
-    const work = next.work
-    await updateCustomersWorkflow(req.scope).run({ input: { selector: { id: [customer] }, update: {
-      first_name: next.firstName, last_name: next.lastName, phone: next.phone || null,
-      company_name: work === 'company' ? next.company : null,
-      metadata: { ...(row.metadata ?? {}), merqloom_work: work },
-    } } })
-    const existing = row.addresses?.find(item => item.metadata?.merqloom_profile === true && !item.deleted_at)
-    const fields = next.address && {
-      address_1: next.address.line1, address_2: next.address.line2, city: next.address.city, province: next.address.province,
-      postal_code: next.address.postal, country_code: 'ph', metadata: { merqloom_profile: true },
-    }
-    if (!fields && existing) await deleteCustomerAddressesWorkflow(req.scope).run({ input: { ids: [existing.id] } })
-    else if (fields && existing) await updateCustomerAddressesWorkflow(req.scope).run({ input: { selector: { id: [existing.id] }, update: fields } })
-    else if (fields) await createCustomerAddressesWorkflow(req.scope).run({ input: { addresses: [{ customer_id: customer, ...fields }] } })
-
-    return res.json({ profile: shape(await readRow(req, customer)) })
+    await writeProfile(req, customer, row, identity.profile)
+    const after = await readRow(req, customer)
+    return after ? res.json({ profile: shape(after) }) : deny(503)
   } catch (error) {
     // A failed workflow rethrows a plain object, so the type is read without an instanceof check.
     return deny((error as { type?: unknown } | null)?.type === MedusaError.Types.NOT_FOUND ? 404 : 503)

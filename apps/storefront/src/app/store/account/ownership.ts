@@ -28,7 +28,7 @@ function settings() {
 export const ownershipEnabled = () => Boolean(settings())
 
 async function call(config: NonNullable<ReturnType<typeof settings>>,
-  route: 'session' | 'transfer' | 'orders' | 'profile' | 'profile-update' | 'cart' | 'cart/edit' | 'cart/outcome' | 'cart/totals', claims: object,
+  route: 'session' | 'transfer' | 'orders' | 'profile' | 'cart' | 'cart/edit' | 'cart/outcome' | 'cart/totals', claims: object,
   timeout = 20000) {
   const payload = 'v1.' + Buffer.from(JSON.stringify({ iss: config.issuer, aud: 'merqloom:buyer', store: config.store,
     channel: config.channel, nonce: newToken(), exp: Math.floor(Date.now() / 1000) + 45, ...claims })).toString('base64url')
@@ -88,7 +88,7 @@ export async function shopperProfile(buyer: Pick<VerifiedBuyer, 'sub' | 'sid'>, 
       return profile ? { purpose: 'profile-update' as const, profile } : null
     })()
     if (!claims) return 'invalid'
-    const response = await call(config, claims.purpose, { sub: buyer.sub, ...claims })
+    const response = await call(config, 'profile', { sub: buyer.sub, ...claims })
     if (!response.ok) return 'unavailable'
     const body = await response.json() as { profile?: unknown }
     return body.profile ? { profile: body.profile as ShopperProfile } : 'unavailable'
