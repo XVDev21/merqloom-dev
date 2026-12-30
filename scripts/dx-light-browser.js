@@ -141,8 +141,9 @@ async page => {
     })
     await run('favorites: Back after a product link keeps the saved list and resets the filter', async () => {
       if (!await present(surface.getByRole('button', { name: 'Saved on this page', exact: true }), 'no Saved on this page control')) return
-      await surface.getByRole('button', { name: 'Saved on this page', exact: true }).click()
-      const link = cards(surface).first().locator('a').first()
+      // The filter was left on by the step before. This step must not click it again, or it would turn it off before leaving the page.
+      check(await surface.getByRole('button', { name: 'Saved on this page', exact: true }).getAttribute('aria-pressed') === 'true', `filter is not on before the product click, at ${where(surface)}`)
+      const link = surface.locator('ul li[data-handle]:not([hidden]) a').first()
       const pdp = new URL(await link.getAttribute('href'), store).pathname
       await Promise.all([surface.waitForURL(url => url.pathname === pdp, { timeout: 8000 }), link.click()])
       check(where(surface) === pdp, `product click did not reach ${pdp}, at ${where(surface)}`)
@@ -233,7 +234,7 @@ async page => {
     await run('signed-in: unlinked guest cart keeps its prompt-free summary and account menu', async () => {
       await catalog(surface)
       const add = quickAdds(surface).first()
-      if (await add.count()) { await Promise.all([surface.waitForResponse(r => r.url().includes('/store/cart/action')), add.click()]); await surface.waitForLoadState('load') }
+      if (await add.count()) { await Promise.all([surface.waitForResponse(r => r.url().includes('/store/cart/action') && r.status() < 400), add.click()]); await surface.waitForLoadState('load') }
       context.identity = 'a'
       await choose(surface, 'Sign in')
       await surface.goto(store + '/store/cart')
@@ -256,14 +257,14 @@ async page => {
       await choose(first.surface, 'Sign in')
       await catalog(first.surface)
       const add = quickAdds(first.surface).first()
-      if (await add.count()) { await Promise.all([first.surface.waitForResponse(r => r.url().includes('/store/cart/action')), add.click()]); await first.surface.waitForLoadState('load') }
+      if (await add.count()) { await Promise.all([first.surface.waitForResponse(r => r.url().includes('/store/cart/action') && r.status() < 400), add.click()]); await first.surface.waitForLoadState('load') }
     })
     await first.context.close()
     const second = await open({ width: 390 })
     await run('conflict: a guest cart meets an account cart and the review link appears', async () => {
       await catalog(second.surface)
       const add = quickAdds(second.surface).first()
-      if (await add.count()) { await Promise.all([second.surface.waitForResponse(r => r.url().includes('/store/cart/action')), add.click()]); await second.surface.waitForLoadState('load') }
+      if (await add.count()) { await Promise.all([second.surface.waitForResponse(r => r.url().includes('/store/cart/action') && r.status() < 400), add.click()]); await second.surface.waitForLoadState('load') }
       second.context.identity = 'a'
       await choose(second.surface, 'Sign in')
       await shoot(second.surface, 'conflict-390-light')

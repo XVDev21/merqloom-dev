@@ -88,11 +88,19 @@ test('the product click waits for the exact PDP path before Back, and Back waits
 })
 
 test('add to cart waits for the cart action response, and sign-in waits for the account page', () => {
-  assert.ok(body.includes("waitForResponse(r => r.url().includes('/store/cart/action'))"))
+  assert.ok(body.includes("waitForResponse(r => r.url().includes('/store/cart/action') && r.status() < 400)"))
   assert.ok(body.includes("url.pathname.startsWith('/store/account') && !url.pathname.includes('/auth/')"))
 })
 
 test('diagnostics carry the sanitized path only, never a query or a hash', () => {
   assert.ok(body.includes('new URL(surface.url()).pathname'))
   assert.ok(body.includes('at ${where(surface)}'))
+})
+
+// Astra's assignment: switching the filter off before leaving the page invalidates the reset assertion. The Back step must not click it.
+test('the Back step asserts the filter is on before the product click and does not click it again', () => {
+  const back = body.slice(body.indexOf("favorites: Back after a product link"), body.indexOf("favorites: Back after a product link") + 1200)
+  assert.ok(back.includes("aria-pressed') === 'true'"), 'asserts on before the product click')
+  assert.ok(!/getByRole\('button', \{ name: 'Saved on this page', exact: true \}\)\.click\(\)/.test(back), 'does not click the filter in the Back step')
+  assert.ok(back.includes("ul li[data-handle]:not([hidden]) a"), 'the click targets a visible card')
 })
