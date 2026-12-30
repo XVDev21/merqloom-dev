@@ -1,0 +1,21 @@
+/* CR1 · faint line drawings of the desk collection in the two wide margins. Decoration only: the element takes no room, sits below the header,
+   scrolls with the page and never reaches the content rail, because each drawing is sized from the margin that --width leaves on the store. */
+.motifs { display: none; }
+
+@media screen and (min-width: 90rem) and (forced-colors: none) {
+  .motifs { display: block; position: absolute; left: 0; right: 0; height: 0; pointer-events: none; }
+  .motifs::before, .motifs::after {
+    content: "";
+    position: absolute;
+    top: 3rem;
+    width: min(9rem, calc((100% - var(--width)) / 2 - 1.25rem));
+    height: min(30rem, 60svh);
+    background-color: var(--accent);
+    opacity: .3;
+    -webkit-mask-position: top center; mask-position: top center;
+    -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+    -webkit-mask-size: contain; mask-size: contain;
+  }
+  .motifs::before { left: .625rem; -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2096%20320%27%20fill=%27none%27%20stroke=%27black%27%20stroke-width=%271.8%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%3E%3Cpath%20d=%27M12%2036h72l8%2030H4z%27/%3E%3Cpath%20d=%27M4%2066v10a4%204%200%200%200%204%204h80a4%204%200%200%200%204-4V66%27/%3E%3Cpath%20d=%27M20%2043h56l5%2017H15zM48%2043v17%27/%3E%3Cpath%20d=%27M48%2082v74c0%2020-28%2016-28%2036%27/%3E%3Crect%20x=%276%27%20y=%27192%27%20width=%2746%27%20height=%2722%27%20rx=%2711%27/%3E%3Cpath%20d=%27M22%20192v8a7%207%200%200%200%2014%200v-8%27/%3E%3Cpath%20d=%27M20%20214c0%2030%2044%2022%2044%2052s-16%2030-16%2052%27/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2096%20320%27%20fill=%27none%27%20stroke=%27black%27%20stroke-width=%271.8%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%3E%3Cpath%20d=%27M12%2036h72l8%2030H4z%27/%3E%3Cpath%20d=%27M4%2066v10a4%204%200%200%200%204%204h80a4%204%200%200%200%204-4V66%27/%3E%3Cpath%20d=%27M20%2043h56l5%2017H15zM48%2043v17%27/%3E%3Cpath%20d=%27M48%2082v74c0%2020-28%2016-28%2036%27/%3E%3Crect%20x=%276%27%20y=%27192%27%20width=%2746%27%20height=%2722%27%20rx=%2711%27/%3E%3Cpath%20d=%27M22%20192v8a7%207%200%200%200%2014%200v-8%27/%3E%3Cpath%20d=%27M20%20214c0%2030%2044%2022%2044%2052s-16%2030-16%2052%27/%3E%3C/svg%3E"); }
+  .motifs::after { right: .625rem; -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2096%20320%27%20fill=%27none%27%20stroke=%27black%27%20stroke-width=%271.8%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%3E%3Cpath%20d=%27M10%2098h76v12a6%206%200%200%201-6%206H16a6%206%200%200%201-6-6z%27/%3E%3Cpath%20d=%27M34%2098a14%2010%200%200%200%2028%200%27/%3E%3Cpath%20d=%27M30%20108L73%2026l9%205-43%2082-10%205zM68%2036l9%205%27/%3E%3Cpath%20d=%27M14%20196h68v80a10%2010%200%200%201-10%2010H24a10%2010%200%200%201-10-10z%27/%3E%3Cpath%20d=%27M14%20196l8-18h52l8%2018M14%20196l34%2030%2034-30%27/%3E%3Ccircle%20cx=%2748%27%20cy=%27233%27%20r=%274%27/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2096%20320%27%20fill=%27none%27%20stroke=%27black%27%20stroke-width=%271.8%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%3E%3Cpath%20d=%27M10%2098h76v12a6%206%200%200%201-6%206H16a6%206%200%200%201-6-6z%27/%3E%3Cpath%20d=%27M34%2098a14%2010%200%200%200%2028%200%27/%3E%3Cpath%20d=%27M30%20108L73%2026l9%205-43%2082-10%205zM68%2036l9%205%27/%3E%3Cpath%20d=%27M14%20196h68v80a10%2010%200%200%201-10%2010H24a10%2010%200%200%201-10-10z%27/%3E%3Cpath%20d=%27M14%20196l8-18h52l8%2018M14%20196l34%2030%2034-30%27/%3E%3Ccircle%20cx=%2748%27%20cy=%27233%27%20r=%274%27/%3E%3C/svg%3E"); }
+}
