@@ -337,6 +337,8 @@ async function main() {
       await sleep(5000)
       return { host, guest, psi, swaps:swapped() - before }
     }
+    console.log("Waiting 90 seconds for image-build memory pressure to settle before sampling")
+    await sleep(90000)
     const first = await sample()
     if (!guardPasses(first)) throw new Error(`guard failed (first sample): ${describeSample(first)}`)
     await sleep(GUARD.gapMs)
