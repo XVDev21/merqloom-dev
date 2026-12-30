@@ -107,6 +107,19 @@ test('no-JS at 390 renders the three headings and the sign-out link works as a p
   assert.ok(body.includes('/store/account/auth/logout'), 'the sign-out link is checked')
 })
 
-test('orders gating: no Your orders heading without the orders flag', () => {
-  assert.ok(body.includes("getByRole('heading', { name: 'Your orders', exact: true }).count() === 0"), 'no Your orders heading without the flag')
+// B1 (Opus review 8e60da9): the live runner turns ownership on and the synthetic subjects carry an email, so orders render live. The absent case stays in the structural stub only.
+test('B1: the live account shows the Your orders heading and an order-history link, and does not assert their absence', () => {
+  assert.ok(body.includes("getByRole('heading', { name: 'Your orders', exact: true }).isVisible()"), 'the Your orders heading is asserted present')
+  assert.ok(body.includes('a[href="/store/account/orders"]'), 'the order-history link is asserted')
+  assert.ok(!body.includes("name: 'Your orders', exact: true }).count() === 0"), 'the live spec does not assert the orders heading is absent')
+})
+
+test('B1: keyboard order includes Order history before Sign out for both providers', () => {
+  assert.ok(body.includes("'Open Google 2-Step Verification', 'Order history', 'Sign out'"), 'Google order includes Order history')
+  assert.ok(body.includes("'Open the sign-in page', 'Order history', 'Sign out'"), 'password order includes Order history')
+})
+
+test('system with a light OS is also run at one width', () => {
+  assert.ok(body.includes('osScheme'), 'the OS scheme is a parameter')
+  assert.ok(body.includes("osScheme: 'light'") && body.includes("theme: 'system'"), 'system with light OS is run')
 })
