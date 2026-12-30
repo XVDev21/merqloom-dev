@@ -525,8 +525,8 @@ test('the account actions are server actions that check origin and sign-in, then
   assert.deepEqual([...actions.matchAll(/^export (?:async )?(\w+) (\w+)/gm)].map(match => match[1] + ' ' + match[2]),
     ['function editCartLine', 'function checkCartEdit', 'function refreshCartTotals'])
   assert.equal(actions.match(/redirect\(/g).length, 1, 'one way back')
-  assert.match(actions, /const back = \(feedback: string \| undefined\) => redirect\(feedback \? `\/store\/account\?r=\$\{feedback\}` : '\/store\/account'\)/,
-    'the account page, carrying at most the opaque value the action itself answered')
+  assert.match(actions, /const back = \(feedback: string \| undefined\) => redirect\(feedback \? `\/store\/account\/saved-cart\?r=\$\{feedback\}` : '\/store\/account\/saved-cart'\)/,
+    'the saved-cart page, carrying at most the opaque value the action itself answered')
   assert.equal(actions.match(/\n  back\(feedback\)\n\}/g).length, 3, 'every action returns there whatever happened')
   assert.equal(actions.match(/if \(who\) feedback = await (submitCartEdit|checkPendingEdit|refreshTotals)\(/g).length, 3)
   assert.match(actions, /head\.get\('origin'\) !== appOrigin\(\)!\.origin/)

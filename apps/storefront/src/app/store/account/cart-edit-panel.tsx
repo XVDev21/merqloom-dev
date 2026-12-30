@@ -105,13 +105,13 @@ export default function CartEditPanel({ view, amounts }: { view: View; amounts?:
   if (view.state === 'read-failed') return <div className={styles.panel} data-saved-cart="unavailable">
     {status}
     <p role="alert">We couldn’t load your saved cart right now.</p>
-    <div className={account.actions}><a className={layout.action} href="/store/account"><ActionIcon name="refresh"/>Try again</a></div>
+    <div className={account.actions}><a className={layout.action} href="/store/account/saved-cart"><ActionIcon name="refresh"/>Try again</a></div>
   </div>
 
   const checkout = <p>Checkout isn’t available. No order or payment has been submitted.</p>
   if (view.state === 'updating') return <div className={styles.panel} data-saved-cart="updating">
     {status}
-    <div className={styles.recover}><a className={account.secondary} href="/store/account"><ActionIcon name="refresh"/>Check again</a></div>
+    <div className={styles.recover}><a className={account.secondary} href="/store/account/saved-cart"><ActionIcon name="refresh"/>Check again</a></div>
     {checkout}
   </div>
 
@@ -151,7 +151,7 @@ export default function CartEditPanel({ view, amounts }: { view: View; amounts?:
         <input type="hidden" name="revision" value={view.revision}/>
         <Submit pending="Updating…" icon={<ActionIcon name="orders"/>}>Update totals</Submit>
       </form>
-      <div className={styles.check}><a className={account.secondary} href="/store/account"><ActionIcon name="refresh"/>Check again</a></div>
+      <div className={styles.check}><a className={account.secondary} href="/store/account/saved-cart"><ActionIcon name="refresh"/>Check again</a></div>
     </div>}
     {checkout}
   </div>

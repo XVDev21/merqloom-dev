@@ -21,7 +21,7 @@ async function signedIn(): Promise<{ token: string; buyer: VerifiedBuyer } | nul
     createdAt: sdk.internal.createdAt } }
 }
 
-const back = (feedback: string | undefined) => redirect(feedback ? `/store/account?r=${feedback}` : '/store/account')
+const back = (feedback: string | undefined) => redirect(feedback ? `/store/account/saved-cart?r=${feedback}` : '/store/account/saved-cart')
 
 const field = (form: FormData, name: string) => {
   const value = form.get(name)

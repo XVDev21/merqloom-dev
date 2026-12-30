@@ -1019,7 +1019,7 @@ test('the retry route answers only a same-origin POST, once, and always returns 
   const ok = retryRoute()
   const answer = await ok.send()
   assert.equal(answer.status, 303)
-  assert.equal(answer.headers.get('location'), 'https://shop.example.test/store/account')
+  assert.equal(answer.headers.get('location'), 'https://shop.example.test/store/account/saved-cart')
   assert.equal(answer.headers.get('cache-control'), 'private, no-store')
   assert.equal(ok.calls.length, 1)
   assert.deepEqual(ok.calls[0][1], { sub:buyer.sub, email:buyer.email, sid:buyer.sid, createdAt:buyer.createdAt })
@@ -1051,7 +1051,7 @@ test('the retry route answers only a same-origin POST, once, and always returns 
   for (const [name, options] of Object.entries(cases)) {
     const { send, calls } = retryRoute(options)
     const answer = await send()
-    assert.deepEqual([answer.status, answer.headers.get('location')], [303, 'https://shop.example.test/store/account'], name)
+    assert.deepEqual([answer.status, answer.headers.get('location')], [303, 'https://shop.example.test/store/account/saved-cart'], name)
     assert.equal(calls.length, name === 'a failing retry' ? 1 : 0, name)
   }
 })

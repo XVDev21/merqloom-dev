@@ -120,12 +120,12 @@ test('review: simulation checkout keeps its own cart and checkout path; review s
 test('review: protected, recovery and failed states show no lines, no form, and point somewhere real', async () => {
   const cases = [
     ['session read fails', { read:new Error('redis') }, /Cart temporarily unavailable/, '/store/cart/review'],
-    ['retrieved on another device', { session:{ phase:'open', account:{ retrieved:true } } }, /Saved to your account/, '/store/account'],
-    ['adopted', { cartError:new StoreFailure(403) }, /Saved to your account/, '/store/account'],
-    ['unconfirmed pointer', { session:open({ cartLookup:'unavailable' }) }, /We couldn’t verify this cart/, '/store/account'],
-    ['unconfirmed without pointer', { session:{ phase:'open', account:{ cartLookup:'unavailable' } } }, /We couldn’t verify this cart/, '/store/account'],
-    ['conflict', { session:open({ state:'conflict' }) }, /There’s an issue with this cart/, '/store/account'],
-    ['denied', { session:open({ state:'denied' }) }, /There’s an issue with this cart/, '/store/account'],
+    ['retrieved on another device', { session:{ phase:'open', account:{ retrieved:true } } }, /Saved to your account/, '/store/account/saved-cart'],
+    ['adopted', { cartError:new StoreFailure(403) }, /Saved to your account/, '/store/account/saved-cart'],
+    ['unconfirmed pointer', { session:open({ cartLookup:'unavailable' }) }, /We couldn’t verify this cart/, '/store/account/saved-cart'],
+    ['unconfirmed without pointer', { session:{ phase:'open', account:{ cartLookup:'unavailable' } } }, /We couldn’t verify this cart/, '/store/account/saved-cart'],
+    ['conflict', { session:open({ state:'conflict' }) }, /There’s an issue with this cart/, '/store/account/saved-cart'],
+    ['denied', { session:open({ state:'denied' }) }, /There’s an issue with this cart/, '/store/account/saved-cart'],
     ['supplier buyer signed out', { buyer:new StoreFailure(401) }, /Sign in to view your cart/, '/store/account/sign-in?next=%2Fstore%2Fcart'],
     ['buyer read fails', { buyer:new Error('x') }, /Cart temporarily unavailable/, '/store/cart/review'],
     ['private session ended', { active:false, session:open({ state:'linked' }) }, /Cart unavailable/, '/store/cart'],

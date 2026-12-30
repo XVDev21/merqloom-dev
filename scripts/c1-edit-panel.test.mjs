@@ -71,7 +71,7 @@ const forms = markup => [...markup.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/g
 }))
 const formsFor = (markup, name) => forms(markup).filter(form => form.action === '/action/' + name)
 const printed = /PHP|USD|1,040|1,490|450\.00/
-const reload = name => new RegExp('<a\\b[^>]*href="/store/account"[^>]*>' + name + '</a>')
+const reload = name => new RegExp('<a\\b[^>]*href="/store/account/saved-cart"[^>]*>' + name + '</a>')
 
 test('verified: amounts, one labelled update form per line, no recovery controls', () => {
   const markup = render()
@@ -210,7 +210,7 @@ test('an adopted cart is introduced by the page, not a second time by the panel'
   assert.doesNotMatch(markup, /id="saved-cart"|This is the cart saved to your account/)
 })
 
-// ---- The account page: which view it asks for, what it prints around the panel ----
+// ---- The saved-cart page (SETTINGS: the account page's protected views): which view it asks for, what it prints around the panel ----
 function accountPage({ view = null, saved = null, owned = null, linkState = 'adopted', query = {} } = {}) {
   const calls = [], correlations = []
   const link = { subject:'subject', expiresAt:9e9, state:linkState }
@@ -228,7 +228,8 @@ function accountPage({ view = null, saved = null, owned = null, linkState = 'ado
     '../buyer-session':{ getSessionCart:async () => null },
     './cart-edit-panel':{ __esModule:true, default:props => h('pre', null, JSON.stringify(props)) },
     './cart-edit':actions,
-  })('app/store/account/page.tsx').default
+    'next/navigation':{ redirect:to => { throw Object.assign(new Error('redirect'), { to }) } },
+  })('app/store/account/saved-cart.tsx').default
   return { calls, correlations, markup:async () => renderToStaticMarkup(await resolve(await Page({ searchParams:Promise.resolve(query) }))) }
 }
 // Server components inside the page are async; resolve them before the static render.
