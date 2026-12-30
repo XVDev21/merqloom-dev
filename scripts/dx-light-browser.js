@@ -81,10 +81,12 @@ async page => {
     check(await add.count() === 1, `no add control on ${handle}`)
     if (await add.count() !== 1) return
     const [response] = await Promise.all([surface.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/store/cart/action'), add.click()])
-    check(response.status() < 400, `cart action answered ${response.status()}`)
+    // The cart action redirects with 303 on success and on refusal: the location is read for an error, and the page waits there.
+    check(response.status() === 303, `cart action answered ${response.status()}, not the 303 redirect`)
+    const location = new URL(response.headers().location, store)
+    check(!location.searchParams.has('error'), `cart refused the add at ${location.pathname}, error ${location.searchParams.get('error')}`)
+    await surface.waitForURL(url => url.pathname === location.pathname && url.search === location.search, { timeout: 8000 })
     await surface.waitForLoadState('load')
-    const after = new URL(surface.url())
-    check(!after.searchParams.has('error'), `cart refused the add at ${after.pathname}, error ${after.searchParams.get('error')}`)
     await surface.goto(store + '/store/cart')
     check((await surface.locator('body').innerText()).includes(title), `the cart has no line for ${title}`)
     const lines = surface.locator('form[action="/store/cart/action"]').filter({ has: surface.locator('input[name="action"][value="update"]') })
@@ -242,17 +244,20 @@ async page => {
   const cardAdd = async (surface, mode) => {
     await surface.goto(store + '/store')
     const card = surface.locator('li[data-handle="cable-keeper"]')
-    const title = (await card.locator('a').first().textContent() ?? '').trim()
+    // The title is the card's heading: the product link's text also carries the price.
+    const title = (await card.locator('h2').first().textContent() ?? '').trim()
     check(title.length > 0, `the cable-keeper card has no product title, mode ${mode}`)
     const form = card.locator('form[action="/store/cart/action"][method="post"]')
     check(await form.count() === 1, `no quick add form on the cable-keeper card, mode ${mode}`)
     if (await form.count() !== 1) return
     check(await form.locator('input[name="quantity"]').inputValue() === '1', `the card form does not post quantity 1, mode ${mode}`)
     const [response] = await Promise.all([surface.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/store/cart/action'), form.locator('button[type="submit"]').click()])
-    check(response.status() < 400, `card cart action answered ${response.status()}, mode ${mode}`)
+    // The cart action redirects with 303 on success and on refusal, so the location is read for an error and the page waits there.
+    check(response.status() === 303, `card cart action answered ${response.status()}, not the 303 redirect, mode ${mode}`)
+    const location = new URL(response.headers().location, store)
+    check(!location.searchParams.has('error'), `card add refused at ${location.pathname}, error ${location.searchParams.get('error')}, mode ${mode}`)
+    await surface.waitForURL(url => url.pathname === location.pathname && url.search === location.search, { timeout: 8000 })
     await surface.waitForLoadState('load')
-    const after = new URL(surface.url())
-    check(!after.searchParams.has('error'), `card add refused at ${after.pathname}, error ${after.searchParams.get('error')}, mode ${mode}`)
     await shoot(surface, `card-add-390-${mode}`)
     await surface.goto(store + '/store/cart')
     check((await surface.locator('body').innerText()).includes(title), `the cart has no line for ${title}, mode ${mode}`)

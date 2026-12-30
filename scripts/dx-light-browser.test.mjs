@@ -128,10 +128,10 @@ test('the filter is checked off after Back and again after reload', () => {
 test('the cart action is matched by its exact pathname, and its status is checked separately from the wait', () => {
   assert.ok(body.includes("new URL(r.url()).pathname === '/store/cart/action'"), 'exact pathname, not a substring')
   assert.ok(!body.includes("r.url().includes('/store/cart/action')"), 'no substring match left')
-  assert.ok(body.includes('response.status() < 400'), 'status below 400, checked on the response')
+  assert.ok(body.includes('response.status() === 303'), 'the 303 redirect, checked on the response')
 })
 test('the add checks the response status separately: the PDP add and the card add each check it', () => {
-  assert.equal((body.match(/response\.status\(\) < 400/g) || []).length, 2)
+  assert.equal((body.match(/response\.status\(\) === 303/g) || []).length, 2, 'the PDP add and the card add each check the 303')
   assert.equal((body.match(/cartResponse\.status\(\) < 400/g) || []).length, 0)
 })
 test('the PDP add and the card add each wait for an exact POST', () => {
@@ -166,7 +166,7 @@ test('the add goes through the product page helper, which proves the add by URL 
   assert.ok(helper.length > 200, 'the helper exists')
   assert.ok(helper.includes("searchParams.has('error')"), 'a refused add is detected from the final URL')
   assert.ok(helper.includes('innerText()') && helper.includes('includes(title)'), 'the cart must show the product line')
-  assert.ok(helper.includes("r.request().method() === 'POST'") && helper.includes('status() < 400'), 'POST and status are still checked')
+  assert.ok(helper.includes("r.request().method() === 'POST'") && helper.includes('status() === 303'), 'POST and the 303 are still checked')
 })
 
 test('no-JS has no unscoped catalog form lookup, so the card and the PDP are named separately', () => {
@@ -245,4 +245,27 @@ test('the card add runs with script off and with script on, each in its own fres
   assert.ok((noJs.match(/cardAdd\(/g) || []).length >= 2, 'the card is submitted in both modes')
   assert.ok(noJs.includes("open({ width: 390, javaScriptEnabled: false })") && (noJs.match(/open\(\{/g) || []).length >= 3, 'the PDP control has its own context')
   assert.ok(noJs.includes('addFromProduct(pdp.surface, fixture)'), 'the PDP control is kept')
+})
+
+// S review of 7128d11: the card title comes from its heading, because the product link's text also carries the price; the add is proven by the
+// 303 redirect's location having no error, and the page is waited on at that location before the capture.
+test('the card title is read from the heading the product link is labelled by, not from the link text', () => {
+  const card = body.slice(body.indexOf('const cardAdd'), body.indexOf('const cardAdd') + 800)
+  assert.ok(card.includes("card.locator('h2').first().textContent()"), 'the title comes from the h2')
+  assert.ok(!card.includes("card.locator('a').first().textContent()"), 'the link text, which carries the price, is not used')
+})
+
+test('the card add asserts the 303, checks the redirect location for no error, and waits at that location before the capture', () => {
+  const card = body.slice(body.indexOf('const cardAdd'), body.indexOf('const noJs'))
+  assert.ok(card.includes('response.status() === 303'), 'the redirect status is asserted')
+  assert.ok(card.includes("response.headers().location"), 'the redirect location is read')
+  assert.ok(card.includes('waitForURL') && card.indexOf('waitForURL') < card.indexOf("shoot(surface, `card-add-390-"), 'waits at the location before the capture')
+})
+
+test('the PDP add gets the same 303 and location handling as the card add', () => {
+  const pdp = body.slice(body.indexOf('const addFromProduct'), body.indexOf('const addFromProduct') + 1400)
+  assert.ok(pdp.includes('response.status() === 303'), 'the PDP add asserts the 303')
+  assert.ok(pdp.includes('response.headers().location'), 'the PDP add reads the location')
+  assert.ok(pdp.includes('waitForURL'), 'the PDP add waits at the location')
+  assert.ok(!pdp.includes("const after = new URL(surface.url())"), 'it no longer reads the URL before the redirect commits')
 })
