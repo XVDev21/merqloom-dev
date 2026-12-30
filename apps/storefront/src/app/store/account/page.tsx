@@ -5,6 +5,7 @@ import { buyerAccountExpired, buyerRevoke, buyerRevoked, buyerSubject, cartLooku
   savedCartView, ownerCartEditView, type OwnerCartEditView, type SavedCartView } from './ownership'
 import CartEditPanel from './cart-edit-panel'
 import { browserSession, disconnectSession, readSession, saveSession, withSessionLock, type Session } from '../session'
+import { isSimulationCheckout } from '../checkout-mode'
 import { getSessionCart } from '../buyer-session'
 import { isStoreCurrency, money, type Cart } from '../cart-native'
 import { CartThumbnail } from '../product-image'
@@ -43,7 +44,10 @@ async function CartSummary({ owned }: { owned?: Cart }) {
   const result = owned ? { cart: owned, message: undefined } : await readCartSummary().catch(() => null)
   if (!result) return <p role="alert">Your cart could not be loaded. Return to your cart to try again.</p>
   if (!result.cart) return <p>{result.message}</p>
-  const {cart} = result
+  return <CartLines cart={result.cart}/>
+}
+
+function CartLines({ cart }: { cart: Cart }) {
   const currency = cart.currency_code
   if (!isStoreCurrency(currency)) return <p role="alert">Cart amounts are unavailable until the currency is confirmed.</p>
   return <>
@@ -54,6 +58,39 @@ async function CartSummary({ owned }: { owned?: Cart }) {
       </li>)}</ul>
       <dl className={view.totals}><div><dt>Item subtotal</dt><dd>{money(cart.item_subtotal, currency)}</dd></div></dl>
   </>
+}
+
+// The regular account uses the current browser cart. Protected carts keep the
+// ownership checks and dedicated recovery panels below.
+async function ShopperHome({ email }: { email?: string }) {
+  const result = await readCartSummary().catch(() => null)
+  const cart = result?.cart
+  return <section className={view.journey}>
+    <div className={styles.panel}>
+      <div className={styles.intro}>
+        <p>Shopper account</p>
+        <h1>Your account</h1>
+        <div className={styles.identity}>
+          <ActionIcon name="account"/>
+          <div>Signed in{email && <> as<strong>{email}</strong></>}</div>
+        </div>
+        <a className={styles.secondary} href={buyerRoutes.logout}><ActionIcon name="sign-out"/>Sign out</a>
+      </div>
+      <div className={styles.body}>
+        <h2>Your cart summary</h2>
+        {cart ? <>
+          <CartLines cart={cart}/>
+          <p>Review only. No order or payment has been submitted.</p>
+          <Link className={view.action} prefetch={false} href="/store/cart/review"><ActionIcon name="cart"/>Review cart</Link>
+          <Link className={styles.secondary} href="/store/cart"><ActionIcon name="edit"/>Edit cart</Link>
+        </> : <>
+          {result ? <p>{result.message}</p> : <p role="alert">Your cart could not be loaded.</p>}
+          <Link className={view.action} href="/store/cart"><ActionIcon name="cart"/>View cart</Link>
+        </>}
+        <Link className={styles.shopLink} href="/store">Continue shopping</Link>
+      </div>
+    </div>
+  </section>
 }
 
 // CART-EDIT: the adopted cart's price notice, said only beside verified totals.
@@ -83,7 +120,9 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
   let owned: Cart | undefined
   let saved: SavedCartView | null = null
   let edit: OwnerCartEditView | null = null
-  if (ownershipEnabled()) {
+  const ownership = ownershipEnabled()
+  if (session && !ownership && !isSimulationCheckout()) return <ShopperHome email={session.user.email}/>
+  if (ownership) {
     const browser = await readSession()
     const notice = await buyerAccountExpired(browser, session ? { sub: session.user.sub, sid: session.internal.sid } : undefined)
     if (session && await buyerRevoked(session.internal.sid)) session = null

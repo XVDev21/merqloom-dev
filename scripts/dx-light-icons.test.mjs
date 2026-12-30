@@ -117,7 +117,7 @@ const USES = {
   'store/checkout/checkout-form.tsx':['orders'],
   'store/confirmation/page.tsx':['add-to-cart'],
   'store/tray-gallery.tsx':['close', 'preview'],
-  'store/account/page.tsx':['refresh', 'sign-out', 'sign-out', 'edit', 'sign-out', 'sign-in', 'user-plus', 'sign-in', 'user-plus'],
+  'store/account/page.tsx':['account', 'sign-out', 'cart', 'edit', 'cart', 'refresh', 'sign-out', 'sign-out', 'edit', 'sign-out', 'sign-in', 'user-plus', 'sign-in', 'user-plus'],
   'store/account/entry-panel.tsx':['back', 'sign-out', 'back', 'sign-out', 'sign-in', 'refresh', 'refresh'],
   'store/account/cart-edit-panel.tsx':['refresh', 'refresh', 'update', 'refresh', 'orders', 'refresh'],
   'store/account/sign-in/page.tsx':['sign-in'],

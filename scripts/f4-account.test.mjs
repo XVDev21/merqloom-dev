@@ -47,16 +47,17 @@ const html = async element => {
 }
 
 // --- account page ---
-async function account({ view = null, session = { phase:'open', account:link() }, checked = { cart } } = {}) {
+async function account({ simulation = false, proof = true, view = null, session = { phase:'open', account:link() }, checked = { cart } } = {}) {
   const calls = []
   const stubs = {
     ...common,
+    '../checkout-mode':{ isSimulationCheckout:() => simulation },
     '../product-image':{ CartThumbnail:() => null },
     // C1-EDIT-1: the editable-cart panel has its own tests; here the view answers that the cart is not editable.
     './cart-edit-panel':{ __esModule:true, default:() => null },
     './auth0':{ buyerAuth:() => ({ getSession:async () => ({ user:{ sub:'sub', email:'owner@example.test' }, internal:{ sid:'sid', createdAt:1 } }) }),
       buyerRoutes:{ login:'/login', logout:'/logout' }, socialConnections:() => ({}) },
-    './ownership':{ ownershipEnabled:() => true, buyerAccountExpired:async () => false, buyerRevoke:async () => {}, buyerRevoked:async () => false,
+    './ownership':{ ownershipEnabled:() => proof, buyerAccountExpired:async () => false, buyerRevoke:async () => {}, buyerRevoked:async () => false,
       buyerSubject:sub => sub, ownerCartEditView:async () => null, ownedCartState:async () => { calls.push('ownedCart'); return checked },
       savedCartView:async () => { calls.push('savedCartView'); return view }, cartLookupPath:'/store/account/cart-lookup' },
     '../session':{ readSession:async () => ({ token:'t', session }), saveSession:async () => {}, disconnectSession:async () => {} },
@@ -190,4 +191,30 @@ test('checkout: a retrieved cart goes to the account before any buyer or cart re
   const page = compile('app/store/checkout/page.tsx', stubs).default
   await assert.rejects(() => page({ searchParams:Promise.resolve({}) }), error => error.to === '/store/account')
   assert.deepEqual(calls, [])
+})
+
+test('ordinary shopper home: identity, a current cart review path and no unsupported account services', async () => {
+  const { out, calls } = await account({ proof:false, session:{ phase:'open', cartId:cart.id } })
+  assert.match(out, /<h1>Your account<\/h1>/)
+  assert.match(out, /owner@example.test/)
+  assert.match(out, /Your cart summary/)
+  assert.match(out, /Walnut · Qty 2/)
+  assert.match(out, /href="\/store\/cart\/review"/)
+  assert.match(out, /href="\/logout"/)
+  assert.doesNotMatch(out, /\/store\/account\/orders|\/onboarding|\/store\/checkout/)
+  assert.deepEqual(calls, ['guestRead'])
+})
+
+test('ordinary shopper home: an empty cart offers shopping instead of a dead review link', async () => {
+  const { out, calls } = await account({ proof:false, session:{ phase:'open' } })
+  assert.match(out, /Your cart is empty/)
+  assert.match(out, /href="\/store"/)
+  assert.doesNotMatch(out, /href="\/store\/cart\/review"/)
+  assert.deepEqual(calls, [])
+})
+
+test('simulation keeps its existing account path without an unusable review link', async () => {
+  const { out } = await account({ proof:false, simulation:true, session:{ phase:'open', cartId:cart.id } })
+  assert.doesNotMatch(out, /href="\/store\/cart\/review"/)
+  assert.match(out, /Edit cart/)
 })
