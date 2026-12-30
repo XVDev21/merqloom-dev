@@ -88,7 +88,7 @@ test('the product click waits for the exact PDP path before Back, and Back waits
 })
 
 test('add to cart waits for the cart action response, and sign-in waits for the account page', () => {
-  assert.ok(body.includes("waitForResponse(r => new URL(r.url()).pathname === '/store/cart/action')"))
+  assert.ok(body.includes("waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/store/cart/action')"))
   assert.ok(body.includes("url.pathname.startsWith('/store/account') && !url.pathname.includes('/auth/')"))
 })
 
@@ -134,4 +134,17 @@ test('the cart action is matched by its exact pathname, and its status is checke
 
 test('every cart add checks the response status separately', () => {
   assert.equal((body.match(/cartResponse\.status\(\) < 400/g) || []).length, 3)
+})
+
+// Addendum H: each cart wait matches method POST and the exact path; the same saved handle is polled after Back and after reload.
+test('every cart wait matches request method POST and the exact path, then asserts status', () => {
+  assert.equal((body.match(/r\.request\(\)\.method\(\) === 'POST' && new URL\(r\.url\(\)\)\.pathname === '\/store\/cart\/action'/g) || []).length, 3)
+  assert.equal((body.match(/cartResponse\.status\(\) < 400/g) || []).length, 3)
+})
+
+test('after reload the same saved handle is polled until pressed, replacing the first-button check', () => {
+  const reload = body.slice(body.indexOf('await surface.reload()'))
+  assert.ok(reload.includes('ul li[data-handle="${handle}"]') || reload.includes('data-handle="${handle}"'), 'polls the same handle after reload')
+  assert.ok(reload.includes('attempt < 40'), 'polls until pressed after reload')
+  assert.ok(!body.includes("check(await saveButtons(surface).first().getAttribute('aria-pressed') === 'true', `saved list lost after Back"), 'the first-button check is gone')
 })

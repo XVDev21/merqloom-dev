@@ -162,10 +162,17 @@ async page => {
       }
       check(pressed, `saved product ${handle} is not pressed after Back, at ${where(surface)}`)
       check(await filter().getAttribute('aria-pressed') === 'false', `filter stays on after Back, at ${where(surface)}`)
-      check(await saveButtons(surface).first().getAttribute('aria-pressed') === 'true', `saved list lost after Back, at ${where(surface)}`)
       await surface.reload()
       await surface.waitForURL(url => url.pathname === '/store', { timeout: 8000 })
       await filter().waitFor({ state: 'visible', timeout: 8000 })
+      // After reload, the same saved handle is polled until pressed after hydration.
+      const savedAfterReload = surface.locator(`ul li[data-handle="${handle}"] button[aria-label^="Save "]`)
+      let pressedAfterReload = false
+      for (let attempt = 0; attempt < 40 && !pressedAfterReload; attempt++) {
+        pressedAfterReload = await savedAfterReload.first().getAttribute('aria-pressed') === 'true'
+        if (!pressedAfterReload) await surface.waitForTimeout(200)
+      }
+      check(pressedAfterReload, `saved product ${handle} is not pressed after reload, at ${where(surface)}`)
       check(await filter().getAttribute('aria-pressed') === 'false', `filter is not off after reload, at ${where(surface)}`)
     })
     await context.close()
@@ -248,7 +255,7 @@ async page => {
     await run('signed-in: unlinked guest cart keeps its prompt-free summary and account menu', async () => {
       await catalog(surface)
       const add = quickAdds(surface).first()
-      if (await add.count()) { const [cartResponse] = await Promise.all([surface.waitForResponse(r => new URL(r.url()).pathname === '/store/cart/action'), add.click()]); check(cartResponse.status() < 400, `cart action answered ${cartResponse.status()}`); await surface.waitForLoadState('load') }
+      if (await add.count()) { const [cartResponse] = await Promise.all([surface.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/store/cart/action'), add.click()]); check(cartResponse.status() < 400, `cart action answered ${cartResponse.status()}`); await surface.waitForLoadState('load') }
       context.identity = 'a'
       await choose(surface, 'Sign in')
       await surface.goto(store + '/store/cart')
@@ -271,14 +278,14 @@ async page => {
       await choose(first.surface, 'Sign in')
       await catalog(first.surface)
       const add = quickAdds(first.surface).first()
-      if (await add.count()) { const [cartResponse] = await Promise.all([first.surface.waitForResponse(r => new URL(r.url()).pathname === '/store/cart/action'), add.click()]); check(cartResponse.status() < 400, `cart action answered ${cartResponse.status()}`); await first.surface.waitForLoadState('load') }
+      if (await add.count()) { const [cartResponse] = await Promise.all([first.surface.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/store/cart/action'), add.click()]); check(cartResponse.status() < 400, `cart action answered ${cartResponse.status()}`); await first.surface.waitForLoadState('load') }
     })
     await first.context.close()
     const second = await open({ width: 390 })
     await run('conflict: a guest cart meets an account cart and the review link appears', async () => {
       await catalog(second.surface)
       const add = quickAdds(second.surface).first()
-      if (await add.count()) { const [cartResponse] = await Promise.all([second.surface.waitForResponse(r => new URL(r.url()).pathname === '/store/cart/action'), add.click()]); check(cartResponse.status() < 400, `cart action answered ${cartResponse.status()}`); await second.surface.waitForLoadState('load') }
+      if (await add.count()) { const [cartResponse] = await Promise.all([second.surface.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/store/cart/action'), add.click()]); check(cartResponse.status() < 400, `cart action answered ${cartResponse.status()}`); await second.surface.waitForLoadState('load') }
       second.context.identity = 'a'
       await choose(second.surface, 'Sign in')
       await shoot(second.surface, 'conflict-390-light')
