@@ -74,6 +74,8 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
   const count = (amount: number, word: string) => `${amount} ${word}${amount === 1 ? '' : 's'}`
   // A conflict or refusal recorded at sign-in is explained by the account page only. Read here, never consumed.
   const issue = signedIn && (link?.state === 'conflict' || link?.state === 'denied')
+  // CR1: an ordinary editable cart, signed in, with nothing to resolve first, can be reviewed read-only.
+  const reviewable = signedIn && !issue && !unverified
   return <section className={view.journey}>
     {search.error && messages[search.error] && !(unverified && search.error === 'account') && <p className={styles.error} role="alert">{messages[search.error]}</p>}
     {search.notice === 'updated' && <p role="status" className={styles.notice}>Cart updated.</p>}
@@ -97,7 +99,10 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
           {signedIn && <p className={view.summaryCount}>{`${count(cart.items.reduce((units, item) => units + item.quantity, 0), 'item')} in ${count(cart.items.length, 'line')}`}</p>}
           {simulation ? <OrderTotals currency={currency} items={cart.item_subtotal} shipping={cart.shipping_methods?.length ? cart.shipping_total : 'Calculated at checkout'} tax={cart.tax_total} total={cart.total} /> : <dl className={view.totals}><div><dt>Item subtotal</dt><dd>{money(cart.item_subtotal, currency)}</dd></div></dl>}
           {issue && <p className={view.summaryIssue}>There’s an issue with this cart. <Link href="/store/account" prefetch={false}>Review cart issue</Link></p>}
-          {signedIn ? <p>You can change quantities here. No payment is taken.</p> : <>
+          {signedIn ? <>
+            {reviewable && <Link className={view.action} href="/store/cart/review"><ActionIcon name="forward"/>Review cart</Link>}
+            <p>You can change quantities here. No payment is taken.</p>
+          </> : <>
             <Link className={view.action} href={simulation ? '/store/checkout' : '/store/account'}><ActionIcon name="forward"/>{simulation ? 'Continue to checkout' : 'Continue to your account'}</Link>
             {!simulation && <p>Sign in or create an account to review this cart. No payment is taken.</p>}
           </>}
