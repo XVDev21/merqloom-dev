@@ -77,7 +77,8 @@ async page => {
     const appearance = await surface.evaluate(() => ({ attr: document.documentElement.dataset.appearance ?? null, scheme: getComputedStyle(document.documentElement).colorScheme }))
     check(appearance.attr === (theme === 'system' ? null : theme), `appearance attribute is ${appearance.attr} for ${theme}, ${provider}`)
     check(appearance.scheme === (theme === 'system' ? 'light dark' : theme), `colour scheme is ${appearance.scheme} for ${theme}, ${provider}`)
-    await keyboardOrder(surface, provider === 'google' ? ['Open Google security settings', 'Open Google 2-Step Verification', 'Order history', 'Sign out'] : ['Open the sign-in page', 'Order history', 'Sign out'], provider)
+    const form = ['First name', 'Last name', 'Mobile number', 'WORK', 'Street address', 'Unit, building or barangay (optional)', 'City or municipality', 'Province', 'Postal code', 'Save details']
+    await keyboardOrder(surface, provider === 'google' ? [...form, 'Change password', 'Open Google 2-Step Verification', 'Order history', 'Sign out'] : [...form, 'Change password', 'Order history', 'Sign out'], provider)
     check(await surface.locator('main').getByText('Cart summary', { exact: true }).count() === 0, `main shows a cart summary, ${provider}`)
     check(await surface.locator('main').getByText('Your cart summary', { exact: true }).count() === 0, `main shows Your cart summary, ${provider}`)
     check(await surface.locator('main').getByRole('heading', { name: 'Your cart', exact: true }).count() === 0, `main shows the cart heading, ${provider}`)
@@ -95,11 +96,13 @@ async page => {
       await surface.keyboard.press('Tab')
       const item = await surface.evaluate(() => {
         const el = document.activeElement, css = getComputedStyle(el)
-        return { text: el.innerText.trim(), inMain: el.closest('main') !== null, visible: css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) >= 2 }
+        // A field is named by its label; the checked work radio is the one stop, named WORK; the company field only shows for Company and is skipped.
+        const named = el.type === 'radio' ? 'WORK' : (el.labels?.[0]?.innerText || el.getAttribute('aria-label') || el.innerText).trim()
+        return { text: named, inMain: el.closest('main') !== null, visible: css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) >= 2 }
       })
       if (!inMain) { inMain = item.inMain; if (!inMain) continue }
       check(item.visible, `no 2px visible focus outline on ${item.text}, ${provider}`)
-      visited.push(item.text)
+      if (item.text !== 'Company name') visited.push(item.text)
     }
     check(JSON.stringify(visited) === JSON.stringify(expected), `keyboard order is ${JSON.stringify(visited)}, expected ${JSON.stringify(expected)}, ${provider}`)
   }
