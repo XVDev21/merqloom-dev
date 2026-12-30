@@ -30,6 +30,22 @@
 .header a:hover, .footer a:hover { text-decoration: underline; }
 .header [role=status], .footer [role=status] { font-size: .75rem; }
 .menu { display: none; }
+/* A third control joins the utilities, so they sit closer and keep to the rows they use when signed out. */
+.utilities:has(> .account) { gap: .5rem; }
+.account > details > summary { color: inherit; font-weight: 700; }
+.account > details > summary:hover, .account > details[open] > summary { background: var(--surface); color: var(--ink); }
+.account > details > summary [data-action-icon="chevron"] { display: none; }
+.account > details > summary:has(> [data-action-icon="chevron"]) { padding-inline-end: .55rem; }
+.account > details > summary:focus-visible { outline-color: var(--accent); }
+.account > details a:hover { text-decoration: none; }
+@media (min-width: 851px) { .account > details > div { left: auto; right: 0; } }
+/* Phones and small tablets: the icon alone, as Appearance does, so the header keeps the rows it has when signed out. The word stays the control's name. */
+@media (max-width: 850px) {
+  .utilities:has(> .account) { gap: .2rem; }
+  .account > details > summary { width: 44px; justify-content: center; padding: 0; font-size: 0; }
+  .account > details > summary [data-action-icon] { margin: 0; }
+  .account > details > summary:has(> [data-action-icon="chevron"]) { padding: 0; }
+}
 
 .button { display: inline-flex; justify-content: space-between; align-items: center; gap: .6rem 1.2rem; min-height: 52px; max-width: 100%; box-sizing: border-box; padding: .75rem 1.4rem; flex-wrap: wrap;
   overflow-wrap: anywhere; border-radius: var(--radius-pill); background: var(--btn-bg, var(--action)); color: var(--btn-ink, var(--on-action)); font-weight: 750; text-decoration: none; }

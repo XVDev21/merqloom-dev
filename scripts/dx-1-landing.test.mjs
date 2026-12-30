@@ -52,12 +52,19 @@ function pages({ signedIn = false, offer = null, enabled = offer !== null } = {}
   return loader({
     'app/(merchant)/session.ts': { readApplicant: async () => signedIn ? { id: 'a' } : null },
     'app/offer.ts': { platformOffer: () => offer, quoteActionEnabled: () => enabled },
+    // SESSION-CHROME: these pages are read with no shopper signed in; scripts/session-chrome.test.mjs covers the other case.
+    'app/store/account/identity.ts': { shopperEmail: async () => null },
+    'app/components/account-menu.tsx': plain('account-menu'),
     'app/store/navigation-pending.tsx': pending,
     'app/components/appearance.tsx': plain('Appearance'),
   })
 }
 const routes = { landing: 'app/page.tsx', start: 'app/start/page.tsx', merchant: 'app/start/merchant/page.tsx', supplier: 'app/start/supplier/page.tsx' }
-const render = async (route, options) => renderToStaticMarkup(await pages(options)(routes[route]).default())
+// Every one of these pages returns the site frame, which is async, so it is awaited before the static render.
+const render = async (route, options) => {
+  const frame = await pages(options)(routes[route]).default()
+  return renderToStaticMarkup(await frame.type(frame.props))
+}
 const optionSets = [{}, { signedIn: true }, { offer: syntheticOffer }, { offer: syntheticOffer, signedIn: true }]
 
 const text = markup => markup.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/’/g, "'").replace(/\s+/g, ' ').trim()
@@ -279,7 +286,7 @@ test('wording: no demo, fictional, simulated, future-only, testimonial, count, p
 })
 
 test('wording: the page titles and descriptions carry the new promise', async () => {
-  const meta = loader({ 'app/(merchant)/session.ts': { readApplicant: async () => null }, 'app/offer.ts': { platformOffer: () => null, quoteActionEnabled: () => false }, 'app/store/navigation-pending.tsx': pending, 'app/components/appearance.tsx': plain('Appearance') })
+  const meta = pages()
   assert.equal(meta(routes.landing).metadata.title, 'Merqloom | Sell without holding stock')
   assert.match(meta(routes.landing).metadata.description, /Your supplier holds the stock/)
   for (const route of ['start', 'merchant', 'supplier']) { const m = meta(routes[route]).metadata; assert.ok(m.title.startsWith('Merqloom | ') && m.description.length > 40, route) }

@@ -110,7 +110,7 @@ const USES = {
   'components/account-menu-panel.tsx':['account', 'chevron', 'sign-in', 'user-plus', 'account', 'orders', 'sign-out', 'setup', 'shop', 'supplier'],
   'components/appearance.tsx':['chevron'],
   'components/site-header.tsx':['store', 'setup', 'sign-in', 'shop'],
-  'components/site-menu.tsx':['menu', 'shop', 'setup', 'sign-in', 'store'],
+  'components/site-menu.tsx':['menu', 'shop', 'account', 'setup', 'sign-in', 'store'],
   'store/[handle]/page.tsx':['add-to-cart'],
   'store/cart/page.tsx':['add-to-cart', 'shop', 'update', 'remove', 'forward', 'forward', 'forward'],
   'store/cart/review/page.tsx':['shop', 'edit'],
