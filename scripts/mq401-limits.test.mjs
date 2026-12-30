@@ -20,7 +20,7 @@ const formCap = 16 * KB
 // Class "declared": [path, bytes of the sizeLimit in apps/backend/src/api/middlewares.ts].
 const declared = [
   ['/internal/buyer/session', KB], ['/internal/buyer/transfer', KB], ['/internal/buyer/orders', KB], ['/internal/buyer/cart', KB],
-  ['/internal/buyer/cart/edit', KB], ['/internal/buyer/cart/outcome', KB], ['/internal/buyer/cart/totals', KB], ['/merchant/applicant/activation', 2 * KB],
+  ['/internal/buyer/cart/edit', KB], ['/internal/buyer/cart/outcome', KB], ['/internal/buyer/cart/totals', KB], ['/internal/buyer/profile', KB], ['/merchant/applicant/activation', 2 * KB],
   ['/merchant/applicant/presentation', 16 * KB], ['/merchant/applicant/publication', 16 * KB], ['/merchant/applicant/publication/1', KB],
   ['/merchant/applicant/quote-request', 8 * KB], ['/merchant/applicant/quote-request/withdraw', KB],
   ['/store/supplier-application', 16 * KB],
@@ -44,6 +44,8 @@ const forms = [
   // F4: without a configured storefront address the saved-cart retry refuses every POST (403) before reading its body. Its
   // cap is measured in profile "main origin" (originForms).
   ['/store/account/cart-lookup', 'probe=1', '403 null', 403],
+  // PROFILE: the details form, the same way (originForms measures its cap).
+  ['/store/account/profile/action', 'firstName=probe', '403 null', 403],
   // Off outside the supplier application proof (DX-P): it answers 404 before reading a body of any size.
   ['/start/supplier/apply/action', 'requestKey=probe', '404 null', 404],
 ]
@@ -56,7 +58,7 @@ const notExercised = ['/merchant/applicant/presentation', '/merchant/applicant/p
 // The internal routes rewrite every client error, a 413 included, to their uniform 404 (middlewares.ts:261-272). The limit
 // itself is observed on the binding profile below.
 const masked = ['/internal/buyer/session', '/internal/buyer/transfer', '/internal/buyer/orders', '/internal/buyer/cart',
-  '/internal/buyer/cart/edit', '/internal/buyer/cart/outcome', '/internal/buyer/cart/totals']
+  '/internal/buyer/cart/edit', '/internal/buyer/cart/outcome', '/internal/buyer/cart/totals', '/internal/buyer/profile']
 
 // Framework-default behaviour as measured: the status for a 50 KB, 150 KB and 1.5 MB JSON body.
 const sized = (a, b, c) => ({ '50kb':a, '150kb':b, '1536kb':c })
@@ -91,7 +93,7 @@ for (const [name, gap] of Object.entries(gaps)) rows[name].gap = gap
 
 // F4 in profile "main origin" (APP_BASE_URL and the loopback flag set): the saved-cart retry answers the account page for
 // anyone; without a signed-in buyer in a retry state it does nothing. Only this row runs there.
-const originForms = [['/store/account/cart-lookup', 'probe=1', '303 null']]
+const originForms = [['/store/account/cart-lookup', 'probe=1', '303 null'], ['/store/account/profile/action', 'firstName=probe', '303 null']]
 
 // Each profile runs its own tests and skips the others with a reason; an unknown profile fails instead of skipping all.
 const part = process.env.MQ401_PART ?? 'main'

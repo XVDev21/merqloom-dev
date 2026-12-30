@@ -115,11 +115,19 @@ test('B1: the live account shows the Your orders heading and an order-history li
 })
 
 test('B1: keyboard order includes Order history before Sign out for both providers', () => {
-  assert.ok(body.includes("'Open Google 2-Step Verification', 'Order history', 'Sign out'"), 'Google order includes Order history')
-  assert.ok(body.includes("'Open the sign-in page', 'Order history', 'Sign out'"), 'password order includes Order history')
+  assert.ok(body.includes("'Change password', 'Open Google 2-Step Verification', 'Order history', 'Sign out'"), 'Google order includes Order history')
+  assert.ok(body.includes("'Change password', 'Order history', 'Sign out'"), 'password order includes Order history')
 })
 
 test('system with a light OS is also run at one width', () => {
   assert.ok(body.includes('osScheme'), 'the OS scheme is a parameter')
   assert.ok(body.includes("osScheme: 'light'") && body.includes("theme: 'system'"), 'system with light OS is run')
+})
+
+// U's UI (9705f06): the form comes first in main, the provider's Change password link replaces the security link, Save details ends the form.
+test('keyboard order: the form fields, Save details, then Change password and the provider links, then Order history and Sign out', () => {
+  assert.ok(body.includes("'Save details']") && body.includes("'Change password', 'Open Google 2-Step Verification', 'Order history', 'Sign out'"), 'google order: form ends in Save details, then the provider links')
+  assert.ok(body.includes("'Change password', 'Order history', 'Sign out'"), 'password order after U UI')
+  assert.ok(body.includes("'First name'") && body.includes("'Postal code'") && body.includes("'WORK'"), 'form fields and the checked work radio are in the order')
+  assert.ok(!body.includes("'Open Google security settings'") && !body.includes("'Open the sign-in page', 'Order history'"), 'the old link names are gone from the order')
 })

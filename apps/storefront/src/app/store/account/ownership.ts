@@ -8,6 +8,8 @@ import {
   type BuyerLink, type EditCode, type EditNotice, type EditOutcome, type PendingEdit, type Session, type TotalsCode,
 } from '../session'
 
+import type { ShopperProfile } from './profile-fields'
+
 export type VerifiedBuyer = { sub: string; email?: string; sid: string; createdAt: number }
 
 const lifetime = 3600
@@ -26,7 +28,7 @@ function settings() {
 export const ownershipEnabled = () => Boolean(settings())
 
 async function call(config: NonNullable<ReturnType<typeof settings>>,
-  route: 'session' | 'transfer' | 'orders' | 'cart' | 'cart/edit' | 'cart/outcome' | 'cart/totals', claims: object,
+  route: 'session' | 'transfer' | 'orders' | 'profile' | 'cart' | 'cart/edit' | 'cart/outcome' | 'cart/totals', claims: object,
   timeout = 20000) {
   const payload = 'v1.' + Buffer.from(JSON.stringify({ iss: config.issuer, aud: 'merqloom:buyer', store: config.store,
     channel: config.channel, nonce: newToken(), exp: Math.floor(Date.now() / 1000) + 45, ...claims })).toString('base64url')
@@ -60,6 +62,27 @@ export async function shopperOrders(buyer: Pick<VerifiedBuyer, 'sub' | 'sid'>, q
     return { status: response.status === 404 ? 'denied' : 'unavailable' }
   } catch {
     return { status: 'unavailable' }
+  }
+}
+
+export type ProfileQuery = { purpose: 'profile' } | { purpose: 'profile-update'; profile: ShopperProfile }
+
+// The signed-in shopper's own details. The backend finds the customer from the signed subject alone; the values travel inside the signature.
+export async function shopperProfile(buyer: Pick<VerifiedBuyer, 'sub' | 'sid'>, query: ProfileQuery):
+  Promise<{ profile: ShopperProfile } | 'invalid' | 'unavailable'> {
+  const config = settings()
+  if (!config) return 'unavailable'
+  try {
+    if (await buyerRevoked(buyer.sid)) return 'unavailable'
+    // The action has already checked the values with parseProfile, and the backend checks them again against the same rules.
+    // Only a type is imported from profile-fields, so this module gains no runtime import.
+    const claims = query.purpose === 'profile' ? { purpose: 'profile' as const } : { purpose: 'profile-update' as const, profile: query.profile }
+    const response = await call(config, 'profile', { sub: buyer.sub, ...claims })
+    if (!response.ok) return 'unavailable'
+    const body = await response.json() as { profile?: unknown }
+    return body.profile ? { profile: body.profile as ShopperProfile } : 'unavailable'
+  } catch {
+    return 'unavailable'
   }
 }
 
