@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { CAPS, GUARD, HEAPS, PHASES, SIDES, SPEC, acquireLock, environment, guardPasses, loadSpec, names, options, phasePassed,
+import { CAPS, GUARD, HEAPS, PHASES, SIDES, SPEC, acquireLock, environment, guardPasses, loadSpec, names, options, phaseResult,
   phaseScript, planText, totalCap, workerScript } from './dx-light-runner.mjs'
 
 const source = fs.readFileSync(new URL('./dx-light-runner.mjs', import.meta.url), 'utf8')
@@ -45,9 +45,6 @@ test('phase file: globalThis.DXL carries phase, side, before, ref, the disposabl
   for (const bad of [{ phase:'x', side:'after', ref:b }, { phase:'guest', side:'x', ref:b }, { phase:'guest', side:'after', ref:'HEAD' }]) {
     assert.throws(() => phaseScript('async page => {}', bad))
   }
-  assert.equal(phasePassed('### Result\nok'), true)
-  assert.equal(phasePassed('### Result\n### Error\nboom'), false)
-  assert.equal(phasePassed(''), false)
 })
 
 test('the guard is unchanged from C1-EDIT: host 2 GiB, guest 5 GiB, PSI under 5, no swap-out, two samples a minute apart', () => {
@@ -194,4 +191,60 @@ test('run 74989d54b345: a failed side still keeps its screenshots, marked incomp
   assert.match(source, /\} catch \(error\) \{\n\s*failure = \{ stage, message:String\(error\?\.message \?\? error\) \}\n\s*throw error\n\s*\} finally \{\n\s*const kept = collectShots\(\{ worker:c\.worker, dest:shots, side, failure \}\)[\s\S]*readMemory\(c\)[\s\S]*removeSide\(side\)/)
   assert.doesNotMatch(source, /fs\.mkdirSync\(path\.join\(shots, side\)\)/, 'no copy only on success')
   for (const stage of ["stage = 'build'", "stage = 'stack'", "stage = 'storefront'", "stage = 'open'", 'stage = `phase ${phase}`']) assert.ok(source.includes(stage), stage)
+})
+
+// Run a8d5fed5c057: the candidate's no-JS phase answered findings ["no-js: no quick add form renders for this catalog"] and the
+// runner went on, because it read only the "### Result" and "### Error" markers.
+const cliOutput = (result, tail = '### Ran Playwright code\n```js\nawait page.evaluate()\n```\n') =>
+  '### Result\n' + (typeof result === 'string' ? result : JSON.stringify(result)) + '\n' + tail
+
+test('addendum I: a phase passes only on its own parsed Result; the candidate needs no findings, the baseline records them', () => {
+  const after = { phase:'no-js', side:'after' }, before = { phase:'no-js', side:'before' }
+  assert.deepEqual(phaseResult(cliOutput({ phase:'no-js', side:'after', findings:[], seen:{} }), after), { ok:true, findings:[], seen:{} })
+  // The a8d5fed5c057 output, verbatim: refused on the candidate, recorded on the baseline.
+  const soft = cliOutput({ phase:'no-js', side:'after', findings:['no-js: no quick add form renders for this catalog'], seen:{} })
+  assert.equal(phaseResult(soft, after).ok, false)
+  assert.match(phaseResult(soft, after).reason, /no quick add form/)
+  const observed = phaseResult(cliOutput({ phase:'no-js', side:'before', findings:['no product cards'], seen:{} }), before)
+  assert.deepEqual([observed.ok, observed.findings], [true, ['no product cards']])
+  // Seen notes (an unexercised state) stay data, not a failure.
+  assert.equal(phaseResult(cliOutput({ phase:'conflict', side:'after', findings:[], seen:{ denied:'not driven' } }), { phase:'conflict', side:'after' }).ok, true)
+  for (const [output, why] of [
+    ['', 'empty'],
+    ['### Error\npage.waitForURL: Timeout 10000ms exceeded.', 'CLI error without a result'],
+    [cliOutput({ phase:'no-js', side:'after', findings:[] }, '### Error\nboom\n'), 'a result followed by a CLI error'],
+    [cliOutput('ok'), 'not JSON'],
+    [cliOutput('{"phase":"no-js","side":"after","findings":[]'), 'truncated JSON'],
+    [cliOutput('[]'), 'not an object'],
+    [cliOutput({ phase:'guest', side:'after', findings:[] }), 'another phase'],
+    [cliOutput({ phase:'no-js', side:'before', findings:[] }), 'another side'],
+    [cliOutput({ phase:'no-js', side:'after' }), 'findings missing'],
+    [cliOutput({ phase:'no-js', side:'after', findings:'none' }), 'findings not an array'],
+    [cliOutput({ phase:'no-js', side:'after', findings:[{}] }), 'a finding that is not text'],
+    [cliOutput({ phase:'no-js', side:'after', findings:[] }) + cliOutput({ phase:'no-js', side:'after', findings:[] }), 'two results'],
+  ]) {
+    assert.equal(phaseResult(output, after).ok, false, why)
+    assert.equal(typeof phaseResult(output, after).reason, 'string', why)
+  }
+  // Malformed output fails the baseline too: only well-formed findings are observations.
+  assert.equal(phaseResult(cliOutput('ok'), before).ok, false)
+  // The side loop uses the parsed result, stops on the reason, and writes baseline observations to the log.
+  assert.doesNotMatch(source, /phasePassed/)
+  assert.match(source, /const result = phaseResult\(await cli\('run-code', '--filename=phase\.js'\), \{ phase, side \}\)\n\s*if \(!result\.ok\) throw new Error\(`\$\{side\} phase \$\{phase\} failed: \$\{result\.reason\}`\)/)
+  assert.match(source, /observations/)
+})
+
+test('addendum I: both sides seed the existing UX-003 catalog after migration and the store exports, before the backend starts', () => {
+  const script = workerScript
+  const stack = script.slice(script.indexOf('  stack)'), script.indexOf('  storefront)'))
+  const at = text => { const i = stack.indexOf(text); assert.ok(i >= 0, text); return i }
+  const seed = at('UX003_DEMO_STORE_ID="$MERQLOOM_C1_BINDING_STORE" UX003_CONFIRM=workspace-essentials pnpm --dir apps/backend exec medusa exec ./src/scripts/ux003-demo-catalog.ts')
+  assert.ok(at('medusa db:migrate') < seed)
+  assert.ok(at('export MERQLOOM_C1_BINDING_STORE=') < seed && at('export MERQLOOM_C1_BINDING_CHANNEL=') < seed)
+  assert.ok(seed < at('launch backend'))
+  // A failed or unfinished seed stops the side, with the fixture log tail.
+  assert.match(stack, /ux003-demo-catalog\.ts >>\/tmp\/fixture\.log 2>&1 \|\| \{ tail -30 \/tmp\/fixture\.log; exit 1; \}/)
+  assert.match(stack, /grep -q UX003_DEMO_CATALOG_COMPLETE \/tmp\/fixture\.log \|\| \{ echo "UX-003 seed did not complete"; tail -30 \/tmp\/fixture\.log; exit 1; \}/)
+  // One stack script serves both sides: no side condition around the seed.
+  assert.doesNotMatch(stack, /before|after|\$side/)
 })

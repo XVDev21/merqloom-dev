@@ -111,7 +111,25 @@ export function phaseScript(spec, { phase, side, ref }) {
   return `async page => {\n  globalThis.DXL = ${JSON.stringify(context)}\n  return await (${spec})(page)\n}\n`
 }
 
-export const phasePassed = output => String(output).includes('### Result') && !String(output).includes('### Error')
+// The phase's own answer, parsed from the playwright-cli output (addendum I). Exactly one "### Result" block and no "### Error";
+// the block is the spec's JSON for this phase and side, with findings an array of text. The candidate passes only with no
+// findings; the baseline's findings are observations, returned for the log. Anything malformed or misleading fails either side.
+export function phaseResult(output, { phase, side }) {
+  const text = String(output)
+  const fail = reason => ({ ok:false, reason })
+  if (text.includes('### Error')) return fail('the CLI reported an error: ' + text.slice(text.indexOf('### Error')).split('\n').slice(0, 2).join(' ').slice(0, 300))
+  const blocks = text.split('### Result\n').length - 1
+  if (blocks !== 1) return fail(`expected one Result block, found ${blocks}`)
+  const raw = text.slice(text.indexOf('### Result\n') + '### Result\n'.length).split(/\n### /)[0].trim()
+  let result
+  try { result = JSON.parse(raw) } catch { return fail('the Result is not JSON: ' + raw.slice(0, 200)) }
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return fail('the Result is not an object')
+  if (result.phase !== phase || result.side !== side) return fail(`the Result is for ${result.phase}/${result.side}, not ${phase}/${side}`)
+  const { findings, seen = {} } = result
+  if (!Array.isArray(findings) || !findings.every(item => typeof item === 'string')) return fail('the Result has no findings array of text')
+  if (side === 'after' && findings.length) return fail(`${findings.length} candidate finding(s): ${findings.join('; ').slice(0, 500)}`)
+  return { ok:true, findings, seen }
+}
 
 export function names(id) {
   if (!/^[0-9a-f]{12}$/.test(id)) throw new Error('names: bad run id')
@@ -193,6 +211,10 @@ case "$1" in
     pnpm --dir apps/backend exec medusa db:migrate >>/tmp/migrate.log 2>&1 || { tail -20 /tmp/migrate.log; exit 1; }
     export MERQLOOM_C1_BINDING_STORE=$(sql $db "select id from store")
     export MERQLOOM_C1_BINDING_CHANNEL=$(sql $db "select default_sales_channel_id from store")
+    # Addendum I: the existing UX-003 workspace products (direct, one variant, stocked, PHP), as scripts/mq401-runner.mjs does,
+    # so a card can offer quick add. Same seed on both sides; a failed or unfinished seed stops the side.
+    UX003_DEMO_STORE_ID="$MERQLOOM_C1_BINDING_STORE" UX003_CONFIRM=workspace-essentials pnpm --dir apps/backend exec medusa exec ./src/scripts/ux003-demo-catalog.ts >>/tmp/fixture.log 2>&1 || { tail -30 /tmp/fixture.log; exit 1; }
+    grep -q UX003_DEMO_CATALOG_COMPLETE /tmp/fixture.log || { echo "UX-003 seed did not complete"; tail -30 /tmp/fixture.log; exit 1; }
     launch backend apps/backend/.medusa/server env NODE_ENV=production node ../../node_modules/@medusajs/cli/cli.js start --host 127.0.0.1 --port 19001
     ready http://127.0.0.1:19001/health backend
     node scripts/c6-fixtures.mjs public
@@ -384,7 +406,9 @@ async function main() {
         fs.writeFileSync(path.join(scratch, 'phase.js'), phaseScript(spec, { phase, side, ref }))
         docker(['cp', path.join(scratch, 'phase.js'), c.worker + ':/work/phase.js'])
         console.log(`\n== ${side} browser: ${phase}`)
-        if (!phasePassed(await cli('run-code', '--filename=phase.js'))) throw new Error(`${side} phase ${phase} failed`)
+        const result = phaseResult(await cli('run-code', '--filename=phase.js'), { phase, side })
+        if (!result.ok) throw new Error(`${side} phase ${phase} failed: ${result.reason}`)
+        if (result.findings.length) console.log(`${side} observations (${phase}): ${JSON.stringify(result.findings)}`)
       }
       } catch (error) {
         failure = { stage, message:String(error?.message ?? error) }
