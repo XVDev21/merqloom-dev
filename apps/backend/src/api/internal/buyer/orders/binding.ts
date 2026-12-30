@@ -1,5 +1,6 @@
 import type { MedusaContainer } from '@medusajs/framework'
 import { ContainerRegistrationKeys, type createPgConnection } from '@medusajs/framework/utils'
+import { bindingTarget, databaseFactsSql } from '../../../../modules/buyer-ownership/target'
 
 type Database = ReturnType<typeof createPgConnection>
 type Identity = { store:string; channel:string; iss:string; sub:string; nonce:string; exp:number }
@@ -8,9 +9,8 @@ type Identity = { store:string; channel:string; iss:string; sub:string; nonce:st
 // customer: that stays with sign-in (/internal/buyer/session). The one row written is the nonce, so an assertion works once.
 export async function boundCustomer(container:MedusaContainer, identity:Identity) {
   const db = container.resolve<Database>(ContainerRegistrationKeys.PG_CONNECTION)
-  const { rows:[target] } = await db.raw("select current_database() as name, current_setting('merqloom.c1_buyer_binding', true) as disposable")
-  if (!['c1_buyer_binding_fresh', 'c1_buyer_binding_upgrade'].includes(target.name) ||
-    target.name !== URL.parse(process.env.DATABASE_URL ?? '')?.pathname.slice(1) || target.disposable !== 'enabled') return null
+  const { rows:[target] } = await db.raw(databaseFactsSql)
+  if (!bindingTarget(process.env, { name: target?.name, marker: target?.marker ?? null })) return null
 
   const store = await db('store').whereNull('deleted_at').select('id', 'default_sales_channel_id').limit(2)
   if (store.length !== 1 || store[0].id !== identity.store || store[0].default_sales_channel_id !== identity.channel) return null
