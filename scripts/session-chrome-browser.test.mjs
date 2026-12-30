@@ -31,8 +31,30 @@ test('signed in: the Account menu shows, no shopper Sign in or Create account, a
   assert.ok(body.includes("getByText(/Merchant/)"), 'a merchant link labelled Merchant')
 })
 
-test('signed out: no Account menu on the public pages', () => {
-  assert.ok(body.includes("summary(surface).count() === 0"), 'the signed-out header has no Account menu')
+test('signed out: no Account menu on the public pages, checked by the account slot', () => {
+  assert.ok(body.includes("locator('[data-account-slot]').count() === 0"), 'the signed-out header has no account slot')
+})
+
+test('narrow widths: the Merchant link and Your account are read inside the Mobile navigation, after opening the site menu', () => {
+  assert.ok(body.includes("const narrow = surface => surface.viewportSize().width <= 896"), 'the 896px breakpoint')
+  assert.ok(body.includes("hasText: /^Menu$/"), 'the site menu summary')
+  assert.ok(body.includes("locator('nav[aria-label=\"Mobile\"]')"), 'the Mobile navigation landmark')
+  assert.ok(body.includes("name: 'Merchant sign-in', exact: true"), 'Merchant sign-in is in the mobile menu')
+  assert.ok(body.includes("name: 'Your account', exact: true"), 'Your account is in the mobile menu')
+  assert.ok(body.includes("keyboard.press('Escape')") && body.includes("state: 'hidden'"), 'the site menu closes before the account menu opens')
+})
+
+test('the signed-out mobile menu offers no Your account', () => {
+  assert.ok(body.includes("!mobile.yourAccount"), 'no Your account while signed out')
+})
+
+test('the icon-only Account summary at 850px and below stays a 44px target', () => {
+  assert.ok(body.includes('surface.viewportSize().width <= 850') && body.includes('box.width >= 44'), 'a 44px target check')
+})
+
+test('the open Account panel must sit inside the viewport before the shot', () => {
+  assert.ok(body.includes('panelInViewport') && body.includes('box.x + box.width <= width'), 'the bounding box is inside 0..width')
+  assert.ok(body.includes('is not inside the viewport'), 'a failed bounding check is reported')
 })
 
 test('signed-out redirects: /onboarding to sign-in, and /store/account shows its sign-in prompt and no settings', () => {

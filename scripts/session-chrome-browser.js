@@ -55,6 +55,10 @@ async page => {
   }
 
   const header = surface => surface.locator('header')
+  // At 896px and below the header's Merchant link is hidden; the Merchant sign-in and Your account links are in the mobile menu.
+  const narrow = surface => surface.viewportSize().width <= 896
+  const mobileMenu = surface => surface.locator('header summary', { hasText: /^Menu$/ })
+  const mobileNav = surface => surface.locator('nav[aria-label="Mobile"]')
   const summary = surface => header(surface).locator('summary', { hasText: /^Account$/ })
   const menu = surface => header(surface).locator('details').filter({ has: surface.locator('summary', { hasText: /^Account$/ }) })
   const onAccount = url => url.pathname === '/store/account' && !url.pathname.includes('/auth/')
@@ -74,26 +78,60 @@ async page => {
     await menu(surface).getByRole('link', { name: 'Sign out', exact: true }).waitFor({ state: 'visible', timeout: 10000 })
     await surface.waitForTimeout(400)
   }
+  // The open panel sits inside the viewport: its Sign out link is within 0..width.
+  const panelInViewport = async surface => {
+    const box = await menu(surface).getByRole('link', { name: 'Sign out', exact: true }).boundingBox()
+    const width = surface.viewportSize().width
+    return Boolean(box) && box.x >= 0 && box.x + box.width <= width
+  }
+  // The site menu (narrow widths only): open it, read the Mobile navigation, close it with Escape.
+  const readMobileMenu = async surface => {
+    await mobileMenu(surface).click()
+    await mobileNav(surface).waitFor({ state: 'visible', timeout: 10000 })
+    const result = {
+      merchant: await mobileNav(surface).getByRole('link', { name: 'Merchant sign-in', exact: true }).isVisible(),
+      yourAccount: await mobileNav(surface).getByRole('link', { name: 'Your account', exact: true }).count() > 0,
+    }
+    await surface.keyboard.press('Escape')
+    await mobileNav(surface).waitFor({ state: 'hidden', timeout: 10000 })
+    return result
+  }
 
   // Signed in: the page has the Account menu, the menu offers no shopper sign-in, and a merchant link keeps the word Merchant.
   const signedInChrome = async (surface, pathname) => {
     await surface.goto(store + pathname)
-    check(await summary(surface).count() === 1, `${pathname}: no Account menu while signed in`)
+    check(await header(surface).locator('[data-account-slot]').count() === 1, `${pathname}: no Account menu while signed in`)
+    // At 850px and below the summary is icon-only; it must still be visible and at least 44px wide to tap.
+    if (surface.viewportSize().width <= 850) {
+      const box = await summary(surface).boundingBox()
+      check(Boolean(box) && box.width >= 44, `${pathname}: the icon-only Account summary is not a 44px target`)
+    }
     await openMenu(surface)
     check(await menu(surface).getByRole('link', { name: 'Sign in', exact: true }).count() === 0, `${pathname}: the signed-in menu offers Sign in`)
     check(await menu(surface).getByRole('link', { name: 'Create account', exact: true }).count() === 0, `${pathname}: the signed-in menu offers Create account`)
     await surface.keyboard.press('Escape')
-    check(await header(surface).getByText(/Merchant/).first().isVisible(), `${pathname}: no merchant link labelled Merchant`)
+    if (narrow(surface)) {
+      const mobile = await readMobileMenu(surface)
+      check(mobile.merchant, `${pathname}: the mobile menu has no link labelled Merchant sign-in`)
+      check(mobile.yourAccount, `${pathname}: the signed-in mobile menu has no Your account`)
+    } else {
+      check(await header(surface).getByText(/Merchant/).first().isVisible(), `${pathname}: no merchant link labelled Merchant`)
+    }
   }
-  // Signed out: no Account menu on the public pages, as today.
+  // Signed out: no Account menu on the public pages (no account slot), and no Your account in the mobile menu.
   const signedOutChrome = async (surface, pathname) => {
     await surface.goto(store + pathname)
-    check(await summary(surface).count() === 0, `${pathname}: an Account menu shows while signed out`)
+    check(await header(surface).locator('[data-account-slot]').count() === 0, `${pathname}: an Account menu shows while signed out`)
+    if (narrow(surface)) {
+      const mobile = await readMobileMenu(surface)
+      check(!mobile.yourAccount, `${pathname}: the signed-out mobile menu offers Your account`)
+    }
   }
-  // The landing page, the open menu, viewport shot after the panel is visible and 400 ms.
+  // The landing page, the open menu, viewport shot after the panel is visible and 400 ms; the panel must sit inside the viewport.
   const landingShot = async (surface, name) => {
     await surface.goto(store + '/')
     await openMenu(surface)
+    check(await panelInViewport(surface), `${surface.viewportSize().width}px: the open Account panel is not inside the viewport`)
     await surface.screenshot({ path: `${out}/${name}`, fullPage: false })
     await surface.keyboard.press('Escape')
   }
