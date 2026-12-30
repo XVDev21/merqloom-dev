@@ -52,3 +52,9 @@ test('no direct backend call is made from the spec', () => {
   // route.fetch is Playwright's GET of the store's own sign-in redirect; a bare fetch() or an API path would be a direct call.
   assert.ok(!/(?<![.\w])fetch\(|XMLHttpRequest|\/api\//.test(body))
 })
+
+// SETTINGS START (Q): the conflict review link goes to the protected cart route, not the generic account page.
+test('the conflict review link points at the protected saved-cart route', () => {
+  assert.ok(body.includes("getAttribute('href') === '/store/account/saved-cart'"), 'the link is checked against saved-cart')
+  assert.ok(!body.includes("getAttribute('href') === '/store/account'"), 'no check against the generic account page')
+})

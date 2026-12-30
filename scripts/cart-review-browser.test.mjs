@@ -117,14 +117,14 @@ test('review-edit goes to the cart before it signs in, so sign-in never runs on 
 
 test('guest-auth signs in with cart lines, lands on the account page, then checks the saved cart on /store/cart', () => {
   const guest = body.slice(body.indexOf('const guestAuth'), body.indexOf('const conflict'))
-  assert.ok(guest.includes("signIn(surface, '/store/account')"), 'the sign-in with lines lands on the account page')
-  assert.ok(guest.indexOf("signIn(surface, '/store/account')") < guest.lastIndexOf("goto(store + '/store/cart')"), 'the saved cart is checked after the landing')
+  assert.ok(guest.includes("signIn(surface, '/store/account/saved-cart')"), 'the sign-in with lines lands on the protected saved-cart route')
+  assert.ok(guest.indexOf("signIn(surface, '/store/account/saved-cart')") < guest.lastIndexOf("goto(store + '/store/cart')"), 'the saved cart is checked after the landing')
   assert.ok(guest.includes("hasText:title") && guest.includes("hasText:'Qty 1'"), 'account retains the adopted line and quantity' )
 })
 
 test('continuity leaves blank, conflict adopts before comparing and protected lines stay on Account', () => {
   assert.match(body, /identity = 'c'\s+await surface.goto/)
-  assert.match(body, /addCard\(first.surface, 'cable-keeper'\)[\s\S]*signIn\(first.surface, '\/store\/account'\)/)
+  assert.match(body, /addCard\(first.surface, 'cable-keeper'\)[\s\S]*signIn\(first.surface, '\/store\/account\/saved-cart'\)/)
   assert.match(body, /Saved to your account/)
 })
 
@@ -134,4 +134,12 @@ test('both conflict contexts enter the clean cart URL before testing the exact r
     const end = body.indexOf('await signIn(' + context + '.surface,', start)
     assert.ok(start >= 0 && end > start && body.slice(start, end).includes(context + ".surface.goto(store + '/store/cart')"))
   }
+})
+
+// SETTINGS START (Q): the protected cart lives at /store/account/saved-cart. Sign-ins that adopt, conflict or refuse a cart land there, and the
+// generic /store/account carries identity and security only, never a cart.
+test('cart-carrying sign-ins land on the protected saved-cart route, not the generic account page', () => {
+  assert.ok(!body.includes("signIn(surface, '/store/account')"), 'no sign-in lands on the generic account')
+  assert.ok(!body.includes("signIn(first.surface, '/store/account')") && !body.includes("signIn(second.surface, '/store/account')"), 'the conflict sign-ins do not land on the generic account')
+  assert.ok((body.match(/'\/store\/account\/saved-cart'/g) || []).length >= 3, 'the three cart-carrying sign-ins use the protected route')
 })
