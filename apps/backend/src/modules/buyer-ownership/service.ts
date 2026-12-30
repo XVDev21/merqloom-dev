@@ -9,6 +9,7 @@ import { createStep, createWorkflow, StepResponse, transform, when, WorkflowResp
 import { singleManagedItem } from '../supplier/native-inventory'
 import { GuestTransferIntent } from './models/guest-transfer-intent'
 import { BuyerBinding } from './models/buyer-binding'
+import { pruneExpiredNonces } from './nonces'
 
 export type Database = ReturnType<typeof createPgConnection>
 type Binding = {
@@ -39,6 +40,7 @@ export async function resolveBuyerBinding(container: MedusaContainer, identity: 
   if (store.length !== 1 || store[0].id !== identity.store || store[0].default_sales_channel_id !== identity.channel) return null
   const channel = await db('sales_channel').where({ id: identity.channel, is_disabled: false }).whereNull('deleted_at').first('id')
   if (!channel) return null
+  await pruneExpiredNonces(db)
   const nonce = await db('buyer_binding_nonce').insert({
     nonce: identity.nonce, expires_at: new Date(identity.exp * 1000),
   }).onConflict('nonce').ignore().returning('nonce')
@@ -221,6 +223,7 @@ export async function findSavedCart(container: MedusaContainer, identity: SavedC
   // Checked before the nonce, so a misdirected request writes nothing. Checked again inside the snapshot below.
   if (!await savedCartScope(db, identity)) return null
   // Autocommit: the nonce stays consumed whatever the lookup answers, and a concurrent replay finds it taken.
+  await pruneExpiredNonces(db)
   const nonce = await db('buyer_binding_nonce').insert({ nonce: identity.nonce, expires_at: new Date(identity.exp * 1000) })
     .onConflict('nonce').ignore().returning('nonce')
   if (!nonce.length) return null
@@ -421,6 +424,7 @@ type Claim = {
 
 const claimGuestTransfer = createStep('claim-guest-transfer', async (proof: Transfer, { container }) => {
   const db = await transferDatabase(container)
+  await pruneExpiredNonces(db)
   const nonce = await db('buyer_binding_nonce').insert({ nonce: proof.nonce, expires_at: new Date(proof.exp * 1000) })
     .onConflict('nonce').ignore().returning('nonce')
   if (!nonce.length) unavailable()

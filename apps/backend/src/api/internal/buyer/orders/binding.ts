@@ -1,6 +1,7 @@
 import type { MedusaContainer } from '@medusajs/framework'
 import { ContainerRegistrationKeys, type createPgConnection } from '@medusajs/framework/utils'
 import { bindingTarget, databaseFactsSql } from '../../../../modules/buyer-ownership/target'
+import { pruneExpiredNonces } from '../../../../modules/buyer-ownership/nonces'
 
 type Database = ReturnType<typeof createPgConnection>
 type Identity = { store:string; channel:string; iss:string; sub:string; nonce:string; exp:number }
@@ -15,6 +16,7 @@ export async function boundCustomer(container:MedusaContainer, identity:Identity
   const store = await db('store').whereNull('deleted_at').select('id', 'default_sales_channel_id').limit(2)
   if (store.length !== 1 || store[0].id !== identity.store || store[0].default_sales_channel_id !== identity.channel) return null
   if (!await db('sales_channel').where({ id:identity.channel, is_disabled:false }).whereNull('deleted_at').first('id')) return null
+  await pruneExpiredNonces(db)
   const nonce = await db('buyer_binding_nonce').insert({ nonce:identity.nonce, expires_at:new Date(identity.exp * 1000) })
     .onConflict('nonce').ignore().returning('nonce')
   if (!nonce.length) return null
