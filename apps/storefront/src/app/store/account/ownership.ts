@@ -8,7 +8,7 @@ import {
   type BuyerLink, type EditCode, type EditNotice, type EditOutcome, type PendingEdit, type Session, type TotalsCode,
 } from '../session'
 
-import { parseProfile, type ShopperProfile } from './profile-fields'
+import type { ShopperProfile } from './profile-fields'
 
 export type VerifiedBuyer = { sub: string; email?: string; sid: string; createdAt: number }
 
@@ -67,15 +67,6 @@ export async function shopperOrders(buyer: Pick<VerifiedBuyer, 'sub' | 'sid'>, q
 
 export type ProfileQuery = { purpose: 'profile' } | { purpose: 'profile-update'; profile: ShopperProfile }
 
-// The same rules as the form, applied to the values as given. Only a clean profile is signed and sent.
-function checkedProfile(profile: ShopperProfile): ShopperProfile | null {
-  const data = new FormData()
-  const address = profile.address ?? { line1: '', line2: '', city: '', province: '', postal: '' }
-  for (const [key, value] of Object.entries({ firstName: profile.firstName, lastName: profile.lastName, phone: profile.phone, work: profile.work, company: profile.company, ...address })) data.set(key, value)
-  const checked = parseProfile(data)
-  return 'errors' in checked ? null : checked
-}
-
 // The signed-in shopper's own details. The backend finds the customer from the signed subject alone; the values travel inside the signature.
 export async function shopperProfile(buyer: Pick<VerifiedBuyer, 'sub' | 'sid'>, query: ProfileQuery):
   Promise<{ profile: ShopperProfile } | 'invalid' | 'unavailable'> {
@@ -83,11 +74,9 @@ export async function shopperProfile(buyer: Pick<VerifiedBuyer, 'sub' | 'sid'>, 
   if (!config) return 'unavailable'
   try {
     if (await buyerRevoked(buyer.sid)) return 'unavailable'
-    const claims = query.purpose === 'profile' ? { purpose: 'profile' as const } : (() => {
-      const profile = checkedProfile(query.profile)
-      return profile ? { purpose: 'profile-update' as const, profile } : null
-    })()
-    if (!claims) return 'invalid'
+    // The action has already checked the values with parseProfile, and the backend checks them again against the same rules.
+    // Only a type is imported from profile-fields, so this module gains no runtime import.
+    const claims = query.purpose === 'profile' ? { purpose: 'profile' as const } : { purpose: 'profile-update' as const, profile: query.profile }
     const response = await call(config, 'profile', { sub: buyer.sub, ...claims })
     if (!response.ok) return 'unavailable'
     const body = await response.json() as { profile?: unknown }

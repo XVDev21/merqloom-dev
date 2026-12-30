@@ -361,7 +361,7 @@ function entryPage(initial) {
     './cart-edit-panel':{ __esModule:true, default:() => null },
     './auth0':{ buyerAuth:() => ({ getSession:async () => ({ user:{ sub:'sub', email:'shopper@example.test' }, internal:{ sid:'sid', createdAt:1 } }) }),
       buyerRoutes:{ login:'/login', logout:'/logout' }, socialConnections:() => ({}) },
-    './ownership':{ ownershipEnabled:() => true, buyerSubject:() => 'subject', cartLookupPath:'/store/account/cart-lookup',
+    './ownership':{ ownershipEnabled:() => true, buyerSubject:() => 'subject', shopperProfile:async () => 'unavailable', cartLookupPath:'/store/account/cart-lookup',
       buyerAccountExpired:async browser => { const other = world.during; world.during = undefined; other?.(); return Boolean(browser.expiredAccount) },
       buyerRevoke:async sid => { revoked.push(sid) }, buyerRevoked:async sid => revoked.includes(sid),
       ownerCartEditView:async () => null, savedCartView:async () => null, ownedCartState:async () => null },
