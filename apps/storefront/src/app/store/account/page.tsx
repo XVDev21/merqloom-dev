@@ -1,4 +1,6 @@
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
+import { otherActorHome } from '../../active-session'
 import ActionIcon from '../../components/action-icon'
 import { buyerAuth, buyerRoutes, socialConnections } from './auth0'
 import { buyerAccountExpired, buyerRevoke, buyerRevoked, buyerSubject, ownershipEnabled, shopperProfile } from './ownership'
@@ -49,6 +51,10 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
         details={{profile:typeof saved === 'string' ? null : saved.profile, ...profileQuery(profile, fields)}}/>
     </>
   }
+  // SESSION + TOAST v1: a merchant or supplier session with no shopper session is sent to its own home, never offered the shopper
+  // sign-in. Neither home redirects here, so this cannot loop; an unreadable session counts as none and shows the sign-in.
+  const elsewhere = await otherActorHome('shopper', null)
+  if (elsewhere) redirect(elsewhere)
   const connections = socialConnections()
   const providers = auth ? (['google','apple'] as const).filter(provider => connections[provider]) : []
   return <section className={view.journey}>

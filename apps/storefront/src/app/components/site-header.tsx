@@ -17,7 +17,8 @@ export default function SiteHeader({signedIn, kind, account}:{signedIn:boolean; 
     <div className={styles.utilities}>
       <Appearance />
       {account && <div className={styles.account} data-account-slot>{account}</div>}
-      <Link className={styles.login} href={signedIn ? "/onboarding" : "/sign-in"}><ActionIcon name={signedIn ? 'setup' : 'sign-in'}/>{signedIn ? "Shop setup" : "Merchant sign-in"}</Link>
+      {/* SESSION + TOAST v1: a signed-in shopper is offered no merchant sign-in. */}
+      {(signedIn || !account) && <Link className={styles.login} href={signedIn ? "/onboarding" : "/sign-in"}><ActionIcon name={signedIn ? 'setup' : 'sign-in'}/>{signedIn ? "Shop setup" : "Merchant sign-in"}</Link>}
       <Link className={styles.startLink} href="/start"><ActionIcon name="shop"/>Start selling</Link>
       <SiteMenu signedIn={signedIn} kind={kind} shopper={Boolean(account)} />
     </div>

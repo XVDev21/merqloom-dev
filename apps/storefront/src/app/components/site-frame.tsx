@@ -16,6 +16,6 @@ export default async function SiteFrame({signedIn, kind, action, destination, ch
     <a className={styles.skip} href="#site-content">Skip to content</a>
     <SiteHeader signedIn={signedIn} kind={kind} account={account} />
     <main id="site-content" tabIndex={-1}>{children}</main>
-    <SiteFooter signedIn={signedIn} action={action} destination={destination} />
+    <SiteFooter signedIn={signedIn} shopper={email !== null} action={action} destination={destination} />
   </div>
 }
