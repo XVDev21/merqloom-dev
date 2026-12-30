@@ -56,6 +56,8 @@ async page => {
   // Every direct entry a shopper or merchant can open: the merchant create form, shopper login, sign-up, Google, supplier entry.
   const entries = [
     { path: '/sign-in?mode=create', role: 'merchant' },
+    { path: '/sign-in?mode=signup&return=/store/cart', role: 'merchant' },
+    { path: '/merchant-auth/google', role: 'merchant' },
     { path: '/store/account/auth/login?mode=signup', role: 'shopper-login' },
     { path: '/store/account/auth/login?provider=google', role: 'shopper-login' },
     { path: '/store/account/auth/login', role: 'shopper-login' },
@@ -102,10 +104,8 @@ async page => {
       // Navbar and footer offer no sign-in or create account while signed in.
       await settle(surface, store + shopperHome)
       await summary(surface).click()
-      for (const name of ['Sign in', 'Create account', 'Merchant sign-in']) {
-        check(await menu(surface).getByRole('link', { name, exact: true }).count() === 0, `the signed-in menu offers ${name}`)
-        check(await surface.locator('footer').getByRole('link', { name, exact: true }).count() === 0, `the signed-in footer offers ${name}`)
-      }
+      for (const name of ['Sign in', 'Create account', 'Become a merchant']) check(await menu(surface).getByRole('link', { name, exact: true }).count() === 0, `the signed-in menu offers ${name}`)
+      for (const name of ['Sign in', 'Create account', 'Merchant sign-in', 'Start your shop']) check(await surface.locator('footer').getByRole('link', { name, exact: true }).count() === 0, `the signed-in footer offers ${name}`)
       await surface.keyboard.press('Escape')
       await shoot(surface, 'session-signed-in')
       // Logout: the guest state returns, and login reaches the issuer again.

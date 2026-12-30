@@ -39,6 +39,12 @@ test('session: no loop on an inaccessible protected page (bounded navigations)',
   assert.ok(body.includes('framenavigated') && body.includes('loop'), 'navigations are counted')
 })
 
+test('session: S correction (signed-in shopper): merchant Google start is an entry too; the menu and footer drop every merchant entry', () => {
+  assert.ok(body.includes("'/merchant-auth/google'"), 'the merchant Google entry is checked')
+  assert.ok(body.includes("'Become a merchant'"), 'the account menu drops Become a merchant')
+  assert.ok(body.includes("'Start your shop'") && body.includes("locator('footer')"), 'the footer drops Start your shop')
+})
+
 test('session: navbar and footer offer no sign-in or create-account while signed in', () => {
   assert.ok(body.includes("locator('footer')") && body.includes("'Create account'") && body.includes("'Merchant sign-in'"), 'footer and header are read for entries')
 })
