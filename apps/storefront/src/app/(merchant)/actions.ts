@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { enterApplicant, leaveApplicant, saveActivation } from './session'
+import { enterApplicant, leaveApplicant, readApplicant, saveActivation } from './session'
 import { merchantReturn } from '../(access)/sign-in/return-path'
 
 function leavePrivateView(destination:string):never {
@@ -16,6 +16,8 @@ export async function submitApplicant(register:boolean, form:FormData) {
   const password = form.get('password')
   // The protected page that sent the visitor here, if it is one of ours.
   const back = merchantReturn(form.get('return'))
+  // No second sign-in or sign-up over a current merchant session, even from a form left open in another tab.
+  if (await readApplicant().catch(() => null)) redirect(back ?? '/onboarding')
   // One entry page: a failed submission returns to it in the mode the user submitted from.
   const failed = (error:string) => '/sign-in?' + new URLSearchParams({...(register && {mode:'create'}), ...(back && {return:back}), error})
   if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())

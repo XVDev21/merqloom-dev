@@ -1,17 +1,20 @@
 import ActionIcon from '../../../components/action-icon'
 import Link from 'next/link'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { buyerReturn } from '../../buyer-session'
 import PendingButton from '../../pending-button'
 import styles from '../../store.module.css'
 import { supplierProofKey } from '../../supplier-config'
 import view from '../../transaction.module.css'
+import { activeSupplierBuyer } from './active-supplier'
 
 export const dynamic = 'force-dynamic'
 export const metadata = {title:'Sign in | Merqloom Store', robots:{index:false, follow:false}}
 
 export default async function SignInPage({searchParams}: {searchParams:Promise<{next?:string; error?:string}>}) {
   if (!supplierProofKey()) notFound()
+  // The cart never redirects here, so this cannot loop. Some pages that ask for this sign-in would.
+  if (await activeSupplierBuyer()) redirect('/store/cart')
   const {next,error} = await searchParams
   return <section className={view.journey}>
     <Link className={view.returnLink} href="/store">Back to store</Link>

@@ -3,10 +3,12 @@ import { readCappedForm } from '../../../body-limit'
 import { buyerReturn, signInBuyer, signInPath } from '../../../buyer-session'
 import { privateResponse, redirectForm, sameOrigin } from '../../../form-security'
 import { supplierProofKey } from '../../../supplier-config'
+import { activeSupplierBuyer } from '../active-supplier'
 
 export async function POST(request: NextRequest) {
   if (!supplierProofKey()) return privateResponse(404)
   if (!sameOrigin(request)) return privateResponse(403)
+  if (await activeSupplierBuyer()) return redirectForm(request, '/store/cart')
   let next = '/store'
   try {
     const form = await readCappedForm(request)
