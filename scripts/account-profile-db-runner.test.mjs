@@ -124,6 +124,45 @@ test('the DB test covers native binding, distinct customers, exact reads, isolat
 
 // ACCOUNT-1 Addendum B2 (offline, test first): the opt-in dx-a --profile mode, its result contract and the unchanged dispatch.
 import { checkPhaseResult, resultOf } from './account-profile-db-runner.mjs'
+const dxa = readFileSync(join(repoRoot, 'scripts/dx-a-runner.mjs'), 'utf8')
+// Lines of the committed dx-a-runner.mjs (9113f0e) for default, auth01, supplier, orders, before dispatch and the lock. Each must still be present verbatim (trimmed).
+const unchangedDispatch = [
+  "const auth01 = args[0] === '--auth01' && (args.length === 1 || (args.length === 3 && args[1] === '--before'))",
+  "const before = (args.length === 2 && args[0] === '--before') || (auth01 && args.length === 3)",
+  "const orders = args.length === 1 && args[0] === '--orders'",
+  "const supplier = args.length === 1 && args[0] === '--supplier'",
+  "const built = before ? git('rev-parse', '--verify', args.at(-1) + '^{commit}') : head",
+  "mkdirSync(lock)",
+  "await step(supplier ? 'supplier-db' : 'stack')",
+  "await step('storefront', 'shop')",
+  "} else if (auth01) {",
+  "} else if (orders) {",
+  "await phase('orders-empty')",
+  "await phase('shopper')",
+  "await phase('matrix')",
+  "await step('assign')",
+  "await step('build')",
+  "throw new Error('Usage: node scripts/dx-a-runner.mjs [--before <ref> | --orders | --supplier | --auth01 [--before <ref>]]')",
+]
+test('dx-a: every committed dispatch line for default, auth01, supplier, orders, before and the lock is still present', () => {
+  const lines = new Set(dxa.split('\n').map(line => line.trim()))
+  for (const line of unchangedDispatch) assert.ok(lines.has(line), 'unchanged: ' + line)
+})
+test('dx-a: profile is an opt-in mode that takes no other argument and refuses --before', () => {
+  assert.ok(dxa.includes("const profile = args.length === 1 && args[0] === '--profile'"))
+  assert.ok(dxa.includes("if (args.length && !before && !orders && !supplier && !auth01 && !profile) {"))
+  assert.ok(dxa.includes('if (profile) {'))
+})
+test('dx-a: the profile branch uses the one parent lock, its own worker only, and the profile spec', () => {
+  assert.equal(dxa.split('mkdirSync(lock)').length - 1, 1, 'the only lock is the parent lock')
+  assert.ok(dxa.includes('buildCommand({ worker })'), 'the DB step runs on this run\'s worker through the shared guard')
+  assert.ok(dxa.includes("'HEAD:scripts/profile-browser.js'"), 'the browser spec is profile-browser.js from HEAD')
+  assert.ok(dxa.includes("step('storefront', 'profile-off')"), 'the disabled phase starts a storefront without the buyer-ownership settings')
+  assert.ok(dxa.includes('globalThis.DXL = ') && dxa.includes("side:'after'") && dxa.includes("out:'/work/out'"), 'the DXL context is passed to the spec')
+})
+test('dx-a worker script: the profile-off case exists beside the existing ones', () => {
+  for (const needle of ['profile-off)', 'supplier-api)', 'storefront)', 'supplier-db)']) assert.ok(dxa.includes(needle), needle)
+})
 test('profile result: one well-formed JSON from the matching phase, side after, and no findings', () => {
   const good = JSON.stringify({ phase: 'enabled', side: 'after', findings: [], seen: {} })
   assert.deepEqual(checkPhaseResult(resultOf(`### Result\n${good}\n### Ran Playwright code\n`), 'enabled'), { phase: 'enabled', side: 'after', findings: [], seen: {} })

@@ -6,12 +6,14 @@
 //   node scripts/dx-a-runner.mjs --orders         DX-O: the order history at HEAD, its access rules and its journeys
 //   node scripts/dx-a-runner.mjs --supplier       DX-P: supplier applications at HEAD, off and on, with the migration checks
 //   node scripts/dx-a-runner.mjs --auth01 [--before <ref>]  AUTH-01: the store reached at its loopback alias (record only with --before)
+//   node scripts/dx-a-runner.mjs --profile       ACCOUNT-1 (opt-in): the profile DB cases, then the enabled and disabled browser phases
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { buildCommand, checkPhaseResult, resultOf } from './account-profile-db-runner.mjs'
 
 const cwd = fileURLToPath(new URL('../', import.meta.url))
 function run(command, args, options = {}) {
@@ -193,6 +195,14 @@ case "$1" in
     launch backend apps/backend/.medusa/server env NODE_ENV=production MERQLOOM_SUPPLIER_APPLICATION_PROOF=yes node ../../node_modules/@medusajs/cli/cli.js start --host 127.0.0.1 --port 19001
     ready http://127.0.0.1:19001/health backend
     ;;
+  profile-off) # ACCOUNT-1 disabled phase: the storefront without the buyer-ownership settings (no cart-transfer proof, no binding secret or issuer)
+    halt storefront
+    launch storefront apps/storefront env NODE_ENV=production MEDUSA_BACKEND_URL=http://127.0.0.1:19001 MEDUSA_PUBLISHABLE_KEY="$(fact defaultKey)" \
+      MERQLOOM_CHECKOUT_MODE=simulation MERQLOOM_TEST_DISPOSABLE=yes NODE_EXTRA_CA_CERTS=/tmp/issuer.pem APP_BASE_URL=http://127.0.0.1:8000 \
+      AUTH0_DOMAIN=buyer.example.test AUTH0_CLIENT_ID=synthetic-client \
+      node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 8000
+    ready http://127.0.0.1:8000/store storefront
+    ;;
   supplier-api) # off | on | after
     . /tmp/dxa-env.sh
     DXP_STATE=$2 node --test --test-reporter=spec --test-concurrency=1 scripts/dx-p-supplier.api.test.mjs
@@ -220,7 +230,8 @@ async function main() {
   const before = (args.length === 2 && args[0] === '--before') || (auth01 && args.length === 3)
   const orders = args.length === 1 && args[0] === '--orders'
   const supplier = args.length === 1 && args[0] === '--supplier'
-  if (args.length && !before && !orders && !supplier && !auth01) {
+  const profile = args.length === 1 && args[0] === '--profile'
+  if (args.length && !before && !orders && !supplier && !auth01 && !profile) {
     throw new Error('Usage: node scripts/dx-a-runner.mjs [--before <ref> | --orders | --supplier | --auth01 [--before <ref>]]')
   }
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only commits.')
@@ -289,7 +300,22 @@ async function main() {
     }
     await step('storefront', 'shop')
     await cli('open', 'http://127.0.0.1:8000/store')
-    if (supplier) {
+    if (profile) { // ACCOUNT-1 opt-in: the DB cases, then the enabled and disabled browser phases, all inside this run's one lock
+      // The DB step runs on this run's own worker through the shared guard (account-profile-db-runner.mjs), never an arbitrary worker.
+      await stream(buildCommand({ worker }).argv, { timeout:900_000 })
+      const profileSpec = git('show', 'HEAD:scripts/profile-browser.js').split('\n').filter(line => !line.startsWith('//')).join('\n').trim()
+      const profilePhase = async (name, more) => {
+        writeFileSync(join(scratch, 'phase.js'),
+          `async page => {\n  globalThis.DXL = ${JSON.stringify({ phase:name, side:'after', before:false, store:'http://127.0.0.1:8000', out:'/work/out', ...more })}\n  return await (${profileSpec})(page)\n}\n`)
+        docker(['cp', join(scratch, 'phase.js'), worker + ':/work/phase.js'])
+        console.log(`\n== browser: ${name}`)
+        checkPhaseResult(resultOf(await cli('run-code', '--filename=phase.js')), name)
+      }
+      await profilePhase('enabled', { profileOff:false, readFailure:false })
+      await step('storefront', 'profile-off')
+      await profilePhase('disabled', { profileOff:true, readFailure:false })
+      console.log('\nPASS ACCOUNT-1 profile: database cases, enabled and disabled browser phases.')
+    } else if (supplier) {
       await step('supplier-api', 'off')
       await phase('off')
       await step('supplier-backend-on')
@@ -327,7 +353,7 @@ async function main() {
     process.exitCode = 1
   } finally {
     if (scratch) {
-      const shots = join(handoffs, supplier ? `dx-p-shots-${id}` : auth01 ? `auth-01-shots-${before ? 'before' : 'after'}-${id}` : orders ? `dx-o-shots-${id}` : `dx-a-shots-${before ? 'before' : 'after'}-${id}`)
+      const shots = join(handoffs, supplier ? `dx-p-shots-${id}` : auth01 ? `auth-01-shots-${before ? 'before' : 'after'}-${id}` : profile ? `profile-shots-${id}` : orders ? `dx-o-shots-${id}` : `dx-a-shots-${before ? 'before' : 'after'}-${id}`)
       mkdirSync(shots)
       const copied = spawnSync('docker', ['cp', worker + ':/work/out/.', shots], { encoding:'utf8', timeout:120_000 })
       console.log(copied.status === 0 ? `Screenshots copied to ${shots}` : 'No screenshots to copy')
