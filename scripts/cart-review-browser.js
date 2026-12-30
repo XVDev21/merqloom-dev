@@ -53,11 +53,12 @@ async page => {
     await summary(surface).click()
     const returnTo = new URL(await menu(surface).getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href'), store).searchParams.get('returnTo')
     check(returnTo === new URL(surface.url()).pathname, `sign-in returnTo is ${returnTo}, expected ${new URL(surface.url()).pathname}`)
-    await Promise.all([surface.waitForURL(url => url.pathname.startsWith(landing) && !url.pathname.includes('/auth/'), { timeout: 10000 }), menu(surface).getByRole('link', { name: 'Sign in', exact: true }).click()])
+    await Promise.all([surface.waitForURL(url => url.pathname === landing && !url.pathname.includes('/auth/'), { timeout: 10000 }), menu(surface).getByRole('link', { name: 'Sign in', exact: true }).click()])
+    check(new URL(surface.url()).pathname === landing, `sign-in landed at ${new URL(surface.url()).pathname}, not ${landing}`)
   }
   const expectSignedIn = async (surface, email) => {
     await summary(surface).click()
-    check(await menu(surface).getByText(`Signed in as ${email}`).count() === 1, `not signed in as ${email}, at ${where(surface)}`)
+    check(await menu(surface).getByText(`Signed in as ${email}`).first().isVisible(), `not visibly signed in as ${email}, at ${where(surface)}`)
     await surface.keyboard.press('Escape')
   }
 
@@ -160,7 +161,8 @@ async page => {
     const { context, surface } = await open({ width: 390 })
     await run('review-edit: the review page links back to the cart and starts no payment', async () => {
       context.identity = 'd'
-      await signIn(surface, '/store')
+      await surface.goto(store + '/store/cart')
+      await signIn(surface, '/store/cart')
       await addCard(surface, 'cable-keeper')
       await surface.goto(store + '/store/cart/review')
       check(await surface.getByRole('link', { name: 'Edit cart', exact: true }).count() === 1, 'the review page has no Edit cart link')
@@ -170,16 +172,20 @@ async page => {
     await context.close()
   }
 
-  // Phase: a guest does not see Review cart, and the sign-in return path from a guest cart is kept.
+  // Phase: a guest does not see Review cart. A guest with cart lines signs in, lands on the account page, and the saved cart is then checked on /store/cart.
   const guestAuth = async () => {
     const { context, surface } = await open({ width: 390 })
-    await run('guest-auth: a guest has no Review cart link and the sign-in returns to the cart', async () => {
+    await run('guest-auth: a guest has no Review cart link, and a sign-in with lines lands on the account page with the saved cart kept', async () => {
       await addCard(surface, 'cable-keeper')
       check(await surface.getByRole('link', { name: 'Review cart', exact: true }).count() === 0, 'a guest sees Review cart')
       await surface.goto(store + '/store/cart')
-      await summary(surface).click()
-      const returnTo = new URL(await menu(surface).getByRole('link', { name: 'Sign in', exact: true }).getAttribute('href'), store).searchParams.get('returnTo')
-      check(returnTo === '/store/cart', `guest sign-in returnTo is ${returnTo}, expected /store/cart`)
+      const title = (await surface.getByRole('heading', { level: 2 }).filter({ hasText: /cable/i }).first().textContent() ?? '').trim()
+      context.identity = 'f'
+      await signIn(surface, '/store/account')
+      await expectSignedIn(surface, 'crq-f@example.test')
+      await surface.goto(store + '/store/cart')
+      check(await surface.getByRole('heading', { level: 2, name: title, exact: true }).count() === 1, 'the saved cart lost its line after sign-in')
+      check(await surface.getByRole('link', { name: 'Review cart', exact: true }).count() === 1, 'the signed-in saved cart has no Review cart link')
     })
     await context.close()
   }

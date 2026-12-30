@@ -43,12 +43,11 @@ test('the Review cart and Edit cart controls are named and their paths are check
   assert.ok(body.includes("'/store/cart/review'"), 'the review path is checked')
 })
 
-test('guest-auth hides the signed-in Review cart for a guest and keeps the sign-in return path', () => {
+test('guest-auth hides the signed-in Review cart for a guest, and the sign-in return is checked by sign-in itself', () => {
   const guest = body.slice(body.indexOf('const guestAuth'), body.indexOf('const conflict'))
-  assert.ok(guest.includes('returnTo'), 'the sign-in return path is checked')
-  assert.ok(guest.includes("name: 'Review cart'") && guest.includes('count()'), 'a guest does not see Review cart')
+  assert.ok(guest.includes("name: 'Review cart'") && guest.includes('count() === 0'), 'a guest does not see Review cart')
+  assert.ok(body.includes("check(returnTo === new URL(surface.url()).pathname"), 'the sign-in return path is checked in signIn')
 })
-
 test('conflict uses an independent identity for each journey, never a reused buyer', () => {
   const conflict = body.slice(body.indexOf('const conflict'), body.indexOf('const matrix'))
   assert.ok(conflict.includes("identity = 'e'"), 'the conflict buyer e is its own, built in this phase')
@@ -96,4 +95,29 @@ test('the update is the exact Update POST with a 303 to the cart with notice=upd
   assert.ok(continuity.includes("notice') === 'updated'"), 'the cart landed with notice=updated')
   assert.ok(continuity.includes("'Cart updated.'") || continuity.includes('Cart updated.'), 'the Cart updated status is read')
   assert.ok(continuity.includes("inputValue() === '2'") || continuity.includes("'2'"), 'the new quantity is read after the landing')
+})
+
+// Astra's relay on the CR1 spec: exact landing URLs, a visible signed-in state, review-edit on the cart before sign-in, and guest-auth that signs in
+// with cart lines, lands on the account page, and then checks the saved cart on /store/cart.
+test('sign-in asserts the exact landing pathname, not a prefix', () => {
+  const sign = body.slice(body.indexOf('const signIn'), body.indexOf('const expectSignedIn'))
+  assert.ok(sign.includes('url.pathname === landing'), 'the landing is matched exactly')
+  assert.ok(!sign.includes('startsWith(landing)'), 'no prefix match')
+})
+
+test('the signed-in state is a visible check, not a hidden count', () => {
+  const expect = body.slice(body.indexOf('const expectSignedIn'), body.indexOf('// Adds one product card'))
+  assert.ok(expect.includes('isVisible()'), 'the Signed in as text is visible')
+})
+
+test('review-edit goes to the cart before it signs in, so sign-in never runs on about:blank', () => {
+  const review = body.slice(body.indexOf('const reviewEdit'), body.indexOf('const guestAuth'))
+  assert.ok(review.indexOf("goto(store + '/store/cart')") > -1 && review.indexOf("goto(store + '/store/cart')") < review.indexOf('signIn('), 'the cart is opened before the sign-in')
+})
+
+test('guest-auth signs in with cart lines, lands on the account page, then checks the saved cart on /store/cart', () => {
+  const guest = body.slice(body.indexOf('const guestAuth'), body.indexOf('const conflict'))
+  assert.ok(guest.includes("signIn(surface, '/store/account')"), 'the sign-in with lines lands on the account page')
+  assert.ok(guest.indexOf("signIn(surface, '/store/account')") < guest.lastIndexOf("goto(store + '/store/cart')"), 'the saved cart is checked after the landing')
+  assert.ok(guest.includes("getByRole('heading', { level: 2, name: title, exact: true })"), 'the saved line is checked by its heading')
 })
