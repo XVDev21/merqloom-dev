@@ -312,7 +312,7 @@ async function main() {
         checkPhaseResult(resultOf(await cli('run-code', '--filename=phase.js')), name)
       }
       await profilePhase('enabled', { profileOff:false, readFailure:false })
-      await step('storefront', 'profile-off')
+      await step('profile-off')
       await profilePhase('disabled', { profileOff:true, readFailure:false })
       console.log('\nPASS ACCOUNT-1 profile: database cases, enabled and disabled browser phases.')
     } else if (supplier) {

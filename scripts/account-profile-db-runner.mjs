@@ -28,7 +28,8 @@ export function checkTarget({ database, host, worker }) {
 
 // Fixed argv: docker exec into the worker, then a shell that sources dx-a's env, re-checks DATABASE_URL and runs only the test.
 // Nothing secret or URL-shaped is in argv; the worker holds those values.
-// Guard, layer 1: files that only the disposable worker makes exist, and the backend the test writes to is the stack backend.
+// Guard, layer 1: the worker-made fixture (publicFacts) and the worker env file (export -p at the end of stack) exist, and the backend the test writes to is the stack backend.
+// markers.txt is not written by dx-a (only operators and later actions write it), so it is not checked.
 // Guard, layer 2: the DATABASE_URL is the disposable database and carries the positive marker (merqloom.c1_buyer_binding = enabled).
 // The owner preview also uses host postgres, so the host name alone never passes; the marker and the database name do.
 export function buildCommand(target) {
@@ -41,7 +42,7 @@ export function buildCommand(target) {
   ].join('')
   const script = [
     '. /tmp/dxa-env.sh',
-    'test -s /tmp/c6-fixture.json && test -s /run/c6/markers.txt || exit 6',
+    'test -s /tmp/c6-fixture.json && test -s /tmp/dxa-env.sh || exit 6',
     `node -e 'fetch("http://127.0.0.1:19001/health").then(r=>process.exit(r.ok?0:7),()=>process.exit(7))'`,
     `node -e '${check}'`,
     'node --test scripts/profile-route-db.test.mjs',

@@ -44,7 +44,8 @@ test('the command runs a fixed in-worker check, then only the profile DB test; i
   assert.ok(script.startsWith('. /tmp/dxa-env.sh'), 'the worker environment comes from dx-a, inside the worker')
   assert.ok(script.includes('node --test scripts/profile-route-db.test.mjs'), 'only the profile DB test runs')
   assert.ok(script.includes('hostname!=="postgres"') && script.includes('c1_buyer_binding_'), 'the worker re-checks its own DATABASE_URL')
-  assert.ok(script.includes('test -s /tmp/c6-fixture.json') && script.includes('test -s /run/c6/markers.txt'), 'layer 1: the worker-made fixture and markers exist')
+  assert.ok(script.includes('test -s /tmp/c6-fixture.json') && script.includes('test -s /tmp/dxa-env.sh'), 'layer 1: the worker-made fixture and env file are non-empty')
+  assert.equal(script.includes('markers.txt'), false, 'the guard does not require markers.txt')
   assert.ok(script.includes('http://127.0.0.1:19001/health'), 'the backend the test writes to is the stack backend')
   assert.ok(script.includes('merqloom.c1_buyer_binding') && script.includes('"enabled"'), 'layer 2: the positive binding marker is read over the URL')
   assert.ok(script.includes('current_setting($1, true)') && !script.includes("current_setting('"), 'the marker query takes a bound parameter, not a quoted literal')
@@ -157,7 +158,8 @@ test('dx-a: the profile branch uses the one parent lock, its own worker only, an
   assert.equal(dxa.split('mkdirSync(lock)').length - 1, 1, 'the only lock is the parent lock')
   assert.ok(dxa.includes('buildCommand({ worker })'), 'the DB step runs on this run\'s worker through the shared guard')
   assert.ok(dxa.includes("'HEAD:scripts/profile-browser.js'"), 'the browser spec is profile-browser.js from HEAD')
-  assert.ok(dxa.includes("step('storefront', 'profile-off')"), 'the disabled phase starts a storefront without the buyer-ownership settings')
+  assert.ok(dxa.includes("step('profile-off')"), 'the disabled phase dispatches on its first argument, profile-off')
+  assert.equal(dxa.includes("step('storefront', 'profile-off')"), false, 'the wrong two-argument call is gone')
   assert.ok(dxa.includes('globalThis.DXL = ') && dxa.includes("side:'after'") && dxa.includes("out:'/work/out'"), 'the DXL context is passed to the spec')
 })
 test('dx-a worker script: the profile-off case exists beside the existing ones', () => {
@@ -172,4 +174,35 @@ test('profile result: one well-formed JSON from the matching phase, side after, 
   assert.throws(() => checkPhaseResult({ phase: 'enabled', side: 'before', findings: [], seen: {} }, 'enabled'), /side/)
   assert.throws(() => checkPhaseResult({ phase: 'enabled', side: 'after', findings: ['x'], seen: {} }, 'enabled'), /findings/)
   assert.throws(() => checkPhaseResult({ phase: 'enabled', side: 'after', seen: {} }, 'enabled'), /findings/)
+})
+
+// ACCOUNT-1 Addendum B3 (offline): the disabled phase is dispatched on its first argument. The worker script's own case is run with
+// the exact arguments that dx-a passes, with launch, halt, ready and fact replaced by printers, so no docker or stack runs.
+function workerScript() {
+  const start = dxa.indexOf('const workerScript = String.raw`') + 'const workerScript = String.raw`'.length
+  const body = dxa.slice(start, dxa.indexOf('\n`', start))
+  const stubs = 'launch() { printf "LAUNCH %s\\n" "$*"; }\nhalt() { printf "HALT %s\\n" "$1"; }\nready() { printf "READY %s\\n" "$*"; }\nfact() { printf k; }\n'
+  return body.replace('cd /workspace', 'cd /').replace('case "$1" in', stubs + 'case "$1" in')
+}
+function dispatch(args) {
+  // Synthetic stand-in: the shop case reads it under set -u; the value is never printed or stored.
+  return spawnSync('bash', ['-c', workerScript(), 'dxa', ...args], { env: { PATH: process.env.PATH, C6_BINDING_SECRET: 'synthetic-not-a-secret' }, encoding: 'utf8' })
+}
+const proofVars = ['MERQLOOM_C1_CART_TRANSFER_PROOF', 'MERQLOOM_C1_BINDING_SECRET', 'MERQLOOM_C1_BINDING_ISSUER', 'MERQLOOM_C1_BINDING_STORE', 'MERQLOOM_C1_BINDING_CHANNEL', 'MERQLOOM_SUPPLIER_APPLICATION_PROOF', 'MERQLOOM_BOOTSTRAP_PROFILE']
+test('behaviour: the profile-off dispatch launches the storefront with no proof variable set', () => {
+  // The arguments are the ones dx-a passes to its profile-off step, read from the source, so the test follows the real call.
+  const call = /await step\(([^)]*'profile-off'[^)]*)\)/.exec(dxa)
+  assert.ok(call, 'dx-a has a profile-off step call')
+  const args = [...call[1].matchAll(/'([^']*)'/g)].map(match => match[1])
+  const result = dispatch(args)
+  assert.equal(result.status, 0, result.stderr)
+  const launch = result.stdout.split('\n').find(line => line.startsWith('LAUNCH storefront'))
+  assert.ok(launch, 'the storefront is launched: ' + result.stdout)
+  for (const name of proofVars) assert.equal(launch.includes(name), false, `no proof variable: ${name}`)
+  assert.ok(launch.includes('APP_BASE_URL=http://127.0.0.1:8000') && launch.includes('AUTH0_DOMAIN=buyer.example.test'), 'the disabled storefront is the synthetic one')
+})
+test('behaviour: the shop dispatch sets the proof variables, so the check above can tell the two apart', () => {
+  const result = dispatch(['storefront', 'shop'])
+  assert.equal(result.status, 0, result.stderr)
+  assert.ok(result.stdout.includes('MERQLOOM_C1_CART_TRANSFER_PROOF=yes'), 'shop launches with the proof on')
 })
