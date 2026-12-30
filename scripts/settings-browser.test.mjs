@@ -25,9 +25,9 @@ test('the settings phase uses only the two unique settings subjects', () => {
 test('the account page shows the settings headings and the sign-out link, and no cart or products', () => {
   assert.ok(body.includes("'Your account'") && body.includes("'Personal details'") && body.includes("'Sign-in method'"), 'the three headings')
   assert.ok(body.includes('/store/account/auth/logout'), 'the sign-out link')
-  assert.ok(body.includes("name: 'Cart summary', exact: true }).count() === 0"), 'no cart summary on the account page')
+  assert.ok(body.includes("main').getByText('Cart summary', { exact: true }).count() === 0"), 'no cart summary in main')
   assert.ok(body.includes("name: 'Your cart', exact: true }).count() === 0"), 'no cart heading on the account page')
-  assert.ok(body.includes("locator('ul li[data-handle]').count() === 0"), 'no product cards on the account page')
+  assert.ok(body.includes("locator('main ul li[data-handle]').count() === 0"), 'no product cards in main')
 })
 
 test('the Google link and the password reset link are checked by href, and no password is typed', () => {
@@ -38,4 +38,31 @@ test('the Google link and the password reset link are checked by href, and no pa
 
 test('ordinary account cancellation and expiry are not part of this phase', () => {
   assert.ok(!body.includes('cancel') && !body.includes('expir'), 'left to /store/account coverage elsewhere')
+})
+
+// Astra relay (settings live run): wait for the signed-in heading before the menu; exclude a cart summary in main by text; 390 and 1280 in light and dark;
+// sign-out; cart continuity on /store/cart for the same buyer.
+test('sign-in waits for the Your account heading before it opens the menu', () => {
+  const sign = body.slice(body.indexOf('const signIn'), body.indexOf('const accountPage'))
+  assert.ok(sign.indexOf("getByRole('heading', { name: 'Your account'") > -1, 'the heading is waited on')
+  assert.ok(sign.indexOf("getByRole('heading', { name: 'Your account'") < sign.indexOf('summary(surface).click()', sign.indexOf('Your account')), 'the heading comes before the menu is opened')
+})
+
+test('a cart summary is excluded from main by text, not from the whole page', () => {
+  assert.ok(body.includes("locator('main').getByText('Cart summary', { exact: true })"), 'the cart summary is searched in main')
+})
+
+test('the widths are 390 and 1280, in light and dark themes', () => {
+  assert.ok(body.includes('[390, 1280]'), 'widths 390 and 1280')
+  assert.ok(body.includes("['light', 'dark']"), 'light and dark')
+  assert.ok(body.includes("addInitScript") && body.includes('merqloom-appearance'), 'the theme is set before load')
+})
+
+test('sign-out ends the signed-in state and the menu offers Sign in again', () => {
+  assert.ok(body.includes("a[href=\"/store/account/auth/logout\"]") && body.includes('.click()'), 'the sign-out link is clicked')
+  assert.ok(body.includes("name: 'Sign in', exact: true") && body.includes('after sign-out the menu does not offer Sign in'), 'after sign-out the menu offers Sign in')
+})
+
+test('cart continuity: the cart route stays the cart for the same buyer and is not redirected to the account page', () => {
+  assert.ok(body.includes("goto(store + '/store/cart')") && body.includes("where(surface) === '/store/cart'"), 'the cart route is checked after sign-in')
 })
