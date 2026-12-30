@@ -28,3 +28,13 @@ Nothing was rendered in a browser: edges, band wrapping at 320px and 200% text, 
 and the hero gap on screen are all still to be seen. Owner visual approval is required before any merge.
 
 Roll back: revert the single commit.
+
+## Three fixes after the first real renders
+- "Support and returns" lost its space in the flex link: the label is now one span.
+- Phones showed a lone "soon": "Coming soon" is written in full at every width. At 380px and below it takes a short second line
+  in the band, which grows from 45px to 69px.
+- At 320-380px the store row wrapped: spacing is tightened and all four entries stay on one line, with their icons and 44px targets.
+  At 200% text it still wraps to three rows.
+Checked: tests red 3 then green 9/9; tsc 0; eslint 0 errors (1 earlier warning). A static copy (real TSX and CSS, headless Chrome,
+320, 360, 380, 381, 390, 650, 768, 1440 and 320 at 200% text) showed one store row, no overflow and no target under 44px at
+100%. That is a copy, not the running app. Gap between entries at 320px is about 7px.

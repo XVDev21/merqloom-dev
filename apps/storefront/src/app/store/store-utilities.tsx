@@ -8,13 +8,13 @@ export default function StoreUtilities() {
   return <div className={styles.band}><div className={styles.rail}>
     <ul className={styles.links}>
       <li><Link href="/help"><ActionIcon name="help"/>Help Center</Link></li>
-      <li><Link href="/store/support"><ActionIcon name="restore"/>Support<span className={styles.word}> and returns</span></Link></li>
+      <li><Link href="/store/support"><ActionIcon name="restore"/><span>Support<span className={styles.word}> and returns</span></span></Link></li>
     </ul>
     <ul className={styles.soon}>
       <li><ActionIcon name="bell"/><span className={styles.word}>Notifications</span></li>
       <li><ActionIcon name="facebook"/><span className={styles.word}>Facebook</span></li>
       <li><ActionIcon name="instagram"/><span className={styles.word}>Instagram</span></li>
-      <li className={styles.note}><span className={styles.word}>Coming </span><span>soon</span></li>
+      <li className={styles.note}>Coming soon</li>
     </ul>
   </div></div>
 }

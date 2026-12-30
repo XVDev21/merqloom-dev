@@ -109,3 +109,20 @@ test('utility band: tokens only, 44px links, a visible focus ring, and hidden wo
   assert.match(phone, /\.word[\s\S]*clip-path:\s*inset\(50%\)/)
   assert.doesNotMatch(phone, /\.word[^{}]*\{[^}]*display:\s*none/)
 })
+
+test('utility band: the support label is one run of text, so its space survives the flex link', () => {
+  assert.match(band(), /data-action-icon="restore"[\s\S]*?<\/svg><span>Support<span class="word"> and returns<\/span><\/span><\/a>/)
+})
+
+test('utility band: Coming soon is written in full at every width', () => {
+  assert.match(band(), /<li class="note">Coming soon<\/li>/)
+})
+
+const narrow = sheet => /@media \(max-width: 380px\) \{((?:[^{}]*\{[^{}]*\})+)\s*\}/.exec(sheet)?.[1] ?? ''
+
+test('narrow phones: the store row is tightened and the placeholders take their own line, with nothing hidden', () => {
+  const row = narrow(css('store/store.module.css')), utility = narrow(css('store/store-utilities.module.css'))
+  assert.match(row, /\.header nav \{[^}]*justify-content: space-between/)
+  assert.match(utility, /\.soon \{[^}]*justify-content: flex-end/)
+  assert.doesNotMatch(row + utility, /display:\s*none|visibility:\s*hidden|clip-path/)
+})

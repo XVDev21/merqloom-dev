@@ -238,6 +238,14 @@
   .shopFeature img { height:clamp(9rem,37vw,15rem); border-radius:45% 0 0 0; }
   .header nav { gap:.5rem; }
 }
+/* Narrow phones: the four store entries stay on one line by giving up spacing, not links, icons or their 44px height. */
+@media (max-width: 380px) {
+  .header nav { justify-content: space-between; column-gap: 0; font-size: .78rem; }
+  .header nav > :last-child { margin-inline-start: 0; }
+  .store .header nav > a > [data-action-icon], .store .header nav summary > [data-action-icon] { margin-inline-end: .25em; }
+  .store .header nav summary { padding-inline: .15rem; }
+  .store .header nav summary > [data-action-icon="chevron"] { margin-inline: .15rem 0; }
+}
 
 .materialStory { margin-top:clamp(2.5rem,6vw,5rem); background:var(--wash-1); border-radius:var(--radius-l); padding:clamp(1rem,3vw,2.75rem); display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1fr); align-items:center; gap:clamp(1.25rem,5vw,5rem); }
 .materialStory img { border-radius:var(--radius-m); width:100%; height:auto; max-height:20rem; object-fit:cover; }

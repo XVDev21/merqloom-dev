@@ -6,7 +6,7 @@
 .soon { column-gap: .9rem; min-height: 44px; color: var(--hero-muted); }
 .soon li { display: inline-flex; align-items: center; }
 .soon [data-action-icon] { margin-inline-end: .35em; }
-.note { padding: .05rem .5rem; border: 1px solid var(--hero-muted); border-radius: var(--radius-pill); font-size: .75rem; white-space: pre; }
+.note { padding: .05rem .5rem; border: 1px solid var(--hero-muted); border-radius: var(--radius-pill); font-size: .75rem; white-space: nowrap; }
 .links a { display: inline-flex; align-items: center; min-height: 44px; color: var(--hero-ink); text-decoration: none; }
 .links a:hover { color: var(--hero-action); text-decoration: underline; text-underline-offset: .2em; }
 .links a:focus-visible { outline: var(--focus-width) solid var(--hero-action); outline-offset: -3px; }
@@ -17,4 +17,8 @@
   .soon { column-gap: .55rem; }
   .soon [data-action-icon] { margin-inline-end: 0; }
   .word { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+/* Narrow phones: the placeholders and their label take a short second line of their own. Nothing there can be pressed. */
+@media (max-width: 380px) {
+  .soon { width: 100%; justify-content: flex-end; min-height: 0; padding-bottom: .4rem; }
 }
