@@ -171,7 +171,7 @@ test('the add goes through the product page helper, which proves the add by URL 
 test('no-JS adds from the product page helper, not a catalog form', () => {
   const noJsBlock = body.slice(body.indexOf('const noJs'), body.indexOf('const zoom'))
   assert.ok(noJsBlock.includes('addFromProduct(surface, fixture)'), 'the no-JS phase adds through the helper')
-  assert.ok(!noJsBlock.includes("form[action=\"/store/cart/action\"][method=\"post\"]"), 'no catalog form lookup remains')
+  assert.ok(!noJsBlock.includes("surface.locator('form[action=\"/store/cart/action\"][method=\"post\"]').first()"), 'no unscoped catalog form lookup remains')
 })
 
 test('a sign-in with cart lines lands on the account page, and the signed-in phase checks the identity there', () => {
@@ -207,4 +207,23 @@ test('the sign-in link returnTo equals the page the shopper opened it from', () 
 
 test('findings.push only records the baseline, never a missing add or form', () => {
   assert.equal((body.match(/findings\.push\(/g) || []).length, 2, 'two baseline recorders: check and run')
+})
+
+// Opus (after Addendum I seed 2e37472): the fixture is cable-keeper (direct, one variant, stock 10, PHP 190); the no-JS phase also checks the catalog
+// card's quick-add form for that product, which is the feature under test; no count assumes two products (the catalog has six).
+test('the fixture is cable-keeper, which qualifies for card quick add', () => {
+  assert.ok(body.includes("const fixture = 'cable-keeper'"), 'the fixture is cable-keeper')
+})
+
+test('no-JS checks the cable-keeper card quick-add form posts quantity 1, failing on the after side if missing', () => {
+  const noJs = body.slice(body.indexOf('const noJs'), body.indexOf('const zoom'))
+  assert.ok(noJs.includes('li[data-handle="cable-keeper"]'), 'finds the card by handle')
+  assert.ok(noJs.includes('form[action="/store/cart/action"]'), 'finds the quick-add form')
+  assert.ok(noJs.includes("input[name=\"quantity\"]") && noJs.includes("inputValue() === '1'"), 'the form posts quantity 1')
+  assert.ok(noJs.includes('check(') && noJs.includes('quick add'), 'a missing quick-add form is a checked failure on the after side')
+})
+
+test('no count assumes two products: the catalog now has six', () => {
+  assert.ok(!/of 2 products/.test(body), 'no fixed status text')
+  assert.ok(!/toBe\(2\)|=== 2 \)|count\(\) === 2\b/.test(body), 'no fixed product count')
 })

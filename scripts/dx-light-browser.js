@@ -71,7 +71,7 @@ async page => {
     await surface.keyboard.press('Escape')
   }
   // The fixture product for every add on this stack: the catalog has no quick-add form, so the shopper adds from the product page.
-  const fixture = 'desk-tray'
+  const fixture = 'cable-keeper'
   // A cart action answers 303 even when it refuses, so an add is proven by a final URL with no error and a line in the cart.
   const addFromProduct = async (surface, handle) => {
     await surface.goto(store + '/store/' + handle)
@@ -246,6 +246,10 @@ async page => {
       for (const control of [saveButtons(surface).first(), surface.getByRole('button', { name: 'Saved on this page', exact: true })]) {
         check(await control.count() === 0 || !(await control.isVisible()), 'a favourite control shows without script')
       }
+      // The feature under test: the card's quick-add form for the fixture product posts quantity 1. Absent on the baseline; required on the candidate.
+      const quick = surface.locator('li[data-handle="cable-keeper"] form[action="/store/cart/action"][method="post"]')
+      check(await quick.count() === 1, 'no quick add form on the cable-keeper card')
+      if (await quick.count() === 1) check(await quick.locator('input[name="quantity"]').inputValue() === '1', 'the cable-keeper quick add form does not post quantity 1')
       await addFromProduct(surface, fixture)
     })
     await context.close()
