@@ -134,6 +134,22 @@ test('sign-in passes a validated return page to the provider and falls back to t
   assert.equal(seen.options.session.cookie.path, '/', 'the store header must be able to read who is signed in')
 })
 
+// SETTINGS: account mode's hand-off and checkout sign in and return to the read-only cart review.
+test('a sign-in from the account-mode hand-off returns to the cart review, unless the saved cart has something to say', async () => {
+  const { seen, call } = buyerAuthHarness()
+  await call('/store/account/auth/login?returnTo=%2Fstore%2Fcart%2Freview')
+  await call('/store/account/auth/login?returnTo=' + encodeURIComponent('/store/cart/review/x'))
+  assert.equal(seen.login[0].get('returnTo'), '/store/cart/review')
+  assert.equal(seen.login[1].get('returnTo'), '/store', 'nothing else under the cart is a return page')
+  const landing = async () => (await call('/store/account/auth/callback?code=x&state=y')).headers.get('location')
+  seen.returnTo = '/store/cart/review'
+  for (const [state, expected] of [['linked', '/store/cart/review'], [undefined, '/store/cart/review'],
+    ['adopted', '/store/account/saved-cart'], ['retrieved', '/store/account/saved-cart'], ['conflict', '/store/account/saved-cart']]) {
+    seen.signedIn = state
+    assert.equal(await landing(), 'https://shop.example.test' + expected, String(state))
+  }
+})
+
 test('after sign-in the shopper goes back, unless the account page has something to tell them', async () => {
   const { seen, call } = buyerAuthHarness()
   const landing = async () => (await call('/store/account/auth/callback?code=x&state=y')).headers.get('location')
