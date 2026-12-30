@@ -24,7 +24,9 @@
 async page => {
   const { phase } = globalThis.QA
   const store = 'http://127.0.0.1:8000'
-  const account = store + '/store/account'
+  // SETTINGS: sign-in and its cancelled view stay on the account page; the saved cart and its edits are at /store/account/saved-cart.
+  // The `before` phase runs on the base storefront, which predates that route.
+  const account = store + '/store/account', saved = store + '/store/account/saved-cart'
   const browser = page.context().browser()
   const steps = [], problems = []
   const sizes = { 320:700, 390:844, 768:900, 1280:800, 1440:900 }
@@ -77,15 +79,18 @@ async page => {
   })
   const unconfirmed = seen => !MONEY.test(seen.text) && !/Prices were checked/.test(seen.text)
 
-  const signIn = async (context, surface, identity) => {
+  // `landing` is where the sign-in must arrive: the saved-cart page after a guest cart moves, the account page on the base
+  // storefront, or null for a sign-in that finds the saved cart elsewhere (either page). The saved cart is then opened.
+  const signIn = async (context, surface, identity, landing = null) => {
     context.identity = identity
     await surface.goto(account)
     await surface.getByRole('link', { name:'Sign in', exact:true }).click()
-    await surface.waitForURL(url => url.pathname === '/store/account')
+    await surface.waitForURL(url => landing ? url.pathname === landing : ['/store/account', '/store/account/saved-cart'].includes(url.pathname))
+    if (landing !== '/store/account' && new URL(surface.url()).pathname !== '/store/account/saved-cart') await surface.goto(saved)
   }
   const CART = [['Natural', 1], ['Walnut', 2]]
   // A guest fills the cart, then signs in: the cart becomes the account's saved cart.
-  const savedCart = async (context, surface, identity) => {
+  const savedCart = async (context, surface, identity, base = false) => {
     context.identity = identity
     for (const [finish, quantity] of CART) {
       await surface.goto(store + '/store/desk-tray')
@@ -104,7 +109,7 @@ async page => {
     }))
     const wanted = CART.map(([finish, quantity]) => `${finish} x${quantity}`)
     if (held.sort().join() !== wanted.join()) throw new Error(`the guest cart should hold ${wanted.join(' and ')}, found: ${held.join(' and ') || 'nothing'}`)
-    await signIn(context, surface, identity)
+    await signIn(context, surface, identity, base ? '/store/account' : '/store/account/saved-cart')
   }
   const line = (surface, finish) => surface.locator('[data-saved-cart] li').filter({ hasText:finish })
   const update = async (surface, finish, value, unchecked) => {
@@ -152,7 +157,7 @@ async page => {
   const phases = {
     async before() {
       const { context, surface } = await open()
-      await savedCart(context, surface, 'c1edit-before')
+      await savedCart(context, surface, 'c1edit-before', true)
       await step(surface, 'The page before this change', 'the same two-line guest cart on the base storefront', 'both lines with amounts and no quantity boxes', async () => {
         const seen = await view(surface)
         // The base account page has no saved-cart panel to read: its lines are the list's own.
@@ -191,7 +196,7 @@ async page => {
       })
       await capture(surface, 'verified')
       await step(surface, 'Update waits, saves and says so', 'Walnut 2 → 3, response delayed', 'busy button, read quantity 3, focus on the result', async () => {
-        await surface.route('**/store/account', async route => {
+        await surface.route('**/store/account/saved-cart', async route => {
           if (route.request().method() === 'POST') await new Promise(done => setTimeout(done, 1200))
           await route.fallback()
         })
@@ -199,7 +204,7 @@ async page => {
         await line(surface, 'Walnut').getByRole('button', { name:/^Update / }).click()
         const busy = await surface.locator('[data-saved-cart] button:disabled').first().innerText()
         await surface.getByText('Cart updated.').waitFor()
-        await surface.unroute('**/store/account')
+        await surface.unroute('**/store/account/saved-cart')
         const seen = await view(surface)
         return [{ busy, ...seen }, busy.includes('Updating…') && seen.focused && seen.quantities.includes('3') && MONEY.test(seen.subtotal)]
       })
@@ -210,7 +215,7 @@ async page => {
       ]) {
         await step(surface, title, `Walnut → ${value}`, expected, async () => {
           // A freshly loaded page, so that nothing an earlier step typed or left behind is submitted.
-          await surface.goto(account)
+          await surface.goto(saved)
           await update(surface, 'Walnut', value, unchecked)
           const seen = await view(surface)
           return [seen, Boolean(seen.result?.startsWith(expected)) && seen.quantities.includes('3')]
@@ -218,10 +223,10 @@ async page => {
       }
       await step(surface, 'An older tab cannot overwrite a newer quantity', 'change in a second tab, then submit the first', 'stale message, newest quantity shown', async () => {
         // The first tab loads here and is then left alone: it is stale only because of the second tab's change.
-        await surface.goto(account)
+        await surface.goto(saved)
         const tab = await context.newPage()
         watch(tab)
-        await tab.goto(account)
+        await tab.goto(saved)
         await update(tab, 'Walnut', 4)
         await tab.close()
         await update(surface, 'Walnut', 5)
@@ -229,7 +234,7 @@ async page => {
         return [seen, Boolean(seen.result?.startsWith('Nothing was changed')) && seen.quantities.includes('4')]
       })
       await step(surface, 'Keyboard alone updates a line', 'Tab to Natural quantity, type 2, Enter', 'saved, focus on the result', async () => {
-        await surface.goto(account)
+        await surface.goto(saved)
         const input = line(surface, 'Natural').getByRole('spinbutton')
         for (let i = 0; i < 40 && !await input.evaluate(node => node === document.activeElement); i++) await surface.keyboard.press('Tab')
         const ring = await input.evaluate(node => getComputedStyle(node).outlineStyle !== 'none')
@@ -263,24 +268,24 @@ async page => {
         return [seen, seen.result === 'Cart updated.' && seen.quantities.includes('1')]
       })
       await step(surface, 'Two tabs saving at once write only once', 'Natural → 2 in one tab and → 3 in another, together', 'one saved, the other told busy or stale, the saved quantity shown', async () => {
-        await surface.goto(account)
+        await surface.goto(saved)
         const tab = await context.newPage()
         watch(tab)
-        await tab.goto(account)
+        await tab.goto(saved)
         await Promise.all([update(surface, 'Natural', 2), update(tab, 'Natural', 3)])
         const results = [(await view(surface)).result, (await view(tab)).result]
         const saved = results.filter(result => result === 'Cart updated.')
         const refused = results.filter(result => result?.startsWith('A cart change is already in progress') || result?.startsWith('Nothing was changed'))
-        await tab.goto(account)
+        await tab.goto(saved)
         const quantity = await line(tab, 'Natural').getByRole('spinbutton').inputValue()
         await tab.close()
         return [{ results, quantity }, saved.length === 1 && refused.length === 1 && quantity === (results[0] === 'Cart updated.' ? '2' : '3')]
       })
       await step(surface, 'After sign-out an open tab can change nothing', 'sign out in a second tab, then Update in the first', 'no cart, nothing about a change', async () => {
-        await surface.goto(account)
+        await surface.goto(saved)
         const tab = await context.newPage()
         watch(tab)
-        await tab.goto(account)
+        await tab.goto(saved)
         await tab.getByRole('link', { name:'Sign out' }).click()
         // 'networkidle' is already true of a loaded page: wait for the signed-out page itself, before the tab is closed and
         // again for the old tab's answer.
@@ -340,7 +345,7 @@ async page => {
       })
       await capture(surface, 'unknown')
       await step(surface, 'A reload keeps the unconfirmed outcome', 'reload', 'same view', async () => {
-        await surface.goto(account)
+        await surface.goto(saved)
         const seen = await view(surface)
         return [seen, seen.totals === 'unknown' && !seen.quantities.length && seen.buttons.join() === 'Check again']
       })
@@ -377,7 +382,7 @@ async page => {
     async 'read-failed'() {
       const { surface } = await kept('c1edit-fixture')
       await step(surface, 'A failed read shows no cart and no change control', 'reload with the read faulted', 'retry and sign-out only', async () => {
-        await surface.goto(account)
+        await surface.goto(saved)
         const seen = await view(surface)
         return [seen, seen.state === 'unavailable' && !seen.quantities.length && !seen.buttons.length && unconfirmed(seen) &&
           await surface.getByRole('link', { name:'Try again' }).count() === 1]
@@ -387,7 +392,7 @@ async page => {
 
     async visual() {
       const { surface } = await kept('c1edit-fixture')
-      await surface.goto(account)
+      await surface.goto(saved)
       await capture(surface, 'visual')
     },
   }

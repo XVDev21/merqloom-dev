@@ -661,7 +661,8 @@ function accountShop() {
         ? { textContent:finish } : selector === 'h2 + p' ? { textContent:finish }
         : selector === 'input[name=quantity]' ? { value:String(world.cart[finish]) } : null })
       const read = run => {
-        const shown = path === '/store/account' && !out
+        // SETTINGS: the saved cart and its forms are on the protected saved-cart page; the account page is sign-in only.
+        const shown = path === '/store/account/saved-cart' && !out
         const result = shown && message ? { textContent:message } : null
         const main = { innerText:shown ? `PHP 450.00 ${message ?? ''}` : 'Sign in or sign up',
           querySelector:selector => !shown ? null : selector.endsWith('dl dd') ? { textContent:'PHP 450.00' } : null,
@@ -678,7 +679,7 @@ function accountShop() {
         setViewportSize:async () => {}, emulateMedia:async () => {}, screenshot:async () => {}, route:async () => {}, unroute:async () => {},
         addStyleTag:async () => ({ evaluate:async () => {} }), close:async () => { next = null },
         goto:async url => { next = null; path = new URL(url).pathname; chosen = 'Natural'; typed = 1; load() },
-        goBack:async () => { path = '/store/account'; load() },
+        goBack:async () => { path = '/store/account/saved-cart'; load() },
         waitForURL:async () => {}, waitForLoadState:async () => {}, waitForResponse:async () => { await null; if (!next) throw new Error('no response') },
         waitForNavigation:async () => { await null; await settle() }, waitForFunction:settle, evaluate:async run => read(run),
         getByLabel:() => ({ fill:async value => { typed = Number(value) } }),
