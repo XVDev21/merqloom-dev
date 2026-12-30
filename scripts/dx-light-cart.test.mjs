@@ -51,8 +51,9 @@ async function cartPage({ email = null, simulation = false, items = [line('walnu
 test('signed in: the account hand-off is gone and the summary says what is in the cart', async () => {
   const { html, aside, words } = await cartPage({ email:'buyer@example.test' })
   assert.doesNotMatch(html, /Continue to your account|Sign in or create an account|href="\/store\/account"/)
-  assert.doesNotMatch(aside, /<a |<button|<form/, 'nothing replaces the removed action')
-  assert.equal(words, 'Cart summary 4 items in 2 lines Item subtotal PHP 2,280.00 You can change quantities here. No payment is taken.')
+  assert.match(aside, /<a class="action" href="\/store\/cart\/review">Review cart<\/a>/)
+  assert.equal([...aside.matchAll(/<a |<button|<form/g)].length, 1)
+  assert.equal(words, 'Cart summary 4 items in 2 lines Item subtotal PHP 2,280.00 Review cart You can change quantities here. No payment is taken.')
   assert.match(aside, /<p class="summaryCount">4 items in 2 lines<\/p>/)
   assert.doesNotMatch(words, /\b(saved|order|checkout|shipping|tax|total)\b|buyer@/i)
   assert.match(html, /href="\/store">Continue browsing/)

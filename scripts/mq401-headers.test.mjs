@@ -36,6 +36,7 @@ const rows = [
   ['A11', 'GET', '/store/account/orders/{order}', 'cookie', page(200)],
   ['A11 history', 'GET', '/store/account/orders', 'cookie', page(404)],
   ['A12', 'GET', '/store/cart', 'cookie', page(200)],
+  ['A12 review', 'GET', '/store/cart/review', 'cookie', page(200)],
   ['A13', 'GET', '/store/checkout', 'cookie', page(200)],
   ['A14', 'GET', '/store/confirmation', 'cookie', page(200)],
   // Buyer sign-in is not configured in this profile, so the Auth0 redirect itself is not exercised.
