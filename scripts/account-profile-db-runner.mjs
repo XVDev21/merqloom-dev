@@ -1,84 +1,104 @@
 #!/usr/bin/env node
-// ACCOUNT-1 (Q): guarded runner for scripts/profile-route-db.test.mjs. Synthetic buyers only, in a disposable c1_buyer_binding database.
-// It never starts a stack or a container. Its live use needs a disposable worker that already holds the synthetic fixture,
-// Xyrel's approval for this exact run, and the shared heavy lock. Plan is the default and changes nothing.
-//   node scripts/account-profile-db-runner.mjs                       print the plan and the guard result (no lock, no spawn)
-//   MERQLOOM_PROFILE_DB_APPROVAL=<token> node scripts/account-profile-db-runner.mjs --run --approve <token>
+// ACCOUNT-1 (Q): guarded command for scripts/profile-route-db.test.mjs. Verified against scripts/dx-a-runner.mjs:
+//   the stack's database is c1_buyer_binding_fresh, reached as host "postgres" on the dx-a internal network;
+//   the test runs INSIDE the dx-a worker (dxa-<12 hex>-worker), which holds /tmp/dxa-env.sh (secrets, DATABASE_URL);
+//   the shared heavy lock is the directory <git-common-dir>/merqloom-handoffs/c5-heavy.lock, created with mkdir.
+// This script never starts a stack. A worker only exists while dx-a runs, and dx-a holds the same lock, so a standalone run is
+// refused by the lock. Live use needs a dx-a mode that runs this command inside its own lock (see the lane record).
+//   node scripts/account-profile-db-runner.mjs --worker dxa-<12 hex>-worker              print the command and the guard (no exec)
+//   MERQLOOM_PROFILE_DB_APPROVAL=<token> node scripts/account-profile-db-runner.mjs --worker <name> --run --approve <token>
 import { spawnSync } from 'node:child_process'
-import { closeSync, openSync, rmSync, writeSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 export const repoRoot = fileURLToPath(new URL('../', import.meta.url))
-export const testFile = 'scripts/profile-route-db.test.mjs'
 const DATABASE = /^c1_buyer_binding_[a-z0-9_]{1,40}$/
-const HOST = /^(127\.0\.0\.1|localhost|postgres-profile-[a-f0-9]{12})$/
+const HOST = /^(127\.0\.0\.1|postgres)$/
+const WORKER = /^dxa-[a-f0-9]{12}-worker$/
 
-// Pure guard: the database must be a disposable c1_buyer_binding name on loopback or the disposable container, never production.
-export function checkTarget(env) {
+// Pure guard on the planned target. The worker re-checks its own DATABASE_URL before the test runs (see buildCommand).
+export function checkTarget({ database, host, worker }) {
   const reasons = []
-  let url = null, binding = null
-  try { url = new URL(env.DATABASE_URL ?? '') } catch { reasons.push('DATABASE_URL is missing or invalid') }
-  try { binding = new URL(env.MERQLOOM_C1_BINDING_DATABASE_URL ?? '') } catch { reasons.push('MERQLOOM_C1_BINDING_DATABASE_URL is missing or invalid') }
-  if (url) {
-    const name = decodeURIComponent(url.pathname.slice(1))
-    if (!DATABASE.test(name)) reasons.push('database name is not a disposable c1_buyer_binding name')
-    if (!HOST.test(url.hostname)) reasons.push('database host is not loopback or the disposable container')
-  }
-  if (url && binding && url.href !== binding.href) reasons.push('binding URL does not equal DATABASE_URL')
-  if (env.NODE_ENV === 'production') reasons.push('NODE_ENV is production')
-  if (!env.MERQLOOM_C1_BINDING_SECRET) reasons.push('binding secret is missing')
+  if (!DATABASE.test(database ?? '')) reasons.push('database name is not a disposable c1_buyer_binding name')
+  if (!HOST.test(host ?? '')) reasons.push('database host is not the dx-a postgres alias or loopback')
+  if (!WORKER.test(worker ?? '')) reasons.push('worker is not a dx-a worker name (dxa-<12 hex>-worker)')
   return { ok: reasons.length === 0, reasons }
 }
 
-// The shared heavy lock lives with the handoffs in the git common directory, next to the other heavy-run lock.
+// Fixed argv: docker exec into the worker, then a shell that sources dx-a's env, re-checks DATABASE_URL and runs only the test.
+// Nothing secret or URL-shaped is in argv; the worker holds those values.
+// Guard, layer 1: files that only the disposable worker makes exist, and the backend the test writes to is the stack backend.
+// Guard, layer 2: the DATABASE_URL is the disposable database and carries the positive marker (merqloom.c1_buyer_binding = enabled).
+// The owner preview also uses host postgres, so the host name alone never passes; the marker and the database name do.
+export function buildCommand(target) {
+  const check = [
+    'const {Client}=require("module").createRequire("/workspace/apps/storefront/package.json")("pg");',
+    'const u=new URL(process.env.DATABASE_URL);',
+    'if(u.hostname!=="postgres"||!/^c1_buyer_binding_/.test(u.pathname.slice(1)))process.exit(3);',
+    'const c=new Client({connectionString:process.env.DATABASE_URL});',
+    'c.connect().then(()=>c.query("select current_setting($1, true) as m", ["merqloom.c1_buyer_binding"])).then(async r=>{await c.end();process.exit(r.rows[0].m==="enabled"?0:4)}).catch(()=>process.exit(5))',
+  ].join('')
+  const script = [
+    '. /tmp/dxa-env.sh',
+    'test -s /tmp/c6-fixture.json && test -s /run/c6/markers.txt || exit 6',
+    `node -e 'fetch("http://127.0.0.1:19001/health").then(r=>process.exit(r.ok?0:7),()=>process.exit(7))'`,
+    `node -e '${check}'`,
+    'node --test scripts/profile-route-db.test.mjs',
+  ].join(' && ')
+  return { command: 'docker', argv: ['exec', target.worker, 'bash', '-c', script] }
+}
+
+// The shared heavy lock, the same directory dx-a-runner.mjs creates with mkdirSync.
 export function defaultLock() {
   const result = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: repoRoot, encoding: 'utf8' })
   if (result.status !== 0) throw new Error('cannot locate the git common directory for the heavy lock')
   return join(result.stdout.trim(), 'merqloom-handoffs', 'c5-heavy.lock')
 }
 
-// Argv carries no secret: the test reads its values from the environment.
-export function planFor(env, lock) {
-  return { command: 'node', argv: ['--test', testFile], lock, guard: checkTarget(env) }
-}
-
-// Exclusive create: an existing lock (ours or anyone's) is refused and never removed here.
+// Exclusive create with mkdir, the same protocol as dx-a. An existing lock, ours or anyone's, is refused and never removed here.
+// The owner note is never the approval token: it names the process and the time only.
+export const ownerNote = () => `account-profile-db pid ${process.pid} ${new Date().toISOString()}`
 export function acquireLock(path, owner) {
-  let fd
-  try { fd = openSync(path, 'wx') } catch (error) {
+  try { mkdirSync(path) } catch (error) {
     if (error.code === 'EEXIST') throw new Error(`heavy lock is held at ${path}; not removed`)
     throw error
   }
-  writeSync(fd, `${owner}\n`)
-  closeSync(fd)
+  writeFileSync(join(path, 'owner'), `${owner}\n`)
 }
-export function releaseLock(path) { rmSync(path, { force: true }) }
+export function releaseLock(path) { rmSync(path, { recursive: true, force: true }) }
 
-const defaultSpawn = (argv, env) => spawnSync('node', argv, { cwd: repoRoot, env, encoding: 'utf8', timeout: 900_000, maxBuffer: 64 * 1024 ** 2, stdio: 'inherit' })
+const defaultExec = argv => spawnSync('docker', argv, { stdio: 'inherit', timeout: 900_000 })
 
 // Approval first (exact match with the environment token), then the guard, then the lock. The lock is always released.
-export async function runWithLock({ env = process.env, approval = '', lock = defaultLock(), spawn = defaultSpawn } = {}) {
+export async function runWithLock({ target, env = process.env, approval = '', lock = defaultLock(), exec = defaultExec } = {}) {
   if (!approval || approval !== env.MERQLOOM_PROFILE_DB_APPROVAL) throw new Error('no matching approval for this run; nothing was locked or started')
-  const guard = checkTarget(env)
+  const guard = checkTarget(target)
   if (!guard.ok) throw new Error('guard refused: ' + guard.reasons.join('; '))
-  acquireLock(lock, approval)
+  acquireLock(lock, ownerNote())
   try {
-    const child = spawn(['--test', testFile], env)
+    const child = exec(buildCommand(target).argv)
     if (child.status !== 0) throw new Error(`profile DB test failed with status ${child.status}`)
     return { status: 0 }
   } finally { releaseLock(lock) }
 }
 
+function parse(argv) {
+  const value = flag => { const i = argv.indexOf(flag); return i === -1 ? undefined : argv[i + 1] }
+  return {
+    target: { database: 'c1_buyer_binding_fresh', host: 'postgres', worker: value('--worker') },
+    approval: value('--approve') ?? '',
+    run: argv.includes('--run'),
+  }
+}
+
 async function main(argv) {
-  if (!argv.includes('--run')) {
-    const plan = planFor(process.env, defaultLock())
-    console.log(JSON.stringify({ mode: 'plan', ...plan }, null, 2))
+  const { target, approval, run } = parse(argv)
+  if (!run) {
+    console.log(JSON.stringify({ mode: 'plan', ...buildCommand(target), guard: checkTarget(target) }, null, 2))
     return
   }
-  const index = argv.indexOf('--approve')
-  const approval = index === -1 ? '' : argv[index + 1] ?? ''
-  await runWithLock({ env: process.env, approval })
+  await runWithLock({ target, env: process.env, approval })
   console.log('profile DB test passed; lock released')
 }
 

@@ -100,14 +100,14 @@ async page => {
   // Save: the typed details are stored and the account page says so; a reload shows them again.
   const saveJourney = async (surface, width, theme) => {
     const d = details(surface)
-    await d.first.fill('Ana'); await d.last.fill('Cruz'); await d.phone.fill('09171234567')
+    await d.first.fill('Synthetic'); await d.last.fill('Shopper'); await d.phone.fill('09170001234')
     await surface.getByLabel('Self-employed').check()
-    await d.line1.fill('1 Rizal St'); await d.city.fill('Manila'); await d.province.fill('NCR'); await d.postal.fill('1000')
+    await d.line1.fill('100 Test Road'); await d.city.fill('Test City'); await d.province.fill('NCR'); await d.postal.fill('1000')
     check(await save(surface) === 'saved', 'the save did not answer saved')
     check(await surface.getByRole('status').filter({ hasText: 'Your details are saved.' }).isVisible(), 'no saved notice')
     check(await surface.evaluate(() => document.activeElement?.textContent?.includes('Your details are saved.') === true), 'the saved outcome does not have focus')
     await surface.goto(store + '/store/account')
-    check(await details(surface).first.inputValue() === 'Ana', 'the first name is not shown again after reload')
+    check(await details(surface).first.inputValue() === 'Synthetic', 'the first name is not shown again after reload')
     check(await details(surface).postal.inputValue() === '1000', 'the postal code is not shown again after reload')
     check(await surface.getByLabel('Self-employed').isChecked(), 'the work choice is not shown again after reload')
     check(await surface.locator('input[name="email"]').count() === 0, 'the email is editable')
@@ -126,12 +126,12 @@ async page => {
     check(url.searchParams.get('fields') === 'phone,postal', `the URL names ${url.searchParams.get('fields')}, not phone,postal`)
     // Only the query and hash are read, decoded: the host and path are never part of this check.
     const carried = decodeURIComponent(url.search + url.hash)
-    check(!carried.includes('Ana') && !carried.includes('0917') && !carried.includes('not a number') && !carried.includes('1x'), 'a typed or saved value is in the URL')
+    check(!carried.includes('Synthetic') && !carried.includes('0917') && !carried.includes('not a number') && !carried.includes('1x'), 'a typed or saved value is in the URL')
     check(await surface.getByRole('alert').filter({ hasText: 'Check the marked fields.' }).isVisible(), 'no invalid alert')
     check(await details(surface).phone.getAttribute('aria-invalid') === 'true', 'the phone field is not marked')
     check(await details(surface).postal.getAttribute('aria-invalid') === 'true', 'the postal field is not marked')
     check(await surface.evaluate(() => document.activeElement?.labels?.[0]?.innerText?.trim() === 'Mobile number'), 'the first refused field (phone) does not have focus')
-    check(await details(surface).first.inputValue() === 'Ana', 'the saved first name is not re-shown')
+    check(await details(surface).first.inputValue() === 'Synthetic', 'the saved first name is not re-shown')
     await overflow(surface, `invalid ${width} ${theme}`)
     await shoot(surface, 'invalid', width, theme)
   }
@@ -173,7 +173,7 @@ async page => {
     context.email = 'profile-p@example.test'
     await signIn(surface, 'profile-p@example.test')
     await surface.goto(store + '/store/account')
-    check(await details(surface).first.inputValue() === 'Ana', 'the first name is not shown again after sign-out and re-entry')
+    check(await details(surface).first.inputValue() === 'Synthetic', 'the first name is not shown again after sign-out and re-entry')
     check(await details(surface).postal.inputValue() === '1000', 'the postal code is not shown again after sign-out and re-entry')
     await overflow(surface, `re-entry ${width} ${theme}`)
   }
@@ -185,17 +185,17 @@ async page => {
     context.email = 'profile-q@example.test'
     await signIn(surface, 'profile-q@example.test')
     await surface.goto(store + '/store/account')
-    check(await details(surface).first.inputValue() !== 'Ana', 'a second shopper sees the first shopper first name')
-    check(await details(surface).line1.inputValue() !== '1 Rizal St', 'a second shopper sees the first shopper address')
-    await details(surface).first.fill('Ben'); await details(surface).last.fill('Reyes')
+    check(await details(surface).first.inputValue() !== 'Synthetic', 'a second shopper sees the first shopper first name')
+    check(await details(surface).line1.inputValue() !== '100 Test Road', 'a second shopper sees the first shopper address')
+    await details(surface).first.fill('Second'); await details(surface).last.fill('Tester')
     check(await save(surface) === 'saved', 'the second shopper save did not answer saved')
     await signOut(surface)
     context.subject = 'auth0|profile-p'
     context.email = 'profile-p@example.test'
     await signIn(surface, 'profile-p@example.test')
     await surface.goto(store + '/store/account')
-    check(await details(surface).first.inputValue() === 'Ana', 'the first shopper first name changed after the second shopper saved')
-    check(await details(surface).first.inputValue() !== 'Ben', 'the first shopper sees the second shopper first name')
+    check(await details(surface).first.inputValue() === 'Synthetic', 'the first shopper first name changed after the second shopper saved')
+    check(await details(surface).first.inputValue() !== 'Second', 'the first shopper sees the second shopper first name')
     await overflow(surface, `two shoppers ${width} ${theme}`)
   }
   // Navigation: each in-page link reaches its section, and the section is in the viewport after the click.
@@ -281,8 +281,8 @@ async page => {
       await surface.waitForURL(url => url.pathname === '/store/account' && !url.pathname.includes('/auth/'), { timeout: 10000 })
       await surface.getByLabel('Company', { exact: true }).check()
       check(await surface.getByLabel('Company name').isVisible(), 'no-JS: the company input does not show for Company')
-      await surface.getByLabel('First name').fill('Ana')
-      await surface.getByLabel('Company name').fill('Acme Trading')
+      await surface.getByLabel('First name').fill('Synthetic')
+      await surface.getByLabel('Company name').fill('Test Trading Co')
       check(await save(surface) === 'saved', 'no-JS: the save did not redirect to saved')
       check(await surface.getByRole('status').filter({ hasText: 'Your details are saved.' }).isVisible(), 'no-JS: no saved notice')
     })

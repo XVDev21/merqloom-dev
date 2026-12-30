@@ -22,7 +22,7 @@ test('the journeys: save, reload, clear, invalid and unavailable', () => {
 
 test('the invalid journey keeps only field names in the URL and re-shows the saved values', () => {
   assert.ok(body.includes("=== 'invalid'") && body.includes("searchParams.get('fields')"), 'the URL carries the outcome and field names')
-  assert.ok(body.includes("decodeURIComponent(url.search + url.hash)") && body.includes("carried.includes('Ana')"), 'no typed value is in the URL')
+  assert.ok(body.includes("decodeURIComponent(url.search + url.hash)") && body.includes("carried.includes('Synthetic')"), 'no typed value is in the URL')
   assert.ok(body.includes("noValidate = true"), 'the native pattern is bypassed so the server refusal is what is tested')
 })
 
@@ -100,13 +100,13 @@ test('U dbd0b29: the outcome has focus after save; a refused save focuses the fi
 test('sign-out and re-entry: the saved details are still there after signing out and back in', () => {
   assert.ok(body.includes('signOutJourney = async'), 'the signOutJourney journey')
   assert.ok(body.includes("'Sign out'") && body.includes('/store/account/auth/logout'), 'sign-out goes through the logout route')
-  assert.ok(body.includes("inputValue() === 'Ana'"), 're-entry shows the saved first name again')
+  assert.ok(body.includes("inputValue() === 'Synthetic'"), 're-entry shows the saved first name again')
 })
 
 test('two distinct shoppers: the second shopper never sees the first shopper details', () => {
   assert.ok(body.includes('twoShoppersJourney = async'), 'the twoShoppersJourney journey')
   assert.ok(body.includes("'auth0|profile-q'") && body.includes('profile-q@example.test'), 'a second synthetic subject')
-  assert.ok(body.includes("inputValue() !== 'Ana'"), 'no first-shopper value is shown')
+  assert.ok(body.includes("inputValue() !== 'Synthetic'"), 'no first-shopper value is shown')
 })
 
 test('disabled is separate from temporary failure: disabled has no form, temporary failure offers a GET retry', () => {

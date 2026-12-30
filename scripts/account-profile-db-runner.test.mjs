@@ -1,64 +1,72 @@
-// ACCOUNT-1 (Q): offline tests for the guarded profile DB runner. Nothing here starts a stack, a database or a container.
+// ACCOUNT-1 (Q): offline tests for the guarded profile DB command. Checked against scripts/dx-a-runner.mjs (worker name, database
+// and host alias, lock directory) and scripts/c6-fixtures.mjs (fixture path). Nothing here starts a stack, a database or a container.
 //   node --test scripts/account-profile-db-runner.test.mjs
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { acquireLock, checkTarget, planFor, releaseLock, repoRoot, runWithLock } from './account-profile-db-runner.mjs'
+import { acquireLock, buildCommand, checkTarget, ownerNote, releaseLock, repoRoot, runWithLock } from './account-profile-db-runner.mjs'
 
-const good = {
-  DATABASE_URL: 'postgres://merqloom_app:synthetic@127.0.0.1:55432/c1_buyer_binding_profile_fresh',
-  MERQLOOM_C1_BINDING_DATABASE_URL: 'postgres://merqloom_app:synthetic@127.0.0.1:55432/c1_buyer_binding_profile_fresh',
-  MERQLOOM_C1_BINDING_SECRET: 'a'.repeat(64),
-}
-// Scratch lives inside the checkout copy and is removed by each test; nothing is written under /tmp or the home directory.
+const good = { database: 'c1_buyer_binding_fresh', host: 'postgres', worker: 'dxa-0123456789ab-worker' }
+// Scratch lives inside the checkout copy and each test removes it; nothing is written under /tmp or the home directory.
 const scratch = () => mkdtempSync(join(repoRoot, '.account-profile-lock-test-'))
 
-test('a disposable c1_buyer_binding database on loopback is accepted', () => {
+test('the stack database c1_buyer_binding_fresh on the disposable postgres alias is accepted, and so is loopback', () => {
   assert.deepEqual(checkTarget(good), { ok: true, reasons: [] })
+  assert.deepEqual(checkTarget({ ...good, host: '127.0.0.1' }), { ok: true, reasons: [] })
 })
 
 test('the preview database and any non-disposable name are refused', () => {
-  for (const name of ['merqloom', 'postgres', 'c1_buyer_binding']) {
-    const env = { ...good, DATABASE_URL: `postgres://u:p@127.0.0.1:55432/${name}`, MERQLOOM_C1_BINDING_DATABASE_URL: `postgres://u:p@127.0.0.1:55432/${name}` }
-    const result = checkTarget(env)
-    assert.equal(result.ok, false, name)
-    assert.ok(result.reasons.some(reason => reason.includes('database name')), name)
+  for (const database of ['merqloom', 'postgres', 'c1_buyer_binding', 'c1_buyer_binding-x']) {
+    const result = checkTarget({ ...good, database })
+    assert.equal(result.ok, false, database)
+    assert.ok(result.reasons.some(reason => reason.includes('database name')), database)
   }
 })
 
-test('a host other than loopback or the disposable container is refused', () => {
-  const env = { ...good, DATABASE_URL: 'postgres://u:p@postgres/c1_buyer_binding_profile_fresh', MERQLOOM_C1_BINDING_DATABASE_URL: 'postgres://u:p@postgres/c1_buyer_binding_profile_fresh' }
-  assert.equal(checkTarget(env).ok, false)
+test('a host other than the dx-a alias or loopback is refused, including a guessed container name', () => {
+  for (const host of ['merqloom-postgres', 'db.example.com', 'postgres-profile-0123456789ab']) {
+    assert.equal(checkTarget({ ...good, host }).ok, false, host)
+  }
 })
 
-test('production, a mismatched binding URL and a missing secret are each refused', () => {
-  assert.ok(checkTarget({ ...good, NODE_ENV: 'production' }).reasons.some(reason => reason.includes('production')))
-  assert.ok(checkTarget({ ...good, MERQLOOM_C1_BINDING_DATABASE_URL: good.DATABASE_URL + '2' }).reasons.some(reason => reason.includes('binding URL')))
-  assert.ok(checkTarget({ ...good, MERQLOOM_C1_BINDING_SECRET: undefined }).reasons.some(reason => reason.includes('secret')))
+test('the worker must be a dx-a worker name (12 hex), never the preview or the postgres container', () => {
+  assert.equal(checkTarget({ ...good, worker: 'merqloom-preview-worker' }).ok, false)
+  assert.equal(checkTarget({ ...good, worker: 'dxa-0123456789ab-pg' }).ok, false)
+  assert.equal(checkTarget({ ...good, worker: 'dxa-0123456789ab-worker' }).ok, true)
 })
 
-test('the plan runs only the profile route DB test file and passes no secret in argv', () => {
-  const plan = planFor(good, join(repoRoot, 'c5-heavy.lock'))
-  assert.deepEqual(plan.argv, ['--test', 'scripts/profile-route-db.test.mjs'])
-  assert.equal(plan.argv.some(arg => arg.includes('synthetic') || arg.includes('a'.repeat(8))), false)
-  assert.equal(plan.lock.endsWith('c5-heavy.lock'), true)
-  assert.equal(plan.guard.ok, true)
+test('the command runs a fixed in-worker check, then only the profile DB test; it carries no secret and no URL', () => {
+  const { argv } = buildCommand(good)
+  assert.deepEqual(argv.slice(0, 4), ['exec', good.worker, 'bash', '-c'])
+  const script = argv.at(-1)
+  assert.ok(script.startsWith('. /tmp/dxa-env.sh'), 'the worker environment comes from dx-a, inside the worker')
+  assert.ok(script.includes('node --test scripts/profile-route-db.test.mjs'), 'only the profile DB test runs')
+  assert.ok(script.includes('hostname!=="postgres"') && script.includes('c1_buyer_binding_'), 'the worker re-checks its own DATABASE_URL')
+  assert.ok(script.includes('test -s /tmp/c6-fixture.json') && script.includes('test -s /run/c6/markers.txt'), 'layer 1: the worker-made fixture and markers exist')
+  assert.ok(script.includes('http://127.0.0.1:19001/health'), 'the backend the test writes to is the stack backend')
+  assert.ok(script.includes('merqloom.c1_buyer_binding') && script.includes('"enabled"'), 'layer 2: the positive binding marker is read over the URL')
+  assert.ok(script.includes('current_setting($1, true)') && !script.includes("current_setting('"), 'the marker query takes a bound parameter, not a quoted literal')
+  const syntax = spawnSync('bash', ['-n', '-c', script])
+  assert.equal(syntax.status, 0, 'the generated shell script is valid bash')
+  assert.ok(!argv.join(' ').includes('C6_BINDING_SECRET') && !argv.join(' ').includes('postgres://'), 'no secret or database URL in argv')
 })
 
-test('running needs the exact per-run approval token; without it nothing is locked or spawned', async () => {
+test('running needs the exact approval token in the environment; without it nothing is locked or executed', async () => {
   const dir = scratch()
   try {
     const lock = join(dir, 'c5-heavy.lock')
-    const approved = { ...good, MERQLOOM_PROFILE_DB_APPROVAL: 'run-ok' }
-    await assert.rejects(runWithLock({ env: good, approval: 'run-ok', lock, spawn: () => { throw new Error('spawned') } }), /approval/)
-    await assert.rejects(runWithLock({ env: approved, approval: '', lock, spawn: () => { throw new Error('spawned') } }), /approval/)
-    await assert.rejects(runWithLock({ env: approved, approval: 'run-other', lock, spawn: () => { throw new Error('spawned') } }), /approval/)
+    const never = () => { throw new Error('executed') }
+    const approved = { MERQLOOM_PROFILE_DB_APPROVAL: 'run-ok' }
+    await assert.rejects(runWithLock({ target: good, env: {}, approval: 'run-ok', lock, exec: never }), /approval/)
+    await assert.rejects(runWithLock({ target: good, env: approved, approval: '', lock, exec: never }), /approval/)
+    await assert.rejects(runWithLock({ target: good, env: approved, approval: 'run-other', lock, exec: never }), /approval/)
     assert.equal(existsSync(lock), false)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('the lock is exclusive: a second acquire fails while the first is held, and release frees it', () => {
+test('the lock is the dx-a directory lock: exclusive, released, and another run\'s lock is never removed', () => {
   const dir = scratch()
   try {
     const lock = join(dir, 'c5-heavy.lock')
@@ -66,27 +74,33 @@ test('the lock is exclusive: a second acquire fails while the first is held, and
     assert.throws(() => acquireLock(lock, 'run-b'), /held/)
     releaseLock(lock)
     assert.equal(existsSync(lock), false)
-    acquireLock(lock, 'run-b')
-    releaseLock(lock)
+    mkdirSync(lock)
+    assert.throws(() => acquireLock(lock, 'run-c'), /held/)
+    assert.equal(existsSync(lock), true, 'a lock held by another run is left alone')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('the lock is released after a failing child, and the failure is reported', async () => {
+test('the lock is released after a failing run, and the failure is reported', async () => {
   const dir = scratch()
   try {
     const lock = join(dir, 'c5-heavy.lock')
-    const approved = { ...good, MERQLOOM_PROFILE_DB_APPROVAL: 'run-ok' }
-    await assert.rejects(runWithLock({ env: approved, approval: 'run-ok', lock, spawn: () => ({ status: 1, stdout: '', stderr: 'x' }) }), /failed/)
+    const env = { MERQLOOM_PROFILE_DB_APPROVAL: 'run-ok' }
+    await assert.rejects(runWithLock({ target: good, env, approval: 'run-ok', lock, exec: () => ({ status: 1 }) }), /failed/)
     assert.equal(existsSync(lock), false, 'no lock is left behind')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('an existing foreign lock file is never removed by this runner', () => {
+test('the lock owner note names the process and time, never the approval token', async () => {
   const dir = scratch()
   try {
     const lock = join(dir, 'c5-heavy.lock')
-    writeFileSync(lock, 'someone-else\n')
-    assert.throws(() => acquireLock(lock, 'run-a'), /held/)
-    assert.equal(existsSync(lock), true)
+    const token = 'run-owner-check'
+    let owner = ''
+    await runWithLock({ target: good, env: { MERQLOOM_PROFILE_DB_APPROVAL: token }, approval: token, lock,
+      exec: () => { owner = readFileSync(join(lock, 'owner'), 'utf8'); return { status: 0 } } })
+    assert.ok(owner.includes('account-profile-db pid'), 'the note names the process')
+    assert.equal(owner.includes(token), false, 'the approval token is not written to the lock')
+    assert.equal(ownerNote().includes(token), false)
+    assert.equal(existsSync(lock), false, 'released after the run')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
