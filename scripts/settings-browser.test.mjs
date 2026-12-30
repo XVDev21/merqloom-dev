@@ -53,8 +53,8 @@ test('a cart summary is excluded from main by text, not from the whole page', ()
 })
 
 test('the widths are 390 and 1280, in light and dark themes', () => {
-  assert.ok(body.includes('[390, 1280]'), 'widths 390 and 1280')
-  assert.ok(body.includes("['light', 'dark']"), 'light and dark')
+  assert.ok(body.includes('[320, 390, 768, 1280, 1440]'), 'widths include 390 and 1280 within the five-width matrix')
+  assert.ok(body.includes("['light', 'dark', 'system']"), 'light, dark and system')
   assert.ok(body.includes("addInitScript") && body.includes('merqloom-appearance'), 'the theme is set before load')
 })
 
@@ -80,4 +80,33 @@ test('main excludes both Cart summary and Your cart summary', () => {
 test('the issuer logout leg is answered and the storefront logout is not mocked', () => {
   assert.ok(body.includes("url.pathname === '/store/account/auth/logout'") && body.includes("post_logout_redirect_uri"), 'only the issuer leg is answered')
   assert.ok(!body.includes("route.fulfill({ status: 200"), 'the storefront logout response is not faked')
+})
+
+// Q-SET-2 (30 Dec): red-first checks for the matrix, keyboard, no-JS and orders gating.
+test('the matrix is 320, 390, 768, 1280 and 1440 in light, dark and system', () => {
+  assert.ok(body.includes('[320, 390, 768, 1280, 1440]'), 'five widths')
+  assert.ok(body.includes("['light', 'dark', 'system']"), 'three themes including system')
+})
+
+test('system sets no stored appearance and emulates the OS colour scheme', () => {
+  assert.ok(body.includes('emulateMedia'), 'the OS colour scheme is emulated')
+  assert.ok(body.includes("merqloom-appearance") && body.includes("removeItem") , 'system removes the stored appearance instead of writing one')
+  assert.ok(body.includes("appearance.attr === (theme === 'system' ? null : theme)"), 'system expects no data-appearance attribute')
+  assert.ok(body.includes("'light dark' : theme"), 'system expects colour-scheme light dark')
+})
+
+test('keyboard: Tab from the start of main reaches the sign-in method links then Sign out, each with a visible outline of at least 2px', () => {
+  assert.ok(body.includes("keyboard.press('Tab')"), 'Tab moves focus')
+  assert.ok(body.includes("parseFloat(css.outlineWidth) >= 2") || body.includes("parseFloat(outlineWidth) >= 2"), 'outline at least 2px')
+  assert.ok(body.includes("'Sign out'") || body.includes('Sign out'), 'the order ends at Sign out')
+})
+
+test('no-JS at 390 renders the three headings and the sign-out link works as a plain link', () => {
+  assert.ok(body.includes('javaScriptEnabled: false'), 'a no-JS context')
+  assert.ok(body.includes("'Sign-in method'") && body.includes("'Personal details'") && body.includes("'Your account'"), 'the three headings without JS')
+  assert.ok(body.includes('/store/account/auth/logout'), 'the sign-out link is checked')
+})
+
+test('orders gating: no Your orders heading without the orders flag', () => {
+  assert.ok(body.includes("getByRole('heading', { name: 'Your orders', exact: true }).count() === 0"), 'no Your orders heading without the flag')
 })
