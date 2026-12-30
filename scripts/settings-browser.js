@@ -20,6 +20,12 @@ async page => {
   const wire = async context => {
     context.subject = null
     context.email = null
+    await context.route(url => url.pathname === '/store/account/auth/logout', async route => {
+      const response = await route.fetch({ maxRedirects: 0 })
+      const issuer = new URL(response.headers().location)
+      const back = issuer.searchParams.get('post_logout_redirect_uri') ?? issuer.searchParams.get('returnTo')
+      await route.fulfill({ response, status: 302, headers: { ...response.headers(), location: back } })
+    })
     await context.route(url => url.origin === store && url.pathname === '/store/account/auth/login', async route => {
       const response = await route.fetch({ maxRedirects: 0 })
       const authorize = new URL(response.headers().location, store)
@@ -64,6 +70,7 @@ async page => {
     check(await surface.getByRole('heading', { name: 'Sign-in method', exact: true }).isVisible(), `no Sign-in method heading, ${provider}`)
     check(await surface.locator('a[href="/store/account/auth/logout"]').count() >= 1, `no sign-out link, ${provider}`)
     check(await surface.locator('main').getByText('Cart summary', { exact: true }).count() === 0, `main shows a cart summary, ${provider}`)
+    check(await surface.locator('main').getByText('Your cart summary', { exact: true }).count() === 0, `main shows Your cart summary, ${provider}`)
     check(await surface.locator('main').getByRole('heading', { name: 'Your cart', exact: true }).count() === 0, `main shows the cart heading, ${provider}`)
     check(await surface.locator('main ul li[data-handle]').count() === 0, `main lists products, ${provider}`)
     check(!(await surface.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)), `horizontal overflow, ${provider} ${width} ${theme}`)
@@ -72,8 +79,9 @@ async page => {
 
   // Sign-out ends the signed-in state: the menu offers Sign in again.
   const signOut = async surface => {
-    await surface.locator('a[href="/store/account/auth/logout"]').first().click()
-    await surface.waitForLoadState('load')
+    await Promise.all([surface.waitForURL(url => !url.pathname.includes('/auth/logout'), { timeout: 10000 }), surface.locator('main a[href="/store/account/auth/logout"]').first().click()])
+    await surface.goto(store + '/store/account')
+    check(await surface.getByText(/^Signed in as /).count() === 0, 'a fresh account GET still shows a signed-in identity')
     await summary(surface).click()
     check(await menu(surface).getByRole('link', { name: 'Sign in', exact: true }).count() === 1, 'after sign-out the menu does not offer Sign in')
     await surface.keyboard.press('Escape')

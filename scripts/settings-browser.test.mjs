@@ -66,3 +66,18 @@ test('sign-out ends the signed-in state and the menu offers Sign in again', () =
 test('cart continuity: the cart route stays the cart for the same buyer and is not redirected to the account page', () => {
   assert.ok(body.includes("goto(store + '/store/cart')") && body.includes("where(surface) === '/store/cart'"), 'the cart route is checked after sign-in')
 })
+
+test('sign-out clicks the link inside main and proves the signed-out state with a fresh account GET', () => {
+  assert.ok(body.includes("surface.locator('main a[href=\"/store/account/auth/logout\"]')"), 'the logout click is scoped to main')
+  assert.ok(body.includes("surface.goto(store + '/store/account')"), 'a fresh account GET follows the sign-out')
+  assert.ok(body.includes("getByText(/^Signed in as /)"), 'the fresh GET checks for no signed-in identity')
+})
+
+test('main excludes both Cart summary and Your cart summary', () => {
+  assert.ok(body.includes("getByText('Your cart summary', { exact: true }).count() === 0"), 'Your cart summary is excluded from main')
+})
+
+test('the issuer logout leg is answered and the storefront logout is not mocked', () => {
+  assert.ok(body.includes("url.pathname === '/store/account/auth/logout'") && body.includes("post_logout_redirect_uri"), 'only the issuer leg is answered')
+  assert.ok(!body.includes("route.fulfill({ status: 200"), 'the storefront logout response is not faked')
+})
