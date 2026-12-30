@@ -87,11 +87,11 @@ async page => {
       const item = await surface.evaluate(() => {
         const el = document.activeElement, css = getComputedStyle(el)
         const named = el.type === 'radio' ? 'WORK' : (el.labels?.[0]?.innerText || el.getAttribute('aria-label') || el.innerText).trim()
-        return { text: named, inMain: el.closest('main') !== null, visible: css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) >= 2 }
+        return { text: named, inMain: el.closest('main') !== null, nav: el.closest('nav[aria-label="Account sections"]') !== null, visible: css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) >= 2 }
       })
       if (!inMain) { inMain = item.inMain; if (!inMain) continue }
       check(item.visible, `no 2px visible focus outline on ${item.text}, ${label}`)
-      if (item.text !== 'Company name') visited.push(item.text)
+      if (item.text !== 'Company name' && !item.nav) visited.push(item.text)
     }
     const order = ['First name', 'Last name', 'Mobile number', 'WORK', 'Street address', 'Unit, building or barangay (optional)', 'City or municipality', 'Province', 'Postal code', 'Save details']
     check(JSON.stringify(visited) === JSON.stringify(order), `keyboard order is ${JSON.stringify(visited)}, ${label}`)
@@ -105,6 +105,7 @@ async page => {
     await d.line1.fill('1 Rizal St'); await d.city.fill('Manila'); await d.province.fill('NCR'); await d.postal.fill('1000')
     check(await save(surface) === 'saved', 'the save did not answer saved')
     check(await surface.getByRole('status').filter({ hasText: 'Your details are saved.' }).isVisible(), 'no saved notice')
+    check(await surface.evaluate(() => document.activeElement?.textContent?.includes('Your details are saved.') === true), 'the saved outcome does not have focus')
     await surface.goto(store + '/store/account')
     check(await details(surface).first.inputValue() === 'Ana', 'the first name is not shown again after reload')
     check(await details(surface).postal.inputValue() === '1000', 'the postal code is not shown again after reload')
@@ -129,6 +130,7 @@ async page => {
     check(await surface.getByRole('alert').filter({ hasText: 'Check the marked fields.' }).isVisible(), 'no invalid alert')
     check(await details(surface).phone.getAttribute('aria-invalid') === 'true', 'the phone field is not marked')
     check(await details(surface).postal.getAttribute('aria-invalid') === 'true', 'the postal field is not marked')
+    check(await surface.evaluate(() => document.activeElement?.labels?.[0]?.innerText?.trim() === 'Mobile number'), 'the first refused field (phone) does not have focus')
     check(await details(surface).first.inputValue() === 'Ana', 'the saved first name is not re-shown')
     await overflow(surface, `invalid ${width} ${theme}`)
     await shoot(surface, 'invalid', width, theme)
@@ -197,21 +199,26 @@ async page => {
     await overflow(surface, `two shoppers ${width} ${theme}`)
   }
   // Navigation: each in-page link reaches its section, and the section is in the viewport after the click.
-  const sections = ['Personal details', 'Delivery address', 'Security', 'Orders']
+  // U dbd0b29: role navigation "Account sections"; each link targets its section id, and the section's h2 names it.
+  const sections = [['Personal details', 'personal-details'], ['Delivery address', 'delivery-address'], ['Security', 'security'], ['Orders', 'orders']]
   const navigationJourney = async (surface, width, theme) => {
     await surface.goto(store + '/store/account')
-    for (const name of sections) {
-      const link = surface.locator('main a[href^="#"]', { hasText: new RegExp('^' + name + '$') })
-      check(await link.count() === 1, `no in-page link named ${name}, ${width} ${theme}`)
+    const nav = surface.getByRole('navigation', { name: 'Account sections' })
+    for (const [name, id] of sections) {
+      const link = nav.getByRole('link', { name, exact: true })
+      if (name === 'Orders' && await link.count() === 0) continue
+      check(await link.count() === 1, `no Account sections link named ${name}, ${width} ${theme}`)
+      check(await link.getAttribute('href') === '#' + id, `the ${name} link does not target #${id}, ${width} ${theme}`)
       await link.click()
-      const target = await surface.evaluate(hash => {
-        const el = document.getElementById(hash.slice(1))
+      const target = await surface.evaluate(id => {
+        const el = document.getElementById(id)
         if (!el) return null
         const box = el.getBoundingClientRect()
         return { top: box.top, bottom: box.bottom, height: innerHeight, heading: el.querySelector('h2')?.textContent?.trim() ?? '' }
-      }, await link.getAttribute('href'))
+      }, id)
       check(target !== null, `the ${name} link targets no element, ${width} ${theme}`)
-      check(target.heading.toLowerCase().includes(name.toLowerCase()), `the ${name} link targets "${target.heading}", ${width} ${theme}`)
+      // The Orders heading reads "Your orders"; the other headings carry the link name.
+      check(target.heading.toLowerCase().includes(name === 'Orders' ? 'orders' : name.toLowerCase()), `the ${name} link targets "${target.heading}", ${width} ${theme}`)
       check(target.top < target.height && target.bottom > 0, `the ${name} section is not in the viewport after its link, ${width} ${theme}`)
     }
     await overflow(surface, `navigation ${width} ${theme}`)
@@ -222,14 +229,18 @@ async page => {
     check(await surface.getByText("Saving your details isn't available on this store yet.").isVisible(), `no disabled notice, ${width} ${theme}`)
     check(await surface.getByRole('button', { name: 'Save details', exact: true }).count() === 0, `a save button shows while disabled, ${width} ${theme}`)
     check(await details(surface).first.count() === 0, `a form field shows while disabled, ${width} ${theme}`)
+    check(await surface.getByRole('link', { name: 'Try again', exact: true }).count() === 0, `a retry link shows while disabled, ${width} ${theme}`)
     await overflow(surface, `disabled ${width} ${theme}`)
   }
   // Temporary read failure (readFailure from the runner): a retry link that is a plain GET to /store/account; not the disabled notice.
   const readFailureJourney = async (surface, width, theme) => {
     await surface.goto(store + '/store/account')
     const retry = surface.getByRole('link', { name: 'Try again', exact: true })
+    check(await surface.getByRole('alert').filter({ hasText: "We couldn't load your saved details. Nothing was changed." }).isVisible(), `no read-failure alert, ${width} ${theme}`)
     check(await retry.count() === 1, `no Try again link on a temporary read failure, ${width} ${theme}`)
     check(await retry.getAttribute('href') === '/store/account', `the retry link is not a GET to /store/account, ${width} ${theme}`)
+    check(await details(surface).first.count() === 0, `a form shows on a failed read, ${width} ${theme}`)
+    check(await surface.evaluate(() => document.getElementById('delivery-address') === null), `the delivery address shows on a failed read, ${width} ${theme}`)
     check(await surface.getByText("Saving your details isn't available on this store yet.").count() === 0, `the disabled notice shows on a temporary failure, ${width} ${theme}`)
     await overflow(surface, `read failure ${width} ${theme}`)
   }

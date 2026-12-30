@@ -83,8 +83,18 @@ test('the invalid URL check reads only the decoded query and hash, never the who
 test('navigation: in-page links to Personal details, Delivery address, Security and Orders reach their sections', () => {
   assert.ok(body.includes('navigationJourney = async'), 'the navigationJourney journey')
   for (const name of ['Personal details', 'Delivery address', 'Security', 'Orders']) assert.ok(body.includes(`'${name}'`), `the ${name} link`)
-  assert.ok(body.includes("main a[href^=\"#\"]"), 'links are in-page hash links inside main')
+  assert.ok(body.includes("getByRole('navigation', { name: 'Account sections' })"), 'links are in the Account sections navigation (U dbd0b29)')
+  for (const id of ['personal-details', 'delivery-address', 'security', 'orders']) assert.ok(body.includes(`'${id}'`), `the #${id} target`)
   assert.ok(body.includes('getBoundingClientRect') && body.includes('innerHeight'), 'the target section is brought into the viewport')
+})
+
+test('U dbd0b29: the outcome has focus after save; a refused save focuses the first refused field; the read failure and disabled states match', () => {
+  assert.ok(body.includes('activeElement') && body.includes("'Your details are saved.'"), 'the saved outcome has focus')
+  assert.ok(body.includes("labels?.[0]?.innerText") && body.includes("'Mobile number'"), 'the first refused field (phone) has focus')
+  assert.ok(body.includes("We couldn't load your saved details. Nothing was changed."), 'the read-failure alert text')
+  assert.ok(body.includes("getElementById('delivery-address')"), 'no delivery address section on a failed read')
+  assert.ok(body.includes("'Try again'") && body.includes("count() === 0"), 'disabled has no retry link')
+  assert.ok(body.includes("'nav[aria-label=\"Account sections\"]'") || body.includes("closest('nav[aria-label=\"Account sections\"]')"), 'nav links are skipped in the form order')
 })
 
 test('sign-out and re-entry: the saved details are still there after signing out and back in', () => {
