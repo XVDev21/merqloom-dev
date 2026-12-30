@@ -1,3 +1,4 @@
+import { consumeEntry } from './entry-notice'
 import ActionIcon from '../../components/action-icon'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
@@ -5,7 +6,7 @@ import { buyerAuth, buyerRoutes } from './auth0'
 import { buyerAccountExpired, buyerRevoke, buyerRevoked, buyerSubject, cartLookupPath, ownedCartState, ownershipEnabled,
   savedCartView, ownerCartEditView, type OwnerCartEditView, type SavedCartView } from './ownership'
 import CartEditPanel from './cart-edit-panel'
-import { browserSession, disconnectSession, readSession, saveSession, withSessionLock, type Session } from '../session'
+import { disconnectSession, readSession } from '../session'
 import { isSimulationCheckout } from '../checkout-mode'
 import { getSessionCart } from '../buyer-session'
 import { isStoreCurrency, money, type Cart } from '../cart-native'
@@ -19,17 +20,6 @@ import EntryPanel, { entryView, type EntryState } from './entry-panel'
 // /store/account/saved-cart (saved-cart/page.tsx). Proof states, revocation, retry, edits and recovery are unchanged; the
 // ordinary signed-in home is gone: an ordinary direct sign-in has its cart at /store/cart, and a signed-out visitor is sent
 // to /store/account without anything about a cart being said here.
-
-// The one-time view is cleared from a fresh read under the session lock, never by saving this render's older copy. Signed out,
-// replaced, expired or showing another view by then: nothing is written. Lock held or store failing: the view stays.
-async function consumeEntry(token: string, shown: NonNullable<Session['entry']>) {
-  await withSessionLock(token, async () => {
-    const current = await browserSession(token)
-    if (current.expired || current.session?.entry !== shown) return
-    delete current.session.entry
-    await saveSession(token, current.session)
-  }).catch(() => {})
-}
 
 async function readCartSummary() {
     const {session, expired} = await readSession()
