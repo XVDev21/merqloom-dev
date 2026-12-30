@@ -8,6 +8,8 @@ import {
   type BuyerLink, type EditCode, type EditNotice, type EditOutcome, type PendingEdit, type Session, type TotalsCode,
 } from '../session'
 
+import { parseProfile, type ShopperProfile } from './profile-fields'
+
 export type VerifiedBuyer = { sub: string; email?: string; sid: string; createdAt: number }
 
 const lifetime = 3600
@@ -26,7 +28,7 @@ function settings() {
 export const ownershipEnabled = () => Boolean(settings())
 
 async function call(config: NonNullable<ReturnType<typeof settings>>,
-  route: 'session' | 'transfer' | 'orders' | 'cart' | 'cart/edit' | 'cart/outcome' | 'cart/totals', claims: object,
+  route: 'session' | 'transfer' | 'orders' | 'profile' | 'profile-update' | 'cart' | 'cart/edit' | 'cart/outcome' | 'cart/totals', claims: object,
   timeout = 20000) {
   const payload = 'v1.' + Buffer.from(JSON.stringify({ iss: config.issuer, aud: 'merqloom:buyer', store: config.store,
     channel: config.channel, nonce: newToken(), exp: Math.floor(Date.now() / 1000) + 45, ...claims })).toString('base64url')
@@ -60,6 +62,38 @@ export async function shopperOrders(buyer: Pick<VerifiedBuyer, 'sub' | 'sid'>, q
     return { status: response.status === 404 ? 'denied' : 'unavailable' }
   } catch {
     return { status: 'unavailable' }
+  }
+}
+
+export type ProfileQuery = { purpose: 'profile' } | { purpose: 'profile-update'; profile: ShopperProfile }
+
+// The same rules as the form, applied to the values as given. Only a clean profile is signed and sent.
+function checkedProfile(profile: ShopperProfile): ShopperProfile | null {
+  const data = new FormData()
+  const address = profile.address ?? { line1: '', line2: '', city: '', province: '', postal: '' }
+  for (const [key, value] of Object.entries({ firstName: profile.firstName, lastName: profile.lastName, phone: profile.phone, work: profile.work, company: profile.company, ...address })) data.set(key, value)
+  const checked = parseProfile(data)
+  return 'errors' in checked ? null : checked
+}
+
+// The signed-in shopper's own details. The backend finds the customer from the signed subject alone; the values travel inside the signature.
+export async function shopperProfile(buyer: Pick<VerifiedBuyer, 'sub' | 'sid'>, query: ProfileQuery):
+  Promise<{ profile: ShopperProfile } | 'invalid' | 'unavailable'> {
+  const config = settings()
+  if (!config) return 'unavailable'
+  try {
+    if (await buyerRevoked(buyer.sid)) return 'unavailable'
+    const claims = query.purpose === 'profile' ? { purpose: 'profile' as const } : (() => {
+      const profile = checkedProfile(query.profile)
+      return profile ? { purpose: 'profile-update' as const, profile } : null
+    })()
+    if (!claims) return 'invalid'
+    const response = await call(config, claims.purpose, { sub: buyer.sub, ...claims })
+    if (!response.ok) return 'unavailable'
+    const body = await response.json() as { profile?: unknown }
+    return body.profile ? { profile: body.profile as ShopperProfile } : 'unavailable'
+  } catch {
+    return 'unavailable'
   }
 }
 
