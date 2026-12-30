@@ -50,7 +50,7 @@ async function cartPage({ email = null, simulation = false, items = [line('walnu
 
 test('signed in: the account hand-off is gone and the summary says what is in the cart', async () => {
   const { html, aside, words } = await cartPage({ email:'buyer@example.test' })
-  assert.doesNotMatch(html, /Continue to your account|Sign in or create an account|href="\/store\/account"/)
+  assert.doesNotMatch(html, /Continue to your account|Sign in or create an account|href="\/store\/account(?:\/saved-cart)?"/)
   assert.match(aside, /<a class="action" href="\/store\/cart\/review">Review cart<\/a>/)
   assert.equal([...aside.matchAll(/<a |<button|<form/g)].length, 1)
   assert.equal(words, 'Cart summary 4 items in 2 lines Item subtotal PHP 2,280.00 Review cart You can change quantities here. No payment is taken.')
@@ -92,7 +92,7 @@ const open = account => ({ phase:'open', cartId:'cart_1', account })
 test('signed in with a cart that is not linked to the account: no hand-off and no storage claim', async () => {
   for (const [name, account] of [['never linked', undefined], ['linked', { state:'linked' }]]) {
     const { html, words } = await cartPage({ email:'buyer@example.test', session:open(account) })
-    assert.doesNotMatch(html, /Continue to your account|Sign in or create an account|Review cart issue|href="\/store\/account"/, name)
+    assert.doesNotMatch(html, /Continue to your account|Sign in or create an account|Review cart issue|href="\/store\/account(?:\/saved-cart)?"/, name)
     assert.match(words, /You can change quantities here\. No payment is taken\./, name)
     assert.doesNotMatch(words, /saved|linked|your account|issue/i, name)
   }
@@ -103,7 +103,7 @@ test('signed in with a cart that is not linked to the account: no hand-off and n
 test('signed in after a conflict or refusal: one neutral line and a compact link to review it', async () => {
   for (const state of ['conflict', 'denied']) {
     const { aside, words } = await cartPage({ email:'buyer@example.test', session:open({ state }) })
-    assert.match(aside, /<p class="summaryIssue">There’s an issue with this cart\. <a href="\/store\/account">Review cart issue<\/a><\/p>/, state)
+    assert.match(aside, /<p class="summaryIssue">There’s an issue with this cart\. <a href="\/store\/account\/saved-cart">Review cart issue<\/a><\/p>/, state)
     assert.equal([...aside.matchAll(/<a /g)].length, 1, state)
     assert.doesNotMatch(aside, /<button|<form|class="action"/, state)
     assert.doesNotMatch(words, /Continue to your account|sign in|saved|linked|conflict|denied|refused|buyer@/i, state)
@@ -123,6 +123,6 @@ test('retrieved and unverified carts keep their explicit way to the account, sig
   for (const [name, session] of [['retrieved', { phase:'open', account:{ retrieved:true } }],
     ['unverified', { phase:'open', account:{ cartLookup:'unavailable' } }]]) {
     const { html } = await cartPage({ email:'buyer@example.test', session })
-    assert.match(html, /<a href="\/store\/account">Go to your account<\/a>/, name)
+    assert.match(html, /<a href="\/store\/account\/saved-cart">Go to your account<\/a>/, name)
   }
 })

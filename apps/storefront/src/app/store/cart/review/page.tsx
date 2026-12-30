@@ -20,9 +20,9 @@ const recovery = `${styles.message} ${styles.cartRecovery}`
 const retry = <div className={recovery}><h1>Cart temporarily unavailable</h1><p>Please try again.</p><a href="/store/cart/review">Retry</a></div>
 const toCart = <div className={recovery}><h1>Cart unavailable</h1><p>This cart has expired or is no longer available.</p><Link href="/store/cart">Go to your cart</Link></div>
 const empty = <div className={recovery}><h1>Your cart is empty</h1><Link className={view.action} href="/store"><ActionIcon name="shop"/>Browse products</Link></div>
-const savedToAccount = <div className={recovery}><h1>Saved to your account</h1><p>This cart is saved to your account.</p><Link href="/store/account">Go to your account</Link></div>
-const unverifiedCart = <div className={recovery}><h1>Cart temporarily unavailable</h1><p>We couldn’t verify this cart. Go to your account to try again.</p><Link href="/store/account">Go to your account</Link></div>
-const issueView = <div className={recovery}><h1>Review your cart</h1><p>There’s an issue with this cart.</p><Link href="/store/account" prefetch={false}>Review cart issue</Link></div>
+const savedToAccount = <div className={recovery}><h1>Saved to your account</h1><p>This cart is saved to your account.</p><Link href="/store/account/saved-cart">Go to your account</Link></div>
+const unverifiedCart = <div className={recovery}><h1>Cart temporarily unavailable</h1><p>We couldn’t verify this cart. Go to your account to try again.</p><Link href="/store/account/saved-cart">Go to your account</Link></div>
+const issueView = <div className={recovery}><h1>Review your cart</h1><p>There’s an issue with this cart.</p><Link href="/store/account/saved-cart" prefetch={false}>Review cart issue</Link></div>
 
 export default async function CartReviewPage() {
   // Simulation checkout has its own cart and checkout path; review is for the ordinary signed-in cart only.

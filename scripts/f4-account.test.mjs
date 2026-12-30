@@ -46,8 +46,8 @@ const html = async element => {
   return (await new Response(stream).text()).replace(/&#x27;/g, "'").replace(/<!-- -->/g, '')
 }
 
-// --- account page ---
-async function account({ simulation = false, proof = true, view = null, session = { phase:'open', account:link() }, checked = { cart } } = {}) {
+// --- saved-cart page (SETTINGS: the account page's protected views, at /store/account/saved-cart) ---
+async function account({ simulation = false, proof = true, view = null, session = { phase:'open', account:link() }, checked = { cart }, signedIn = true } = {}) {
   const calls = []
   const stubs = {
     ...common,
@@ -55,16 +55,20 @@ async function account({ simulation = false, proof = true, view = null, session 
     '../product-image':{ CartThumbnail:() => null },
     // C1-EDIT-1: the editable-cart panel has its own tests; here the view answers that the cart is not editable.
     './cart-edit-panel':{ __esModule:true, default:() => null },
-    './auth0':{ buyerAuth:() => ({ getSession:async () => ({ user:{ sub:'sub', email:'owner@example.test' }, internal:{ sid:'sid', createdAt:1 } }) }),
+    './auth0':{ buyerAuth:() => ({ getSession:async () => signedIn ? ({ user:{ sub:'sub', email:'owner@example.test' }, internal:{ sid:'sid', createdAt:1 } }) : null }),
       buyerRoutes:{ login:'/login', logout:'/logout' }, socialConnections:() => ({}) },
+    'next/navigation':{ redirect:to => { throw new Redirect(to) } },
     './ownership':{ ownershipEnabled:() => proof, buyerAccountExpired:async () => false, buyerRevoke:async () => {}, buyerRevoked:async () => false,
       buyerSubject:sub => sub, ownerCartEditView:async () => null, ownedCartState:async () => { calls.push('ownedCart'); return checked },
       savedCartView:async () => { calls.push('savedCartView'); return view }, cartLookupPath:'/store/account/cart-lookup' },
     '../session':{ readSession:async () => ({ token:'t', session }), saveSession:async () => {}, disconnectSession:async () => {} },
     '../buyer-session':{ getSessionCart:async () => { calls.push('guestRead'); return cart } },
   }
-  const page = compile('app/store/account/page.tsx', stubs).default
-  return { out:await html(page({ searchParams:Promise.resolve({}) })), calls }
+  const page = compile('app/store/account/saved-cart.tsx', stubs).default
+  try { return { out:await html(page({ searchParams:Promise.resolve({}) })), calls } } catch (error) {
+    if (error instanceof Redirect) return { to:error.to, calls }
+    throw error
+  }
 }
 const unverified = /We couldn't load your saved cart right now\./
 const retryForm = /<form[^>]*(method="post"[^>]*action="\/store\/account\/cart-lookup"|action="\/store\/account\/cart-lookup"[^>]*method="post")[^>]*><button[^>]*>Try again/
@@ -97,11 +101,11 @@ test('account: an unverified saved cart offers a no-script retry and never the g
   assert.deepEqual(calls, ['savedCartView'])
 })
 
-test('account: a revoked answer shows the signed-out view on the first render, with no identity', async () => {
-  const { out, calls } = await account({ view:{ kind:'revoked' } })
-  assert.match(out, /data-saved-cart="revoked"/)
-  assert.match(out, /Sign in or sign up/)
-  assert.doesNotMatch(out, /owner@example\.test|Signed in|Desk tray|Sign out|Try again/)
+// SETTINGS: the signed-out view is the account page's; saved cart sends a revoked sign-in there on the first render.
+test('saved cart: a revoked answer goes to the account page on the first render, with no identity or cart', async () => {
+  const { to, out, calls } = await account({ view:{ kind:'revoked' } })
+  assert.equal(to, '/store/account')
+  assert.equal(out, undefined)
   assert.deepEqual(calls, ['savedCartView'])
 })
 
@@ -139,14 +143,14 @@ function assertRecovery(out) {
   assert.match(out, /class="message cartRecovery"/, 'the screen opts in to enlarged-text wrapping')
   assert.match(out, /<h1>Cart temporarily unavailable<\/h1>/)
   assert.match(out, /We couldn’t verify this cart\. Go to your account to try again\./)
-  assert.match(out, /href="\/store\/account"[^>]*>Go to your account/)
+  assert.match(out, /href="\/store\/account\/saved-cart"[^>]*>Go to your account/)
   assert.doesNotMatch(out, /saved to your account|Desk tray|Your cart is empty|<form|owner@/i)
 }
 
 test('cart: a retrieved cart is announced as saved without any native read', async () => {
   const { out, calls } = await cartPage({ session:{ phase:'open', cartId:'cart_1', account:link({ retrieved:true }) } })
   assert.match(out, /This cart is saved to your account\./)
-  assert.match(out, /href="\/store\/account"/)
+  assert.match(out, /href="\/store\/account\/saved-cart"/)
   assert.deepEqual(calls, [])
 })
 
@@ -189,29 +193,37 @@ test('checkout: a retrieved cart goes to the account before any buyer or cart re
     './validation':{ checkoutFields:[] },
   }
   const page = compile('app/store/checkout/page.tsx', stubs).default
-  await assert.rejects(() => page({ searchParams:Promise.resolve({}) }), error => error.to === '/store/account')
+  await assert.rejects(() => page({ searchParams:Promise.resolve({}) }), error => error.to === '/store/account/saved-cart')
   assert.deepEqual(calls, [])
 })
 
-test('ordinary shopper home: identity, a single path back to the current cart and no unsupported account services', async () => {
-  const { out, calls } = await account({ proof:false, session:{ phase:'open', cartId:cart.id } })
-  assert.match(out, /<h1>Your account<\/h1>/)
-  assert.match(out, /owner@example.test/)
-  assert.match(out, /Your cart summary/)
-  assert.match(out, /Walnut · Qty 2/)
-  assert.doesNotMatch(out, /href="\/store\/cart\/review"/)
-  assert.match(out, /href="\/store\/cart"/)
-  assert.match(out, /href="\/logout"/)
-  assert.doesNotMatch(out, /\/store\/account\/orders|\/onboarding|\/store\/checkout/)
-  assert.deepEqual(calls, ['guestRead'])
+// SETTINGS: the ordinary shopper home moved to the settings page (Astra, U). The saved-cart route shows no ordinary cart.
+test('saved cart: an ordinary direct sign-in goes to its cart, with nothing read or said here', async () => {
+  for (const session of [{ phase:'open', cartId:cart.id }, { phase:'open' }]) {
+    const { to, out, calls } = await account({ proof:false, session })
+    assert.equal(to, '/store/cart')
+    assert.equal(out, undefined)
+    assert.deepEqual(calls, [])
+  }
 })
 
-test('ordinary shopper home: an empty cart offers shopping instead of a dead review link', async () => {
-  const { out, calls } = await account({ proof:false, session:{ phase:'open' } })
-  assert.match(out, /Your cart is empty/)
-  assert.match(out, /href="\/store"/)
-  assert.doesNotMatch(out, /href="\/store\/cart\/review"/)
-  assert.deepEqual(calls, [])
+test('saved cart: a signed-out visitor goes to the account page, with no cart read and no disclosure', async () => {
+  for (const [name, options] of [['direct', { proof:false, session:{ phase:'open', cartId:cart.id } }],
+    ['proof, no link', { session:{ phase:'open', cartId:cart.id } }], ['proof, no session', { session:null }]]) {
+    const { to, out, calls } = await account({ ...options, signedIn:false })
+    assert.equal(to, '/store/account', name)
+    assert.equal(out, undefined, name)
+    assert.deepEqual(calls.filter(call => call !== 'ownedCart'), [], name)
+  }
+})
+
+test('saved cart: the source has no ordinary shopper home and no sign-in offer of its own', () => {
+  const source = readFileSync(new URL('src/app/store/account/saved-cart.tsx', storefront), 'utf8')
+  for (const gone of ['ShopperHome', 'Continue shopping', "entryView(auth ? 'signed-out'", 'socialConnections', 'mode=signup']) assert.ok(!source.includes(gone), gone)
+  const route = readFileSync(new URL('src/app/store/account/saved-cart/page.tsx', storefront), 'utf8')
+  assert.match(route, /export \{ default \} from '\.\.\/saved-cart'/)
+  assert.match(route, /export const dynamic = 'force-dynamic'/)
+  assert.match(route, /robots:\{index:false, follow:false\}/)
 })
 
 test('simulation keeps its existing account path without an unusable review link', async () => {
