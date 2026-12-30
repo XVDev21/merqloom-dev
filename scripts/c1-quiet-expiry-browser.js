@@ -35,10 +35,12 @@ async page => {
     await surface.goto(base + route)
     await surface.locator('main h1').waitFor()
   }
-  const signIn = async (surface, who) => {
+  // SETTINGS: a sign-in with nothing to move lands on the account page; `null` accepts the saved-cart page too, for a buyer
+  // whose browser still holds another session's cookie.
+  const signIn = async (surface, who, landing = '/store/account') => {
     identity = who
     await surface.goto(base + '/store/account/auth/login')
-    await surface.waitForURL(target => target.pathname === '/store/account')
+    await surface.waitForURL(target => landing ? target.pathname === landing : ['/store/account', '/store/account/saved-cart'].includes(target.pathname))
     await surface.locator('main h1').waitFor()
   }
   const addCart = async (surface, variant) => {
@@ -59,7 +61,7 @@ async page => {
     if (found) findings.push(`${who}: saw "${found}"`)
   }
   const look = async (surface, who) => {
-    for (const route of ['/store/cart', '/store/checkout', '/store/confirmation', '/store/account']) {
+    for (const route of ['/store/cart', '/store/checkout', '/store/confirmation', '/store/account', '/store/account/saved-cart']) {
       await open(surface, route)
       await inspect(surface, `${who} ${route}`)
     }
@@ -142,7 +144,7 @@ async page => {
   await page.context().clearCookies({ name: 'merqloom_store_account' })
   await look(page, 'anonymous')
   await another(staleGuest, async surface => {
-    await signIn(surface, 'b')
+    await signIn(surface, 'b', null)
     await look(surface, 'buyer B')
     await replay(surface, 'buyer B,')
   })

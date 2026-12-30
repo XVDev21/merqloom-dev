@@ -83,11 +83,15 @@ async page => {
     await Promise.all([surface.waitForNavigation(), lineOf(surface, name).getByRole('button', { name:'Update' }).click()])
   }
 
-  const signIn = async (context, surface, identity, name = 'Sign in') => {
+  // SETTINGS: with the proof on (ownership and the F4 phases), a sign-in that moves a guest cart lands on the protected
+  // saved-cart page; any other sign-in, and every sign-in in the account phase (no proof), on the account page, which then
+  // shows only the shopper's identity. The account phase reads its signed-in cart on the read-only review page.
+  const savedCart = store + '/store/account/saved-cart'
+  const signIn = async (context, surface, identity, name = 'Sign in', landing = '/store/account') => {
     context.identity = identity
     await surface.goto(store + '/store/account')
     await surface.getByRole('link', { name, exact:true }).click()
-    await surface.waitForURL(url => url.pathname === '/store/account')
+    await surface.waitForURL(url => url.pathname === landing)
     await surface.getByRole('heading', { level:1 }).first().waitFor()
   }
   const signOut = async surface => {
@@ -236,12 +240,16 @@ async page => {
         const said = /Sign-in [^.]*\./.exec(text.slice(text.indexOf('Sign in or sign up') + 18))?.[0]
         return [said ?? text.slice(0, 200), /could not be completed|cancel/i.test(text) && await surface.locator('main a[href^="/store/account/auth/login"]').count() > 0]
       })
-      await step(surface, 'Retry and sign in', 'sign in as the first shopper', 'back on the account with Walnut x3 and ₱1,560.00', async () => {
+      await step(surface, 'Retry and sign in', 'sign in as the first shopper, then review the cart', 'the account names the shopper; the review shows Walnut x3 and ₱1,560.00', async () => {
         context.identity = 'first'
         await surface.locator('main a[href^="/store/account/auth/login"]').first().click()
-        await surface.getByRole('heading', { level:2, name:'Your cart summary' }).or(surface.getByRole('heading', { level:1, name:'Your cart summary' })).waitFor()
-        const text = await main(surface)
-        return [text.slice(0, 240), has(text, 'dxa-first@', 'Walnut · Qty 3', money('1560.00'), 'No order or payment has been submitted')]
+        await surface.waitForURL(url => url.pathname === '/store/account')
+        await surface.getByRole('heading', { level:1, name:'Your account' }).waitFor()
+        const account = await main(surface)
+        await surface.goto(store + '/store/cart/review')
+        const review = await main(surface)
+        return [`${account.slice(0, 120)} | review: ${review.slice(0, 200)}`,
+          has(account, 'dxa-first@') && has(review, 'Walnut', 'Quantity 3', money('1560.00'), 'No payment is taken.')]
       })
       await step(surface, 'Sign out', 'Sign out', 'signed-out account page, no name and no cart lines', async () => {
         await signOut(surface)
@@ -313,11 +321,13 @@ async page => {
         const shown = await cart(plain.surface)
         return [shown, has(shown, 'Walnut x2', money('1040.00'))]
       })
-      await step(plain.surface, 'Without JavaScript: update and sign in', 'Update to 1, then sign in from the account page', 'Walnut · Qty 1 on the signed-in account', async () => {
+      await step(plain.surface, 'Without JavaScript: update and sign in', 'Update to 1, sign in from the account page, then review the cart', 'the account names the shopper; the review shows Walnut x1 and ₱520.00', async () => {
         await setQuantity(plain.surface, 'Walnut', 1)
         await signIn(plain.context, plain.surface, 'plain')
-        const text = await main(plain.surface)
-        return [text.slice(0, 200), has(text, 'dxa-plain@', 'Walnut · Qty 1', money('520.00'))]
+        const account = await main(plain.surface)
+        await plain.surface.goto(store + '/store/cart/review')
+        const review = await main(plain.surface)
+        return [`${account.slice(0, 120)} | review: ${review.slice(0, 200)}`, has(account, 'dxa-plain@') && has(review, 'Walnut', 'Quantity 1', money('520.00'))]
       })
       await plain.context.close()
 
@@ -358,7 +368,7 @@ async page => {
         return [`Remove offered ${offered}; notice ${notice}; ${shown}`, offered === 0 && notice >= 1 && shown.includes('Natural x1')]
       })
       await step(surface, 'Sign in carries the cart', 'sign in as the owner', 'saved to the account, Walnut · Qty 1, ₱520.00', async () => {
-        await signIn(context, surface, 'owner')
+        await signIn(context, surface, 'owner', 'Sign in', '/store/account/saved-cart')
         const text = await main(surface)
         return [text.slice(0, 240), has(text, 'saved to your account', 'Walnut · Qty 1', money('520.00'))]
       })
@@ -382,12 +392,17 @@ async page => {
       await step(surface, 'Another shopper, same browser', 'sign in as someone else', 'none of the owner’s cart', async () => {
         await signIn(context, surface, 'intruder')
         const text = await main(surface)
-        return [text.slice(0, 240), !text.includes('Walnut · Qty') && !text.includes('dxa-owner@')]
+        await surface.goto(savedCart)
+        const saved = await main(surface)
+        return [`${text.slice(0, 160)} | saved cart: ${saved.slice(0, 160)}`,
+          ![text, saved].some(shown => shown.includes('Walnut · Qty') || shown.includes('dxa-owner@'))]
       })
       await context.close()
       const later = await open()
       await step(later.surface, 'Owner returns on another device', 'sign in as the owner in a new browser', 'the saved Walnut, since sign-in said it was saved to the account', async () => {
+        // A saved cart found at sign-in, with no guest cart to move, lands on the account page; the cart is on the saved-cart page.
         await signIn(later.context, later.surface, 'owner')
+        await later.surface.goto(savedCart)
         const text = await main(later.surface)
         return [text.slice(text.indexOf('Items in this cart'), text.indexOf('Items in this cart') + 120), text.includes('Walnut · Qty 1')]
       })
@@ -420,7 +435,10 @@ async page => {
       await step(surface, 'F4 · Foreign pointer: signing in does not show the foreign cart', 'sign in as the drift shopper in the kept browser', 'no owner address and no Walnut line on the account', async () => {
         await signIn(context, surface, 'drift')
         const text = await main(surface)
-        return [text.slice(0, 160), !text.includes('dxa-owner@') && !text.includes('Walnut · Qty')]
+        await surface.goto(savedCart)
+        const saved = await main(surface)
+        return [`${text.slice(0, 160)} | saved cart: ${saved.slice(0, 160)}`,
+          ![text, saved].some(shown => shown.includes('dxa-owner@') || shown.includes('Walnut · Qty'))]
       })
       await step(surface, 'F4 · Foreign pointer fenced: the cart page shows unavailable, with no lines and no owner details', 'open /store/cart', 'heading "Cart temporarily unavailable"; no line; no owner address', async () => {
         await surface.goto(store + '/store/cart')
@@ -438,15 +456,15 @@ async page => {
         const lines = await surface.locator('main li').count()
         return [`${path(surface)}; lines ${lines}`, search.includes('error=account') && lines === 0]
       })
-      await step(surface, 'F4 · Try again is read-only: Try again returns to the account and the foreign cart is not transferred', 'click Try again on the account page', 'back on /store/account; no owner address; no Walnut line', async () => {
-        await surface.goto(store + '/store/account')
+      await step(surface, 'F4 · Try again is read-only: Try again returns to the saved cart and the foreign cart is not transferred', 'click Try again on the saved-cart page', 'back on /store/account/saved-cart; no owner address; no Walnut line', async () => {
+        await surface.goto(savedCart)
         await surface.getByRole('button', { name:'Try again', exact:true }).click()
-        await surface.waitForURL(url => url.pathname === '/store/account')
+        await surface.waitForURL(url => url.pathname === '/store/account/saved-cart')
         const text = await main(surface)
-        return [`path ${path(surface)}`, path(surface) === '/store/account' && !text.includes('dxa-owner@') && !text.includes('Walnut · Qty')]
+        return [`path ${path(surface)}`, path(surface) === '/store/account/saved-cart' && !text.includes('dxa-owner@') && !text.includes('Walnut · Qty')]
       })
-      await step(surface, 'F4 · Add is allowed after Try again answered none: the Add lands and shows Walnut x1', 'check the account has no saved cart, then Add Walnut from the product page', 'premise: data-saved-cart="none" and "Your account has no saved cart."; then Walnut x1 and subtotal ₱520.00, no error', async () => {
-        await surface.goto(store + '/store/account')
+      await step(surface, 'F4 · Add is allowed after Try again answered none: the Add lands and shows Walnut x1', 'check the saved-cart page has no saved cart, then Add Walnut from the product page', 'premise: data-saved-cart="none" and "Your account has no saved cart."; then Walnut x1 and subtotal ₱520.00, no error', async () => {
+        await surface.goto(savedCart)
         const none = await surface.locator('[data-saved-cart="none"]').count()
         const sentence = await surface.getByText('Your account has no saved cart.').count()
         if (none !== 1 || sentence !== 1) return [`premise false: saved-cart none ${none}; sentence ${sentence}`, false]

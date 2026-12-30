@@ -86,11 +86,14 @@ async page => {
       await surface.waitForURL(target => target.pathname === '/store/account')
       await surface.locator('main a[href="/store/account/auth/login"]').click()
       await surface.getByRole('link', { name: 'Sign out' }).waitFor()
+      // SETTINGS: the account page names the shopper and shows no cart; the signed-in cart is read on the review page.
       const account = await look('account')
       if (!account.includes(`p4-${name}@example.test`)) find('account does not name the synthetic buyer')
-      if (!account.includes('Natural · Qty 2')) find('account lost the variant or quantity')
-      if ((account.match(new RegExp(two, 'g')) ?? []).length < 2) find('account line and subtotal are not USD 24.68')
-      check(account.includes('No order or payment has been submitted'), 'Account review-only statement is missing')
+      if (/Natural|Qty|USD/.test(account)) find('account page shows cart contents')
+      const review = await open('/store/cart/review', 'review')
+      if (!review.includes('Natural') || !review.includes('Quantity 2')) find('review lost the variant or quantity')
+      if ((review.match(new RegExp(two, 'g')) ?? []).length < 2) find('review line and subtotal are not USD 24.68')
+      check(review.includes('No payment is taken.'), 'Review-only statement is missing')
 
       const after = await open('/store/cart', 'cart-signed-in')
       if (!after.includes('Natural') || !two.test(after)) find('cart changed after sign-in')

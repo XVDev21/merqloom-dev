@@ -83,8 +83,9 @@ async page => {
       back.searchParams.set('code', btoa(claims).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_'))
       await route.fulfill({ response, status:302, headers:{ ...response.headers(), location:back.href } })
     })
+    // SETTINGS: both callers sign in over a guest cart, which moves (or is refused) and is explained on the saved-cart page.
     await surface.goto(store + '/store/account/auth/login')
-    await surface.waitForURL(url => url.pathname === '/store/account')
+    await surface.waitForURL(url => url.pathname === '/store/account/saved-cart')
     await surface.getByRole('heading', { level:1 }).waitFor()
   }
   const addDirect = async surface => {

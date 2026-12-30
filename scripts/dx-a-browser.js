@@ -174,12 +174,12 @@ async page => {
         await surface.getByRole('heading', { level:2, name:'Sign-in was cancelled' }).waitFor()
         await context.clearCookies()
 
-        // A guest cart that moves to the account is shown on the account page, not skipped past.
+        // A guest cart that moves to the account is shown on the protected saved-cart page (SETTINGS), not skipped past.
         await surface.goto(store + '/store/desk-tray')
         await addToCart(surface)
         context.identity = 'carrier-' + Date.now()
         await choose(surface, 'Sign in')
-        await surface.waitForURL(url => url.pathname === '/store/account')
+        await surface.waitForURL(url => url.pathname === '/store/account/saved-cart')
         await surface.getByText('Your cart is saved to your account.').waitFor()
         await context.clearCookies()
 
@@ -366,9 +366,9 @@ async page => {
           const guest = await linesOf(surface, 'cart')
           context.identity = 'alias-cart-' + Date.now()
           await choose(surface, 'Sign in')
-          await surface.waitForURL(url => url.pathname === '/store/account')
+          await surface.waitForURL(url => url.pathname === '/store/account/saved-cart')
           await surface.getByText('Your cart is saved to your account.', { exact:false }).waitFor()
-          // An adopted cart is shown on the account page only (C1-S2c); the cart page says where it is.
+          // An adopted cart is shown on the saved-cart page only (C1-S2c, SETTINGS); the cart page says where it is.
           // Field by field: one line, the Desk tray in the finish chosen at the alias, quantity exactly 2, and the same currency,
           // line total and item subtotal as the guest cart in this stable synthetic fixture.
           const owned = await linesOf(surface, 'account')
@@ -387,7 +387,7 @@ async page => {
           await surface.goto(store + '/store/cart')
           await surface.getByRole('heading', { name:'Saved to your account' }).waitFor()
           const toAccount = await surface.getByRole('link', { name:'Go to your account' }).getAttribute('href')
-          check(new URL(toAccount, store).href === store + '/store/account', `the saved cart links to ${toAccount}`)
+          check(new URL(toAccount, store).href === store + '/store/account/saved-cart', `the saved cart links to ${toAccount}`)
           check(await surface.getByLabel('Quantity').count() === 0, 'the cart page still offers the adopted cart for editing')
           check(host(surface) === '127.0.0.1:8000', 'the shopper left the configured address')
         } finally { await close({ context, surface }) }

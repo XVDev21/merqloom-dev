@@ -62,9 +62,19 @@ async page => {
     const subtotal = await surface.locator('dl div').filter({ hasText:'Item subtotal' }).locator('dd').innerText()
     return [...lines.sort(), `subtotal ${subtotal.replace(/\s+/g, ' ')}`]
   }
+  // SETTINGS: the read-only review page (/store/cart/review), in the cart page's line format so the two compare directly.
+  const reviewLines = async surface => {
+    const lines = await surface.locator('main li').evaluateAll(items => items.map(item => {
+      const [finish, quantity] = [...item.querySelectorAll('p')].map(node => node.textContent)
+      return /^Quantity \d+$/.test(quantity ?? '') && `${finish} x${quantity.slice(9)} ${item.querySelector('strong').textContent.replace(/\s+/g, ' ')}`
+    }).filter(Boolean))
+    if (!lines.length) return []
+    const subtotal = await surface.locator('dl div').filter({ hasText:'Item subtotal' }).locator('dd').innerText()
+    return [...lines.sort(), `subtotal ${subtotal.replace(/\s+/g, ' ')}`]
+  }
   // Everything this document holds about a shopper who signed out, hidden menus included.
   const left = async (surface, who) => {
-    const found = [...await cartLines(surface), ...await accountLines(surface)]
+    const found = [...await cartLines(surface), ...await accountLines(surface), ...await reviewLines(surface)]
     if ((await surface.evaluate(() => document.body.textContent)).includes(`dxa-${who}@`)) found.push('their address')
     return found
   }
@@ -73,11 +83,13 @@ async page => {
     return [found.length ? `still shows: ${found.join('; ')}` : `nothing of the signed-out shopper on ${path(surface)}`, !found.length]
   }
 
-  const signIn = async (context, surface, identity) => {
+  // SETTINGS: without the proof (the account phase) every sign-in lands on the account page, which shows only the shopper's
+  // identity; the signed-in cart is read on /store/cart/review. With the proof a moved cart lands on the saved-cart page.
+  const signIn = async (context, surface, identity, landing = '/store/account') => {
     context.identity = identity
     await go(surface, '/store/account')
     await surface.locator('main a[href^="/store/account/auth/login"]').first().click()
-    await surface.waitForURL(url => url.pathname === '/store/account')
+    await surface.waitForURL(url => url.pathname === landing)
     await surface.getByRole('link', { name:'Sign out', exact:true }).first().waitFor()
   }
   const signOut = async surface => {
@@ -101,9 +113,10 @@ async page => {
         bag = await cartLines(surface)
         return [bag.join('; '), bag.length === 3]
       })
-      await step(surface, 'Keep · Sign-in shows the same cart', 'sign in as the first shopper', 'same finishes, quantities, currency and subtotal', async () => {
+      await step(surface, 'Keep · Sign-in shows the same cart', 'sign in as the first shopper, then review the cart', 'same finishes, quantities, currency and subtotal', async () => {
         await signIn(context, surface, 'first')
-        const shown = await accountLines(surface)
+        await go(surface, '/store/cart/review')
+        const shown = await reviewLines(surface)
         return [shown.join('; '), same(shown, bag)]
       })
       // Tabs opened while signed in, left alone until after sign-out.
@@ -127,17 +140,17 @@ async page => {
         await surface.reload()
         return clean(surface, 'first')
       })
-      for (const target of ['/store/cart', '/store/account']) {
+      for (const target of ['/store/cart', '/store/cart/review', '/store/account', '/store/account/saved-cart']) {
         await step(surface, `F1 · Direct ${target}`, `open ${target}`, 'nothing of the first shopper', async () => {
           await go(surface, target)
           return clean(surface, 'first')
         })
       }
-      await step(surface, 'F1 · Saved cookie used again', 'GET the cart and account with the cookie copied before sign-out', 'neither answer holds the cart or address', async () => {
+      await step(surface, 'F1 · Saved cookie used again', 'GET the cart, review, account and saved cart with the cookie copied before sign-out', 'neither answer holds the cart or address', async () => {
         const seen = []
-        for (const target of ['/store/cart', '/store/account']) {
+        for (const target of ['/store/cart', '/store/cart/review', '/store/account', '/store/account/saved-cart']) {
           const body = await (await context.request.get(store + target, { headers:{ cookie:stale }, maxRedirects:0 })).text()
-          seen.push(`${target} holds ${/name="quantity"|Qty |dxa-first@/.test(body) ? 'the cart or address' : 'neither'}`)
+          seen.push(`${target} holds ${/name="quantity"|Qty |Quantity (<!-- -->)?\d|dxa-first@/.test(body) ? 'the cart or address' : 'neither'}`)
         }
         return [`${stale ? 'cookie replayed' : 'no cookie to replay'}; ${seen.join('; ')}`, Boolean(stale) && seen.every(line => line.endsWith('neither'))]
       })
@@ -323,7 +336,7 @@ async page => {
         return [`${shown.join('; ')}; ${(await surface.locator('main [role=alert]').allInnerTexts()).join(' ')}`, !shown.some(line => line.startsWith('Natural'))]
       })
       await step(surface, 'Keep · Proof mode adopts the cart', 'sign in as the owner', 'saved to the account with its lines', async () => {
-        await signIn(context, surface, 'owner')
+        await signIn(context, surface, 'owner', '/store/account/saved-cart')
         const shown = await accountLines(surface)
         return [shown.join('; ') || (await text(surface)).slice(0, 160), shown.length > 1 && (await text(surface)).includes('saved to your account')]
       })
@@ -337,12 +350,17 @@ async page => {
       })
       await step(surface, 'F1 · Proof mode, another shopper', 'sign in as someone else', 'none of the owner’s cart', async () => {
         await signIn(context, surface, 'intruder')
-        return clean(surface, 'owner').then(([message]) => [message, !message.includes('their address') && !message.includes('Walnut')])
+        const [account] = await clean(surface, 'owner')
+        await go(surface, '/store/account/saved-cart')
+        const [saved] = await clean(surface, 'owner')
+        return [`${account}; ${saved}`, [account, saved].every(message => !message.includes('their address') && !message.includes('Walnut'))]
       })
       await context.close()
       const later = await open()
       await step(later.surface, 'F4 · Owner returns on another device', 'sign in as the owner in a new browser', 'the saved cart', async () => {
+        // A saved cart found at sign-in, with no guest cart to move, lands on the account page; it is shown on the saved-cart page.
         await signIn(later.context, later.surface, 'owner')
+        await go(later.surface, '/store/account/saved-cart')
         const shown = await accountLines(later.surface)
         return [shown.join('; ') || 'Your cart is empty', shown.length > 0]
       })
