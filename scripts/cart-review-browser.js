@@ -188,7 +188,7 @@ async page => {
       await surface.goto(store + '/store/cart')
       const title = (await surface.getByRole('heading', { level: 2 }).filter({ hasText: /cable/i }).first().textContent() ?? '').trim()
       context.identity = 'f'
-      await signIn(surface, '/store/account')
+      await signIn(surface, '/store/account/saved-cart')
       await expectSignedIn(surface, 'crq-f@example.test')
       const line = surface.locator('main li').filter({ hasText:title })
       await line.locator('small').filter({hasText:'Qty 1'}).waitFor()
@@ -206,7 +206,7 @@ async page => {
       first.context.identity = 'e'
       await addCard(first.surface, 'cable-keeper')
       await first.surface.goto(store + '/store/cart')
-      await signIn(first.surface, '/store/account')
+      await signIn(first.surface, '/store/account/saved-cart')
       await expectSignedIn(first.surface, 'crq-e@example.test')
       await first.surface.locator('main li strong').filter({hasText:'Cable keeper'}).waitFor()
     })
@@ -216,7 +216,7 @@ async page => {
       await addCard(second.surface, 'pen-rest')
       await second.surface.goto(store + '/store/cart')
       second.context.identity = 'e'
-      await signIn(second.surface, '/store/account')
+      await signIn(second.surface, '/store/account/saved-cart')
       await expectSignedIn(second.surface, 'crq-e@example.test')
       check(await second.surface.getByRole('heading', { name: 'Your account already has an open cart' }).count() === 1, 'the conflict is not shown')
       check(await second.surface.getByRole('heading', { name: 'This account view is not available' }).count() === 0, 'the conflict shows the denied view')

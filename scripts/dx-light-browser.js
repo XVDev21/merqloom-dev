@@ -233,7 +233,7 @@ async page => {
       await second.surface.getByRole('heading', { name: 'Your cart' }).waitFor()
       const review = second.surface.getByRole('link', { name: 'Review cart issue', exact: true })
       check(await review.count() === 1, 'conflict cart lacks Review cart issue')
-      check(await review.getAttribute('href') === '/store/account', 'review link does not go to the account page')
+      check(await review.getAttribute('href') === '/store/account/saved-cart', 'review link does not go to the protected cart route')
       await shoot(second.surface, 'conflict-390-light')
     })
     // Denied is not driven here: the access-denied answer does not make a signed-in session, so the Addendum D link cannot show.
