@@ -196,6 +196,13 @@ async page => {
         await surface.goto(store + '/store/cart')
         await shoot(surface, `cart-${width}-${theme}-${side}-motif`)
         check(!(await surface.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)), `horizontal overflow at ${width} px ${theme}`)
+        // U's margin drawings: shown only at 1440 px and wider. Their display is read, not inferred from the width alone.
+        const motif = await surface.evaluate(() => { const el = document.querySelector('[data-store-motifs]'); return el ? getComputedStyle(el).display : 'absent' })
+        check(width >= 1440 ? motif !== 'none' && motif !== 'absent' : motif === 'none' || motif === 'absent', `store motifs display ${motif} at ${width} px ${theme}`)
+        // Header and main boxes are recorded per width and theme, so a before and after run can be compared without a shift.
+        const boxes = await surface.evaluate(() => ['header', 'main'].map(tag => { const r = document.querySelector(tag)?.getBoundingClientRect(); return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null }))
+        seen[`header-${width}-${theme}-${side}`] = boxes[0]
+        seen[`main-${width}-${theme}-${side}`] = boxes[1]
       })
       await context.close()
     }

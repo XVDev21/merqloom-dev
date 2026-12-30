@@ -68,3 +68,13 @@ test('nothing in the spec submits payment, places an order, or types into a form
   assert.equal((body.match(/\.fill\(/g) || []).length, 1, 'the only fill is the quantity of one line')
   assert.ok(!/\.type\(|Place order|Pay now|checkout\/action/.test(body), 'no payment or typing')
 })
+
+// U's store margin drawings (commit 1e98f31): [data-store-motifs] is hidden below 1440 px and in forced colours; shown at 1440.
+// The header and main boxes are recorded per width and theme, so a before and after run can be compared without a shift.
+test('the matrix checks the store motifs: hidden below 1440 px, shown at 1440, with header and main boxes recorded', () => {
+  const matrix = body.slice(body.indexOf('const matrix'), body.indexOf('const shoot'))
+  assert.ok(matrix.includes('[data-store-motifs]'), 'the motif selector is checked')
+  assert.ok(matrix.includes("getComputedStyle(el).display") && matrix.includes("'absent'"), 'the computed display, or its absence, is read')
+  assert.ok(matrix.includes('width >= 1440'), 'shown at 1440 and above, hidden below')
+  assert.ok(matrix.includes("seen[`header-") && matrix.includes("getBoundingClientRect"), 'the header and main boxes are recorded')
+})
