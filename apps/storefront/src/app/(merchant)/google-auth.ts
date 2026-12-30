@@ -3,6 +3,7 @@ import { Auth0Client } from '@auth0/nextjs-auth0/server'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHmac, randomBytes } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
+import { merchantEntryElsewhere } from '../entry-guard'
 import { merchantGoogleSettings, type MerchantGoogleSettings } from './google-config'
 import { applicantCookie, applicantCookieOptions, applicantSignedIn, endApplicantSession, exchangeGoogleApplicant, googleSession,
   openApplicantSession } from './session'
@@ -99,6 +100,13 @@ export async function handleMerchantAuth(request:NextRequest) {
   let auth: Auth0Client
   try { auth = merchantAuth(settings) } catch { return leave('unavailable', origin) }
 
+  // SESSION + TOAST v1: a shopper or supplier session starts no merchant Google entry and completes none left open in another tab.
+  try {
+    const home = await merchantEntryElsewhere(request)
+    if (home) return new NextResponse(null, { status:303, headers:{ ...privateHeaders, Location:new URL(home, origin).href } })
+  } catch {
+    return leave('google', origin)
+  }
   if (path === merchantRoutes.start) {
     try {
       // An applicant already signed in on this origin resumes without switching accounts.

@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation'
+import { merchantEntryElsewhere } from '../entry-guard'
 import { readApplicant } from './session'
 import { submitApplicant } from './actions'
 import { EntryPanel } from './entry-switch'
@@ -20,6 +21,9 @@ function GoogleMark() {
 export async function AccessForm({ register=false,error,back }: { register?:boolean;error?:string;back?:string }) {
   const current = await readApplicant().catch(()=>undefined)
   if (current) redirect(back ?? '/onboarding')
+  // SESSION + TOAST v1: a shopper or supplier session sees no merchant entry; the return page is the merchant's, so it is ignored.
+  const elsewhere = await merchantEntryElsewhere()
+  if (elsewhere) redirect(elsewhere)
   const message = error === 'service' || current === undefined ? 'Merchant access is temporarily unavailable. Please try again.'
     : error === 'fields' ? 'Enter a valid email address and password.'
     : error === 'google' ? 'Google sign-in could not be completed. If you registered with a password, sign in with it.'
