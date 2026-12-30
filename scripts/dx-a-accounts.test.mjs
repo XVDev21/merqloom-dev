@@ -139,7 +139,7 @@ test('after sign-in the shopper goes back, unless the account page has something
   const landing = async () => (await call('/store/account/auth/callback?code=x&state=y')).headers.get('location')
   seen.returnTo = '/store/desk-tray'
   for (const [state, expected] of [['linked', '/store/desk-tray'], [undefined, '/store/desk-tray'], ['adopted', '/store/account/saved-cart'],
-    ['conflict', '/store/account/saved-cart'], ['denied', '/store/account/saved-cart']]) {
+    ['retrieved', '/store/account/saved-cart'], ['conflict', '/store/account/saved-cart'], ['denied', '/store/account/saved-cart']]) {
     seen.signedIn = state
     assert.equal(await landing(), 'https://shop.example.test' + expected, String(state))
   }
