@@ -40,13 +40,13 @@ async page => {
     })
   }
   // Appearance: the storefront applies only a stored 'light' or 'dark'. For system nothing is stored, so colour-scheme follows the OS, which is emulated here.
-  const open = async ({ width, theme }) => {
+  const open = async ({ width, theme, osScheme }) => {
     const context = await browser.newContext({ viewport: { width, height: 900 } })
     await context.addInitScript(({ stored, value }) => { if (stored) localStorage.setItem('merqloom-appearance', value); else localStorage.removeItem('merqloom-appearance') }, { stored: theme !== 'system', value: theme })
     await wire(context)
     const surface = await context.newPage()
     surface.setDefaultTimeout(30000)
-    await surface.emulateMedia({ colorScheme: theme === 'light' ? 'light' : 'dark' })
+    await surface.emulateMedia({ colorScheme: osScheme ?? (theme === 'light' ? 'light' : 'dark') })
     return { context, surface }
   }
 
@@ -71,11 +71,13 @@ async page => {
     check(await surface.getByRole('heading', { name: 'Personal details', exact: true }).isVisible(), `no Personal details heading, ${provider}`)
     check(await surface.getByRole('heading', { name: 'Sign-in method', exact: true }).isVisible(), `no Sign-in method heading, ${provider}`)
     check(await surface.locator('a[href="/store/account/auth/logout"]').count() >= 1, `no sign-out link, ${provider}`)
-    check(await surface.getByRole('heading', { name: 'Your orders', exact: true }).count() === 0, `Your orders shown without the orders flag, ${provider}`)
+    // Live: ownership is on and the synthetic subjects carry an email, so orders render. The orders-absent case is covered only by the structural stub.
+    check(await surface.getByRole('heading', { name: 'Your orders', exact: true }).isVisible(), `no Your orders heading, ${provider}`)
+    check(await surface.locator('a[href="/store/account/orders"]').count() >= 1, `no order-history link, ${provider}`)
     const appearance = await surface.evaluate(() => ({ attr: document.documentElement.dataset.appearance ?? null, scheme: getComputedStyle(document.documentElement).colorScheme }))
     check(appearance.attr === (theme === 'system' ? null : theme), `appearance attribute is ${appearance.attr} for ${theme}, ${provider}`)
     check(appearance.scheme === (theme === 'system' ? 'light dark' : theme), `colour scheme is ${appearance.scheme} for ${theme}, ${provider}`)
-    await keyboardOrder(surface, provider === 'google' ? ['Open Google security settings', 'Open Google 2-Step Verification', 'Sign out'] : ['Open the sign-in page', 'Sign out'], provider)
+    await keyboardOrder(surface, provider === 'google' ? ['Open Google security settings', 'Open Google 2-Step Verification', 'Order history', 'Sign out'] : ['Open the sign-in page', 'Order history', 'Sign out'], provider)
     check(await surface.locator('main').getByText('Cart summary', { exact: true }).count() === 0, `main shows a cart summary, ${provider}`)
     check(await surface.locator('main').getByText('Your cart summary', { exact: true }).count() === 0, `main shows Your cart summary, ${provider}`)
     check(await surface.locator('main').getByRole('heading', { name: 'Your cart', exact: true }).count() === 0, `main shows the cart heading, ${provider}`)
@@ -119,8 +121,8 @@ async page => {
   }
 
   // Google settings subject: the Google security link is the sign-in method's own link, by href.
-  const google = async ({ width, theme }) => {
-    const { context, surface } = await open({ width, theme })
+  const google = async ({ width, theme, osScheme }) => {
+    const { context, surface } = await open({ width, theme, osScheme })
     await run(`settings google ${width} ${theme}: identity and security only`, async () => {
       context.subject = 'google-oauth2|settings-g'
       context.email = 'settings-g@example.test'
@@ -135,8 +137,8 @@ async page => {
   }
 
   // Password settings subject: the hosted reset link is checked by its href. No form is filled and no password is submitted.
-  const password = async ({ width, theme }) => {
-    const { context, surface } = await open({ width, theme })
+  const password = async ({ width, theme, osScheme }) => {
+    const { context, surface } = await open({ width, theme, osScheme })
     await run(`settings password ${width} ${theme}: the hosted reset link and no typed password`, async () => {
       context.subject = 'auth0|settings-p'
       context.email = 'settings-p@example.test'
@@ -173,6 +175,9 @@ async page => {
       await google({ width, theme })
       await password({ width, theme })
     }
+    // system with a light OS, at one width
+    await google({ width: 390, theme: 'system', osScheme: 'light' })
+    await password({ width: 390, theme: 'system', osScheme: 'light' })
     await noScript()
   } else throw new Error(`unknown phase ${phase}`)
   return { phase, side, findings, seen }
