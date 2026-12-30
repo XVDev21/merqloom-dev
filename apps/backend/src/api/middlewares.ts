@@ -20,7 +20,7 @@ import { guardTransferCartMutation, transferProofRequested } from '../modules/bu
 import { carriesReservedKey, nativeTotalsUnconfirmed } from '../modules/buyer-ownership/owner-edit'
 
 const buyerTransferPath = /^\/internal\/buyer\/transfer\/?$/i
-const buyerBindingPath = /^\/internal\/buyer\/(?:session|orders)\/?$/i
+const buyerBindingPath = /^\/internal\/buyer\/(?:session|orders|profile)\/?$/i
 const buyerCartPath = /^\/internal\/buyer\/cart(?:\/(?:edit|outcome|totals))?\/?$/i
 const nativeCartPath = /^\/store\/carts(?:\/|$)/i
 
@@ -201,6 +201,7 @@ export default defineMiddlewares({
     ] : []),
     { matcher: '/internal/buyer/session', method:['POST'], bodyParser:{sizeLimit:'1kb'} },
     { matcher: '/internal/buyer/orders', method:['POST'], bodyParser:{sizeLimit:'1kb'} },
+    { matcher: '/internal/buyer/profile', method:['POST'], bodyParser:{sizeLimit:'1kb'} },
     { matcher: '/auth/:actor/:provider{/*rest}', middlewares:[allowAuthMethod] },
     { matcher: '/merchant/applicant', method:['POST'], middlewares:[
       privateNoStore,
