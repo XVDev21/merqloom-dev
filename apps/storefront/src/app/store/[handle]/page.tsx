@@ -9,7 +9,7 @@ import { supplierAvailable } from "../cart-native"
 import { supplierProofKey } from "../supplier-config"
 import TrayGallery from "../tray-gallery"
 import ProductImage from "../product-image"
-import PendingButton from "../pending-button"
+import { AddToCartForm } from "../add-to-cart"
 import StoreState from "../store-state"
 import styles from "../store.module.css"
 import NavigationPending from "../navigation-pending"
@@ -113,13 +113,13 @@ async function ProductDetails({ handle, filters, requested, ambiguous }: {
         </div>}
         {selected && (product.metadata?.source === "direct" || (supplierStock && buyer)) && selected.manage_inventory &&
           typeof selected.inventory_quantity === "number" && selected.inventory_quantity > 0 && price &&
-          <form className={styles.addToCart} action="/store/cart/action" method="post">
+          <AddToCartForm key={selected.id} className={styles.addToCart} icon={<ActionIcon name="add-to-cart"/>}
+            name={`${product.title}, ${selected.title}`} label={`Add ${selected.title} to cart`}>
             <input type="hidden" name="action" value="add" />
             <input type="hidden" name="handle" value={product.handle} />
             <input type="hidden" name="variant_id" value={selected.id} />
             <label>Quantity <input type="number" name="quantity" min="1" max={selected.inventory_quantity} step="1" defaultValue="1" required /></label>
-            <PendingButton pending="Adding…" icon={<ActionIcon name="add-to-cart"/>}>Add {selected.title} to cart</PendingButton>
-          </form>}
+          </AddToCartForm>}
 
         <section className={styles.productDetails}>
           <h2>Details</h2>
