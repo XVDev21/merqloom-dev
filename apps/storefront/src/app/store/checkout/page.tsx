@@ -9,6 +9,7 @@ import ReceiptLines from '../receipt-lines'
 import view from '../transaction.module.css'
 import PendingButton from '../pending-button'
 import { browserSessionActive, readSession } from '../session'
+import { accountReviewPath } from '../account/review-path'
 import styles from '../store.module.css'
 import { isSimulationCheckout } from '../checkout-mode'
 import CheckoutForm from './checkout-form'
@@ -26,12 +27,12 @@ const errors: Record<string, string> = {
   invalid: 'Review your details before placing your order.',
 }
 export default async function CheckoutPage({ searchParams }: { searchParams: Promise<{ invalid?: string; error?: string; edit?: string }> }) {
-  if (!isSimulationCheckout()) redirect('/store/account')
+  if (!isSimulationCheckout()) redirect(await accountReviewPath())
   const search = await searchParams
   let current: Awaited<ReturnType<typeof readSession>>
   try { current = await readSession() } catch { return <div className={styles.message}><h1>Checkout temporarily unavailable</h1><p>Please try again.</p><a href="/store/checkout">Retry checkout</a></div> }
   if (!current.session?.cartId) redirect(current.expired ? '/store/cart?error=expired' : '/store/cart')
-  if (current.session.account?.adopted || current.session.account?.retrieved) redirect('/store/account')
+  if (current.session.account?.adopted || current.session.account?.retrieved) redirect('/store/account/saved-cart')
   let buyer
   try { buyer = await buyerForCart(current.session) } catch (error) {
     if (error instanceof StoreFailure && error.status === 401) redirect(signInPath('/store/checkout'))
@@ -43,7 +44,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   const ended = () => current.session?.account && current.token ? browserSessionActive(current.token).then(active => !active) : false
   let cart
   try { cart = await getSessionCart(current.session, buyer?.access) } catch (error) {
-    if (error instanceof StoreFailure && error.status === 403) redirect('/store/account')
+    if (error instanceof StoreFailure && error.status === 403) redirect('/store/account/saved-cart')
     if (error instanceof StoreFailure && error.status === 404 && current.session.phase !== 'completing') redirect('/store/cart?error=expired')
     if (await ended()) redirect('/store/cart?error=expired')
     if (locked) return statusPending

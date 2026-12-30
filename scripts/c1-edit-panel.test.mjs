@@ -71,7 +71,7 @@ const forms = markup => [...markup.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/g
 }))
 const formsFor = (markup, name) => forms(markup).filter(form => form.action === '/action/' + name)
 const printed = /PHP|USD|1,040|1,490|450\.00/
-const reload = name => new RegExp('<a\\b[^>]*href="/store/account"[^>]*>' + name + '</a>')
+const reload = name => new RegExp('<a\\b[^>]*href="/store/account/saved-cart"[^>]*>' + name + '</a>')
 
 test('verified: amounts, one labelled update form per line, no recovery controls', () => {
   const markup = render()
@@ -210,7 +210,7 @@ test('an adopted cart is introduced by the page, not a second time by the panel'
   assert.doesNotMatch(markup, /id="saved-cart"|This is the cart saved to your account/)
 })
 
-// ---- The account page: which view it asks for, what it prints around the panel ----
+// ---- The saved-cart page (SETTINGS: the account page's protected views): which view it asks for, what it prints around the panel ----
 function accountPage({ view = null, saved = null, owned = null, linkState = 'adopted', query = {} } = {}) {
   const calls = [], correlations = []
   const link = { subject:'subject', expiresAt:9e9, state:linkState }
@@ -228,7 +228,8 @@ function accountPage({ view = null, saved = null, owned = null, linkState = 'ado
     '../buyer-session':{ getSessionCart:async () => null },
     './cart-edit-panel':{ __esModule:true, default:props => h('pre', null, JSON.stringify(props)) },
     './cart-edit':actions,
-  })('app/store/account/page.tsx').default
+    'next/navigation':{ redirect:to => { throw Object.assign(new Error('redirect'), { to }) } },
+  })('app/store/account/saved-cart.tsx').default
   return { calls, correlations, markup:async () => renderToStaticMarkup(await resolve(await Page({ searchParams:Promise.resolve(query) }))) }
 }
 // Server components inside the page are async; resolve them before the static render.
@@ -660,7 +661,8 @@ function accountShop() {
         ? { textContent:finish } : selector === 'h2 + p' ? { textContent:finish }
         : selector === 'input[name=quantity]' ? { value:String(world.cart[finish]) } : null })
       const read = run => {
-        const shown = path === '/store/account' && !out
+        // SETTINGS: the saved cart and its forms are on the protected saved-cart page; the account page is sign-in only.
+        const shown = path === '/store/account/saved-cart' && !out
         const result = shown && message ? { textContent:message } : null
         const main = { innerText:shown ? `PHP 450.00 ${message ?? ''}` : 'Sign in or sign up',
           querySelector:selector => !shown ? null : selector.endsWith('dl dd') ? { textContent:'PHP 450.00' } : null,
@@ -677,7 +679,7 @@ function accountShop() {
         setViewportSize:async () => {}, emulateMedia:async () => {}, screenshot:async () => {}, route:async () => {}, unroute:async () => {},
         addStyleTag:async () => ({ evaluate:async () => {} }), close:async () => { next = null },
         goto:async url => { next = null; path = new URL(url).pathname; chosen = 'Natural'; typed = 1; load() },
-        goBack:async () => { path = '/store/account'; load() },
+        goBack:async () => { path = '/store/account/saved-cart'; load() },
         waitForURL:async () => {}, waitForLoadState:async () => {}, waitForResponse:async () => { await null; if (!next) throw new Error('no response') },
         waitForNavigation:async () => { await null; await settle() }, waitForFunction:settle, evaluate:async run => read(run),
         getByLabel:() => ({ fill:async value => { typed = Number(value) } }),

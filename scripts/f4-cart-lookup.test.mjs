@@ -733,7 +733,8 @@ test('signing in where the browser holds no cart looks once for the saved cart',
       const { ownership, store, requests, reads, fetching, values } = await storefrontFixture({
         replies:{ session:() => json(200, { customerId:'cus_a' }), cart:reply } })
       const res = signInResponse()
-      assert.equal(await fetching(() => ownership.buyerSignedIn(signInRequest(undefined), res, buyer)), 'linked')
+      // SETTINGS: a found saved cart is answered 'retrieved' (the callback shows it on the saved-cart page); the link stays 'linked'.
+      assert.equal(await fetching(() => ownership.buyerSignedIn(signInRequest(undefined), res, buyer)), expected.retrieved ? 'retrieved' : 'linked')
       assert.deepEqual(requests.map(({ route }) => route), ['session', 'cart'])
       assert.equal(reads.length, 0, 'sign-in reads no cart: the account page checks it')
       const token = res.set[0][1]
@@ -783,7 +784,7 @@ test('signing in over an empty guest cart asks the signed lookup to confirm it, 
           carts:() => emptyGuest(customer === null ? { customer:null } : {}) })
         await store.saveSession(token, { phase:'open', cartId:'cart_g' })
         const res = signInResponse()
-        assert.equal(await fetching(() => ownership.buyerSignedIn(signInRequest(token), res, buyer)), 'linked', label)
+        assert.equal(await fetching(() => ownership.buyerSignedIn(signInRequest(token), res, buyer)), expected.retrieved ? 'retrieved' : 'linked', label)
         assert.deepEqual(requests.map(({ route }) => route), ['session', 'cart'], label)
         assert.equal(requests[1].claims.guestCart, 'cart_g', label + ': the claim names the locked session cart')
         assert.ok(!reads.includes('cart_1'), label + ': the saved cart is never read at sign-in')
@@ -1019,7 +1020,7 @@ test('the retry route answers only a same-origin POST, once, and always returns 
   const ok = retryRoute()
   const answer = await ok.send()
   assert.equal(answer.status, 303)
-  assert.equal(answer.headers.get('location'), 'https://shop.example.test/store/account')
+  assert.equal(answer.headers.get('location'), 'https://shop.example.test/store/account/saved-cart')
   assert.equal(answer.headers.get('cache-control'), 'private, no-store')
   assert.equal(ok.calls.length, 1)
   assert.deepEqual(ok.calls[0][1], { sub:buyer.sub, email:buyer.email, sid:buyer.sid, createdAt:buyer.createdAt })
@@ -1051,7 +1052,7 @@ test('the retry route answers only a same-origin POST, once, and always returns 
   for (const [name, options] of Object.entries(cases)) {
     const { send, calls } = retryRoute(options)
     const answer = await send()
-    assert.deepEqual([answer.status, answer.headers.get('location')], [303, 'https://shop.example.test/store/account'], name)
+    assert.deepEqual([answer.status, answer.headers.get('location')], [303, 'https://shop.example.test/store/account/saved-cart'], name)
     assert.equal(calls.length, name === 'a failing retry' ? 1 : 0, name)
   }
 })

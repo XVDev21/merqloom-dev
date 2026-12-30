@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
       await retrySavedCart(current.token, { sub: sdk.user.sub, email: sdk.user.email, sid: sdk.internal.sid, createdAt: sdk.internal.createdAt })
     }
   } catch {}
-  return redirectForm(request, '/store/account')
+  return redirectForm(request, '/store/account/saved-cart')
 }
 
 const notAllowed = () => {

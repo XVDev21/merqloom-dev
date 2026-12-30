@@ -33,10 +33,12 @@ async page => {
   }
   const text = surface => surface.locator('main').innerText()
   const heading = (surface, name) => surface.getByRole('heading', { name }).waitFor()
-  const signIn = async (surface, who) => {
+  // SETTINGS: a sign-in with nothing to move lands on the account page; `null` accepts the saved-cart page too, for a buyer
+  // whose browser still holds an expired session's cookies.
+  const signIn = async (surface, who, landing = '/store/account') => {
     identity = who
     await surface.goto(base + '/store/account/auth/login')
-    await surface.waitForURL(url => url.pathname === '/store/account')
+    await surface.waitForURL(url => landing ? url.pathname === landing : ['/store/account', '/store/account/saved-cart'].includes(url.pathname))
     await surface.locator('main h1').waitFor()
   }
   const signOut = async surface => {
@@ -74,7 +76,7 @@ async page => {
 
   // Anything of the departed buyer's order: items, amounts, status, controls over it, receipt or identity.
   const private_ = /Walnut|PHP\s|Order status pending|Check your order|Check order status|Order placed|View confirmation|Test order confirmed|Receipt #|Order #|private@example\.test/
-  const everyRoute = ['/store/cart', '/store/checkout', '/store/confirmation', '/store/account']
+  const everyRoute = ['/store/cart', '/store/checkout', '/store/confirmation', '/store/account', '/store/account/saved-cart']
   const look = async (surface, who, routes = everyRoute) => {
     for (const route of routes) {
       await surface.goto(base + route)
@@ -194,7 +196,7 @@ async page => {
     }
     await inContext(states[0].jar, '', async surface => {
       await surface.context().clearCookies({ name: 'merqloom_store_account' })
-      await signIn(surface, 'i')
+      await signIn(surface, 'i', null)
       await look(surface, 'buyer B')
       await signOut(surface)
       await forge(surface, 'anonymous')

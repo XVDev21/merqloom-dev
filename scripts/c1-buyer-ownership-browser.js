@@ -12,7 +12,8 @@ async page => {
   const run = new URL(page.url()).searchParams.get('run') ?? 'r1'
   const check = (value, message) => { if (!value) throw new Error(message) }
   const errors = []
-  const account = base + '/store/account', cartPage = base + '/store/cart'
+  // SETTINGS: /store/account is the shopper's settings page; the protected cart views are at /store/account/saved-cart.
+  const account = base + '/store/account', savedCart = base + '/store/account/saved-cart', cartPage = base + '/store/cart'
   let identity = null
 
   const wire = async context => {
@@ -35,12 +36,15 @@ async page => {
       await route.fulfill({ response, status: 302, headers: { ...response.headers(), location: back } })
     })
   }
-  const signIn = async (surface, who) => {
+  // The landing is passed in: a moved cart, a conflict or a refusal lands on the saved-cart page; any other sign-in on the
+  // account page. `null` accepts either, for a fixture whose outcome is the thing under test.
+  const signIn = async (surface, who, landing = '/store/account') => {
     identity = who
     await surface.goto(base + '/store/account/auth/login')
-    await surface.waitForURL(url => url.pathname === '/store/account')
+    await surface.waitForURL(url => landing ? url.pathname === landing : ['/store/account', '/store/account/saved-cart'].includes(url.pathname))
     await surface.getByRole('heading', { level: 1 }).waitFor()
   }
+  const toSavedCart = async surface => { await surface.goto(savedCart); await surface.getByRole('heading', { level: 1 }).waitFor() }
   const signOut = async surface => {
     await surface.goto(account)
     await surface.getByRole('link', { name: 'Sign out' }).click()
@@ -111,7 +115,7 @@ async page => {
     return { status: response.status(), location: response.headers().location ?? '' }
   }
   const conflictView = async surface => {
-    await surface.goto(account)
+    await surface.goto(savedCart)
     await heading(surface, 'Your account already has an open cart')
     const links = await main(surface).locator('a').evaluateAll(all => all.map(a => a.getAttribute('href')))
     check(JSON.stringify(links) === '["/store/cart","/store/account/auth/logout"]', 'Conflict offers exactly its two links: ' + links)
@@ -120,7 +124,7 @@ async page => {
     check(/Nothing was merged or replaced/.test(shown) && /Signing out disconnects this guest cart/.test(shown), 'Conflict copy is incomplete')
     check(!/PHP|USD|cart_|Walnut|Natural|Desk tray/.test(shown), 'Conflict shows cart data')
     for (const query of ['?state=ready', '?next=https://evil.example/', '?state=denied&redirect=/store/checkout']) {
-      await surface.goto(account + query)
+      await surface.goto(savedCart + query)
       await heading(surface, 'Your account already has an open cart')
       check(await text(surface) === shown && new URL(surface.url()).origin === base, 'A forged query changed the view: ' + query)
     }
@@ -134,6 +138,7 @@ async page => {
   if (phase === 'bind') {
     await page.context().clearCookies()
     await signIn(page, 'empty')
+    await toSavedCart(page)
     await heading(page, 'Items in this cart')
     await signOut(page)
   } else if (phase === 'main') {
@@ -152,7 +157,7 @@ async page => {
 
     // Adopt once, rotate the browser session and freeze the cart in the storefront.
     const before = await sessionToken(page.context())
-    await signIn(page, 'a')
+    await signIn(page, 'a', '/store/account/saved-cart')
     await heading(page, 'Items in this cart')
     await page.getByText(/Your cart is saved to your account/).waitFor()
     await page.getByText('Walnut · Qty 1').waitFor()
@@ -180,14 +185,15 @@ async page => {
     }
     for (const action of ['prepare', 'complete']) {
       const result = await forge('/store/checkout/action', { action })
-      check(new URL(result.location, base).pathname === '/store/account', 'A forged checkout post was not refused: ' + result.location)
+      check(new URL(result.location, base).pathname === '/store/account/saved-cart', 'A forged checkout post was not refused: ' + result.location)
     }
     await page.goto(base + '/store/checkout')
-    check(new URL(page.url()).pathname === '/store/account', 'Checkout is open for an adopted cart')
+    check(new URL(page.url()).pathname === '/store/account/saved-cart', 'Checkout is open for an adopted cart')
     await page.goto(cartPage)
     check(await text(page) === frozen, 'A forged post changed the adopted cart')
-    // A second sign-in repeats the same intent without a second adoption.
-    await signIn(page, 'a')
+    // A second sign-in repeats the same intent without a second adoption; wherever it lands, the cart is still saved.
+    await signIn(page, 'a', null)
+    await toSavedCart(page)
     await page.getByText(/Your cart is saved to your account/).waitFor()
 
     // Sign-out revokes the sign-in and disconnects the cart. A replayed cookie jar gets nothing.
@@ -206,6 +212,7 @@ async page => {
 
     // Buyer B on the same device starts empty.
     await signIn(page, 'b')
+    await toSavedCart(page)
     await page.getByText('Your cart is empty.').waitFor()
     check(!new RegExp(`${run}-a@|Walnut`).test(await text(page)), 'Buyer B saw buyer A')
     await signOut(page)
@@ -213,14 +220,14 @@ async page => {
     for (const [who, finish] of [['a', 'Natural'], ['empty', 'Walnut']]) {
       await addCart(page, finish)
       const kept = await text(page)
-      await signIn(page, who)
+      await signIn(page, who, '/store/account/saved-cart')
       await conflictView(page)
       await render(page, 'conflict-' + (who === 'a' ? 'filled' : 'empty'))
-      await page.goto(account)
+      await page.goto(savedCart)
       await tabs(page, ['Return to this cart', 'Sign out'])
       await noScript(async other => {
         await conflictView(other)
-        await other.goto(account)
+        await other.goto(savedCart)
         await tabs(other, ['Return to this cart', 'Sign out'])
       })
       await page.goto(cartPage)
@@ -235,7 +242,7 @@ async page => {
     await noScript(async (other, context) => {
       await context.clearCookies()
       await addCart(other, 'Natural')
-      await signIn(other, 'plain')
+      await signIn(other, 'plain', '/store/account/saved-cart')
       await other.getByText(/Your cart is saved to your account/).waitFor()
       await other.goto(cartPage)
       check(await main(other).locator('button').count() === 0, 'No-JS adopted cart has controls')
@@ -245,7 +252,7 @@ async page => {
   } else if (phase === 'adopt') {
     await page.context().clearCookies()
     await addCart(page, 'Walnut')
-    await signIn(page, 'c')
+    await signIn(page, 'c', '/store/account/saved-cart')
     await page.getByText(/Your cart is saved to your account/).waitFor()
     // A current, valid owner keeps seeing the cart, read-only.
     await page.reload()
@@ -296,12 +303,14 @@ async page => {
       }
     } finally { await other.close() }
   } else if (phase === 'recover') {
-    // The fixture dropped the adoption result, as a lost response would. The same intent is repeated.
-    await signIn(page, 'c')
+    // The fixture dropped the adoption result, as a lost response would. The same intent is repeated, and its answer is
+    // shown on the saved-cart page, never skipped past.
+    await signIn(page, 'c', '/store/account/saved-cart')
     await page.getByText(/Your cart is saved to your account/).waitFor()
   } else if (phase === 'adopted-revoked') {
     // The fixture revoked this buyer's binding after adoption.
-    await signIn(page, 'c')
+    // A refused sign-in is explained on the saved-cart page, never skipped past.
+    await signIn(page, 'c', '/store/account/saved-cart')
     await heading(page, 'This account view is not available')
     check(!/Walnut|PHP/.test(await text(page)), 'Denied shows cart data')
     await noContents(page)
@@ -311,7 +320,7 @@ async page => {
     await page.goto(cartPage)
     await page.locator('main h1').waitFor()
     await noContents(page)
-    await page.goto(account)
+    await page.goto(savedCart)
     await heading(page, 'This account view is not available')
     await noContents(page)
     await emptyCart(page)

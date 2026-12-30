@@ -7,6 +7,8 @@ import { buyerCancelled, buyerSignedIn, buyerSignedOut, type VerifiedBuyer } fro
 import { shopperReturn } from './return-path'
 
 export const accountPath = '/store/account'
+// SETTINGS: a moved cart, a conflict or a refusal is explained on the protected saved-cart page.
+export const savedCartPath = '/store/account/saved-cart'
 const authPath = accountPath + '/auth'
 export const buyerRoutes = {
   login: authPath + '/login',
@@ -93,10 +95,12 @@ export async function handleBuyerAuth(request:NextRequest) {
     const mode = request.nextUrl.searchParams.get('mode')
     const provider = request.nextUrl.searchParams.get('provider')
     if (mode === 'signup') url.searchParams.set('screen_hint', 'signup')
+    // Forgot password: the hosted login form must show, so an existing sign-in cannot skip it, and no provider is chosen.
+    if (mode === 'reset') url.searchParams.set('prompt', 'login')
     // The header names the page it was on. The account page names none and keeps the account as its return.
     const from = request.nextUrl.searchParams.get('returnTo')
     if (from !== null) url.searchParams.set('returnTo', shopperReturn(from) ?? '/store')
-    if (provider) {
+    if (provider && mode !== 'reset') {
       const connections = socialConnections()
       const connection = provider === 'google' || provider === 'apple' ? connections[provider] : undefined
       if (!connection) return recover(base)
@@ -129,9 +133,9 @@ export async function handleBuyerAuth(request:NextRequest) {
     }
     response.headers.set('Cache-Control', privateHeaders['Cache-Control'])
     if (result.buyer) {
-      // A moved cart, a conflict or a refusal is explained on the account page, so it is never skipped past.
+      // A moved or retrieved cart, a conflict or a refusal is shown on the saved-cart page, so it is never skipped past.
       const state = await buyerSignedIn(request, response, result.buyer)
-      if (state && state !== 'linked') response.headers.set('Location', new URL(accountPath, base).href)
+      if (state && state !== 'linked') response.headers.set('Location', new URL(savedCartPath, base).href)
     }
     if (result.cancelled && await buyerCancelled(request, response)) {
       response.headers.set('Location', new URL(accountPath, base).href)

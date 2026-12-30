@@ -226,7 +226,9 @@ export async function buyerSignedIn(request: NextRequest, response: NextResponse
       return
     }
     publish(response, token)
-    return next.state
+    // SETTINGS: a saved cart found for this sign-in is reported as 'retrieved' so the callback can show it. Only the answer
+    // differs; the stored link stays 'linked'.
+    return next.state === 'linked' && next.retrieved ? 'retrieved' as const : next.state
   }
   const held = await stored(old)
   if (!old || !held) return rotate()

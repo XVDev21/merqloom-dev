@@ -29,6 +29,7 @@ Matcher of the proxy: `/onboarding/:path*`, `/store/:handle` (one segment only),
 | A7 | `/help/<unknown>` (404) | public 404 | `private, no-store` | `noindex` meta | `proxy.ts:46`, `:20` | none |
 | A8 | `/roadmap` | public | none required | none | `app/roadmap/page.tsx` | none |
 | A9 | `/store/account` | private | `private, no-store` | `noindex` | `proxy.ts:78`; `account/page.tsx:13` | none |
+| A9 saved | `/store/account/saved-cart` | private | `private, no-store` | `noindex` | Protected saved cart, dynamic route | W3 |
 | A10 | `/store/account/sign-in` | private | `private, no-store` | `noindex` | `force-dynamic` (`sign-in/page.tsx:9`); Cache-Control is the Next default (P5); **no robots rule** | **G-W3-1** |
 | A11 | `/store/account/orders/[id]` | private | `private, no-store` | `noindex` | `force-dynamic` (`orders/[id]/page.tsx:9`); Next default; **no robots rule**; not in the proxy matcher (two segments after `/store`) | **G-W3-1** |
 | A12 | `/store/cart` | private | `private, no-store` | `noindex` | `force-dynamic` (`cart/page.tsx:14`); Next default; **no robots rule**; the proxy passes it through (`proxy.ts:92`, `storeRoutes`) | **G-W3-1** |

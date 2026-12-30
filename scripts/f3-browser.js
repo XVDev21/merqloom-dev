@@ -145,7 +145,7 @@ async page => {
       }
 
       const owner = await open()
-      await step(owner.surface, 'Keep · Cart saved to the account', 'add two lines, sign in, post the Remove from a cart tab opened before sign-in', 'the cart page says it is saved to the account; its lines on the account page are unchanged', async () => {
+      await step(owner.surface, 'Keep · Cart saved to the account', 'add two lines, sign in, post the Remove from a cart tab opened before sign-in', 'the cart page says it is saved to the account; its lines on the saved-cart page are unchanged', async () => {
         await two(owner.surface)
         const older = await owner.context.newPage()
         older.setDefaultTimeout(15000)
@@ -153,19 +153,20 @@ async page => {
         owner.context.identity = 'f3owner'
         await go(owner.surface, '/store/account')
         await owner.surface.locator('main a[href^="/store/account/auth/login"]').first().click()
-        await owner.surface.waitForURL(url => url.pathname === '/store/account')
+        // SETTINGS: the moved cart is shown on the protected saved-cart page.
+        await owner.surface.waitForURL(url => url.pathname === '/store/account/saved-cart')
         await owner.surface.getByRole('link', { name:'Sign out', exact:true }).first().waitFor()
         const saved = () => owner.surface.locator('main li').allInnerTexts().then(lines => lines.map(line => line.replace(/\s+/g, ' ')).sort())
         const before = await saved()
         await staleRemove(older)
         const answer = await older.locator('main h1').innerText()
-        await go(owner.surface, '/store/account')
+        await go(owner.surface, '/store/account/saved-cart')
         const after = await saved()
         await older.close()
         await go(owner.surface, '/store/cart')
         const title = (await owner.surface.locator('main h1').innerText()).replace(/\s+/g, ' ')
-        await go(owner.surface, '/store/account')
-        return [`older tab now says "${answer.replace(/\s+/g, ' ')}"; cart page: "${title}"; account lines: ${after.join('; ')}`,
+        await go(owner.surface, '/store/account/saved-cart')
+        return [`older tab now says "${answer.replace(/\s+/g, ' ')}"; cart page: "${title}"; saved-cart lines: ${after.join('; ')}`,
           title === 'Saved to your account' && same(before, after) && after.length === 2]
       })
       await owner.context.close()

@@ -41,11 +41,11 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
   try { current = await readSession() } catch { return <div className={recovery}><h1>Cart temporarily unavailable</h1><p>Please try again.</p><a href="/store/cart">Retry cart</a></div> }
   const privateCartEnded = () => current.session?.account && current.token ? browserSessionActive(current.token).then(active => !active) : false
   const unavailable = <div className={recovery}><h1>Cart unavailable</h1><Reset /></div>
-  const savedToAccount = <div className={recovery}><h1>Saved to your account</h1><p>This cart is saved to your account.</p><Link href="/store/account">Go to your account</Link></div>
+  const savedToAccount = <div className={recovery}><h1>Saved to your account</h1><p>This cart is saved to your account.</p><Link href="/store/account/saved-cart">Go to your account</Link></div>
   // F4: the saved-cart lookup is unconfirmed. Nothing here may say the cart was saved; the account page offers the retry.
   const link = current.session?.account
   const unverified = Boolean(link?.cartLookup && !current.session?.supplierBuyerId && (current.session?.cartId || link.cartLookup === 'unavailable'))
-  const unverifiedCart = <div className={recovery}><h1>Cart temporarily unavailable</h1><p>We couldn’t verify this cart. Go to your account to try again.</p><Link href="/store/account">Go to your account</Link></div>
+  const unverifiedCart = <div className={recovery}><h1>Cart temporarily unavailable</h1><p>We couldn’t verify this cart. Go to your account to try again.</p><Link href="/store/account/saved-cart">Go to your account</Link></div>
   // F4: a cart found for the account on another device is shown by the account page only. Nothing is read for it here.
   if (link?.retrieved) return (await privateCartEnded()) ? unavailable : savedToAccount
   // With no pointer a change is refused, so an empty cart would be a dead end.
@@ -98,12 +98,15 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
           <h2>{simulation ? 'Order summary' : 'Cart summary'}</h2>
           {signedIn && <p className={view.summaryCount}>{`${count(cart.items.reduce((units, item) => units + item.quantity, 0), 'item')} in ${count(cart.items.length, 'line')}`}</p>}
           {simulation ? <OrderTotals currency={currency} items={cart.item_subtotal} shipping={cart.shipping_methods?.length ? cart.shipping_total : 'Calculated at checkout'} tax={cart.tax_total} total={cart.total} /> : <dl className={view.totals}><div><dt>Item subtotal</dt><dd>{money(cart.item_subtotal, currency)}</dd></div></dl>}
-          {issue && <p className={view.summaryIssue}>There’s an issue with this cart. <Link href="/store/account" prefetch={false}>Review cart issue</Link></p>}
+          {issue && <p className={view.summaryIssue}>There’s an issue with this cart. <Link href="/store/account/saved-cart" prefetch={false}>Review cart issue</Link></p>}
           {signedIn ? <>
             {reviewable && <Link className={view.action} href="/store/cart/review"><ActionIcon name="forward"/>Review cart</Link>}
             <p>You can change quantities here. No payment is taken.</p>
           </> : <>
-            <Link className={view.action} href={simulation ? '/store/checkout' : '/store/account'}><ActionIcon name="forward"/>{simulation ? 'Continue to checkout' : 'Continue to your account'}</Link>
+            {simulation ? <Link className={view.action} href="/store/checkout"><ActionIcon name="forward"/>Continue to checkout</Link>
+              // SETTINGS: account mode ends at the signed-in cart. The guest signs in and returns to the read-only review. The
+              // sign-in route is a handler, so a plain link: nothing fetches it ahead of a click.
+              : <a className={view.action} href="/store/account/auth/login?returnTo=%2Fstore%2Fcart%2Freview"><ActionIcon name="forward"/>Continue to your account</a>}
             {!simulation && <p>Sign in or create an account to review this cart. No payment is taken.</p>}
           </>}
         </aside>

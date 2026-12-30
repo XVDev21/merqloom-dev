@@ -134,12 +134,28 @@ test('sign-in passes a validated return page to the provider and falls back to t
   assert.equal(seen.options.session.cookie.path, '/', 'the store header must be able to read who is signed in')
 })
 
+// SETTINGS: account mode's hand-off and checkout sign in and return to the read-only cart review.
+test('a sign-in from the account-mode hand-off returns to the cart review, unless the saved cart has something to say', async () => {
+  const { seen, call } = buyerAuthHarness()
+  await call('/store/account/auth/login?returnTo=%2Fstore%2Fcart%2Freview')
+  await call('/store/account/auth/login?returnTo=' + encodeURIComponent('/store/cart/review/x'))
+  assert.equal(seen.login[0].get('returnTo'), '/store/cart/review')
+  assert.equal(seen.login[1].get('returnTo'), '/store', 'nothing else under the cart is a return page')
+  const landing = async () => (await call('/store/account/auth/callback?code=x&state=y')).headers.get('location')
+  seen.returnTo = '/store/cart/review'
+  for (const [state, expected] of [['linked', '/store/cart/review'], [undefined, '/store/cart/review'],
+    ['adopted', '/store/account/saved-cart'], ['retrieved', '/store/account/saved-cart'], ['conflict', '/store/account/saved-cart']]) {
+    seen.signedIn = state
+    assert.equal(await landing(), 'https://shop.example.test' + expected, String(state))
+  }
+})
+
 test('after sign-in the shopper goes back, unless the account page has something to tell them', async () => {
   const { seen, call } = buyerAuthHarness()
   const landing = async () => (await call('/store/account/auth/callback?code=x&state=y')).headers.get('location')
   seen.returnTo = '/store/desk-tray'
-  for (const [state, expected] of [['linked', '/store/desk-tray'], [undefined, '/store/desk-tray'], ['adopted', '/store/account'],
-    ['conflict', '/store/account'], ['denied', '/store/account']]) {
+  for (const [state, expected] of [['linked', '/store/desk-tray'], [undefined, '/store/desk-tray'], ['adopted', '/store/account/saved-cart'],
+    ['retrieved', '/store/account/saved-cart'], ['conflict', '/store/account/saved-cart'], ['denied', '/store/account/saved-cart']]) {
     seen.signedIn = state
     assert.equal(await landing(), 'https://shop.example.test' + expected, String(state))
   }
@@ -365,9 +381,47 @@ test('the account page offers only the providers that are configured', async () 
     return renderToStaticMarkup(await AccountPage({ searchParams:Promise.resolve({}) }))
   }
   const none = await page({})
-  assert.doesNotMatch(none, /Continue with|Unavailable|<button/)
+  assert.doesNotMatch(none, /Continue with (Google|Apple)|provider=|Unavailable|<button/)
   assert.match(none, /Sign in/)
   const google = await page({ google:'google-oauth2' })
   assert.match(google, /href="\/store\/account\/auth\/login\?provider=google"[^>]*>Continue with Google</)
   assert.doesNotMatch(google, /Apple/)
+})
+
+test('password help requests the hosted login prompt without a social connection', async () => {
+  const { seen, call } = buyerAuthHarness()
+  await call('/store/account/auth/login?mode=reset&provider=google')
+  await call('/store/account/auth/login')
+  assert.equal(seen.login[0].get('prompt'), 'login')
+  assert.equal(seen.login[0].get('connection'), null)
+  assert.equal(seen.login[1].get('prompt'), null)
+})
+
+test('profile maps only shared fields and the supported issuer identities', () => {
+  const { settingsProfile } = load('app/store/account/settings-profile.ts')
+  for (const [sub, provider] of [['google-oauth2|one','google'],['apple|two','apple'],['auth0|three','password'],['custom|four','other']]) {
+    assert.deepEqual(settingsProfile({sub, email:'person@example.test', name:'   Test Person ', email_verified:false, sid:'private'}, true),
+      {name:'Test Person', email:'person@example.test', provider, emailVerified:false, orders:true})
+  }
+  const sparse = settingsProfile({sub:'other', name:' ', email_verified:'true'}, false)
+  assert.equal(sparse.emailVerified, undefined)
+  assert.equal(sparse.name, undefined)
+  assert.equal(sparse.orders, false)
+})
+
+test('the account shows settings without reading products and suppresses a revoked identity', async () => {
+  for (const proof of [true, false]) for (const revoked of proof ? [true,false] : [false]) {
+    const session = { user:{sub:'google-oauth2|one', email:'person@example.test'}, internal:{sid:'one'} }
+    const page = load('app/store/account/page.tsx', {
+      'next/link':link,
+      './auth0':{ buyerAuth:() => ({getSession:async () => session}), buyerRoutes:{login:'/login',logout:'/logout'}, socialConnections:() => ({}) },
+      './ownership':{ ownershipEnabled:() => proof, buyerAccountExpired:async () => false, buyerRevoked:async () => revoked },
+      '../session':{ readSession:async () => { assert.ok(proof); return {} } },
+      './settings-profile':load('app/store/account/settings-profile.ts'),
+      './settings-panel':{__esModule:true,default:({profile}) => React.createElement('section',null,profile.email)},
+    }, {loose:true}).default
+    const html = renderToStaticMarkup(await page({searchParams:Promise.resolve({})}))
+    assert.equal(html.includes('person@example.test'), !revoked)
+    assert.doesNotMatch(html, /cart|product|subtotal|checkout/i)
+  }
 })
