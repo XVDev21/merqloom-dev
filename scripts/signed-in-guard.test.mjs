@@ -199,6 +199,27 @@ test('the merchant sign-in and create page hands the mode to the guarded form', 
   }
 })
 
+// The page and the form it renders, together: nothing of the form is drawn for a current applicant.
+test('opening the merchant sign-in or create page while signed in redirects to the workspace or the return page', async () => {
+  const returnPath = load('app/(access)/sign-in/return-path.ts', {})
+  const open = async (current, query) => {
+    const AccessForm = load('app/(merchant)/access-form.tsx', {
+      'next/navigation':{ redirect:to => { throw new Redirect(to) } }, './session':{ readApplicant:async () => current },
+      './actions':{ submitApplicant:() => {} }, './entry-switch':{ EntryPanel:() => null },
+      './google-config':{ merchantGoogleEnabled:() => false },
+    }).AccessForm
+    const entry = load('app/(access)/sign-in/page.tsx', { '../../(merchant)/access-form':{ AccessForm }, './return-path':returnPath })
+    const element = await entry.default({ searchParams:Promise.resolve(query) })
+    return element.type(element.props)
+  }
+  for (const mode of [undefined, 'create']) {
+    for (const [back, to] of [[undefined, '/onboarding'], ['/onboarding/quote', '/onboarding/quote'], ['https://evil.test', '/onboarding']]) {
+      await assert.rejects(open({ id:'a' }, { mode, return:back }), error => error.to === to, `${mode} ${back}`)
+    }
+    assert.ok(await open(null, { mode }), 'no applicant: the form, whatever the shopper sign-in is')
+  }
+})
+
 // The whole Account menu for an active shopper: the identity read and the panel together, with and without an email.
 test('the Account menu offers no sign-in or create account to any active shopper', async () => {
   for (const email of ['one@example.test', undefined]) {
