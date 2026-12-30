@@ -179,10 +179,10 @@ async page => {
     await context.close()
   }
 
-  // Phase: a guest does not see Review cart. A guest with cart lines signs in, lands on the account page, and the saved cart is then checked on /store/cart.
+  // Phase: a guest does not see Review cart. A guest with cart lines signs in, lands on the protected saved-cart route, and the saved cart is then checked on /store/cart.
   const guestAuth = async () => {
     const { context, surface } = await open({ width: 390 })
-    await run('guest-auth: a guest has no Review cart link, and a sign-in with lines lands on the account page with the saved cart kept', async () => {
+    await run('guest-auth: a guest has no Review cart link, and a sign-in with lines lands on the protected saved-cart route with the saved cart kept', async () => {
       await addCard(surface, 'cable-keeper')
       check(await surface.getByRole('link', { name: 'Review cart', exact: true }).count() === 0, 'a guest sees Review cart')
       await surface.goto(store + '/store/cart')
