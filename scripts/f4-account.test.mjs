@@ -193,13 +193,14 @@ test('checkout: a retrieved cart goes to the account before any buyer or cart re
   assert.deepEqual(calls, [])
 })
 
-test('ordinary shopper home: identity, a current cart review path and no unsupported account services', async () => {
+test('ordinary shopper home: identity, a single path back to the current cart and no unsupported account services', async () => {
   const { out, calls } = await account({ proof:false, session:{ phase:'open', cartId:cart.id } })
   assert.match(out, /<h1>Your account<\/h1>/)
   assert.match(out, /owner@example.test/)
   assert.match(out, /Your cart summary/)
   assert.match(out, /Walnut · Qty 2/)
-  assert.match(out, /href="\/store\/cart\/review"/)
+  assert.doesNotMatch(out, /href="\/store\/cart\/review"/)
+  assert.match(out, /href="\/store\/cart"/)
   assert.match(out, /href="\/logout"/)
   assert.doesNotMatch(out, /\/store\/account\/orders|\/onboarding|\/store\/checkout/)
   assert.deepEqual(calls, ['guestRead'])

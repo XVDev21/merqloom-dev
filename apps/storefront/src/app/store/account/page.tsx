@@ -81,7 +81,6 @@ async function ShopperHome({ email }: { email?: string }) {
         {cart ? <>
           <CartLines cart={cart}/>
           <p>Review only. No order or payment has been submitted.</p>
-          <Link className={view.action} prefetch={false} href="/store/cart/review"><ActionIcon name="cart"/>Review cart</Link>
           <Link className={styles.secondary} href="/store/cart"><ActionIcon name="edit"/>Edit cart</Link>
         </> : <>
           {result ? <p>{result.message}</p> : <p role="alert">Your cart could not be loaded.</p>}
