@@ -127,3 +127,11 @@ test('continuity leaves blank, conflict adopts before comparing and protected li
   assert.match(body, /addCard\(first.surface, 'cable-keeper'\)[\s\S]*signIn\(first.surface, '\/store\/account'\)/)
   assert.match(body, /Saved to your account/)
 })
+
+test('both conflict contexts enter the clean cart URL before testing the exact return path', () => {
+  for (const context of ['first','second']) {
+    const start = body.indexOf('await addCard(' + context + '.surface,')
+    const end = body.indexOf('await signIn(' + context + '.surface,', start)
+    assert.ok(start >= 0 && end > start && body.slice(start, end).includes(context + ".surface.goto(store + '/store/cart')"))
+  }
+})

@@ -214,8 +214,10 @@ async page => {
     const second = await open({ width: 390 })
     await run('conflict: a guest cart meets the account cart and shows the protected conflict', async () => {
       await addCard(second.surface, 'pen-rest')
+      await second.surface.goto(store + '/store/cart')
       second.context.identity = 'e'
       await signIn(second.surface, '/store/account')
+      await expectSignedIn(second.surface, 'crq-e@example.test')
       check(await second.surface.getByRole('heading', { name: 'Your account already has an open cart' }).count() === 1, 'the conflict is not shown')
       check(await second.surface.getByRole('heading', { name: 'This account view is not available' }).count() === 0, 'the conflict shows the denied view')
       await second.surface.goto(store + '/store/cart')
