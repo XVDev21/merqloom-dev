@@ -66,7 +66,8 @@ async page => {
   }
   // Entries and their expected landing for a guest. Shopper login routes reach the issuer; the rest stay on their page with no hosted hit.
   // Merchant Google: the disposable runtime has no merchant Google config, so the start falls back to /sign-in?error=unavailable.
-  // Supplier proof is disabled in the disposable runtime: the supplier entry stays on its page with no hosted hit.
+  // Supplier proof is off in the disposable runtime: the guest supplier entry is a 404, with no hosted hit (S, 56cf9ca).
+  // /sign-in?mode=signup&return=... is the MERCHANT entry: a signed-in shopper's return is ignored and lands on /store/account.
   const entries = [
     { path: '/sign-in?mode=create', role: 'merchant', guest: '/sign-in' },
     { path: '/sign-in?mode=signup&return=/store/cart', role: 'merchant', guest: '/sign-in' },
@@ -74,17 +75,17 @@ async page => {
     { path: '/store/account/auth/login?mode=signup', role: 'shopper-login', guest: '/store/account/auth/login' },
     { path: '/store/account/auth/login?provider=google', role: 'shopper-login', guest: '/store/account/auth/login' },
     { path: '/store/account/auth/login', role: 'shopper-login', guest: '/store/account/auth/login' },
-    { path: '/store/account/sign-in', role: 'supplier', guest: '/store/account/sign-in' },
+    { path: '/store/account/sign-in', role: 'supplier', guest: null, guestStatus: 404 },
   ]
   // Bounded navigations: an entry settles in a few hops, never a loop on a protected page.
   const settle = async (surface, url) => {
     let hops = 0
     const counter = () => { hops += 1 }
     surface.on('framenavigated', counter)
-    await surface.goto(url, { waitUntil: 'load' })
+    const response = await surface.goto(url, { waitUntil: 'load' })
     await surface.waitForLoadState('networkidle').catch(() => {})
     surface.off('framenavigated', counter)
-    return hops
+    return { hops, status: response ? response.status() : null }
   }
 
   const sessionPhase = async () => {
@@ -92,9 +93,10 @@ async page => {
       const { context, surface } = await open({ width: 390 })
       for (const entry of entries) {
         const issuerBefore = context.issuerHits
-        const hops = await settle(surface, store + entry.path)
+        const { hops, status } = await settle(surface, store + entry.path)
         check(hops <= 4, `guest ${entry.path}: ${hops} navigations, a loop is possible`)
-        check(at(surface) === entry.guest, `guest ${entry.path} landed at ${at(surface)}, expected ${entry.guest}`)
+        if (entry.guestStatus) check(status === entry.guestStatus, `guest ${entry.path} answered ${status}, expected ${entry.guestStatus}`)
+        else check(at(surface) === entry.guest, `guest ${entry.path} landed at ${at(surface)}, expected ${entry.guest}`)
         if (entry.guestError) {
           const error = new URL(surface.url()).searchParams.get('error')
           check(entry.guestError.includes(error), `guest ${entry.path} error is not one of ${entry.guestError.join(', ')}`)
@@ -111,11 +113,21 @@ async page => {
       await signIn(context, surface)
       for (const entry of entries) {
         const issuerBefore = context.issuerHits
-        const hops = await settle(surface, store + entry.path)
+        const { hops } = await settle(surface, store + entry.path)
         check(hops <= 4, `signed in ${entry.path}: ${hops} navigations, a loop is possible`)
         check(context.issuerHits === issuerBefore, `signed in ${entry.path} reached the hosted sign-in`)
         check(at(surface) === shopperHome, `signed in ${entry.path} did not land on the safe current actor home, it is ${at(surface)}`)
       }
+      // A callback for another shopper while one is signed in keeps the current one (303 to /store/account, S 56cf9ca).
+      const otherIssuer = context.issuerHits
+      context.subject = 'auth0|session-q'
+      context.email = 'session-q@example.test'
+      await settle(surface, store + '/store/account/auth/login')
+      check(context.issuerHits === otherIssuer + 1, 'the other-shopper callback did not reach the issuer')
+      check(at(surface) === shopperHome, `a callback for another shopper moved the signed-in shopper to ${at(surface)}`)
+      check(await surface.getByRole('heading', { name: 'Your account', exact: true }).first().isVisible(), 'the current shopper lost the account page')
+      context.subject = 'auth0|session-p'
+      context.email = 'session-p@example.test'
       // Reset is not an entry: a signed-in shopper still reaches the issuer.
       const resetBefore = context.issuerHits
       await settle(surface, store + '/store/account/auth/login?mode=reset')
@@ -271,6 +283,8 @@ async page => {
     })
   }
 
+  // Not exercised in this runtime: an active merchant (no merchant Google config) and a supplier-proof buyer (supplier proof off).
+  seen.notExercised = ['active merchant to /onboarding: no merchant session in the disposable runtime', 'supplier-proof buyer to /store/cart: supplier proof off']
   if (phase === 'session') await sessionPhase()
   else if (phase === 'toast') await toastPhase()
   else throw new Error('unknown phase ' + phase)
