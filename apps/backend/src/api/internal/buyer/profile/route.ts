@@ -79,9 +79,11 @@ const addressFields = (value: Profile['address']) => value && {
 // Writes the profile. If any step fails, the previous record is put back, so the answer matches what is stored.
 async function writeProfile(req: MedusaRequest, customer: string, before: Row, next: Profile) {
   const kind = next.work
-  const names = (row: Row) => ({ first_name: row.first_name ?? '', last_name: row.last_name ?? '', phone: row.phone || null, company_name: row.company_name ?? null, metadata: row.metadata ?? {} })
+  // The rollback names the work marker explicitly, so a new marker is cleared whether Medusa merges metadata or replaces it.
+  const names = (row: Row) => ({ first_name: row.first_name ?? '', last_name: row.last_name ?? '', phone: row.phone || null, company_name: row.company_name ?? null, metadata: { ...(row.metadata ?? {}), merqloom_work: row.metadata?.merqloom_work ?? null } })
   const update = (row: Row, value: Profile) => ({ ...names(row), first_name: value.firstName, last_name: value.lastName, phone: value.phone || null,
-    company_name: value.work === 'company' ? value.company : null, metadata: { ...(row.metadata ?? {}), merqloom_work: value.work } })
+    // A company name is cleared only when the profile wrote it (Company before); otherwise it is left as it was.
+    company_name: value.work === 'company' ? value.company : row.metadata?.merqloom_work === 'company' ? null : row.company_name ?? null, metadata: { ...(row.metadata ?? {}), merqloom_work: value.work } })
   const current = marked(before)
   const fields = addressFields(next.address)
   try {

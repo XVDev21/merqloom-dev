@@ -139,3 +139,17 @@ test('shopperProfile posts both purposes to the one profile route that exists', 
   assert.ok(ownership.includes("call(config, 'profile', { sub: buyer.sub, ...claims })"), 'the call posts to profile')
   assert.ok(!ownership.includes('call(config, claims.purpose'), 'no call posts to a route named after the purpose')
 })
+
+// U's review of a6a3344: a company name the profile did not write is kept, and a rollback sets the work marker explicitly.
+test('saving with no company keeps a company name the profile did not write', async () => {
+  reset({ ...names, company_name: 'Acme Trading', metadata: {} })
+  const res = await post({ purpose: 'profile-update', profile: { ...wanted, work: 'none', company: '' } })
+  assert.equal(res.code, 200)
+  assert.equal(saw.updates[0].company_name, 'Acme Trading')
+})
+
+test('the rollback sets the work marker explicitly, so it clears a new marker whether metadata merges or replaces', async () => {
+  reset({ ...names, metadata: {} }, { failCreate: true })
+  await post({ purpose: 'profile-update', profile: { ...wanted, work: 'company', company: 'Acme' } })
+  assert.equal(saw.updates[1].metadata.merqloom_work, null)
+})

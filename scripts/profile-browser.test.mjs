@@ -38,3 +38,36 @@ test('the unique profile subject is used, no journey identity is reused', () => 
 test('the spec never submits a password', () => {
   assert.ok(!/\.fill\(['"][^'"]*password/i.test(body), 'no password field is filled')
 })
+
+// Opus, full matrix (red first): the widths and themes, one screenshot per journey, keyboard, overflow and the no-JS pass.
+test('the matrix is 320, 390, 768, 1280 and 1440 in light, dark and system', () => {
+  assert.ok(body.includes('[320, 390, 768, 1280, 1440]'), 'five widths')
+  assert.ok(body.includes("['light', 'dark', 'system']"), 'light, dark and system')
+  assert.ok(body.includes('for (const width of widths) for (const theme of themes)'), 'every width and theme runs')
+})
+
+test('one after screenshot per journey, named profile-<state>-<width>-<theme>-after.png', () => {
+  for (const state of ['saved', 'invalid', 'cleared', 'unavailable']) assert.ok(body.includes(`'${state}'`) && body.includes(`shoot(surface, '${state}'`), `the ${state} screenshot`)
+  assert.ok(body.includes("profile-${state}-${width}-${theme}-after.png"), 'the after name pattern')
+})
+
+test('invalid marks both phone and postal, and the URL names both fields', () => {
+  assert.ok(body.includes("'phone,postal'") || body.includes("fields === 'phone,postal'"), 'the URL names phone and postal')
+  assert.ok(body.includes("getByLabel('Postal code').fill('12')") || body.includes("postal.fill('12')"), 'postal is refused too')
+})
+
+test('keyboard: tab from the start of main through the form in order, each field visibly outlined', () => {
+  assert.ok(body.includes("keyboard.press('Tab')"), 'Tab moves focus')
+  assert.ok(body.includes("parseFloat(css.outlineWidth) >= 2"), 'a 2px outline')
+  assert.ok(body.includes("'First name', 'Last name', 'Mobile number'") && body.includes("'Save details'"), 'the form order ends at Save details')
+})
+
+test('no horizontal overflow is checked on every account page', () => {
+  assert.ok(body.includes('document.documentElement.scrollWidth > document.documentElement.clientWidth'), 'the overflow check is present')
+})
+
+test('the no-JS pass: Company shows the company input, save works and the redirect is shown', () => {
+  assert.ok(body.includes('javaScriptEnabled: false'), 'a no-JS context')
+  assert.ok(body.includes("getByLabel('Company name')") && body.includes('isVisible()'), 'the company input is visible for Company')
+  assert.ok(body.includes("profile=saved") || body.includes("=== 'saved'"), 'the redirect shows saved')
+})
