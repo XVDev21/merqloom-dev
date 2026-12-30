@@ -1,4 +1,5 @@
 import { authenticate, defineMiddlewares, errorHandler, getHttpResponseFromError } from '@medusajs/framework/http'
+import { internalIngressAllowed } from '../modules/buyer-ownership/ingress'
 import type { MedusaNextFunction, MedusaRequest, MedusaResponse } from '@medusajs/framework/http'
 import { MedusaError } from '@medusajs/framework/utils'
 import { supplierRoutingProofEnabled } from '../modules/supplier/routing-proof-target'
@@ -151,6 +152,12 @@ function attachDiagnostic(req: MedusaRequest, res: MedusaResponse) {
   })
 }
 
+// PREVIEW-BINDING: on the local preview, internal buyer routes answer only the Compose-network host name. Anything else gets the
+// same 404 as a binding denial, before any work.
+const buyerIngressGuard = (req: any, res: any, next: () => void) => {
+  if (internalIngressAllowed(process.env, req.headers.host)) return next()
+  res.status(404).json({ code: 'BUYER_BINDING_UNAVAILABLE' })
+}
 const nativeErrorHandler = errorHandler()
 
 // MQ-401-1 (G-W3-4, G-W3-5): answers that depend on who is asking are private to that caller.
@@ -199,6 +206,7 @@ export default defineMiddlewares({
         middlewares: [(_req: MedusaRequest, res: MedusaResponse) => checkoutUnavailable(res)],
       })),
     ] : []),
+    { matcher: '/internal/buyer/{*rest}', middlewares: [buyerIngressGuard] },
     { matcher: '/internal/buyer/session', method:['POST'], bodyParser:{sizeLimit:'1kb'} },
     { matcher: '/internal/buyer/orders', method:['POST'], bodyParser:{sizeLimit:'1kb'} },
     { matcher: '/internal/buyer/profile', method:['POST'], bodyParser:{sizeLimit:'1kb'} },
