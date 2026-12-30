@@ -130,11 +130,12 @@ test('the cart action is matched by its exact pathname, and its status is checke
   assert.ok(!body.includes("r.url().includes('/store/cart/action')"), 'no substring match left')
   assert.ok(body.includes('response.status() < 400'), 'status below 400, checked on the response')
 })
-test('the add checks the response status separately, once', () => {
-  assert.equal((body.match(/response\.status\(\) < 400/g) || []).length, 1)
+test('the add checks the response status separately: the PDP add and the card add each check it', () => {
+  assert.equal((body.match(/response\.status\(\) < 400/g) || []).length, 2)
+  assert.equal((body.match(/cartResponse\.status\(\) < 400/g) || []).length, 0)
 })
-test('the add wait matches request method POST and the exact path, once', () => {
-  assert.equal((body.match(/r\.request\(\)\.method\(\) === 'POST' && new URL\(r\.url\(\)\)\.pathname === '\/store\/cart\/action'/g) || []).length, 1)
+test('the PDP add and the card add each wait for an exact POST', () => {
+  assert.equal((body.match(/r\.request\(\)\.method\(\) === 'POST' && new URL\(r\.url\(\)\)\.pathname === '\/store\/cart\/action'/g) || []).length, 2)
 })
 test('after reload the same saved handle is polled until pressed, replacing the first-button check', () => {
   const reload = body.slice(body.indexOf('await surface.reload()'))
@@ -151,10 +152,10 @@ test('no Add is skipped silently when it is missing', () => {
   assert.ok(!body.includes("findings.push('no-js: no quick add"), 'a missing no-JS form is a failure, not a finding')
   assert.ok(body.includes("check(await add.count() === 1, `no add control on ${handle}`)"), 'the helper requires its Add')
 })
-test('the no-JS phase runs with script disabled and adds through the helper', () => {
+test('the no-JS phase runs with script disabled, and the PDP control adds through the helper in its own context', () => {
   const noJs = body.slice(body.indexOf('const noJs'), body.indexOf('const zoom'))
   assert.ok(noJs.includes('javaScriptEnabled: false'), 'opened without script')
-  assert.ok(noJs.includes('addFromProduct(surface, fixture)'), 'adds through the helper')
+  assert.ok(noJs.includes('addFromProduct(pdp.surface, fixture)'), 'the PDP control adds through the helper')
 })
 test('the pre-sign-in shot is taken before the sign-in wait, so an early stop keeps it', () => {
   const signed = body.slice(body.indexOf('const signedIn'), body.indexOf('const conflict'))
@@ -168,12 +169,10 @@ test('the add goes through the product page helper, which proves the add by URL 
   assert.ok(helper.includes("r.request().method() === 'POST'") && helper.includes('status() < 400'), 'POST and status are still checked')
 })
 
-test('no-JS adds from the product page helper, not a catalog form', () => {
+test('no-JS has no unscoped catalog form lookup, so the card and the PDP are named separately', () => {
   const noJsBlock = body.slice(body.indexOf('const noJs'), body.indexOf('const zoom'))
-  assert.ok(noJsBlock.includes('addFromProduct(surface, fixture)'), 'the no-JS phase adds through the helper')
   assert.ok(!noJsBlock.includes("surface.locator('form[action=\"/store/cart/action\"][method=\"post\"]').first()"), 'no unscoped catalog form lookup remains')
 })
-
 test('a sign-in with cart lines lands on the account page, and the signed-in phase checks the identity there', () => {
   const signed = body.slice(body.indexOf('const signedIn'), body.indexOf('const conflict'))
   assert.ok(signed.includes("choose(surface, 'Sign in', '/store/account')"), 'the signed-in landing is the account page')
@@ -215,15 +214,35 @@ test('the fixture is cable-keeper, which qualifies for card quick add', () => {
   assert.ok(body.includes("const fixture = 'cable-keeper'"), 'the fixture is cable-keeper')
 })
 
-test('no-JS checks the cable-keeper card quick-add form posts quantity 1, failing on the after side if missing', () => {
-  const noJs = body.slice(body.indexOf('const noJs'), body.indexOf('const zoom'))
-  assert.ok(noJs.includes('li[data-handle="cable-keeper"]'), 'finds the card by handle')
-  assert.ok(noJs.includes('form[action="/store/cart/action"]'), 'finds the quick-add form')
-  assert.ok(noJs.includes("input[name=\"quantity\"]") && noJs.includes("inputValue() === '1'"), 'the form posts quantity 1')
-  assert.ok(noJs.includes('check(') && noJs.includes('quick add'), 'a missing quick-add form is a checked failure on the after side')
+test('the cable-keeper card form is checked for quantity 1 and fails the after side if missing, inside the card add', () => {
+  const card = body.slice(body.indexOf('const cardAdd'), body.indexOf('const noJs'))
+  assert.ok(card.includes('li[data-handle="cable-keeper"]'), 'finds the card by handle')
+  assert.ok(card.includes('form[action="/store/cart/action"][method="post"]'), 'finds the quick-add form')
+  assert.ok(card.includes("inputValue() === '1'"), 'the form posts quantity 1')
+  assert.ok(card.includes("check(await form.count() === 1, `no quick add form on the cable-keeper card"), 'a missing form is a checked failure')
 })
-
 test('no count assumes two products: the catalog now has six', () => {
   assert.ok(!/of 2 products/.test(body), 'no fixed status text')
   assert.ok(!/toBe\(2\)|=== 2 \)|count\(\) === 2\b/.test(body), 'no fixed product count')
+})
+
+// Addendum J (Q): submit the actual cable-keeper catalog card button, JS off and JS on, each in a fresh context; assert the exact POST, a landing
+// without an error, one matching cart line with quantity 1, and a capture. The PDP control stays a separate, independent check.
+test('the card add submits the actual cable-keeper card form with the exact POST, error-free landing, one line of quantity 1, and a capture', () => {
+  const card = body.slice(body.indexOf('const cardAdd'), body.indexOf('const cardAdd') + 3000)
+  assert.ok(card.length > 300, 'the card helper exists')
+  assert.ok(card.includes('li[data-handle="cable-keeper"]') && card.includes('form[action="/store/cart/action"][method="post"]'), 'the card form is found on the card')
+  assert.ok(card.includes("r.request().method() === 'POST' && new URL(r.url()).pathname === '/store/cart/action'"), 'the exact POST is waited for')
+  assert.ok(card.includes("searchParams.has('error')"), 'an error landing is refused')
+  assert.ok(card.includes('input[name="action"][value="update"]') && card.includes("inputValue() === '1'"), 'one line with quantity 1')
+  assert.ok(card.includes('shoot(surface,'), 'a capture is taken')
+})
+
+test('the card add runs with script off and with script on, each in its own fresh context, and the PDP control is separate', () => {
+  const noJs = body.slice(body.indexOf('const noJs'), body.indexOf('const zoom'))
+  assert.ok(noJs.includes("open({ width: 390, javaScriptEnabled: false })"), 'the script-off card context')
+  assert.ok(noJs.includes('open({ width: 390 })'), 'the script-on card context is fresh')
+  assert.ok((noJs.match(/cardAdd\(/g) || []).length >= 2, 'the card is submitted in both modes')
+  assert.ok(noJs.includes("open({ width: 390, javaScriptEnabled: false })") && (noJs.match(/open\(\{/g) || []).length >= 3, 'the PDP control has its own context')
+  assert.ok(noJs.includes('addFromProduct(pdp.surface, fixture)'), 'the PDP control is kept')
 })

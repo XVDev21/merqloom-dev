@@ -237,22 +237,53 @@ async page => {
     await context.close()
   }
 
+  // Addendum J: the actual cable-keeper card button, submitted as a shopper does. The exact POST, a landing with no error, one cart line
+  // for the product with quantity 1, and a capture. Proven by the cart, never by status alone.
+  const cardAdd = async (surface, mode) => {
+    await surface.goto(store + '/store')
+    const card = surface.locator('li[data-handle="cable-keeper"]')
+    const title = (await card.locator('a').first().textContent() ?? '').trim()
+    check(title.length > 0, `the cable-keeper card has no product title, mode ${mode}`)
+    const form = card.locator('form[action="/store/cart/action"][method="post"]')
+    check(await form.count() === 1, `no quick add form on the cable-keeper card, mode ${mode}`)
+    if (await form.count() !== 1) return
+    check(await form.locator('input[name="quantity"]').inputValue() === '1', `the card form does not post quantity 1, mode ${mode}`)
+    const [response] = await Promise.all([surface.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/store/cart/action'), form.locator('button[type="submit"]').click()])
+    check(response.status() < 400, `card cart action answered ${response.status()}, mode ${mode}`)
+    await surface.waitForLoadState('load')
+    const after = new URL(surface.url())
+    check(!after.searchParams.has('error'), `card add refused at ${after.pathname}, error ${after.searchParams.get('error')}, mode ${mode}`)
+    await shoot(surface, `card-add-390-${mode}`)
+    await surface.goto(store + '/store/cart')
+    check((await surface.locator('body').innerText()).includes(title), `the cart has no line for ${title}, mode ${mode}`)
+    const lines = surface.locator('form[action="/store/cart/action"]').filter({ has: surface.locator('input[name="action"][value="update"]') })
+    check(await lines.count() === 1, `expected one cart line after the card add, found ${await lines.count()}, mode ${mode}`)
+    check(await lines.first().locator('input[name="quantity"]').inputValue() === '1', `the card cart line is not quantity 1, mode ${mode}`)
+  }
+
+  // The no-JS phase runs three independent contexts: the card with script off, the card with script on, and the product-page control.
   const noJs = async () => {
     const { context, surface } = await open({ width: 390, javaScriptEnabled: false })
-    await run('no-js: Save and Saved hidden, the product page add submits as a plain form with cart evidence', async () => {
+    await run('no-js: Save and Saved hidden, and the cable-keeper card form submits as a plain form', async () => {
       await surface.goto(store + '/store')
       await shoot(surface, 'no-js-390-light')
       if (!await present(surface.locator('ul li[data-handle]'), 'no product cards')) return
       for (const control of [saveButtons(surface).first(), surface.getByRole('button', { name: 'Saved on this page', exact: true })]) {
         check(await control.count() === 0 || !(await control.isVisible()), 'a favourite control shows without script')
       }
-      // The feature under test: the card's quick-add form for the fixture product posts quantity 1. Absent on the baseline; required on the candidate.
-      const quick = surface.locator('li[data-handle="cable-keeper"] form[action="/store/cart/action"][method="post"]')
-      check(await quick.count() === 1, 'no quick add form on the cable-keeper card')
-      if (await quick.count() === 1) check(await quick.locator('input[name="quantity"]').inputValue() === '1', 'the cable-keeper quick add form does not post quantity 1')
-      await addFromProduct(surface, fixture)
+      await cardAdd(surface, 'js-off')
     })
     await context.close()
+    const scripted = await open({ width: 390 })
+    await run('catalog card add with script on, in a fresh context', async () => {
+      await cardAdd(scripted.surface, 'js-on')
+    })
+    await scripted.context.close()
+    const pdp = await open({ width: 390, javaScriptEnabled: false })
+    await run('pdp control: the product page add, independent of the card', async () => {
+      await addFromProduct(pdp.surface, fixture)
+    })
+    await pdp.context.close()
   }
 
   const zoom = async () => {
