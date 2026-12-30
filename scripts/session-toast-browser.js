@@ -66,7 +66,8 @@ async page => {
   }
   // Entries and their expected landing for a guest. Shopper login routes reach the issuer; the rest stay on their page with no hosted hit.
   // Merchant Google: the disposable runtime has no merchant Google config, so the start falls back to /sign-in?error=unavailable.
-  // Supplier proof is disabled in the disposable runtime: the supplier entry stays on its page with no hosted hit.
+  // Supplier proof is off in the disposable runtime: the supplier entry is a 404 for guests and signed-in shopper alike (S, 6edc3fd), with no hosted hit.
+  // /sign-in?mode=signup&return=... is the MERCHANT entry: a signed-in shopper's return is ignored and lands on /store/account.
   const entries = [
     { path: '/sign-in', role: 'merchant', guest: '/sign-in' },
     { path: '/sign-in?mode=create', role: 'merchant', guest: '/sign-in' },
@@ -75,17 +76,17 @@ async page => {
     { path: '/store/account/auth/login?mode=signup', role: 'shopper-login', guest: shopperHome },
     { path: '/store/account/auth/login?provider=google', role: 'unconfigured', guest: shopperHome, guestError: ['auth'] },
     { path: '/store/account/auth/login', role: 'shopper-login', guest: shopperHome },
-    { path: '/store/account/sign-in', role: 'supplier', guest: '/store/account/sign-in' },
+    { path: '/store/account/sign-in', role: 'supplier', guest: null, guestStatus: 404 },
   ]
   // Bounded navigations: an entry settles in a few hops, never a loop on a protected page.
   const settle = async (surface, url) => {
     let hops = 0
     const counter = () => { hops += 1 }
     surface.on('framenavigated', counter)
-    await surface.goto(url, { waitUntil: 'load' })
+    const response = await surface.goto(url, { waitUntil: 'load' })
     await surface.waitForLoadState('networkidle').catch(() => {})
     surface.off('framenavigated', counter)
-    return hops
+    return { hops, status: response ? response.status() : null }
   }
 
   const sessionPhase = async () => {
@@ -93,9 +94,10 @@ async page => {
       const { context, surface } = await open({ width: 390 })
       for (const entry of entries) {
         const issuerBefore = context.issuerHits
-        const hops = await settle(surface, store + entry.path)
+        const { hops, status } = await settle(surface, store + entry.path)
         check(hops <= 4, `guest ${entry.path}: ${hops} navigations, a loop is possible`)
-        check(at(surface) === entry.guest, `guest ${entry.path} landed at ${at(surface)}, expected ${entry.guest}`)
+        if (entry.guestStatus) check(status === entry.guestStatus, `guest ${entry.path} answered ${status}, expected ${entry.guestStatus}`)
+        else check(at(surface) === entry.guest, `guest ${entry.path} landed at ${at(surface)}, expected ${entry.guest}`)
         if (entry.guestError) {
           const error = new URL(surface.url()).searchParams.get('error')
           check(entry.guestError.includes(error), `guest ${entry.path} error is not one of ${entry.guestError.join(', ')}`)
@@ -107,6 +109,8 @@ async page => {
       await context.close()
     })
 
+    await run('session: signed-in landing actions and help', signedInLandings)
+    await run('session: guest landing actions and help', guestLandings)
     await run('session: signed-in entries, reset, chrome, logout', async () => {
       const { context, surface } = await open({ width: 1280, theme: 'dark' })
       await signIn(context, surface)
@@ -114,12 +118,25 @@ async page => {
       check(await surface.locator('header,footer').getByRole('link',{name:'Merchant sign-in',exact:true}).count() === 0, 'public page exposed merchant sign-in')
       for (const entry of entries) {
         const issuerBefore = context.issuerHits
-        const hops = await settle(surface, store + entry.path)
+        const { hops, status } = await settle(surface, store + entry.path)
         check(hops <= 4, `signed in ${entry.path}: ${hops} navigations, a loop is possible`)
         check(context.issuerHits === issuerBefore, `signed in ${entry.path} reached the hosted sign-in`)
-        if (entry.role === 'supplier') { check(at(surface) === entry.guest && !(await surface.locator('form[action*="sign-in"]').count()), 'disabled supplier entry exposed'); continue }
-        check(at(surface) === shopperHome, `signed in ${entry.path} did not land on the safe current actor home, it is ${at(surface)}`)
+        // The supplier entry checks supplier proof first and calls notFound(): a 404 for everyone while proof is off (S, 6edc3fd).
+        if (entry.guestStatus) check(status === entry.guestStatus, `signed in ${entry.path} answered ${status}, expected ${entry.guestStatus}`)
+        else check(at(surface) === shopperHome, `signed in ${entry.path} did not land on the safe current actor home, it is ${at(surface)}`)
       }
+      // A callback for another shopper while one is signed in keeps the current one (303 to /store/account, S 56cf9ca).
+      const otherIssuer = context.issuerHits
+      context.subject = 'auth0|session-q'
+      context.email = 'session-q@example.test'
+      // A signed-in shopper's login start never reaches the issuer (S 56cf9ca); the other account signs in on Change password instead.
+      await settle(surface, store + '/store/account/auth/login?mode=reset')
+      check(context.issuerHits === otherIssuer + 1, 'the other-shopper callback did not reach the issuer')
+      check(!(await surface.getByText('session-q@example.test').count()), 'the other shopper replaced the signed-in one')
+      check(at(surface) === shopperHome, `a callback for another shopper moved the signed-in shopper to ${at(surface)}`)
+      check(await surface.getByRole('heading', { name: 'Your account', exact: true }).first().isVisible(), 'the current shopper lost the account page')
+      context.subject = 'auth0|session-p'
+      context.email = 'session-p@example.test'
       // Reset is not an entry: a signed-in shopper still reaches the issuer.
       const resetBefore = context.issuerHits
       await settle(surface, store + '/store/account/auth/login?mode=reset')
@@ -143,6 +160,47 @@ async page => {
       check(context.issuerHits === afterLogout + 1, 'login did not reach the issuer after sign-out')
       await context.close()
     })
+  }
+
+  // Landing, start and help primary actions (S 6edc3fd). A signed-in shopper with no merchant session sees no sign-in link and
+  // "Go to your account"; a guest sees the merchant start and Help shows merchant setup. The cart action needs supplier proof and is not exercised here.
+  const hrefsOf = surface => surface.$$eval('a[href]', els => els.map(el => el.getAttribute('href')))
+  const landingPages = ['/', '/start', '/start/merchant', '/start/supplier', '/help']
+  const signedInLandings = async () => {
+    const { context, surface } = await open({ width: 1280 })
+    await signIn(context, surface)
+    for (const page of landingPages) {
+      await settle(surface, store + page)
+      const hrefs = await hrefsOf(surface)
+      check(!hrefs.some(href => href.startsWith('/sign-in')), `signed-in ${page} links to a sign-in route`)
+      check(await surface.getByRole('link', { name: 'Go to your account', exact: true }).count() >= 1, `signed-in ${page} has no Go to your account link`)
+      check(await surface.getByRole('link', { name: 'Go to your account', exact: true }).first().getAttribute('href') === '/store/account', `signed-in ${page}: Go to your account is not /store/account`)
+    }
+    // The hero and the closing band both use it on the landing page.
+    await settle(surface, store + '/')
+    check(await surface.getByRole('link', { name: 'Go to your account', exact: true }).count() >= 2, 'the landing page has fewer than two Go to your account links (hero and closing band)')
+    check(await surface.locator('footer').getByText('Merchants', { exact: true }).count() === 0, 'the signed-in footer has a Merchants column')
+    // Help: no merchant setup link; the other chapters keep Browse the store.
+    await settle(surface, store + '/help')
+    check(await surface.getByRole('link', { name: 'Go to merchant setup', exact: true }).count() === 0, 'signed-in Help offers Go to merchant setup')
+    check(await surface.getByRole('link', { name: 'Browse the store', exact: true }).count() >= 1, 'signed-in Help lost Browse the store')
+    // The apply page is skipped unless the runtime enables it.
+    const apply = await surface.request.get(store + '/start/supplier/apply', { maxRedirects: 0 }).catch(() => null)
+    if (apply && apply.status() === 404) seen.supplierApply = 'skipped: not enabled in this runtime'
+    else if (apply) check(apply.status() < 500, `supplier apply answered ${apply.status()}`)
+    seen.cart = 'not exercised: Go to your cart needs supplier proof, which is off'
+    await context.close()
+  }
+  const guestLandings = async () => {
+    const { context, surface } = await open({ width: 1280 })
+    for (const page of landingPages) {
+      await settle(surface, store + page)
+      const start = surface.getByRole('link', { name: /^(Start your shop|Request a quote)$/ }).first()
+      if (await start.count()) check((await start.getAttribute('href') ?? '').startsWith('/sign-in?mode=create'), `guest ${page}: the start action is not /sign-in?mode=create`)
+    }
+    await settle(surface, store + '/help')
+    check(await surface.getByRole('link', { name: 'Go to merchant setup', exact: true }).count() >= 1, 'guest Help has no Go to merchant setup')
+    await context.close()
   }
 
   // TOAST. The visible toast is [data-cart-toast] (added | refused | unknown); the announcer is a hidden status that holds the same sentence.
@@ -292,6 +350,8 @@ async page => {
     })
   }
 
+  // Not exercised in this runtime: an active merchant (no merchant Google config) and a supplier-proof buyer (supplier proof off).
+  seen.notExercised = ['active merchant to /onboarding: no merchant session in the disposable runtime', 'supplier-proof buyer to /store/cart: supplier proof off']
   if (phase === 'session') await sessionPhase()
   else if (phase === 'toast') await toastPhase()
   else throw new Error('unknown phase ' + phase)
