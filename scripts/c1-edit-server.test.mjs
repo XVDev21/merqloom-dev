@@ -72,6 +72,7 @@ const ownerEdit = (service = {}) => load(backendFile('src/modules/buyer-ownershi
   'node:crypto':crypto, '@medusajs/framework/utils':{ MedusaError }, '@medusajs/framework/zod':backend('@medusajs/framework/zod'),
   '@medusajs/medusa/core-flows':anything, '@medusajs/framework/workflows-sdk':anything,
   './service':{ transferProofEnabled:() => true, transferProofRequested:() => true, ownerEditEnabled:() => true, ...service },
+  './nonces': load(backendFile('src/modules/buyer-ownership/nonces.ts'), {}),
 })
 const response = () => ({ headers:{}, statusCode:200, body:undefined,
   setHeader(name, value) { this.headers[name.toLowerCase()] = value }, status(code) { this.statusCode = code; return this },
@@ -180,6 +181,7 @@ test('the grant is admitted only with equal ids in additional_data and metadata,
     'node:crypto':crypto, '@medusajs/framework/utils':{ MedusaError }, '@medusajs/framework/zod':backend('@medusajs/framework/zod'),
     '@medusajs/medusa/core-flows':anything, '@medusajs/framework/workflows-sdk':anything,
     './service':{ transferProofRequested:() => false, ownerEditEnabled:() => false },
+    './nonces': load(backendFile('src/modules/buyer-ownership/nonces.ts'), {}),
   })
   assert.equal(await off.admitOwnerEdit({}, cart, refused[0]), false, 'transfer proof off: native, nothing registered')
 })
@@ -192,8 +194,9 @@ test('the edit schema is a gated module: registered only with both proofs, migra
   assert.match(config, /ownerEditProof && \(!bindingProof \|\| process\.env\.MERQLOOM_C1_CART_TRANSFER_PROOF !== 'yes'/)
   const migration = source(backendFile('src/modules/buyer-owner-edit/migrations/Migration20261229000100.ts'))
   assert.match(migration, /pg_db_role_setting/)
-  assert.match(migration, /'merqloom\.c1_buyer_binding=enabled' = any \(s\.setconfig\)/)
-  assert.match(migration, /MERQLOOM_C1_BINDING_DATABASE_URL !== process\.env\.DATABASE_URL/)
+  assert.match(migration, /expectedDatabase\(process\.env\)/)
+  assert.match(migration, /'merqloom\.c1_buyer_binding=\$\{facts\.marker\}' = any \(s\.setconfig\)/)
+  assert.match(source(backendFile('src/modules/buyer-ownership/target.ts')), /MERQLOOM_C1_BINDING_DATABASE_URL !== env\.DATABASE_URL/, 'the URL pair is checked in the shared target')
   assert.doesNotMatch(migration, /current_setting\(/, 'no session override is trusted')
   assert.doesNotMatch(migration, /drop |truncate /i)
   assert.match(migration, /deferrable initially deferred/)
