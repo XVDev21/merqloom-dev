@@ -32,7 +32,7 @@ test('session: guest and signed-in direct entries, merchant create, shopper logi
 
 test('session: reset and recovery still reach the issuer while signed in', () => {
   assert.ok(body.includes("mode=reset"), 'reset is checked')
-  assert.ok(body.includes('issuerHits') && body.includes('reset still reaches'), 'reset still reaches the issuer while signed in')
+  assert.ok(body.includes('issuerHits') && body.includes('reset did not reach the issuer'), 'reset reaches the issuer while signed in')
 })
 
 test('session: no loop on an inaccessible protected page (bounded navigations)', () => {
@@ -82,4 +82,19 @@ test('toast: unavailable and malformed answers show honest uncertainty with View
 test('synthetic data only, no real identities, no live provider, no cookie or password is typed', () => {
   assert.ok(body.includes('@example.test') && body.includes('buyer.example.test'), 'synthetic emails and issuer')
   assert.equal(/\.fill\(['"][^'"]*password/i.test(body), false, 'no password field is filled')
+})
+
+test('runner contract: returns { phase, side, findings, seen } and records failures on the before side', () => {
+  assert.ok(body.includes('return { phase, side, findings, seen }'), 'the result is the phaseResult shape')
+  assert.ok(body.includes('if (!before) throw error'), 'the candidate throws, the baseline records')
+})
+
+test('path-only diagnostics: no failure message carries the full URL', () => {
+  assert.equal(body.includes('${surface.url()}'), false, 'no full-URL interpolation in a message')
+  assert.ok(body.includes('const at = surface => new URL(surface.url()).pathname'), 'paths come from one helper')
+})
+
+test('no /store/products/ paths: the PDP is /store/<handle>', () => {
+  assert.equal(body.includes('/store/products/'), false, 'no /store/products/ path')
+  assert.ok(body.includes("'/store/' + handle"), 'the PDP path is /store/<handle>')
 })
