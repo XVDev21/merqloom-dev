@@ -99,9 +99,13 @@ async page => {
   // The menu: no Sign in or Create account while signed in; the open menu is shot for review.
   const menuJourney = async (surface, width, theme) => {
     await summary(surface).click()
+    // The panel is open once its signed-in link is visible; then the transition is given time to finish before the shot.
+    await menu(surface).getByRole('link', { name: 'Sign out', exact: true }).waitFor({ state: 'visible', timeout: 10000 })
+    await surface.waitForTimeout(400)
     check(await menu(surface).getByRole('link', { name: 'Sign in', exact: true }).count() === 0, 'the signed-in menu offers Sign in')
     check(await menu(surface).getByRole('link', { name: 'Create account', exact: true }).count() === 0, 'the signed-in menu offers Create account')
-    await menu(surface).screenshot({ path: `${out}/guard-menu-${width}-${theme}-after.png` })
+    // A viewport shot, not the element: the header and the open panel (which sits outside the summary box) are both in frame.
+    await surface.screenshot({ path: `${out}/guard-menu-${width}-${theme}-after.png`, fullPage: false })
     await surface.keyboard.press('Escape')
   }
   // Sign out, then login works again: the hosted form is reached and the shopper is signed in again.

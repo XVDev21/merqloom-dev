@@ -36,6 +36,10 @@ test('reset still reaches the synthetic issuer', () => {
 })
 
 test('the menu checks no Sign in or Create account and shots the open menu at 390 and 1280, light and dark', () => {
+  assert.ok(body.includes("getByRole('link', { name: 'Sign out', exact: true }).waitFor({ state: 'visible'"), 'waits for the open panel before the shot')
+  assert.ok(body.includes('waitForTimeout(400)'), 'waits for the panel transition to finish')
+  assert.ok(body.includes('surface.screenshot({ path: `${out}/guard-menu-${width}-${theme}-after.png`, fullPage: false })'), 'a viewport shot, not the element')
+  assert.ok(!body.includes('menu(surface).screenshot('), 'the element crop is no longer used')
   assert.ok(body.includes("name: 'Sign in', exact: true }).count() === 0"), 'no Sign in link in the signed-in menu')
   assert.ok(body.includes("name: 'Create account', exact: true }).count() === 0"), 'no Create account link')
   assert.ok(body.includes('for (const width of [390, 1280]) for (const theme of [\'light\', \'dark\'])'), 'the 390 and 1280 light and dark matrix')
