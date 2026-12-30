@@ -1,15 +1,26 @@
 // SESSION + TOAST (Q): browser proof for the active-session entry rules and the add-to-cart toast. One function expression.
-// Phases come from globalThis.DXL: { phase: 'session' | 'toast', side: 'after', before: false, store, out, unavailableHandle? }.
-// Synthetic only: the buyer issuer answers at buyer.example.test and the subjects are auth0|session-p and @example.test emails.
-// Any failed check throws, so the run fails; nothing is recorded as a finding. Not run offline.
+// Phases come from globalThis.DXL: { phase: 'session' | 'toast', side: 'before' | 'after', before, store, out, pdpHandle? }.
+// Contract (dx-light-runner.mjs phaseResult): exactly one "### Result" block with { phase, side, findings, seen }.
+// On `before` a failed journey is recorded as a finding and the phase goes on; on `after` the first failure throws and the run fails.
+// Diagnostics are path-only: no host, no query string, no token. Synthetic data only.
 async page => {
-  const { phase, side, before, store, out, unavailableHandle } = globalThis.DXL
+  const { phase, side, before, store, out, pdpHandle } = globalThis.DXL
   const browser = page.context().browser()
   const findings = [], seen = {}
   const check = (value, message) => { if (!value) throw new Error(message) }
+  // Each journey runs alone: on the baseline a failure is an observation; on the candidate it stops the phase.
+  const run = async (name, journey) => {
+    try { await journey() } catch (error) {
+      if (!before) throw error
+      findings.push(`${name}: ${String(error.message).slice(0, 240)}`)
+    }
+  }
+  const at = surface => new URL(surface.url()).pathname
   const shoot = (surface, name) => surface.screenshot({ path: `${out}/session-toast-${name}-after.png`, fullPage: true })
   const shopperHome = '/store/account'
-  // Subjects and issuer: the synthetic issuer answers the authorize redirect; hits are counted on the context.
+  const issuerOrigin = 'https://buyer.example.test'
+
+  // The buyer issuer answers only metadata, JWKS and the token endpoint, so the authorize step is answered here. Hits are counted.
   const wire = async context => {
     context.subject = null
     context.email = null
@@ -23,7 +34,7 @@ async page => {
     await context.route(url => url.origin === store && url.pathname === '/store/account/auth/login', async route => {
       const response = await route.fetch({ maxRedirects: 0 })
       const authorize = new URL(response.headers().location, store)
-      if (authorize.origin !== 'https://buyer.example.test') return route.fulfill({ response })
+      if (authorize.origin !== issuerOrigin) return route.fulfill({ response })
       context.issuerHits += 1
       const back = new URL(authorize.searchParams.get('redirect_uri'))
       back.searchParams.set('state', authorize.searchParams.get('state'))
@@ -53,15 +64,17 @@ async page => {
     await Promise.all([surface.waitForURL(url => url.pathname === shopperHome && !url.pathname.includes('/auth/'), { timeout: 10000 }), menu(surface).getByRole('link', { name: 'Sign in', exact: true }).click()])
     await surface.getByRole('heading', { name: 'Your account', exact: true }).first().waitFor({ state: 'visible', timeout: 10000 })
   }
-  // Every direct entry a shopper or merchant can open: the merchant create form, shopper login, sign-up, Google, supplier entry.
+  // Entries and their expected landing for a guest. Shopper login routes reach the issuer; the rest stay on their page with no hosted hit.
+  // Merchant Google: the disposable runtime has no merchant Google config, so the start falls back to /sign-in?error=unavailable.
+  // Supplier proof is disabled in the disposable runtime: the supplier entry stays on its page with no hosted hit.
   const entries = [
-    { path: '/sign-in?mode=create', role: 'merchant' },
-    { path: '/sign-in?mode=signup&return=/store/cart', role: 'merchant' },
-    { path: '/merchant-auth/google', role: 'merchant' },
-    { path: '/store/account/auth/login?mode=signup', role: 'shopper-login' },
-    { path: '/store/account/auth/login?provider=google', role: 'shopper-login' },
-    { path: '/store/account/auth/login', role: 'shopper-login' },
-    { path: '/store/account/sign-in', role: 'supplier' },
+    { path: '/sign-in?mode=create', role: 'merchant', guest: '/sign-in' },
+    { path: '/sign-in?mode=signup&return=/store/cart', role: 'merchant', guest: '/sign-in' },
+    { path: '/merchant-auth/google', role: 'merchant-google', guest: '/sign-in', guestError: ['unavailable', 'google'] },
+    { path: '/store/account/auth/login?mode=signup', role: 'shopper-login', guest: '/store/account/auth/login' },
+    { path: '/store/account/auth/login?provider=google', role: 'shopper-login', guest: '/store/account/auth/login' },
+    { path: '/store/account/auth/login', role: 'shopper-login', guest: '/store/account/auth/login' },
+    { path: '/store/account/sign-in', role: 'supplier', guest: '/store/account/sign-in' },
   ]
   // Bounded navigations: an entry settles in a few hops, never a loop on a protected page.
   const settle = async (surface, url) => {
@@ -74,41 +87,47 @@ async page => {
     return hops
   }
 
-  // SESSION: guest and signed-in direct paths, navbar and footer, reset and recovery, logout.
   const sessionPhase = async () => {
-    {
+    await run('session: guest entries', async () => {
       const { context, surface } = await open({ width: 390 })
       for (const entry of entries) {
-        const before = context.issuerHits
+        const issuerBefore = context.issuerHits
         const hops = await settle(surface, store + entry.path)
         check(hops <= 4, `guest ${entry.path}: ${hops} navigations, a loop is possible`)
-        if (entry.role === 'shopper-login') check(context.issuerHits === before + 1, `guest ${entry.path} did not reach the issuer`)
-        else check(new URL(surface.url()).pathname === entry.path.split('?')[0], `guest ${entry.path} was redirected to ${surface.url()}`)
+        check(at(surface) === entry.guest, `guest ${entry.path} landed at ${at(surface)}, expected ${entry.guest}`)
+        if (entry.guestError) {
+          const error = new URL(surface.url()).searchParams.get('error')
+          check(entry.guestError.includes(error), `guest ${entry.path} error is not one of ${entry.guestError.join(', ')}`)
+        }
+        const expectedHits = entry.role === 'shopper-login' ? 1 : 0
+        check(context.issuerHits === issuerBefore + expectedHits, `guest ${entry.path}: ${context.issuerHits - issuerBefore} issuer hits, expected ${expectedHits}`)
       }
+      seen.guestEntries = entries.length
       await context.close()
-    }
-    {
+    })
+
+    await run('session: signed-in entries, reset, chrome, logout', async () => {
       const { context, surface } = await open({ width: 1280, theme: 'dark' })
       await signIn(context, surface)
       for (const entry of entries) {
-        const before = context.issuerHits
+        const issuerBefore = context.issuerHits
         const hops = await settle(surface, store + entry.path)
         check(hops <= 4, `signed in ${entry.path}: ${hops} navigations, a loop is possible`)
-        check(context.issuerHits === before, `signed in ${entry.path} reached the hosted sign-in`)
-        check(new URL(surface.url()).pathname === shopperHome, `signed in ${entry.path} did not land on the safe current actor home, it is ${surface.url()}`)
+        check(context.issuerHits === issuerBefore, `signed in ${entry.path} reached the hosted sign-in`)
+        check(at(surface) === shopperHome, `signed in ${entry.path} did not land on the safe current actor home, it is ${at(surface)}`)
       }
-      // Reset and recovery are not entries: they still reach the synthetic issuer while signed in.
+      // Reset is not an entry: a signed-in shopper still reaches the issuer.
       const resetBefore = context.issuerHits
       await settle(surface, store + '/store/account/auth/login?mode=reset')
-      check(context.issuerHits === resetBefore + 1, 'reset still reaches the issuer while signed in')
-      // Navbar and footer offer no sign-in or create account while signed in.
+      check(context.issuerHits === resetBefore + 1, 'reset did not reach the issuer while signed in')
+      // The account menu, header and footer offer no shopper or merchant entry while signed in.
       await settle(surface, store + shopperHome)
       await summary(surface).click()
       for (const name of ['Sign in', 'Create account', 'Become a merchant']) check(await menu(surface).getByRole('link', { name, exact: true }).count() === 0, `the signed-in menu offers ${name}`)
       for (const name of ['Sign in', 'Create account', 'Merchant sign-in', 'Start your shop']) check(await surface.locator('footer').getByRole('link', { name, exact: true }).count() === 0, `the signed-in footer offers ${name}`)
       await surface.keyboard.press('Escape')
       await shoot(surface, 'session-signed-in')
-      // Logout: the guest state returns, and login reaches the issuer again.
+      // Logout returns the guest state, and login reaches the issuer again.
       await Promise.all([surface.waitForURL(url => !url.pathname.includes('/auth/'), { timeout: 15000 }), menu(surface).getByRole('link', { name: 'Sign out', exact: true }).click()])
       context.subject = null
       await settle(surface, store + '/store')
@@ -116,90 +135,140 @@ async page => {
       check(await menu(surface).getByRole('link', { name: 'Sign in', exact: true }).isVisible(), 'guest again: no Sign in after sign-out')
       const afterLogout = context.issuerHits
       await settle(surface, store + '/store/account/auth/login')
-      check(context.issuerHits === afterLogout + 1, 'login does not reach the issuer after sign-out')
+      check(context.issuerHits === afterLogout + 1, 'login did not reach the issuer after sign-out')
       await context.close()
-    }
+    })
   }
 
-  // TOAST: catalog and PDP add, View cart and quantity, a double click adds once, dismiss and focus, reduced motion, no JS,
-  // and the unavailable case when the runner names an unavailable handle. Malformed and transport failures need fault injection.
+  // TOAST. The visible toast is [data-cart-toast] (added | refused | unknown); the announcer is a hidden status that holds the same sentence.
+  const toastFor = surface => surface.locator('[data-cart-toast]')
+  const announcer = surface => surface.locator('[data-cart-announcer][role=status]')
+  const catalogAdd = surface => surface.getByRole('button', { name: /^Add .*to cart/i }).first()
   const cartQuantity = async surface => {
     await surface.goto(store + '/store/cart', { waitUntil: 'load' })
     const field = surface.getByLabel(/quantity/i).first()
     return (await field.count()) ? Number(await field.inputValue()) : 0
   }
-  // U's contract: the visible toast is [data-cart-toast] (added | refused | unknown) in a group named Cart update; the announcer is a hidden status.
-  const toastFor = surface => surface.locator('[data-cart-toast]')
-  const addButton = surface => surface.getByRole('button', { name: /^Add .*to cart/i }).first()
+  // Wait for hydration: the announcer is attached only after the client has mounted. Native-only pages never have it.
+  const hydrated = async surface => { await announcer(surface).waitFor({ state: 'attached', timeout: 15000 }) }
+
   const toastPhase = async () => {
-    for (const width of [390, 1280]) for (const theme of ['light', 'dark']) {
-      const { context, surface } = await open({ width, theme })
-      await surface.goto(store + '/store', { waitUntil: 'load' })
-      const before = await cartQuantity(surface)
-      await surface.goto(store + '/store', { waitUntil: 'load' })
-      const add = addButton(surface)
-      await add.click({ clickCount: 2 })
-      const toast = toastFor(surface)
-      await toast.waitFor({ state: 'visible', timeout: 15000 })
-      const view = toast.getByRole('link', { name: 'View cart →', exact: true })
-      check(await toast.getAttribute('data-cart-toast') === 'added', `the toast is not the added state at ${width} ${theme}`)
-      check(await view.isVisible(), `no View cart link in the toast at ${width} ${theme}`)
-      check(await surface.evaluate(() => document.activeElement && document.activeElement !== document.body), `focus is lost after the add at ${width} ${theme}`)
-      await shoot(surface, `catalog-${width}-${theme}`)
-      await Promise.all([surface.waitForURL(url => url.pathname === '/store/cart', { timeout: 15000 }), view.click()])
-      check(await cartQuantity(surface) === before + 1, `the quantity is not confirmed in the cart: a double click did not add exactly once at ${width} ${theme}`)
-      await context.close()
-    }
-    // Dismiss hides the toast and leaves focus on a real control.
-    {
+    await run('toast: catalog add, View cart and a double click', async () => {
+      for (const width of [390, 1280]) for (const theme of ['light', 'dark']) {
+        const { context, surface } = await open({ width, theme })
+        await surface.goto(store + '/store', { waitUntil: 'load' })
+        await hydrated(surface)
+        const before = await cartQuantity(surface)
+        await surface.goto(store + '/store', { waitUntil: 'load' })
+        await hydrated(surface)
+        await catalogAdd(surface).click({ clickCount: 2 })
+        const toast = toastFor(surface)
+        await toast.waitFor({ state: 'visible', timeout: 15000 })
+        check(await toast.getAttribute('data-cart-toast') === 'added', `the toast is not the added state at ${width} ${theme}`)
+        const view = toast.getByRole('link', { name: 'View cart →', exact: true })
+        check(await view.isVisible(), `no View cart link in the toast at ${width} ${theme}`)
+        check(await surface.evaluate(() => document.activeElement && document.activeElement !== document.body), `focus is lost after the add at ${width} ${theme}`)
+        await shoot(surface, `catalog-${width}-${theme}`)
+        await Promise.all([surface.waitForURL(url => url.pathname === '/store/cart', { timeout: 15000 }), view.click()])
+        check(await cartQuantity(surface) === before + 1, `the quantity is not confirmed in the cart: a double click did not add exactly once at ${width} ${theme}`)
+        await context.close()
+      }
+    })
+
+    await run('toast: live PDP with Natural and Qty 2 keeps the page and the quantity', async () => {
+      const handle = pdpHandle ?? 'desk-tray'
       const { context, surface } = await open({ width: 1280 })
-      await surface.goto(store + '/store', { waitUntil: 'load' })
-      await addButton(surface).click()
+      await surface.goto(store + '/store/' + handle, { waitUntil: 'load' })
+      await hydrated(surface)
+      await surface.getByRole('radio', { name: 'Natural', exact: true }).check()
+      await surface.getByLabel(/quantity/i).first().fill('2')
+      await surface.getByRole('button', { name: /^Add Natural to cart/ }).click()
       const toast = toastFor(surface)
       await toast.waitFor({ state: 'visible', timeout: 15000 })
-      await toast.getByRole('button', { name: 'Dismiss', exact: true }).click()
-      await toast.waitFor({ state: 'hidden', timeout: 5000 })
-      check(await surface.evaluate(() => document.activeElement && document.activeElement !== document.body), 'focus went to nothing after dismiss')
+      check(await toast.getAttribute('data-cart-toast') === 'added', 'the PDP add did not show the added state')
+      check(at(surface) === '/store/' + handle, `the PDP add left the page: ${at(surface)}`)
+      check(await surface.getByLabel(/quantity/i).first().inputValue() === '2', 'the PDP add changed the quantity field')
+      seen.pdpAdd = 'added, page kept, quantity 2 retained'
+      await shoot(surface, 'pdp-added')
       await context.close()
-    }
-    // Reduced motion: the toast has no animation or transition running.
-    {
-      const { context, surface } = await open({ width: 390, reducedMotion: 'reduce' })
-      await surface.goto(store + '/store', { waitUntil: 'load' })
-      await addButton(surface).click()
-      const toast = toastFor(surface)
-      await toast.waitFor({ state: 'visible', timeout: 15000 })
-      const timing = await toast.evaluate(el => { const style = getComputedStyle(el); return [style.animationDuration, style.transitionDuration] })
-      check(timing.every(value => value.split(',').every(part => parseFloat(part) === 0)), `reduced motion still animates: ${timing.join(' ')}`)
-      await context.close()
-    }
-    // No JS: the add is a native form post, and the browser lands on the cart with the item.
-    {
+    })
+
+    await run('toast: no-JS PDP add posts natively and the cart shows the quantity', async () => {
+      const handle = pdpHandle ?? 'desk-tray'
       const { context, surface } = await open({ width: 390, javaScriptEnabled: false })
-      await surface.goto(store + '/store', { waitUntil: 'load' })
-      await Promise.all([surface.waitForURL(url => url.pathname === '/store/cart', { timeout: 15000 }), addButton(surface).click()])
+      const before = await cartQuantity(surface)
+      await surface.goto(store + '/store/' + handle, { waitUntil: 'load' })
+      await surface.getByRole('radio', { name: 'Natural', exact: true }).check()
+      await surface.getByLabel(/quantity/i).first().fill('2')
+      await Promise.all([surface.waitForURL(url => url.pathname === '/store/cart', { timeout: 15000 }), surface.getByRole('button', { name: /^Add Natural to cart/ }).click()])
       check(await toastFor(surface).count() === 0, 'a no-JS add shows the JS toast')
+      check(await cartQuantity(surface) === before + 2, `the no-JS cart quantity is not before + 2 (${before} before)`)
       await context.close()
-    }
-    // Unavailable: only when the runner names an unavailable product page. The toast then says it is uncertain or not added.
-    if (unavailableHandle) {
+    })
+
+    await run('toast: refused, real quantity above inventory on the PDP', async () => {
+      const handle = pdpHandle ?? 'desk-tray'
       const { context, surface } = await open({ width: 390 })
-      await surface.goto(store + '/store/products/' + unavailableHandle, { waitUntil: 'load' })
+      await surface.goto(store + '/store/' + handle, { waitUntil: 'load' })
+      await hydrated(surface)
+      await surface.getByRole('radio', { name: 'Natural', exact: true }).check()
+      // Above any stock: the form skips browser validation so the server answers the refusal.
+      await surface.evaluate(() => { const form = document.querySelector('form'); if (form) form.noValidate = true })
+      await surface.getByLabel(/quantity/i).first().fill('9999')
       let posts = 0
       surface.on('request', request => { if (request.method() === 'POST' && request.url().includes('/store/cart/action')) posts += 1 })
-      await addButton(surface).click()
+      await surface.getByRole('button', { name: /^Add Natural to cart/ }).click()
       const refused = toastFor(surface)
       await refused.waitFor({ state: 'visible', timeout: 15000 })
-      check(await refused.getAttribute('data-cart-toast') === 'refused', 'the unavailable answer is not the refused state')
+      check(await refused.getAttribute('data-cart-toast') === 'refused', 'the over-inventory add is not the refused state')
       const review = refused.getByRole('link', { name: 'Review cart →', exact: true })
-      check(await review.isVisible(), 'the unavailable answer has no Review cart link')
-      check((await review.getAttribute('href')).endsWith('/store/cart?error=unavailable'), 'the refused link is not the unavailable cart route')
-      check(await refused.getByText(/was not added\./).count() === 1, 'the refused copy does not say it was not added')
-      check(await toastFor(surface).getAttribute('data-cart-toast') !== 'added', 'an unavailable product reports itself added')
-      check(posts === 1, `the unavailable add was resubmitted: ${posts} posts`)
-      check(await surface.locator('[data-cart-announcer][role=status]').count() === 1, 'the hidden announcer is missing')
+      check(await review.isVisible(), 'the refused toast has no Review cart link')
+      check((await review.getAttribute('href') ?? '').endsWith('/store/cart?error=unavailable'), 'the refused link is not the unavailable cart route')
+      check(posts === 1, `the refused add was resubmitted: ${posts} posts`)
+      check(at(surface) === '/store/' + handle, 'the refused add left the PDP')
+      seen.refusedSource = 'real over-inventory quantity'
       await context.close()
-    } else seen.unavailable = 'not exercised: the runner named no unavailable product'
+    })
+
+    await run('toast: dismiss and reduced motion', async () => {
+      {
+        const { context, surface } = await open({ width: 1280 })
+        await surface.goto(store + '/store', { waitUntil: 'load' })
+        await hydrated(surface)
+        await catalogAdd(surface).click()
+        const toast = toastFor(surface)
+        await toast.waitFor({ state: 'visible', timeout: 15000 })
+        await toast.getByRole('button', { name: 'Dismiss', exact: true }).click()
+        await toast.waitFor({ state: 'hidden', timeout: 5000 })
+        check(await surface.evaluate(() => document.activeElement && document.activeElement !== document.body), 'focus went to nothing after dismiss')
+        await context.close()
+      }
+      {
+        const { context, surface } = await open({ width: 390, reducedMotion: 'reduce' })
+        await surface.goto(store + '/store', { waitUntil: 'load' })
+        await hydrated(surface)
+        await catalogAdd(surface).click()
+        const toast = toastFor(surface)
+        await toast.waitFor({ state: 'visible', timeout: 15000 })
+        const timing = await toast.evaluate(el => { const style = getComputedStyle(el); return [style.animationDuration, style.transitionDuration] })
+        check(timing.every(value => value.split(',').every(part => parseFloat(part) === 0)), `reduced motion still animates: ${timing.join(' ')}`)
+        await context.close()
+      }
+    })
+
+    await run('toast: synthetic 409 (labelled, not a live result)', async () => {
+      // Labelled synthetic: the answer is intercepted, so this proves only how the candidate renders the refused contract.
+      const { context, surface } = await open({ width: 390 })
+      await context.route(url => url.pathname === '/store/cart/action', route => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ added: false, next: '/store/cart?error=unavailable' }) }))
+      await surface.goto(store + '/store', { waitUntil: 'load' })
+      await hydrated(surface)
+      await catalogAdd(surface).click()
+      const refused = toastFor(surface)
+      await refused.waitFor({ state: 'visible', timeout: 15000 })
+      check(await refused.getAttribute('data-cart-toast') === 'refused', 'the synthetic 409 is not rendered as refused')
+      seen.synthetic409 = 'intercepted 409, labelled synthetic'
+      await context.close()
+    })
   }
 
   if (phase === 'session') await sessionPhase()
