@@ -75,6 +75,11 @@ const rows = [
   ['B5 unconfigured oversized', 'POST', '/store/account/cart-lookup', 'cookie', private_(403), oversized],
   ['B5 cross-origin', 'POST', '/store/account/cart-lookup', 'cookie', private_(403), elsewhere],
   ['B5 GET', 'GET', '/store/account/cart-lookup', 'cookie', private_(405)],
+  // PROFILE: the shopper's details form refuses every POST before reading it without a configured storefront address, like B5.
+  ['B6 unconfigured profile', 'POST', '/store/account/profile/action', 'cookie', private_(403)],
+  ['B6 unconfigured oversized', 'POST', '/store/account/profile/action', 'cookie', private_(403), oversized],
+  ['B6 cross-origin', 'POST', '/store/account/profile/action', 'cookie', private_(403), elsewhere],
+  ['B6 GET', 'GET', '/store/account/profile/action', 'cookie', private_(405)],
   ['B4 supplier apply', 'POST', '/start/supplier/apply/action', 'none', private_(404)],
 
   ['C1', 'GET', '{api}/store/shop-presentation', 'store', { status:404, private:false, noStore:true, referrer:'no-referrer' }],
@@ -95,6 +100,7 @@ const rows = [
   ['C10 cart edit', 'POST', '{api}/internal/buyer/cart/edit', 'none', private_(404)],
   ['C10 cart outcome', 'POST', '{api}/internal/buyer/cart/outcome', 'none', private_(404)],
   ['C10 cart totals', 'POST', '{api}/internal/buyer/cart/totals', 'none', private_(404)],
+  ['C10 profile', 'POST', '{api}/internal/buyer/profile', 'none', private_(404)],
   ['C22 supplier application', 'POST', '{api}/store/supplier-application', 'store', private_(404)],
   ['C11 list', 'GET', '{api}/store/orders', 'buyer', private_(200)],
   ['C11 one', 'GET', '{api}/store/orders/{order}', 'buyer', private_(200)],
@@ -161,6 +167,11 @@ const originRows = [
   ['B5 oversized', 'POST', '/store/account/cart-lookup', 'cookie', private_(413), oversized],
   ['B5 cross-origin', 'POST', '/store/account/cart-lookup', 'cookie', private_(403), elsewhere],
   ['B5 GET', 'GET', '/store/account/cart-lookup', 'cookie', private_(405)],
+  // PROFILE: with the address configured, a POST without a current sign-in goes back to the account page.
+  ['B6 profile', 'POST', '/store/account/profile/action', 'cookie', private_(303)],
+  ['B6 oversized', 'POST', '/store/account/profile/action', 'cookie', private_(413), oversized],
+  ['B6 origin cross-origin', 'POST', '/store/account/profile/action', 'cookie', private_(403), elsewhere],
+  ['B6 origin GET', 'GET', '/store/account/profile/action', 'cookie', private_(405)],
 ]
 
 // Each profile runs its own tests and skips the others with a reason; an unknown profile fails instead of skipping all.
