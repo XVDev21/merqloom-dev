@@ -2,8 +2,8 @@ import 'server-only'
 import { Auth0Client } from '@auth0/nextjs-auth0/server'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { NextRequest, NextResponse } from 'next/server'
-import { sessionCookie } from '../session'
-import { buyerCancelled, buyerSignedIn, buyerSignedOut, type VerifiedBuyer } from './ownership'
+import { browserSession, readSession, sessionCookie } from '../session'
+import { buyerCancelled, buyerRevoked, buyerSignedIn, buyerSignedOut, buyerSubject, ownershipEnabled, type VerifiedBuyer } from './ownership'
 import { shopperReturn } from './return-path'
 
 export const accountPath = '/store/account'
@@ -73,6 +73,27 @@ export function buyerAuth() {
   return client
 }
 
+// SIGNED-IN-GUARD: true only for a shopper sign-in this store still honours, so that no second sign-in or sign-up starts over
+// it. Ended, revoked, unreadable or another account's state reads as signed out, the same way the account page reads it: the
+// account page must never offer a sign-in that would only send the shopper back. A route passes its request.
+export async function activeShopper(request?:NextRequest) {
+  try {
+    const auth = buyerAuth()
+    const session = auth && await (request ? auth.getSession(request) : auth.getSession())
+    if (!session) return false
+    if (!ownershipEnabled()) return true
+    const browser = request ? await browserSession(request.cookies.get(sessionCookie)?.value) : await readSession()
+    if (await buyerRevoked(session.internal.sid)) return false
+    const subject = buyerSubject(session.user.sub)
+    const expiry = browser.expiredAccount
+    if (expiry?.subject === subject && (!expiry.signIn || expiry.signIn === buyerSubject(session.internal.sid))) return false
+    const store = browser.session
+    return store?.entry !== 'expired' && (!store?.account || store.account.subject === subject)
+  } catch {
+    return false
+  }
+}
+
 function recover(base:URL) {
   return new NextResponse(null, {status:303, headers:{...privateHeaders, Location:new URL(accountPath+'?error=auth', base).href}})
 }
@@ -94,11 +115,15 @@ export async function handleBuyerAuth(request:NextRequest) {
   } else if (path === buyerRoutes.login) {
     const mode = request.nextUrl.searchParams.get('mode')
     const provider = request.nextUrl.searchParams.get('provider')
+    // The header names the page it was on. The account page names none and keeps the account as its return.
+    const from = request.nextUrl.searchParams.get('returnTo')
+    // Change password is the one sign-in a signed-in shopper may open.
+    if (mode !== 'reset' && await activeShopper(request)) {
+      return new NextResponse(null, {status:303, headers:{...privateHeaders, Location:new URL(shopperReturn(from) ?? accountPath, base).href}})
+    }
     if (mode === 'signup') url.searchParams.set('screen_hint', 'signup')
     // Forgot password: the hosted login form must show, so an existing sign-in cannot skip it, and no provider is chosen.
     if (mode === 'reset') url.searchParams.set('prompt', 'login')
-    // The header names the page it was on. The account page names none and keeps the account as its return.
-    const from = request.nextUrl.searchParams.get('returnTo')
     if (from !== null) url.searchParams.set('returnTo', shopperReturn(from) ?? '/store')
     if (provider && mode !== 'reset') {
       const connections = socialConnections()
