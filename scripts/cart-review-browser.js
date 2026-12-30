@@ -80,57 +80,76 @@ async page => {
     return title
   }
 
-  // The unchanged-line snapshot: the whole row text carries variant, quantity and line total. The subtotal is the text after "Subtotal".
-  const lineText = async (surface, title) => (await surface.locator('li').filter({ has: surface.getByRole('heading', { level: 2, name: title, exact: true }) }).first().innerText()).trim()
-  const subtotal = async surface => ((await surface.locator('body').innerText()).match(/Subtotal[^\n]*(\n[^\n]*)?/) ?? [''])[0].trim()
-  const same = (name, before, after) => check(before === after, `${name} changed from "${before}" to "${after}"`)
+  // Normalized line data: the title, the variant, the quantity (the cart input or the review's "Quantity N" text) and the line total.
+  // Controls differ between the cart and the review, so the rows are never compared by their text.
+  const lineData = async (surface, title) => {
+    const row = surface.locator('li').filter({ has: surface.getByRole('heading', { level: 2, name: title, exact: true }) }).first()
+    const variant = ((await row.locator('h2 + p').first().textContent()) ?? '').replace(/\s+/g, ' ').trim()
+    const input = row.locator('input[name="quantity"]')
+    const quantity = await input.count() ? await input.inputValue() : (((await row.textContent()) ?? '').match(/Quantity\s+(\d+)/) ?? [])[1]
+    const total = (((await row.locator('strong').first().textContent()) ?? '')).replace(/\s+/g, ' ').trim()
+    return { title, variant, quantity: String(quantity), total }
+  }
+  // Summary data: the item count line and the Item subtotal value, which both the cart and the review show.
+  const summaryData = async surface => {
+    const subtotal = (((await surface.locator('dl dt', { hasText: 'Item subtotal' }).first().locator('xpath=following-sibling::dd[1]').textContent()) ?? '')).replace(/\s+/g, ' ').trim()
+    const count = (((await surface.getByText(/^\d+ items? in \d+ lines?$/).first().textContent().catch(() => '')) ?? '')).trim()
+    return { subtotal, count }
+  }
+  const same = (name, before, after) => check(JSON.stringify(before) === JSON.stringify(after), `${name} changed from ${JSON.stringify(before)} to ${JSON.stringify(after)}`)
 
   // Phase: two-line continuity for a signed-in shopper. Sign in before any guest add, so the cart is the editable signed-in cart.
   const continuity = async () => {
     const { context, surface } = await open({ width: 1280 })
-    await run('continuity: sign in before the adds, then two lines, an update, review, edit, Back, reload and another tab', async () => {
+    await run('continuity: sign in before the adds, then two lines, an exact update, review, edit, Back, reload and another tab', async () => {
       context.identity = 'c'
       await signIn(surface, '/store')
       await expectSignedIn(surface, 'crq-c@example.test')
       await addCard(surface, 'cable-keeper')
       await addCard(surface, 'pen-rest')
       await surface.goto(store + '/store/cart')
-      check(!await surface.getByRole('heading', { name: 'Saved to your account' }).isVisible().catch(() => false), 'the cart is in the adopted state, not the editable signed-in state')
+      check(await surface.getByRole('heading', { name: 'Saved to your account' }).count() === 0, 'the cart is in the adopted state, not the editable signed-in state')
       const penTitle = (await surface.getByRole('heading', { level: 2 }).filter({ hasText: /pen/i }).first().textContent() ?? '').trim()
       const cableTitle = (await surface.getByRole('heading', { level: 2 }).filter({ hasText: /cable/i }).first().textContent() ?? '').trim()
       check(penTitle.length > 0 && cableTitle.length > 0, 'the two lines are not both in the cart')
-      const snapshot = { line: penTitle, subtotal: await subtotal(surface) }
-      const pen0 = await lineText(surface, snapshot.line), sub0 = snapshot.subtotal
-      // Update the Cable keeper line to quantity 2: the other line must not change.
+      const snapshot = { unchanged: await lineData(surface, penTitle), summary: await summaryData(surface) }
+      // Update the Cable keeper line to quantity 2 through its own Update form. The exact POST must answer 303 to the cart with notice=updated.
       const cableLine = surface.locator('li').filter({ has: surface.getByRole('heading', { level: 2, name: cableTitle, exact: true }) }).first()
       await cableLine.locator('input[name="quantity"]').fill('2')
-      await Promise.all([surface.waitForURL(url => url.pathname === '/store/cart', { timeout: 8000 }), cableLine.locator('button[type="submit"]').click()])
+      const [response] = await Promise.all([surface.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/store/cart/action'), cableLine.locator('form').getByRole('button', { name: 'Update', exact: true }).click()])
+      check(response.status() === 303, `the update answered ${response.status()}, not 303`)
+      const landed = new URL(response.headers().location, store)
+      check(landed.pathname === '/store/cart' && landed.searchParams.get('notice') === 'updated' && !landed.searchParams.has('error'), `the update landed at ${landed.pathname}, not the cart with notice=updated`)
+      await surface.waitForURL(url => url.pathname === '/store/cart' && url.search === landed.search, { timeout: 8000 })
       await surface.waitForLoadState('load')
-      const pen1 = await lineText(surface, penTitle), sub1 = await subtotal(surface)
-      same('the unchanged line after the update', pen0, pen1)
-      check(sub1 !== sub0, 'the subtotal did not change after the quantity update')
+      check(await surface.getByRole('status').filter({ hasText: 'Cart updated.' }).count() === 1, 'the Cart updated status is not shown')
+      check(await cableLine.locator('input[name="quantity"]').inputValue() === '2', 'the Cable keeper quantity did not become 2')
+      const after = { unchanged: await lineData(surface, penTitle), summary: await summaryData(surface) }
+      same('the unchanged line after the update', snapshot.unchanged, after.unchanged)
+      check(after.summary.subtotal !== snapshot.summary.subtotal, 'the subtotal did not change after the quantity update')
       const review = surface.getByRole('link', { name: 'Review cart', exact: true })
       check(await review.count() === 1, 'the signed-in editable cart has no Review cart link')
       await Promise.all([surface.waitForURL(url => url.pathname === '/store/cart/review', { timeout: 8000 }), review.click()])
       await surface.waitForLoadState('load')
+      same('the unchanged line on the review page', after.unchanged, await lineData(surface, penTitle))
+      same('the summary on the review page', after.summary, await summaryData(surface))
       check(await surface.getByRole('link', { name: 'Edit cart', exact: true }).count() === 1, 'the review page has no Edit cart link')
-      check(await surface.locator('li').filter({ has: surface.getByRole('heading', { level: 2, name: penTitle, exact: true }) }).first().innerText().then(t => t.trim()) === pen1, 'the review page changed the unchanged line')
       await Promise.all([surface.waitForURL(url => url.pathname === '/store/cart', { timeout: 8000 }), surface.getByRole('link', { name: 'Edit cart', exact: true }).click()])
       await surface.waitForLoadState('load')
-      same('the unchanged line after Edit cart', pen1, await lineText(surface, penTitle))
+      same('the unchanged line after Edit cart', after.unchanged, await lineData(surface, penTitle))
       await surface.goBack()
       await surface.waitForURL(url => url.pathname === '/store/cart/review', { timeout: 8000 })
       await surface.goBack()
       await surface.waitForURL(url => url.pathname === '/store/cart', { timeout: 8000 })
-      same('the unchanged line after Back', pen1, await lineText(surface, penTitle))
+      same('the unchanged line after Back', after.unchanged, await lineData(surface, penTitle))
       await surface.reload()
       await surface.waitForLoadState('load')
-      same('the unchanged line after reload', pen1, await lineText(surface, penTitle))
-      same('the subtotal after reload', sub1, await subtotal(surface))
+      same('the unchanged line after reload', after.unchanged, await lineData(surface, penTitle))
+      same('the summary after reload', after.summary, await summaryData(surface))
       const tab = await context.newPage()
       tab.setDefaultTimeout(30000)
       await tab.goto(store + '/store/cart')
-      same('the unchanged line in another tab', pen1, await lineText(tab, penTitle))
+      same('the unchanged line in another tab', after.unchanged, await lineData(tab, penTitle))
       await tab.close()
     })
     await context.close()

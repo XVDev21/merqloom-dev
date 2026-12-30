@@ -78,3 +78,22 @@ test('the matrix checks the store motifs: hidden below 1440 px, shown at 1440, w
   assert.ok(matrix.includes('width >= 1440'), 'shown at 1440 and above, hidden below')
   assert.ok(matrix.includes("seen[`header-") && matrix.includes("getBoundingClientRect"), 'the header and main boxes are recorded')
 })
+
+// Blockers from Astra's CR1 relay, against Opus's markup (feat/cart-review-s): the cart shows a quantity input and a line total; the review shows
+// "Quantity N" text and the same total. Lines are compared as normalized fields, never by innerText, because the controls differ between pages.
+test('lines are compared as normalized fields: title, variant, quantity and total, never innerText', () => {
+  const continuity = body.slice(body.indexOf('const continuity'), body.indexOf('const reviewEdit'))
+  assert.ok(!continuity.includes('innerText()'), 'no innerText comparison in the continuity journey')
+  assert.ok(body.includes('const lineData'), 'a normalized line reader exists')
+  assert.ok(body.includes("'input[name=\"quantity\"]'") && body.includes('Quantity'), 'the quantity is read from the cart input or the review text')
+  assert.ok(body.includes("'Item subtotal'"), 'the subtotal is read from the Item subtotal value on each page')
+})
+
+test('the update is the exact Update POST with a 303 to the cart with notice=updated, and the new quantity is read after it lands', () => {
+  const continuity = body.slice(body.indexOf('const continuity'), body.indexOf('const reviewEdit'))
+  assert.ok(continuity.includes("r.request().method() === 'POST' && new URL(r.url()).pathname === '/store/cart/action'"), 'the exact POST is waited for')
+  assert.ok(continuity.includes('response.status() === 303'), 'the 303 is checked')
+  assert.ok(continuity.includes("notice') === 'updated'"), 'the cart landed with notice=updated')
+  assert.ok(continuity.includes("'Cart updated.'") || continuity.includes('Cart updated.'), 'the Cart updated status is read')
+  assert.ok(continuity.includes("inputValue() === '2'") || continuity.includes("'2'"), 'the new quantity is read after the landing')
+})
