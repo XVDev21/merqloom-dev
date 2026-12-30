@@ -3,9 +3,11 @@
 // The view checked is the one the running configuration produces: Auth0 unset (unavailable),
 // synthetic Auth0 values (signed out), or those values plus a synthetic session cookie (ready).
 // The conflict view has no route until C1-S2c and is not reachable here.
+// SETTINGS: the entry panel's cart view (ready) is on the protected /store/account/saved-cart. Signed out or with sign-in
+// unavailable, that page sends the visitor to /store/account, whose sign-in views are checked here instead.
 async page => {
   const base = new URL(page.url()).origin
-  const account = base + '/store/account'
+  const savedCart = base + '/store/account/saved-cart'
   const check = (value, message) => { if (!value) throw new Error(message) }
   const errors = []
   const onConsole = message => { if (message.type() === 'error') errors.push(message.text()) }
@@ -14,21 +16,23 @@ async page => {
   page.on('pageerror', onError)
 
   const views = {
-    unavailable: { h1: 'Continue with your account', h2: 'Sign in or sign up', order: ['← Back to cart', 'Try again'] },
-    'signed-out': { h1: 'Continue with your account', h2: 'Sign in or sign up', order: ['← Back to cart', 'Sign in', 'Create an account'] },
-    ready: { h1: 'Your cart summary', h2: 'Items in this cart', order: ['← Back to cart', 'Edit cart', 'Sign out'] },
+    unavailable: { h1: 'Continue with your account', h2: 'Sign in or sign up', order: ['Try again'], path: '/store/account' },
+    'signed-out': { h1: 'Continue with your account', h2: 'Sign in or sign up', order: ['Sign in', 'Create an account'], path: '/store/account' },
+    ready: { h1: 'Your cart summary', h2: 'Items in this cart', order: ['← Back to cart', 'Edit cart', 'Sign out'], path: '/store/account/saved-cart' },
   }
   const panel = surface => surface.locator('main section')
   // Cart lines, hrefs and control labels, without ids that change between renders.
   const snapshot = surface => panel(surface).evaluate(el => JSON.stringify([el.innerText,
     [...el.querySelectorAll('a')].map(a => a.getAttribute('href'))]))
 
-  const response = await page.goto(account)
+  const response = await page.goto(savedCart)
   check(response.status() === 200, 'Account view did not load')
   check(/private/.test(response.headers()['cache-control']) && /no-store/.test(response.headers()['cache-control']), 'Account view may be cached')
-  const name = await panel(page).getByRole('button', { name: 'Try again' }).count() ? 'unavailable'
+  const name = await panel(page).getByRole('link', { name: 'Try again' }).count() ? 'unavailable'
     : await panel(page).getByRole('link', { name: 'Sign out' }).count() ? 'ready' : 'signed-out'
   const view = views[name]
+  check(new URL(page.url()).pathname === view.path, `The ${name} view is at ${new URL(page.url()).pathname}, not ${view.path}`)
+  const account = base + view.path
   await page.getByRole('heading', { level: 1, name: view.h1 }).waitFor()
   await page.getByRole('heading', { level: 2, name: view.h2 }).waitFor()
   const original = await snapshot(page)
@@ -74,7 +78,7 @@ async page => {
     await page.goto(account + query)
     await page.getByRole('heading', { level: 1, name: view.h1 }).waitFor()
     check(await snapshot(page) === original, 'A forged query changed the view: ' + query)
-    check(new URL(page.url()).origin === base && new URL(page.url()).pathname === '/store/account', 'A forged query moved the page')
+    check(new URL(page.url()).origin === base && new URL(page.url()).pathname === view.path, 'A forged query moved the page')
   }
   await page.goto(account + '?error=auth')
   const notice = await panel(page).getByText('Sign-in could not be completed.').count()
@@ -89,7 +93,7 @@ async page => {
     check(await snapshot(plain) === original, 'The view differs without JavaScript')
     await keyboard(plain, 'No-JavaScript')
     if (name === 'unavailable') {
-      await plain.getByRole('button', { name: 'Try again' }).press('Enter')
+      await plain.getByRole('link', { name: 'Try again' }).press('Enter')
       await plain.waitForURL(url => url.pathname === '/store/account')
       await plain.getByRole('heading', { level: 1, name: view.h1 }).waitFor()
     }

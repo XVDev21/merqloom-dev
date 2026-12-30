@@ -214,7 +214,7 @@ test('saved cart: a signed-out visitor goes to the account page, with no cart re
     const { to, out, calls } = await account({ ...options, signedIn:false })
     assert.equal(to, '/store/account', name)
     assert.equal(out, undefined, name)
-    assert.deepEqual(calls.filter(call => call !== 'ownedCart'), [], name)
+    assert.deepEqual(calls, [], name)
   }
 })
 

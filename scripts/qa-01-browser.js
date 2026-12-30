@@ -226,7 +226,7 @@ async page => {
         const shown = await cart(surface)
         return [shown, has(shown, 'Walnut x3', money('1560.00'))]
       })
-      await step(surface, 'On to the account', 'Continue to your account, signed out', 'the hand-off signs in and returns to the cart review; the account page offers sign in and create account, no order', async () => {
+      await step(surface, 'On to the account', 'read the Continue to your account address, signed out, then open the account page', 'the hand-off is a sign-in returning to the cart review (followed in c1-account-usd); the account page offers sign in and create account, no order', async () => {
         // SETTINGS: the hand-off is a sign-in that returns to the review. Checked by its address, so nobody is signed in here.
         const handoff = await surface.getByRole('link', { name:'Continue to your account' }).getAttribute('href')
         await surface.goto(store + '/store/account')
