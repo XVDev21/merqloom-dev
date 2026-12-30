@@ -236,6 +236,15 @@ test('catalog actions: the quick-add form is the flex item, so Add to cart is as
   assert.ok(button && declared(button.body, 'flex')[0] === '1 1 auto', 'the button fills its form')
 })
 
+test('Saved on this page keeps clear of the filter fields above it (gallery 768px: it touched the search field)', () => {
+  const rule = rules('store/catalog-actions.module.css').find(rule => rule.selector === '.savedFilter' && !rule.at.length &&
+    declared(rule.body, 'margin-block-start').length)
+  assert.ok(rule, '.savedFilter sets its own space above')
+  assert.equal(declared(rule.body, 'margin-block-start')[0], '1rem', 'the same 1rem the applied-filters line uses')
+  // Never pushed sideways or into the form's row.
+  assert.equal(declared(rule.body, 'margin-inline').length + declared(rule.body, 'margin-left').length, 0)
+})
+
 test('cart summary classes for U: the count line, and the issue line whose link is a 44px target', () => {
   const all = rules('store/transaction.module.css')
   assert.ok(all.some(rule => rule.selector === '.summaryCount'))
