@@ -102,6 +102,13 @@ test('field errors are linked to their inputs, and the company box stays open fo
   assert.match(markup, /role="alert"[^>]*>[^<]*nothing was changed/i)
 })
 
+test('a refusal that names no field does not point at marked fields', () => {
+  const markup = render(base, { profile:saved, status:'invalid', fields:[] })
+  assert.doesNotMatch(words(markup), /marked/)
+  assert.match(words(markup), /couldn't accept those details\. Nothing was changed/)
+  assert.doesNotMatch(markup, /aria-invalid/)
+})
+
 test('a saved notice is a status; a failed save says nothing changed', () => {
   assert.match(render(base, { profile:saved, status:'saved' }), /role="status"[^>]*>Your details are saved\./)
   assert.match(words(render(base, { profile:saved, status:'unavailable' })), /couldn't save your details\. Nothing was changed/)

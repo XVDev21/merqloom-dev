@@ -114,7 +114,9 @@ export default function SettingsPanel({ profile, details }: { profile: SettingsP
         <h2 id="settings-details"><ActionIcon name="account"/>Personal details</h2>
         {saved ? <>
           {details.status === 'saved' && <p className={styles.notice} role="status">Your details are saved.</p>}
-          {details.status === 'invalid' && <p className={styles.notice} role="alert">Check the marked fields. Your saved details are shown; nothing was changed.</p>}
+          {details.status === 'invalid' && <p className={styles.notice} role="alert">{details.fields?.length
+            ? 'Check the marked fields. Your saved details are shown; nothing was changed.'
+            : "We couldn't accept those details. Nothing was changed. Enter them again."}</p>}
           {details.status === 'unavailable' && <p className={styles.notice} role="alert">We couldn&apos;t save your details. Nothing was changed. Try again.</p>}
           {emailRow && <dl className={styles.email}>{emailRow}</dl>}
           <ProfileForm saved={saved} fields={details.fields}/>
