@@ -12,7 +12,8 @@ export async function shopperEmail() {
   try {
     const session = await auth.getSession()
     if (!session || (ownershipEnabled() && await buyerRevoked(session.internal.sid))) return null
-    return session.user.email ?? null
+    // A sign-in that shared no email is still a sign-in: '' reads as signed in to the header and as no email elsewhere.
+    return session.user.email ?? ''
   } catch {
     return null
   }

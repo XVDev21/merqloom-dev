@@ -301,7 +301,7 @@ function actions(accept) {
   const calls = []
   const exported = load('app/(merchant)/actions.ts', {
     'next/cache':{ revalidatePath() {} }, 'next/navigation':navigation(),
-    './session':{ enterApplicant:async (...args) => { calls.push(args); return accept }, leaveApplicant:async () => {}, saveActivation:async () => ({}),
+    './session':{ readApplicant:async () => null, enterApplicant:async (...args) => { calls.push(args); return accept }, leaveApplicant:async () => {}, saveActivation:async () => ({}),
       postPresentation:async () => null, presentationEnabled:() => true, readPresentation:async () => null },
     '../(access)/sign-in/return-path':load('app/(access)/sign-in/return-path.ts'),
   }, { loose:true })

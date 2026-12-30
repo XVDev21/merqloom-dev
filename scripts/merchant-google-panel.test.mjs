@@ -175,7 +175,7 @@ test('the tab title follows the mode', async () => {
 })
 
 test('password errors return to the page in the mode the user submitted from; success opens onboarding', async () => {
-  const stubs = { ...common, 'next/cache': { revalidatePath: () => {} }, './onboarding/presentation/view': {}, '../(access)/sign-in/return-path': returnPath(), './session': { enterApplicant: async (email) => {
+  const stubs = { ...common, 'next/cache': { revalidatePath: () => {} }, './onboarding/presentation/view': {}, '../(access)/sign-in/return-path': returnPath(), './session': { readApplicant: async () => null, enterApplicant: async (email) => {
     if (email === 'down@c2.example.test') throw new Error('service'); return email === 'ok@c2.example.test' } } }
   const { submitApplicant } = compile('(merchant)/actions.ts', stubs)
   const form = (email, password) => { const data = new FormData(); data.set('email', email); data.set('password', password); return data }

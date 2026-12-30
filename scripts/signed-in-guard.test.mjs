@@ -113,38 +113,49 @@ test('an older expiry does not end a newer sign-in, and a cancelled attempt ends
   assert.equal((await off.call('/store/account/auth/login')).status, 303, 'with ownership off the sign-in alone decides')
 })
 
-// The supplier-proof sign-in page and its form. Their pages send a shopper back to sign-in, so the answer is always the account.
+// The supplier-proof buyer is its own actor: only that buyer's live session, matching this browser's cart, blocks its sign-in.
 class Redirect extends Error { constructor(to) { super(to); this.to = to } }
-const page = signedIn => load('app/store/account/sign-in/page.tsx', {
+function supplier({ cartBuyer = 'cus_1', signedIn = 'cus_1', broken } = {}) {
+  return load('app/store/account/sign-in/active-supplier.ts', {
+    '../../session':{ readSession:async () => { if (broken) throw new Error('x'); return { session:cartBuyer ? { supplierBuyerId:cartBuyer } : {} } } },
+    '../../buyer-session':{ readBuyer:async () => signedIn ? { customer:{ id:signedIn } } : null },
+  })
+}
+// Neither file may import the Auth0 sign-in: an unexpected import fails the load.
+const page = guard => load('app/store/account/sign-in/page.tsx', {
   'next/link':{ __esModule:true, default:props => React.createElement('a', props) },
   'next/navigation':{ notFound:() => { throw new Error('404') }, redirect:to => { throw new Redirect(to) } },
-  '../auth0':{ activeShopper:async () => signedIn }, '../../buyer-session':{ buyerReturn:() => '/store' },
+  './active-supplier':guard, '../../buyer-session':{ buyerReturn:() => '/store' },
   '../../pending-button':{ __esModule:true, default:({ children }) => React.createElement('button', null, children) },
   '../../supplier-config':{ supplierProofKey:() => 'pk_test' },
 }).default
+async function post(guard) {
+  const calls = []
+  const action = load('app/store/account/sign-in/action/route.ts', {
+    'next/server':server, '../active-supplier':guard,
+    '../../../body-limit':{ readCappedForm:async () => new Map([['email', 'a@example.test'], ['password', 'x'], ['next', '/store']]) },
+    '../../../buyer-session':{ buyerReturn:() => '/store', signInPath:() => '/store/account/sign-in?next=%2Fstore',
+      signInBuyer:async () => { calls.push('sign-in'); return true } },
+    '../../../form-security':{ privateResponse:status => ({ status }), sameOrigin:() => true,
+      redirectForm:(_request, to) => ({ status:303, to }) },
+    '../../../supplier-config':{ supplierProofKey:() => 'pk_test' },
+  })
+  const response = await action.POST({})
+  return { status:response.status, to:response.to, calls }
+}
 
-test('signed in: the sign-in page redirects to the account, whatever it was asked to return to', async () => {
-  for (const next of [undefined, '/store/checkout', '/store/account/orders/order_1', 'https://evil.test']) {
-    await assert.rejects(page(true)({ searchParams:Promise.resolve({ next }) }), error => error.to === '/store/account', String(next))
+test('the supplier buyer already signed in for this cart: page and form go to the cart and sign nobody in', async () => {
+  for (const next of [undefined, '/store/checkout', '/store/account/orders/order_1']) {
+    await assert.rejects(page(supplier())({ searchParams:Promise.resolve({ next }) }), error => error.to === '/store/cart', String(next))
   }
-  assert.match(renderToStaticMarkup(await page(false)({ searchParams:Promise.resolve({}) })), /<form/)
+  assert.deepEqual(await post(supplier()), { status:303, to:'/store/cart', calls:[] })
 })
 
-test('signed in: the sign-in form post signs nobody in and answers a 303 to the account', async () => {
-  for (const signedIn of [true, false]) {
-    const calls = []
-    const action = load('app/store/account/sign-in/action/route.ts', {
-      'next/server':server, '../../auth0':{ activeShopper:async () => signedIn },
-      '../../../body-limit':{ readCappedForm:async () => new Map([['email', 'a@example.test'], ['password', 'x'], ['next', '/store']]) },
-      '../../../buyer-session':{ buyerReturn:() => '/store', signInPath:() => '/store/account/sign-in?next=%2Fstore',
-        signInBuyer:async () => { calls.push('sign-in'); return true } },
-      '../../../form-security':{ privateResponse:status => ({ status }), sameOrigin:() => true,
-        redirectForm:(_request, to) => ({ status:303, to }) },
-      '../../../supplier-config':{ supplierProofKey:() => 'pk_test' },
-    })
-    const response = await action.POST({})
-    assert.deepEqual([response.status, response.to], [303, signedIn ? '/store/account' : '/store'])
-    assert.deepEqual(calls, signedIn ? [] : ['sign-in'])
+test('an Auth0 shopper, and any doubtful supplier session, can still reach and use supplier sign-in', async () => {
+  for (const [name, options] of Object.entries({ 'Auth0 shopper with no supplier cart':{ cartBuyer:null, signedIn:null },
+    'supplier sign-in ended':{ signedIn:null }, 'signed in as another buyer than the cart':{ signedIn:'cus_2' }, unreadable:{ broken:true } })) {
+    assert.match(renderToStaticMarkup(await page(supplier(options))({ searchParams:Promise.resolve({}) })), /<form/, name)
+    assert.deepEqual(await post(supplier(options)), { status:303, to:'/store', calls:['sign-in'] }, name)
   }
 })
 
@@ -161,18 +172,58 @@ test('a merchant entry page redirects for a merchant session only, and never rea
   }
 })
 
+test('the merchant form signs nobody in or up while an applicant is signed in, and a shopper session never blocks it', async () => {
+  for (const [name, current, broken] of [['merchant signed in', { id:'a' }], ['no merchant session', null], ['unreadable', null, true]]) {
+    for (const register of [false, true]) {
+      const calls = []
+      const actions = load('app/(merchant)/actions.ts', {
+        'next/cache':{ revalidatePath() {} }, 'next/navigation':{ redirect:to => { throw new Redirect(to) } },
+        './session':{ readApplicant:async () => { if (broken) throw new Error('x'); return current },
+          enterApplicant:async () => { calls.push(register); return true }, leaveApplicant:async () => {}, saveActivation:async () => ({}) },
+        '../(access)/sign-in/return-path':load('app/(access)/sign-in/return-path.ts', {}),
+        './onboarding/presentation/view':{},
+      })
+      const form = new Map([['email', 'm@example.test'], ['password', 'long-enough-password'], ['return', '/onboarding/quote']])
+      await assert.rejects(actions.submitApplicant(register, form), error => error.to === '/onboarding/quote', name)
+      assert.equal(calls.length, current ? 0 : 1, name)
+    }
+  }
+})
+
+test('the merchant sign-in and create page hands the mode to the guarded form', async () => {
+  const AccessForm = () => null
+  const entry = load('app/(access)/sign-in/page.tsx', { '../../(merchant)/access-form':{ AccessForm }, './return-path':load('app/(access)/sign-in/return-path.ts', {}) })
+  for (const mode of [undefined, 'create']) {
+    const element = await entry.default({ searchParams:Promise.resolve({ mode }) })
+    assert.deepEqual([element.type, element.props.register], [AccessForm, mode === 'create'])
+  }
+})
+
+// The whole Account menu for an active shopper: the identity read and the panel together, with and without an email.
+test('the Account menu offers no sign-in or create account to any active shopper', async () => {
+  for (const email of ['one@example.test', undefined]) {
+    const identity = load('app/store/account/identity.ts', {
+      'next/headers':{ cookies:async () => ({}) }, './auth0':{ buyerAuth:() => ({ getSession:async () => ({ user:{ email }, internal:{ sid:'s' } }) }) },
+      './ownership':{ ownershipEnabled:() => false, buyerRevoked:async () => false },
+    })
+    const Panel = load('app/components/account-menu-panel.tsx', {
+      'next/link':{ __esModule:true, default:({ prefetch:_, ...props }) => React.createElement('a', props) },
+      'next/navigation':{ usePathname:() => '/store', useSearchParams:() => new URLSearchParams() },
+      '../store/account/return-path':load('app/store/account/return-path.ts', {}),
+    }).default
+    const Menu = load('app/components/account-menu.tsx', {
+      '../(merchant)/session':{ readApplicant:async () => null }, '../store/account/identity':identity,
+      '../store/account/ownership':{ ownershipEnabled:() => false }, './account-menu-panel':{ __esModule:true, default:Panel },
+    }).default
+    const html = renderToStaticMarkup(await Menu())
+    assert.doesNotMatch(html, /auth\/login|>Sign in<|>Create account</, String(email))
+    assert.match(html, /auth\/logout/, String(email))
+    assert.match(html, email ? /Signed in as one@example\.test/ : />Signed in</)
+  }
+})
+
 test('the shopper guard never reads the merchant session', () => {
   for (const file of ['app/store/account/auth0.ts', 'app/store/account/sign-in/page.tsx', 'app/store/account/sign-in/action/route.ts']) {
     assert.doesNotMatch(readFileSync(new URL('src/' + file, root), 'utf8'), /readApplicant|applicant|\(merchant\)/, file)
   }
-})
-
-test('the header offers no sign-in or create account while a shopper is signed in', () => {
-  const menu = load('app/components/account-menu-panel.tsx', {
-    'next/link':{ __esModule:true, default:({ prefetch:_, ...props }) => React.createElement('a', props) },
-    'next/navigation':{ usePathname:() => '/store', useSearchParams:() => new URLSearchParams() },
-    '../store/account/return-path':load('app/store/account/return-path.ts', {}),
-  }).default
-  const html = renderToStaticMarkup(React.createElement(menu, { email:'one@example.test', merchant:false, orders:false }))
-  assert.doesNotMatch(html, /auth\/login|>Sign in<|>Create account</)
 })

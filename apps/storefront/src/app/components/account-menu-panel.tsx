@@ -34,7 +34,7 @@ export default function AccountMenuPanel({ email, merchant, orders }: { email: s
     <div className={styles.panel}>
       {/* A signed-in merchant also has a shopper side. The label says which account these links are for. */}
       {merchant && <p className={styles.label}>Shopper account</p>}
-      {email ? <p>Signed in as {email}</p> : <>
+      {email !== null ? <p>{email ? "Signed in as " + email : "Signed in"}</p> : <>
         <a href={auth + "login?" + new URLSearchParams({ returnTo })}><ActionIcon name="sign-in"/>Sign in</a>
         <a href={auth + "login?" + new URLSearchParams({ mode: "signup", returnTo })}><ActionIcon name="user-plus"/>Create account</a>
       </>}
@@ -42,7 +42,7 @@ export default function AccountMenuPanel({ email, merchant, orders }: { email: s
       {email && orders && <Link href="/store/account/orders" prefetch={false} onClick={close}><ActionIcon name="orders"/>Orders</Link>}
       {/* A full navigation: the sign-out route is answered before any page, so it must never be prefetched. */}
       {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-      {email && <a href={auth + "logout"}><ActionIcon name="sign-out"/>Sign out</a>}
+      {email !== null && <a href={auth + "logout"}><ActionIcon name="sign-out"/>Sign out</a>}
       {merchant
         ? <Link className={styles.work} href="/onboarding" prefetch={false} onClick={close}><ActionIcon name="setup"/>Shop setup</Link>
         : <Link className={styles.work} href="/sign-in?mode=create" prefetch={false} onClick={close}><ActionIcon name="shop"/>Become a merchant</Link>}

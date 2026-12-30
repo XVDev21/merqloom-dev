@@ -2,7 +2,7 @@ import 'server-only'
 import { Auth0Client } from '@auth0/nextjs-auth0/server'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { NextRequest, NextResponse } from 'next/server'
-import { browserSession, readSession, sessionCookie } from '../session'
+import { browserSession, sessionCookie } from '../session'
 import { buyerCancelled, buyerRevoked, buyerSignedIn, buyerSignedOut, buyerSubject, ownershipEnabled, type VerifiedBuyer } from './ownership'
 import { shopperReturn } from './return-path'
 
@@ -75,14 +75,14 @@ export function buyerAuth() {
 
 // SIGNED-IN-GUARD: true only for a shopper sign-in this store still honours, so that no second sign-in or sign-up starts over
 // it. Ended, revoked, unreadable or another account's state reads as signed out, the same way the account page reads it: the
-// account page must never offer a sign-in that would only send the shopper back. A route passes its request.
-export async function activeShopper(request?:NextRequest) {
+// account page must never offer a sign-in that would only send the shopper back.
+async function activeShopper(request:NextRequest) {
   try {
     const auth = buyerAuth()
-    const session = auth && await (request ? auth.getSession(request) : auth.getSession())
+    const session = auth && await auth.getSession(request)
     if (!session) return false
     if (!ownershipEnabled()) return true
-    const browser = request ? await browserSession(request.cookies.get(sessionCookie)?.value) : await readSession()
+    const browser = await browserSession(request.cookies.get(sessionCookie)?.value)
     if (await buyerRevoked(session.internal.sid)) return false
     const subject = buyerSubject(session.user.sub)
     const expiry = browser.expiredAccount
