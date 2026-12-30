@@ -158,7 +158,89 @@ async page => {
     await shoot(surface, 'unavailable', width, theme)
   }
 
-  // The full matrix: every width and theme runs the four journeys in order, each with its own screenshot.
+  // ACCOUNT-1 (Q): the signed-out view is reached by a real sign-out; the four sections are in-page links.
+  const signOut = async surface => {
+    await surface.getByRole('main').getByRole('link', { name: 'Sign out', exact: true }).click()
+    await surface.getByRole('heading', { name: 'Continue with your account', exact: true }).waitFor({ state: 'visible', timeout: 10000 })
+  }
+  // Sign-out and re-entry: the saved details are shown again for the same shopper after a full sign-out and sign-in.
+  const signOutJourney = async (context, surface, width, theme) => {
+    await surface.goto(store + '/store/account')
+    await signOut(surface)
+    context.subject = 'auth0|profile-p'
+    context.email = 'profile-p@example.test'
+    await signIn(surface, 'profile-p@example.test')
+    await surface.goto(store + '/store/account')
+    check(await details(surface).first.inputValue() === 'Ana', 'the first name is not shown again after sign-out and re-entry')
+    check(await details(surface).postal.inputValue() === '1000', 'the postal code is not shown again after sign-out and re-entry')
+    await overflow(surface, `re-entry ${width} ${theme}`)
+  }
+  // Two distinct shoppers: a second subject sees none of the first shopper's details, saves its own, and the first shopper keeps theirs.
+  const twoShoppersJourney = async (context, surface, width, theme) => {
+    await surface.goto(store + '/store/account')
+    await signOut(surface)
+    context.subject = 'auth0|profile-q'
+    context.email = 'profile-q@example.test'
+    await signIn(surface, 'profile-q@example.test')
+    await surface.goto(store + '/store/account')
+    check(await details(surface).first.inputValue() !== 'Ana', 'a second shopper sees the first shopper first name')
+    check(await details(surface).line1.inputValue() !== '1 Rizal St', 'a second shopper sees the first shopper address')
+    await details(surface).first.fill('Ben'); await details(surface).last.fill('Reyes')
+    check(await save(surface) === 'saved', 'the second shopper save did not answer saved')
+    await signOut(surface)
+    context.subject = 'auth0|profile-p'
+    context.email = 'profile-p@example.test'
+    await signIn(surface, 'profile-p@example.test')
+    await surface.goto(store + '/store/account')
+    check(await details(surface).first.inputValue() === 'Ana', 'the first shopper first name changed after the second shopper saved')
+    check(await details(surface).first.inputValue() !== 'Ben', 'the first shopper sees the second shopper first name')
+    await overflow(surface, `two shoppers ${width} ${theme}`)
+  }
+  // Navigation: each in-page link reaches its section, and the section is in the viewport after the click.
+  const sections = ['Personal details', 'Delivery address', 'Security', 'Orders']
+  const navigationJourney = async (surface, width, theme) => {
+    await surface.goto(store + '/store/account')
+    for (const name of sections) {
+      const link = surface.locator('main a[href^="#"]', { hasText: new RegExp('^' + name + '$') })
+      check(await link.count() === 1, `no in-page link named ${name}, ${width} ${theme}`)
+      await link.click()
+      const target = await surface.evaluate(hash => {
+        const el = document.getElementById(hash.slice(1))
+        if (!el) return null
+        const box = el.getBoundingClientRect()
+        return { top: box.top, bottom: box.bottom, height: innerHeight, heading: el.querySelector('h2')?.textContent?.trim() ?? '' }
+      }, await link.getAttribute('href'))
+      check(target !== null, `the ${name} link targets no element, ${width} ${theme}`)
+      check(target.heading.toLowerCase().includes(name.toLowerCase()), `the ${name} link targets "${target.heading}", ${width} ${theme}`)
+      check(target.top < target.height && target.bottom > 0, `the ${name} section is not in the viewport after its link, ${width} ${theme}`)
+    }
+    await overflow(surface, `navigation ${width} ${theme}`)
+  }
+  // Disabled (profileOff from the runner): no form, no save button, and the off notice is shown. Not a retry state.
+  const disabledJourney = async (surface, width, theme) => {
+    await surface.goto(store + '/store/account')
+    check(await surface.getByText("Saving your details isn't available on this store yet.").isVisible(), `no disabled notice, ${width} ${theme}`)
+    check(await surface.getByRole('button', { name: 'Save details', exact: true }).count() === 0, `a save button shows while disabled, ${width} ${theme}`)
+    check(await details(surface).first.count() === 0, `a form field shows while disabled, ${width} ${theme}`)
+    await overflow(surface, `disabled ${width} ${theme}`)
+  }
+  // Temporary read failure (readFailure from the runner): a retry link that is a plain GET to /store/account; not the disabled notice.
+  const readFailureJourney = async (surface, width, theme) => {
+    await surface.goto(store + '/store/account')
+    const retry = surface.getByRole('link', { name: 'Try again', exact: true })
+    check(await retry.count() === 1, `no Try again link on a temporary read failure, ${width} ${theme}`)
+    check(await retry.getAttribute('href') === '/store/account', `the retry link is not a GET to /store/account, ${width} ${theme}`)
+    check(await surface.getByText("Saving your details isn't available on this store yet.").count() === 0, `the disabled notice shows on a temporary failure, ${width} ${theme}`)
+    await overflow(surface, `read failure ${width} ${theme}`)
+  }
+  // Cart separation: the account page never shows cart lines, subtotals or product prices.
+  const cartJourney = async (surface, width, theme) => {
+    await surface.goto(store + '/store/account')
+    const text = await surface.locator('main').innerText()
+    check(!/Subtotal|Add to cart|\$\d|₱\d/.test(text), `cart or product money is on the account page, ${width} ${theme}`)
+  }
+
+  // The full matrix: every width and theme runs the journeys in order, each with its own screenshot.
   for (const width of widths) for (const theme of themes) {
     const { context, surface } = await open({ width, theme })
     await run(`profile ${width} ${theme}`, async () => {
@@ -166,9 +248,14 @@ async page => {
       context.email = 'profile-p@example.test'
       await signIn(surface, 'profile-p@example.test')
       await saveJourney(surface, width, theme)
+      await run(`re-entry ${width} ${theme}`, () => signOutJourney(context, surface, width, theme))
+      await run(`two shoppers ${width} ${theme}`, () => twoShoppersJourney(context, surface, width, theme))
       await invalidJourney(surface, width, theme)
       await clearJourney(surface, width, theme)
       await unavailableJourney(surface, width, theme)
+      await run(`navigation ${width} ${theme}`, () => navigationJourney(surface, width, theme))
+      await run(`cart ${width} ${theme}`, () => cartJourney(surface, width, theme))
+      if (globalThis.DXL.readFailure) await run(`read failure ${width} ${theme}`, () => readFailureJourney(surface, width, theme))
     })
     await context.close()
   }
@@ -187,6 +274,17 @@ async page => {
       await surface.getByLabel('Company name').fill('Acme Trading')
       check(await save(surface) === 'saved', 'no-JS: the save did not redirect to saved')
       check(await surface.getByRole('status').filter({ hasText: 'Your details are saved.' }).isVisible(), 'no-JS: no saved notice')
+    })
+    await context.close()
+  }
+  // The disabled variant is a separate run: the runner sets profileOff, and the same account page shows the off notice.
+  if (globalThis.DXL.profileOff) {
+    const { context, surface } = await open({ width: 390, theme: 'light' })
+    await run('disabled 390 light', async () => {
+      context.subject = 'auth0|profile-p'
+      context.email = 'profile-p@example.test'
+      await signIn(surface, 'profile-p@example.test')
+      await disabledJourney(surface, 390, 'light')
     })
     await context.close()
   }
