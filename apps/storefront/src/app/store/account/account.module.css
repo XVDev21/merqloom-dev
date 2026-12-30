@@ -19,3 +19,7 @@
 .social a:hover,.secondary:hover { background:var(--wash-1); box-shadow:var(--elevation-2); }
 .social a:active,.secondary:active,.actions button:active { box-shadow:var(--elevation-pressed); }
 .body>a { margin:.5rem .5rem 0 0; }
+.identity { display:flex; align-items:center; gap:.8rem; margin:1.5rem 0; }
+.identity > svg { flex:none; }
+.identity strong { display:block; overflow-wrap:anywhere; }
+.body .shopLink { display:block; width:fit-content; padding-block:.75rem; margin-top:.75rem; font-weight:700; }
