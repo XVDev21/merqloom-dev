@@ -223,7 +223,7 @@ function database(changes = {}) {
     buyer_binding_nonce:[],
     cart_line_item:[{ id:'li_1', cart_id:'cart_1', deleted_at:null }],
   }
-  const { databaseName = 'c1_buyer_binding_fresh', disposable = 'enabled', during, ...rows } = changes
+  const { databaseName = 'c1_buyer_binding_fresh', marker = 'enabled', during, ...rows } = changes
   for (const [name, change] of Object.entries(rows)) tables[name] = typeof change === 'function' ? change(tables[name]) : change
   const writes = [], reads = [], via = [], statements = []
   // source: the live tables, or a transaction's frozen copy (a model of a repeatable-read snapshot). during(tables, name) runs
@@ -258,7 +258,7 @@ function database(changes = {}) {
     return chain
   }
   const db = name => query(tables, name, 'live')
-  db.raw = async () => ({ rows:[{ name:databaseName, disposable }] })
+  db.raw = async () => ({ rows:[{ name:databaseName, marker }] })
   db.transaction = async work => {
     const frozen = structuredClone(tables)
     const snapshot = name => query(frozen, name, 'snapshot')
@@ -277,6 +277,8 @@ class MedusaError extends Error {
 }
 const service = () => load(backendFile('modules/buyer-ownership/service.ts'), {
   'node:crypto':crypto,
+  './target': load(backendFile('modules/buyer-ownership/target.ts'), { 'node:url':{ URL } }),
+  './nonces': load(backendFile('modules/buyer-ownership/nonces.ts'), {}),
   '@medusajs/framework/utils':{ ContainerRegistrationKeys:{ PG_CONNECTION:'pg' }, MathBN:anything, MedusaError,
     MedusaService:() => class {}, QueryContext:anything },
   '@medusajs/medusa/core-flows':anything, '@medusajs/framework/workflows-sdk':anything,
@@ -306,7 +308,7 @@ test('outside the proof database, scope or lifetime nothing is read or written',
     'binding proof off':[database(), identity(), { ...proof, MERQLOOM_C1_BINDING_PROOF:undefined }],
     'supplier routing':[database(), identity(), { ...proof, MERQLOOM_SUPPLIER_ROUTING_PROOF:'true' }],
     'another database':[database({ databaseName:'merqloom' }), identity(), proof],
-    'not marked disposable':[database({ disposable:null }), identity(), proof],
+    'not marked disposable':[database({ marker:null }), identity(), proof],
     'another store':[database(), identity({ store:'store_2' }), proof],
     'another channel':[database(), identity({ channel:'sc_2' }), proof],
     'a disabled channel':[database({ sales_channel:[{ id:'sc_1', is_disabled:true, deleted_at:null }] }), identity(), proof],

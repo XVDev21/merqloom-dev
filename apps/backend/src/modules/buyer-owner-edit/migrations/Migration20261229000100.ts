@@ -1,7 +1,6 @@
 import { MedusaError } from '@medusajs/framework/utils'
 import { Migration } from '@medusajs/framework/mikro-orm/migrations'
-
-const disposable = ['c1_buyer_binding_fresh', 'c1_buyer_binding_upgrade']
+import { expectedDatabase } from '../../buyer-ownership/target'
 
 // C1-EDIT-1 · proof-only owner edit schema. Runs only when the buyer-owner-edit module is registered (both proofs and the edit
 // switch) and only on the marked disposable database: exact name, equal to DATABASE_URL and MERQLOOM_C1_BINDING_DATABASE_URL, and
@@ -9,16 +8,15 @@ const disposable = ['c1_buyer_binding_fresh', 'c1_buyer_binding_upgrade']
 // recorded no-op.
 export class Migration20261229000100 extends Migration {
   override async up() {
-    const target = URL.parse(process.env.DATABASE_URL ?? '')?.pathname.slice(1) ?? ''
-    if (!disposable.includes(target) || process.env.MERQLOOM_C1_BINDING_DATABASE_URL !== process.env.DATABASE_URL ||
-      process.env.MERQLOOM_C1_CART_TRANSFER_PROOF !== 'yes' || process.env.MERQLOOM_C1_OWNER_EDIT_PROOF !== 'yes') {
-      throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'Owner edit migration requires the verified disposable database')
+    const facts = expectedDatabase(process.env)
+    if (!facts || process.env.MERQLOOM_C1_CART_TRANSFER_PROOF !== 'yes' || process.env.MERQLOOM_C1_OWNER_EDIT_PROOF !== 'yes') {
+      throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'Owner edit migration requires the verified database target')
     }
     this.addSql(`do $$ begin
-      if current_database() <> '${target}' or not exists (
+      if current_database() <> '${facts.name}' or not exists (
         select 1 from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase
-        where d.datname = current_database() and s.setrole = 0 and 'merqloom.c1_buyer_binding=enabled' = any (s.setconfig)) then
-        raise exception 'Owner edit migration requires the verified disposable database';
+        where d.datname = current_database() and s.setrole = 0 and 'merqloom.c1_buyer_binding=${facts.marker}' = any (s.setconfig)) then
+        raise exception 'Owner edit migration requires the verified database target';
       end if;
     end $$`)
     this.addSql(`create table "buyer_owner_edit_lease" (

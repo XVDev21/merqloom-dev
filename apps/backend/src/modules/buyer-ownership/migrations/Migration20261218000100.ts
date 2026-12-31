@@ -1,12 +1,15 @@
 import { MedusaError } from '@medusajs/framework/utils'
 import { Migration } from '@medusajs/framework/mikro-orm/migrations'
+import { expectedDatabase } from '../target'
 
 export class Migration20261218000100 extends Migration {
   override async up() {
+    const facts = expectedDatabase(process.env)
+    if (!facts) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'Buyer binding migration requires the verified database target')
     this.addSql(`do $$ begin
-      if current_database() not in ('c1_buyer_binding_fresh', 'c1_buyer_binding_upgrade')
-        or current_setting('merqloom.c1_buyer_binding', true) is distinct from 'enabled' then
-        raise exception 'Buyer binding migration requires the verified disposable database';
+      if current_database() <> '${facts.name}'
+        or current_setting('merqloom.c1_buyer_binding', true) is distinct from '${facts.marker}' then
+        raise exception 'Buyer binding migration requires the verified database target';
       end if;
     end $$`)
     this.addSql(`create table "buyer_binding" (

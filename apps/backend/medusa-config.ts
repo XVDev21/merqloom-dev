@@ -3,17 +3,13 @@ import { safeLogger } from './src/lib/safe-logger'
 import { merchantGoogleSettings } from './src/providers/merchant-google'
 import { c4ProofDatabase, c4ProofRequested } from './src/modules/payment-proof/gate'
 import { supplierApplicationProofEnabled } from './src/modules/supplier-application/application'
+import { bindingTargetFromEnv } from './src/modules/buyer-ownership/target'
 
 loadEnv(process.env.NODE_ENV || 'development', process.cwd())
 
 const bindingProof = process.env.MERQLOOM_C1_BINDING_PROOF === 'yes'
-if (bindingProof) {
-  const target = URL.parse(process.env.DATABASE_URL ?? '')
-  if (!target || !['postgres:', 'postgresql:'].includes(target.protocol) ||
-      !['/c1_buyer_binding_fresh', '/c1_buyer_binding_upgrade'].includes(target.pathname) ||
-      process.env.MERQLOOM_C1_BINDING_DATABASE_URL !== process.env.DATABASE_URL) {
-    throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Buyer binding proof requires an explicit disposable database')
-  }
+if (bindingProof && !bindingTargetFromEnv(process.env)) {
+  throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Buyer binding proof requires an explicit disposable database or the local preview target')
 }
 // C1-EDIT-1: the owner edit module (and its guarded migration) loads only on top of the binding and transfer proofs. Asking for it
 // in any other combination refuses to start. Without the switch the module and its migration are absent; switching it off later

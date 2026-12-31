@@ -220,15 +220,17 @@ function database({ binding = { id:'bby_1', customer_id:'cus_a' }, revoked = fal
     }
     return chain
   }
-  table.raw = async () => ({ rows:[{ name:'c1_buyer_binding_fresh', disposable:'enabled' }] })
+  table.raw = async () => ({ rows:[{ name:'c1_buyer_binding_fresh', marker:'enabled' }] })
   return { db:table, writes }
 }
 const lookup = () => load(new URL('../apps/backend/src/api/internal/buyer/orders/binding.ts', import.meta.url), {
   '@medusajs/framework/utils':{ ContainerRegistrationKeys:{ PG_CONNECTION:'pg' } },
+  '../../../../modules/buyer-ownership/target': load(new URL('../apps/backend/src/modules/buyer-ownership/target.ts', import.meta.url), { 'node:url':{ URL } }),
+  '../../../../modules/buyer-ownership/nonces': load(new URL('../apps/backend/src/modules/buyer-ownership/nonces.ts', import.meta.url), {}),
 }).boundCustomer
 const identity = changes => ({ store:'store_1', channel:'sc_1', iss:issuer, sub:'synthetic|a', nonce:'f'.repeat(64),
   exp:Math.floor(Date.now() / 1000) + 45, ...changes })
-const bound = (fake, who) => environment({ DATABASE_URL:'postgres://x/c1_buyer_binding_fresh' },
+const bound = (fake, who) => environment({ DATABASE_URL:'postgres://x/c1_buyer_binding_fresh', MERQLOOM_C1_BINDING_DATABASE_URL:'postgres://x/c1_buyer_binding_fresh' },
   () => lookup()({ resolve:() => fake.db }, who))
 
 test('a captured assertion cannot be used twice, and the lookup writes nothing but its nonce', async () => {

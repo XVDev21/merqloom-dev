@@ -1,5 +1,6 @@
-// F3: with the proof-only cart transfer on, the backend refuses every line removal. The cart page then offers no Remove,
-// and a submission from an older page is answered without claiming the cart is lost. Default installs keep Remove.
+// F3, narrowed (option A): with the proof-only cart transfer on, the backend refuses removal only for a protected cart. A cart
+// with a customer offers no Remove, and a refused removal is answered without claiming the cart is lost. Guest carts and
+// default installs keep Remove.
 // Offline: the real cart page and action route; session and store calls are stand-ins.
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
@@ -31,9 +32,9 @@ function compile(path, stubs) {
 class StoreFailure extends Error { constructor(status) { super('store'); this.status = status } }
 const line = { id:'item_1', title:'Desk tray', variant_title:'Walnut', variant_sku:'x', variant_id:'variant_1', product_handle:'desk-tray', quantity:2, total:104000 }
 
-function world({ session = { phase:'open', cartId:'cart_1' }, items = [line] } = {}) {
+function world({ session = { phase:'open', cartId:'cart_1' }, items = [line], customer, refusal } = {}) {
   const calls = []
-  const cart = { id:'cart_1', currency_code:'php', items, item_subtotal:104000 }
+  const cart = { id:'cart_1', currency_code:'php', items, item_subtotal:104000, ...(customer && { customer:{ id:customer }, customer_id:customer }) }
   const component = () => null
   const stubs = {
     'next/link':{ __esModule:true, default:({ prefetch:_, ...props }) => h('a', props) },
@@ -46,7 +47,7 @@ function world({ session = { phase:'open', cartId:'cart_1' }, items = [line] } =
     '../product-image':{ CartThumbnail:component },
     '../pending-button':{ __esModule:true, default:({ children }) => h('button', null, children) },
     '../cart-native':{ isStoreCurrency:() => true, money:amount => 'PHP ' + amount / 100, StoreFailure },
-    '../../cart-native':{ StoreFailure, createCart:async () => cart, native:async (path, body, method) => { calls.push(`${method} ${path}`) } },
+    '../../cart-native':{ StoreFailure, createCart:async () => cart, native:async (path, body, method) => { calls.push(`${method} ${path}`); if (refusal && method === 'DELETE') throw new StoreFailure(refusal) } },
     '../buyer-session':{ buyerForCart:async () => undefined, getSessionCart:async () => cart, signInPath:() => '/sign-in' },
     '../../buyer-session':{ buyerForCart:async () => undefined, getSessionCart:async () => cart, signInPath:() => '/sign-in', checkCartOwner:value => value, readBuyer:async () => null },
     '../session':{ readSession:async () => ({ session, token:'t' }), browserSessionActive:async () => true },
@@ -73,6 +74,7 @@ async function post(fields, options) {
   return { to, calls }
 }
 const remove = { action:'remove', line_id:'item_1' }
+const owned = { customer:'cus_1' }
 
 test('default install: the cart offers Remove and removal reaches the store', async () => {
   await withProof(undefined, async () => {
@@ -85,9 +87,9 @@ test('default install: the cart offers Remove and removal reaches the store', as
   })
 })
 
-test('proof profile: no Remove, a plain explanation, and the line, total and Update stay', async () => {
+test('proof profile, a cart with a customer: no Remove, a plain explanation, and the line, total and Update stay', async () => {
   await withProof('yes', async () => {
-    const html = await page()
+    const html = await page({}, owned)
     assert.doesNotMatch(html, /value="remove"|>Remove/)
     assert.match(html, /Items can’t be removed here\. You can change quantities\./)
     assert.match(html, /value="update"/)
@@ -96,16 +98,37 @@ test('proof profile: no Remove, a plain explanation, and the line, total and Upd
   })
 })
 
-test('proof profile: an older Remove form changes nothing and does not say the cart is gone', async () => {
+test('proof profile, a cart with a customer: an older Remove form changes nothing and does not say the cart is gone', async () => {
   await withProof('yes', async () => {
-    const { to, calls } = await post(remove)
+    const { to, calls } = await post(remove, owned)
     assert.equal(to, '/store/cart?error=remove')
     assert.deepEqual(calls, [], 'no store request and no saved session')
-    const html = await page({ error:'remove' })
+    const html = await page({ error:'remove' }, owned)
     assert.match(html, /role="alert">Items can’t be removed from this cart\. Your cart has not changed\./)
     assert.doesNotMatch(html, /no longer available|Start a new cart/)
     assert.match(html, /Desk tray/)
   })
+})
+
+test('proof profile, a guest cart: Remove is offered and removal reaches the store', async () => {
+  await withProof('yes', async () => {
+    const html = await page()
+    assert.match(html, /value="remove"/)
+    assert.doesNotMatch(html, /can’t be removed/)
+    const { to, calls } = await post(remove)
+    assert.equal(to, '/store/cart?notice=updated')
+    assert.deepEqual(calls, ['DELETE carts/cart_1/line-items/item_1', 'saved'])
+  })
+})
+
+test('proof profile: a guest cart the backend protects (a transfer under way) is refused in plain words, not as lost', async () => {
+  await withProof('yes', async () => {
+    const { to, calls } = await post(remove, { refusal:404 })
+    assert.equal(to, '/store/cart?error=remove')
+    assert.deepEqual(calls, ['DELETE carts/cart_1/line-items/item_1'], 'nothing is saved')
+    assert.equal((await post(remove, { refusal:503 })).to, '/store/cart?error=service')
+  })
+  await withProof(undefined, async () => assert.equal((await post(remove, { refusal:404 })).to, '/store/cart?error=expired'))
 })
 
 test('proof profile: quantity changes still reach the store', async () => {

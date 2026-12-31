@@ -1,3 +1,4 @@
+import { bindingTarget, databaseFactsSql } from './target'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { MedusaContainer } from '@medusajs/framework'
 import { ContainerRegistrationKeys, MathBN, MedusaError, MedusaService, QueryContext, type createPgConnection } from '@medusajs/framework/utils'
@@ -8,6 +9,7 @@ import { createStep, createWorkflow, StepResponse, transform, when, WorkflowResp
 import { singleManagedItem } from '../supplier/native-inventory'
 import { GuestTransferIntent } from './models/guest-transfer-intent'
 import { BuyerBinding } from './models/buyer-binding'
+import { pruneExpiredNonces } from './nonces'
 
 export type Database = ReturnType<typeof createPgConnection>
 type Binding = {
@@ -31,15 +33,14 @@ function digest(id: string, email: string) {
 
 export async function resolveBuyerBinding(container: MedusaContainer, identity: Identity) {
   const db = container.resolve<Database>(ContainerRegistrationKeys.PG_CONNECTION)
-  const { rows: [target] } = await db.raw("select current_database() as name, current_setting('merqloom.c1_buyer_binding', true) as disposable")
-  const expected = URL.parse(process.env.DATABASE_URL ?? '')?.pathname.slice(1)
-  if (!['c1_buyer_binding_fresh', 'c1_buyer_binding_upgrade'].includes(target.name) ||
-    target.name !== expected || target.disposable !== 'enabled') return null
+  const { rows: [target] } = await db.raw(databaseFactsSql)
+  if (!bindingTarget(process.env, { name: target?.name, marker: target?.marker ?? null })) return null
 
   const store = await db('store').whereNull('deleted_at').select('id', 'default_sales_channel_id').limit(2)
   if (store.length !== 1 || store[0].id !== identity.store || store[0].default_sales_channel_id !== identity.channel) return null
   const channel = await db('sales_channel').where({ id: identity.channel, is_disabled: false }).whereNull('deleted_at').first('id')
   if (!channel) return null
+  await pruneExpiredNonces(db)
   const nonce = await db('buyer_binding_nonce').insert({
     nonce: identity.nonce, expires_at: new Date(identity.exp * 1000),
   }).onConflict('nonce').ignore().returning('nonce')
@@ -125,9 +126,8 @@ export const live = (db: Database, table: string) => db(table).whereNull('delete
 export async function transferDatabase(container: MedusaContainer) {
   if (!transferProofEnabled()) unavailable()
   const db = database(container)
-  const { rows: [target] } = await db.raw("select current_database() as name, current_setting('merqloom.c1_buyer_binding', true) as disposable")
-  if (!['c1_buyer_binding_fresh', 'c1_buyer_binding_upgrade'].includes(target.name) ||
-    target.name !== URL.parse(process.env.DATABASE_URL ?? '')?.pathname.slice(1) || target.disposable !== 'enabled') unavailable()
+  const { rows: [target] } = await db.raw(databaseFactsSql)
+  if (!bindingTarget(process.env, { name: target?.name, marker: target?.marker ?? null })) unavailable()
   return db
 }
 
@@ -223,6 +223,7 @@ export async function findSavedCart(container: MedusaContainer, identity: SavedC
   // Checked before the nonce, so a misdirected request writes nothing. Checked again inside the snapshot below.
   if (!await savedCartScope(db, identity)) return null
   // Autocommit: the nonce stays consumed whatever the lookup answers, and a concurrent replay finds it taken.
+  await pruneExpiredNonces(db)
   const nonce = await db('buyer_binding_nonce').insert({ nonce: identity.nonce, expires_at: new Date(identity.exp * 1000) })
     .onConflict('nonce').ignore().returning('nonce')
   if (!nonce.length) return null
@@ -307,6 +308,19 @@ export async function guardTransferCartMutation(container: MedusaContainer, id: 
   if (!transferProofRequested()) return
   const db = await transferDatabase(container)
   if (await protectedCart(db, id)) unavailable()
+}
+
+// Whether a cart is protected, for the narrowed route guards. Off when the transfer proof is off, so ordinary carts are unaffected.
+export async function transferCartProtected(container: MedusaContainer, id: string) {
+  if (!transferProofRequested()) return false
+  return protectedCart(await transferDatabase(container), id)
+}
+
+// The cart a payment collection belongs to, through the cart payment link. Null when no live link exists: the caller refuses.
+export async function cartOfPaymentCollection(container: MedusaContainer, collection: string): Promise<string | null> {
+  const db = await transferDatabase(container)
+  const link = await db('cart_payment_collection').where({ payment_collection_id: collection }).whereNull('deleted_at').first('cart_id')
+  return link?.cart_id ?? null
 }
 
 export async function protectedCart(db: Database, id: string) {
@@ -423,6 +437,7 @@ type Claim = {
 
 const claimGuestTransfer = createStep('claim-guest-transfer', async (proof: Transfer, { container }) => {
   const db = await transferDatabase(container)
+  await pruneExpiredNonces(db)
   const nonce = await db('buyer_binding_nonce').insert({ nonce: proof.nonce, expires_at: new Date(proof.exp * 1000) })
     .onConflict('nonce').ignore().returning('nonce')
   if (!nonce.length) unavailable()

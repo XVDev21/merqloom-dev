@@ -10,6 +10,7 @@ import {
   cartTotals, database, editSchemaState, hash, live, ownerEditEnabled, savedCartIn, savedCartScope, transferDatabase,
   transferProofRequested, type Database, type SavedCartIdentity, type Totals,
 } from './service'
+import { pruneExpiredNonces } from './nonces'
 
 export { cartEditLines, cartTotals, editSchemaState, ownerEditEnabled, ownerEditRequested } from './service'
 
@@ -83,6 +84,7 @@ async function editDatabase(container: MedusaContainer, identity: SavedCartIdent
   const db = await transferDatabase(container).catch(() => null)
   if (!db || identity.exp <= Math.floor(Date.now() / 1000) || await editSchemaState(db) !== 'complete' ||
     !await savedCartScope(db, identity)) return null
+  await pruneExpiredNonces(db)
   const nonce = await db('buyer_binding_nonce').insert({ nonce: identity.nonce, expires_at: new Date(identity.exp * 1000) })
     .onConflict('nonce').ignore().returning('nonce')
   return nonce.length ? db : null
