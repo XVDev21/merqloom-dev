@@ -8,6 +8,8 @@ import type { OrderSummary, StoreCurrency } from './session'
 export type CartLine = {
   id: string; product_handle: string; variant_id: string; variant_sku?: string | null; title: string; variant_title: string
   quantity: number; unit_price: number; total: number
+  // B2: native line metadata; carries the price the line was added at (cart/price-change.ts).
+  metadata?: Record<string, unknown> | null
 }
 export type Cart = {
   id: string; currency_code: string; completed_at: string | null; items: CartLine[]
@@ -53,7 +55,7 @@ export async function native<T>(resource: string, body?: unknown, method = body 
   return response.json() as Promise<T>
 }
 
-export async function createCart(access?: BuyerAccess, firstLine?: {variant_id:string;quantity:number}) {
+export async function createCart(access?: BuyerAccess, firstLine?: {variant_id:string;quantity:number;metadata?:Record<string,string>}) {
   const { regions } = await native<{ regions: StoreRegion[] }>('regions', undefined, 'GET', access)
   const region = selectPhilippineRegion(regions, checkoutCurrency(access))
   return (await native<{ cart: Cart }>('carts', { region_id: region.id, ...(firstLine && {items:[firstLine]}) }, 'POST', access)).cart

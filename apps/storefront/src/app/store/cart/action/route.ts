@@ -4,6 +4,7 @@ import { privateResponse, redirectForm, sameOrigin } from '../../form-security'
 import { getProduct, isSupplierProofProduct } from '../../catalog'
 import { buyerForCart, checkCartOwner, getSessionCart, readBuyer, signInPath } from '../../buyer-session'
 import { createCart, native, StoreFailure } from '../../cart-native'
+import { addedPrice } from '../price-change'
 import { browserSessionActive, clearSession, createSession, readSession, saveSession, withSessionLock } from '../../session'
 
 const safeQuantity = (value: FormDataEntryValue | null) => {
@@ -103,7 +104,7 @@ export async function POST(request: NextRequest) {
         if (action !== 'add') return '/store/cart?error=expired'
         const buyerId = buyer?.customer.id
         // Create and validate the new source's first line before replacing the session binding.
-        const firstLine = access || replaceEmptyCart ? {variant_id:variantId,quantity:quantity!} : undefined
+        const firstLine = access || replaceEmptyCart ? {variant_id:variantId,quantity:quantity!,metadata:addedPrice(variant!)} : undefined
         const cart = checkCartOwner(await createCart(access, firstLine), buyerId)
         session.cartId = cart.id
         session.supplierBuyerId = buyerId
@@ -117,7 +118,11 @@ export async function POST(request: NextRequest) {
       if (action === 'add') {
         const existing = cart.items?.filter(item => item.variant_id === variantId).reduce((sum, item) => sum + item.quantity, 0) ?? 0
         if (existing + quantity! > variant!.inventory_quantity!) return '/store/cart?error=unavailable'
-        await native(`carts/${session.cartId}/line-items`, { variant_id: variantId, quantity }, 'POST', access)
+        // B2: a new line records the price it was added at. Adding the same variant again sends that line's own metadata, so
+        // Medusa's native add merges into it (it matches variant and metadata) and the first added price is kept.
+        const same = cart.items?.find(item => item.variant_id === variantId)
+        const metadata = same ? same.metadata ?? undefined : addedPrice(variant!)
+        await native(`carts/${session.cartId}/line-items`, { variant_id: variantId, quantity, ...(metadata && { metadata }) }, 'POST', access)
       } else {
         const lineId = String(form.get('line_id') ?? '')
         const line = cart.items?.find(item => item.id === lineId)
