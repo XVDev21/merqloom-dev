@@ -133,3 +133,17 @@ test('the disabled phase skips the enabled matrix and the no-JS pass', () => {
   assert.ok(body.indexOf('if (!globalThis.DXL.profileOff) {') < body.indexOf('for (const width of widths)'), 'the gate opens before the matrix')
   assert.ok(body.indexOf('if (globalThis.DXL.profileOff) {') > body.indexOf('javaScriptEnabled: false'), 'the disabled variant comes after the gated no-JS pass')
 })
+
+test('A1R access: the signed-in half is in the enabled block with the subject and email set before sign-in; the disabled phase asserts only the guest', () => {
+  const enabled = body.indexOf('if (!globalThis.DXL.profileOff) {')
+  const access = body.indexOf("'access: a guest has no details form, a signed-in shopper has one (390 light)'")
+  const disabledGuest = body.indexOf("'disabled access: a guest has no details form (390 light)'")
+  assert.ok(enabled >= 0 && access > enabled, 'the signed-in access check is inside the enabled block')
+  assert.ok(disabledGuest > body.indexOf('if (globalThis.DXL.profileOff) {'), 'the disabled phase keeps a guest-only check')
+  assert.ok(body.includes("shopper.context.subject = 'auth0|profile-p'") && body.includes("shopper.context.email = 'profile-p@example.test'"), 'the shopper context carries subject and email before signIn')
+  const subjectAt = body.indexOf("shopper.context.subject = 'auth0|profile-p'")
+  const signAt = body.indexOf('await signIn(shopper.surface', subjectAt)
+  assert.ok(subjectAt > 0 && signAt > subjectAt, 'the subject is set before signIn')
+  const disabledBlock = body.slice(body.indexOf('if (globalThis.DXL.profileOff) {'), body.indexOf("await run('disabled 390 light'"))
+  assert.equal(disabledBlock.includes('signIn('), false, 'the disabled phase does not sign in')
+})
