@@ -171,6 +171,7 @@ test('header: the store header links to Merqloom, not "Studio", and keeps the ac
   const Layout = loader({
     'app/components/appearance.tsx': { __esModule: true, Appearance: () => h('i', { 'data-stub': 'appearance' }) },
     'app/components/account-menu.tsx': plain('account-menu'),
+    'app/store/store-band.tsx': plain('store-band'),
   })('app/store/layout.tsx').default
   const markup = renderToStaticMarkup(Layout({ children: h('p', null, 'body') }))
   assert.doesNotMatch(markup, /Studio/)

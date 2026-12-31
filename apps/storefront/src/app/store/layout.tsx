@@ -4,7 +4,7 @@ import Link from "next/link"
 import Brand from "../components/brand"
 import palette from "../components/palette.module.css"
 import AccountMenu from '../components/account-menu'
-import StoreUtilities from './store-utilities'
+import StoreBand from './store-band'
 import { CartToasts } from './add-to-cart'
 import styles from "./store.module.css"
 import motifs from './store-motifs.module.css'
@@ -13,7 +13,7 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
   return <div className={`${palette.site} ${styles.store}`}>
     <a className={styles.skip} href="#store-content">Skip to content</a>
     <header className={styles.header}>
-      <StoreUtilities />
+      <StoreBand />
       <div className={styles.headerRail}>
         <Link className={styles.brand} href="/store"><Brand /> <span className={styles.brandSuffix}>Store</span></Link>
         <nav aria-label="Store">

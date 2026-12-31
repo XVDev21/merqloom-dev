@@ -37,6 +37,8 @@ const rows = [
   ['A11', 'GET', '/store/account/orders/{order}', 'cookie', page(200)],
   ['A11 history', 'GET', '/store/account/orders', 'cookie', page(404)],
   ['A11 addresses', 'GET', '/store/account/addresses', 'cookie', page(404)],
+  ['A11 updates', 'GET', '/store/account/notifications', 'cookie', page(404)],
+  ['A11 security', 'GET', '/store/account/security', 'cookie', page(307)],
   ['A12', 'GET', '/store/cart', 'cookie', page(200)],
   ['A12 review', 'GET', '/store/cart/review', 'cookie', page(200)],
   ['A13', 'GET', '/store/checkout', 'cookie', page(200)],

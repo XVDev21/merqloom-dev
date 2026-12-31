@@ -37,6 +37,8 @@ const stubs = {
   '../components/account-menu':{ __esModule:true, default:() => h('i', { 'data-stub':'account' }) },
   './add-to-cart':{ CartToasts:() => null }, // the notification stack is add-to-cart.test.mjs' subject
 }
+// B4: the band reads the session in store-band.tsx (account-updates.test.mjs); here it is the guest band.
+stubs['./store-band'] = compile('store/store-utilities.tsx')
 const page = () => renderToStaticMarkup(h(compile('store/layout.tsx', stubs).default, null, 'body'))
 const band = () => renderToStaticMarkup(h(compile('store/store-utilities.tsx').default))
 const words = markup => markup.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()

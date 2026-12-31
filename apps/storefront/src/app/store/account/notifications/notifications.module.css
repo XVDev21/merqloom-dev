@@ -1,0 +1,4 @@
+/* At 320px with 200% text the headings keep whole words, and the two links of a failed read keep a full tap height. */
+.updates .title { font-size:clamp(min(2.6rem,15vw),5.4vw,5rem); }
+.message h1 { font-size:min(2em,11vw); }
+.message a { display:inline-flex; align-items:center; min-height:44px; }

@@ -217,7 +217,7 @@ test('signed out, the menu signs a shopper in and brings them back to this page'
 test('signed in, the menu says who it is and offers sign out', () => {
   const { links, html } = menu({ email:'b@example.test', merchant:false })
   assert.match(html, /Signed in as b@example\.test/)
-  assert.deepEqual(links, { 'Your account':'/store/account', 'Sign out':'/store/account/auth/logout', 'Become a supplier':'/start/supplier' })
+  assert.deepEqual(links, { 'Your account':'/store/account', 'Account security':'/store/account/security', 'Sign out':'/store/account/auth/logout', 'Become a supplier':'/start/supplier' })
 })
 
 test('a signed-in merchant is offered their shop instead of becoming a merchant', () => {
@@ -231,7 +231,7 @@ test('the store header shows the account menu in every checkout mode', () => {
     const { default:Layout } = load('app/store/layout.tsx', {
       'next/link':link, '../components/account-menu':{ __esModule:true, default:() => React.createElement('i', { 'data-account-menu':'' }) },
       './checkout-mode':{ isSimulationCheckout:() => simulation }, '../components/appearance':{ Appearance:() => null },
-      './add-to-cart':{ CartToasts:() => null },
+      './add-to-cart':{ CartToasts:() => null }, './store-band':{ __esModule:true, default:() => null },
     }, { loose:true })
     const html = renderToStaticMarkup(React.createElement(Layout, null, 'x'))
     assert.match(html, /data-account-menu/, 'simulation ' + simulation)

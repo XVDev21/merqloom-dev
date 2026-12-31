@@ -36,6 +36,8 @@ const TABLE = {
   'store/account/profile/action/route.ts': 'shopper',
   'store/account/saved/route.ts': 'shopper',
   'store/account/addresses/page.tsx': 'shopper',
+  'store/account/notifications/page.tsx': 'shopper',
+  'store/account/security/page.tsx': 'shopper',
   'store/account/addresses/action/route.ts': 'shopper',
   'store/account/cart-lookup/route.ts': 'shopper',
   '(merchant)/onboarding/page.tsx': 'merchant',
