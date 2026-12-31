@@ -21,13 +21,14 @@ test('the tax fixture never touches commercial-bootstrap, and does not create re
   assert.equal(/create-regions|createRegion/.test(source), false)
 })
 
-test('the --prices dispatch is declared, usage lists it, and it refuses before any lock or Docker step until it is built', () => {
+test('the --prices dispatch is an exact argv mode, takes the lock, runs the plan in order, and has no refusal left', () => {
   const dxa = readFileSync(new URL('./dx-a-runner.mjs', import.meta.url), 'utf8')
   assert.ok(dxa.includes("const prices = args.length === 1 && args[0] === '--prices'"), 'the mode is an exact argv match')
   assert.ok(dxa.includes('!profile && !prices'), 'the usage check accepts --prices')
-  assert.ok(dxa.includes("if (prices) throw new Error('--prices is not enabled yet"), 'it refuses explicitly')
-  const refuse = dxa.indexOf("if (prices) throw new Error('--prices is not enabled yet")
-  assert.ok(refuse > dxa.indexOf("if (args.length && !before"), 'the refusal comes after the usage check')
-  assert.ok(refuse < dxa.indexOf("mkdirSync(lock)"), 'the refusal comes before the lock is taken')
+  assert.equal(dxa.includes('--prices is not enabled yet'), false, 'the refusal is removed')
+  assert.ok(dxa.indexOf('mkdirSync(lock)') < dxa.indexOf('} else if (prices) {'), 'the prices branch runs under the lock')
   assert.ok(dxa.includes("await step(supplier ? 'supplier-db' : 'stack')"), 'the pinned stack dispatch line is unchanged')
+  assert.ok(dxa.includes("const { runPlan } = await import('./cart-prices-runner.mjs')"), 'the plan is run by the runner module')
+  assert.ok(dxa.includes('runPlan({ memory: () => sample()'), 'the memory report stays')
+  assert.ok(dxa.includes("if (!verdict.ok) throw new Error('cart-prices phase did not pass"), 'a failed plan fails the run')
 })

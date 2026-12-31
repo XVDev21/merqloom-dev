@@ -1,0 +1,138 @@
+#!/usr/bin/env node
+// B2-Q: the database and Admin steps of the cart-prices phase, run inside the dx-a worker: node scripts/cart-prices-step.mjs <step>.
+// Reads and writes the state file (/tmp/cart-prices-state.json, mode 0600), and prints exactly one JSON result line. The operator
+// token is held in memory for the step that needs it; it is never written to the state file, the marks or the logs.
+// UNVERIFIED UNTIL THE LIVE RUN. The DB helper is the one the profile DB tests use (c6-fixtures.mjs connect).
+import { randomBytes } from 'node:crypto'
+import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
+import { backend, connect } from './c6-fixtures.mjs'
+import { createOperator } from './native-admin-test-helper.mjs'
+import { db0, db1, db1b, db2, snapshotLine, taxStep } from './cart-prices-db.mjs'
+import { stateFileError } from './cart-prices-order.mjs'
+import { readPriceId, verifyCleanup } from './cart-prices-steps.mjs'
+
+const statePath = '/tmp/cart-prices-state.json'
+const marksPath = '/tmp/cart-prices-marks.json'
+const restorePath = '/tmp/cart-prices-restore.json'
+const buyerEmail = 'profile-p@example.test'
+const operatorEmail = 'cart-prices-operator@example.test'
+const publishable = process.env.MEDUSA_PUBLISHABLE_KEY
+
+const read = path => (existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {})
+const writeSecret = (path, data) => writeFileSync(path, JSON.stringify(data), { mode: 0o600 })
+
+async function main(step) {
+  const db = await connect()
+  try {
+    const one = async (text, values) => (await db.query(text, values)).rows[0]
+    const regionUsd = await one("select id from region where currency_code = 'usd' and deleted_at is null limit 1")
+    const admin = async () => {
+      // Held in memory only: the operator is created in this process and its password is never printed or stored.
+      return createOperator(db, backend, operatorEmail, randomBytes(24).toString('hex'))
+    }
+    const adminPost = async (path, body, token) => {
+      const response = await fetch(backend + path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
+      if (!response.ok) throw new Error(`admin ${path} answered ${response.status}`)
+      return response.json()
+    }
+    const adminGet = async (path, token) => {
+      const response = await fetch(backend + path, { headers: { authorization: `Bearer ${token}` } })
+      if (!response.ok) throw new Error(`admin ${path} answered ${response.status}`)
+      return response.json()
+    }
+    const readLineRow = async (cartId, variantId) => (await one(
+      'select id, unit_price, metadata, updated_at from cart_line_item where cart_id = $1 and variant_id = $2 and deleted_at is null', [cartId, variantId]))
+
+    if (step === 'db-0') {
+      const listing = await fetch(`${backend}/store/products?region_id=${regionUsd.id}&limit=50&fields=handle,metadata,*variants,*variants.calculated_price`, {
+        headers: { 'x-publishable-api-key': publishable } }).then(response => response.json())
+      const result = await db0({ listProducts: async () => listing.products ?? [], write: async (file, data) => writeSecret(statePath, { ...read(statePath), ...data }) })
+      return result
+    }
+    if (step === 'db-1') {
+      const customer = await one('select id from customer where email = $1 and deleted_at is null', [buyerEmail])
+      const partial = read(statePath)
+      const token = await admin()
+      const cart = await one('select id from cart where customer_id = $1 and completed_at is null and deleted_at is null', [customer.id])
+      const result = await db1({
+        findCart: async () => cart,
+        readLine: async (cartId, variantId) => readLineRow(cartId, variantId),
+        readPriceId: async (variantId) => readPriceId((await adminGet(`/admin/products/${partial.productId}/variants/${variantId}?fields=*prices`, token)).variant.prices ?? [], 'usd'),
+        operator: async () => token,
+        adminPost,
+        write: async (file, data) => {
+          if (file === 'state') {
+            const full = { ...partial, ...data }
+            const error = stateFileError(full)
+            if (error) throw new Error(`state: ${error}`)
+            writeSecret(statePath, full)
+          } else writeSecret(marksPath, data)
+        },
+        customerId: customer.id, handle: partial.handle, productId: partial.productId, variantId: partial.variantId,
+      })
+      return { ok: result.ok, from: result.before.unit_price }
+    }
+    if (step === 'db-1b') {
+      const state = read(statePath)
+      return { ok: true, afterD: snapshotLine(await readLineRow(await cartOf(db, state), state.variantId)) }
+    }
+    if (step === 'db-2') {
+      const state = read(statePath), marks = read(marksPath)
+      const cartId = await cartOf(db, state)
+      const line = await readLineRow(cartId, state.variantId)
+      const counts = { payments: (await one('select count(*)::int as n from payment_collection where cart_id = $1', [cartId])).n,
+        orders: (await one('select count(*)::int as n from "order" where cart_id = $1', [cartId])).n }
+      // The keys the buyer's line carried before the reprice, other than the agreed-price keys, must survive the confirmation.
+      const keep = Object.fromEntries(Object.entries(marks.before.metadata ?? {}).filter(([key]) => !key.startsWith('merqloom_added_')))
+      const findings = await db2({ marks: { before: marks.before, afterD: marks.afterD }, line, to: state.to, currency: 'usd', keep, counts })
+      return { ok: findings.every(item => item.ok), findings }
+    }
+    if (step === 'tax-1' || step === 'tax-2') {
+      const state = read(statePath), token = await admin()
+      const passes = (await import('./cart-prices-tax.mjs')).taxPasses()
+      const pass = passes[step === 'tax-1' ? 0 : 1]
+      const original = read(restorePath)
+      // The region's own flag is recorded once, before the first pass, so cleanup can put it back.
+      if (original.is_tax_inclusive === undefined) writeSecret(restorePath, { ...original, is_tax_inclusive: (await one('select is_tax_inclusive from region where id = $1', [regionUsd.id])).is_tax_inclusive })
+      const result = await taxStep({
+        pass,
+        setRegion: async (_, update) => adminPost(`/admin/regions/${regionUsd.id}`, update, token),
+        addFresh: async () => {
+          // A fresh guest cart with the variant: the native add is what sets unit_price, as a buyer's add does.
+          const cart = await fetch(`${backend}/store/carts`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-publishable-api-key': publishable },
+            body: JSON.stringify({ region_id: regionUsd.id, items: [{ variant_id: state.variantId, quantity: 1 }] }) }).then(response => response.json())
+          writeSecret(restorePath, { ...read(restorePath), carts: [...(read(restorePath).carts ?? []), cart.cart.id] })
+          return cart.cart.items[0]
+        },
+        calculated: async () => Number((await adminGet(`/admin/products/${state.productId}/variants/${state.variantId}?fields=calculated_price`, token)).variant.calculated_price?.calculated_amount),
+        cleanupId: null,
+      })
+      return { ok: result.basis.same, basis: result.basis, created: result.created }
+    }
+    if (step === 'cleanup') {
+      const original = read(restorePath)
+      const created = original.carts ?? []
+      if (original.is_tax_inclusive !== undefined) await adminPost(`/admin/regions/${regionUsd.id}`, { is_tax_inclusive: original.is_tax_inclusive }, await admin())
+      // The guest carts made for the tax passes are soft-deleted in the disposable database, then checked.
+      if (created.length) await db.query('update cart set deleted_at = now() where id = any($1::text[])', [created])
+      const remaining = created.length ? (await db.query('select id from cart where id = any($1::text[]) and deleted_at is null', [created])).rows.map(row => row.id) : []
+      for (const file of [statePath, marksPath, restorePath]) if (existsSync(file)) unlinkSync(file)
+      const verdict = verifyCleanup(created, remaining)
+      return { ok: verdict.ok, left: verdict.left, created: created.length }
+    }
+    throw new Error(`unknown step ${step}`)
+  } finally {
+    await db.end()
+  }
+}
+
+async function cartOf(db, state) {
+  const customer = (await db.query('select id from customer where email = $1 and deleted_at is null', [buyerEmail])).rows[0]
+  return (await db.query('select id from cart where customer_id = $1 and deleted_at is null order by created_at desc limit 1', [customer.id])).rows[0].id
+}
+
+const step = process.argv[2]
+main(step).then(result => console.log(JSON.stringify({ step, ...result })), error => {
+  console.log(JSON.stringify({ step, ok: false, error: error.message }))
+  process.exitCode = 1
+})

@@ -26,15 +26,30 @@ export function checkConfirm({ after, to, currency, keep }) {
   return findings
 }
 
-// db-1: the bound customer's open cart and line; the existing price id; the reprice through the admin; the state and the before mark.
-export async function db1({ findCart, readLine, readPriceId, operator, adminPost, write, from, to, customerId, productId, variantId }) {
+// db-0: one direct, published product whose variant is managed-inventory and priced in the cart currency, chosen through the store
+// listing. Writes the handle and the variant id to the partial state; the browser needs the handle before the reprice.
+export async function db0({ listProducts, write }) {
+  const products = await listProducts()
+  const chosen = products.find(product => product.metadata?.source === 'direct' && product.variants?.some(variant => variant.manage_inventory &&
+    Number(variant.inventory_quantity) >= 2 && variant.calculated_price?.currency_code === 'usd'))
+  if (!chosen) return { ok: false, reason: 'no direct, managed-inventory product priced in usd' }
+  const variant = chosen.variants.find(item => item.manage_inventory && item.calculated_price?.currency_code === 'usd')
+  await write('state-partial', { handle: chosen.handle, variantId: variant.id })
+  return { ok: true, handle: chosen.handle, variantId: variant.id }
+}
+
+// db-1: the bound customer's open cart and the line the buyer added in browser-1; the existing price id; the reprice through the
+// admin to the line's price plus two; the full state and the before mark. The new price is read from the line, not guessed.
+export async function db1({ findCart, readLine, readPriceId, operator, adminPost, write, customerId, handle, productId, variantId }) {
   const cart = await findCart(customerId)
   const row = await readLine(cart.id, variantId)
+  const from = Number(row.unit_price)
+  const to = from + 2
   const priceId = await readPriceId(variantId, 'usd')
   const token = await operator()
   await adminPost(`/admin/products/${productId}/variants/${variantId}`, { prices: [{ id: priceId, currency_code: 'usd', amount: to }] }, token)
   const before = snapshotLine(row)
-  await write('state', { customerId, productId, variantId, priceId, from, to })
+  await write('state', { customerId, handle, productId, variantId, priceId, from, to })
   await write('marks', { before })
   return { ok: true, cartId: cart.id, lineId: row.id, before }
 }

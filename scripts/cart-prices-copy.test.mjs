@@ -55,3 +55,27 @@ test('the spec returns one result object with phase, side and findings, and each
   assert.equal(spec.split('return {').length - 1, 1, 'one return')
   assert.ok(spec.includes('const attempt = async (name, body) =>'), 'each journey is attempted on its own')
 })
+
+import { createRequire } from 'node:module'
+
+test('the spec money text is the storefront money() text: the same formatter, evaluated for usd on both sides', () => {
+  const ts = createRequire(new URL('../apps/storefront/package.json', import.meta.url))('typescript')
+  const cartNative = read('apps/storefront/src/app/store/cart-native.ts')
+  const body = cartNative.split('\n').find(line => line.includes('new Intl.NumberFormat') && line.includes("currencyDisplay: 'code'"))
+  assert.ok(body, 'money() formatter found in cart-native.ts')
+  const compiled = ts.transpileModule(`export function money(amount: number, currency = 'php') {\n  ${body.trim()}\n}`,
+    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const exports = {}
+  new Function('exports', compiled)(exports)
+  const specMoney = spec.split('\n').find(line => line.includes('const money = amount =>'))
+  assert.ok(specMoney, 'the spec has its money formatter')
+  const specFn = new Function(specMoney.trim().replace('const money = amount => ', 'return amount => ').replace(/;$/, '') + '')()
+  for (const amount of [0, 10, 12, 1234.5, 0.01]) assert.equal(specFn(amount), exports.money(amount, 'usd'), `amount ${amount}`)
+})
+
+test('the synthetic buyer in the spec is the one the --profile run uses', () => {
+  for (const literal of ["'auth0|profile-p'", "'profile-p@example.test'"]) {
+    assert.ok(source.includes(literal), `${literal} in profile-browser.js`)
+    assert.ok(spec.includes(literal), `${literal} in the cart-prices spec`)
+  }
+})

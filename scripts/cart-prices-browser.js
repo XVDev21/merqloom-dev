@@ -5,6 +5,9 @@
 // not from a run. Nothing here has been executed. Each journey reports on its own: a failed journey does not hide another.
 async page => {
   const { phase, side, store, handle, buyer, before } = globalThis.DXL
+  // The same synthetic buyer the --profile run uses (profile-browser.js). The money text is the storefront's money() (cart-native.ts).
+  const money = amount => new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'usd', currencyDisplay: 'code' }).format(amount)
+  const fromText = money(buyer.from), toText = money(buyer.to)
   const context = page.context()
   const browser = context.browser()
   const journeys = {}
@@ -56,9 +59,9 @@ async page => {
 
   if (phase === 'browser-1') {
     await wire(context)
-    context.subject = buyer.subject
-    context.email = buyer.email
-    await attempt('sign-in', async () => { await signIn(surface, buyer.email) })
+    context.subject = 'auth0|profile-p'
+    context.email = 'profile-p@example.test'
+    await attempt('sign-in', async () => { await signIn(surface, 'profile-p@example.test') })
     await attempt('add', async () => {
       await surface.goto(store + '/store/' + handle)
       // The quick-add form posts action=add, handle, variant_id and quantity to the cart action (quick-add-form.tsx).
@@ -74,14 +77,14 @@ async page => {
     await attempt('A', async () => {
       // Journey A: the notice appears exactly once, inside the changed line's block (the same rule as caseA in cart-prices-cases.mjs).
       const html = await surface.content()
-      const notice = `Price changed from ${buyer.fromText} to ${buyer.toText}`
+      const notice = `Price changed from ${fromText} to ${toText}`
       const count = html.split(notice).length - 1
       const ok = count === 1
       note('A', ok, ok ? [] : [`A: the notice appears ${count} times, expected once`])
     })
     await attempt('B', async () => {
       // Journey B: checkout prepare must answer error=prices. The read-back of nothing prepared is in db-2.
-      const answer = await postForm('/store/checkout/action', { action: 'prepare', email: buyer.email, first_name: 'Synthetic',
+      const answer = await postForm('/store/checkout/action', { action: 'prepare', email: 'profile-p@example.test', first_name: 'Synthetic',
         last_name: 'Shopper', address_1: '1 Test Road', city: 'Test City', postal_code: '1000' })
       const ok = locationOf(answer).startsWith('/store/cart?error=prices')
       note('B', ok, ok ? [] : [`B: expected error=prices, got ${locationOf(answer)}`])

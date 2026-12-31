@@ -1,7 +1,8 @@
 // B2-Q: the step order, the browser-2 journey order, the state file shape and the open-cart rule for the cart-prices phase.
 // Pure. The live run calls these checks on its own record of the steps and the state file it writes to the worker.
-const steps = ['browser-1', 'db-1', 'browser-2a', 'db-1b', 'browser-2b', 'db-2', 'tax-1', 'tax-2', 'cleanup']
-const keys = ['customerId', 'productId', 'variantId', 'priceId', 'from', 'to']
+const steps = ['db-0', 'browser-1', 'db-1', 'browser-2a', 'db-1b', 'browser-2b', 'db-2', 'tax-1', 'tax-2', 'cleanup']
+const keys = ['customerId', 'handle', 'productId', 'variantId', 'priceId', 'from', 'to']
+// db-0 writes the first three; db-1 adds customerId, priceId, from and to. The whole file is checked once db-1 has written it.
 
 // Null when the record is the agreed order; otherwise the first problem found.
 export function checkStepOrder(record) {
@@ -31,7 +32,7 @@ export function checkBrowserTwo(twoA, twoB) {
 export function stateFileError(state) {
   for (const key of keys) if (state[key] === undefined) return `missing ${key}`
   for (const key of Object.keys(state)) if (!keys.includes(key)) return `unexpected key ${key}`
-  for (const key of ['customerId', 'productId', 'variantId', 'priceId']) if (typeof state[key] !== 'string' || !state[key]) return `${key} must be a non-empty string`
+  for (const key of ['customerId', 'handle', 'productId', 'variantId', 'priceId']) if (typeof state[key] !== 'string' || !state[key]) return `${key} must be a non-empty string`
   if (typeof state.from !== 'number' || typeof state.to !== 'number') return 'from must be a number, and to must be a number'
   if (state.from === state.to) return 'from and to must differ'
   return null

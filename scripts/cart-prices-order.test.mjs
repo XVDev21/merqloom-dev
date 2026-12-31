@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { checkBrowserTwo, checkStepOrder, findOpenCart, stateFileError } from './cart-prices-order.mjs'
 
-const state = { customerId: 'cus_1', productId: 'prod_1', variantId: 'variant_1', priceId: 'price_1', from: 10, to: 12 }
+const state = { customerId: 'cus_1', handle: 'tray', productId: 'prod_1', variantId: 'variant_1', priceId: 'price_1', from: 10, to: 12 }
 
 test('the state file has exactly the agreed keys, with numeric from and to that differ', () => {
   assert.equal(stateFileError(state), null)
@@ -15,10 +15,11 @@ test('the state file has exactly the agreed keys, with numeric from and to that 
 })
 
 test('the steps run in order: browser-1, db-1, browser-2a, db-1b, browser-2b, db-2, tax-1, tax-2, cleanup', () => {
-  const agreed = ['browser-1', 'db-1', 'browser-2a', 'db-1b', 'browser-2b', 'db-2', 'tax-1', 'tax-2', 'cleanup']
+  const agreed = ['db-0', 'browser-1', 'db-1', 'browser-2a', 'db-1b', 'browser-2b', 'db-2', 'tax-1', 'tax-2', 'cleanup']
   assert.equal(checkStepOrder(agreed), null)
-  assert.match(checkStepOrder(['db-1', 'browser-1', 'browser-2a', 'db-1b', 'browser-2b', 'db-2', 'tax-1', 'tax-2', 'cleanup']), /browser-1 must come before db-1/)
-  assert.match(checkStepOrder(['browser-1', 'db-1', 'browser-2a', 'browser-2b', 'db-1b', 'db-2', 'tax-1', 'tax-2', 'cleanup']), /db-1b must come before browser-2b/)
+  assert.match(checkStepOrder(['db-0', 'db-1', 'browser-1', 'browser-2a', 'db-1b', 'browser-2b', 'db-2', 'tax-1', 'tax-2', 'cleanup']), /browser-1 must come before db-1/)
+  assert.match(checkStepOrder(['browser-1', 'db-0', 'db-1', 'browser-2a', 'db-1b', 'browser-2b', 'db-2', 'tax-1', 'tax-2', 'cleanup']), /db-0 must come before browser-1/)
+  assert.match(checkStepOrder(['db-0', 'browser-1', 'db-1', 'browser-2a', 'browser-2b', 'db-1b', 'db-2', 'tax-1', 'tax-2', 'cleanup']), /db-1b must come before browser-2b/)
   assert.match(checkStepOrder(agreed.filter(step => step !== 'tax-2')), /missing tax-2/)
   assert.match(checkStepOrder([...agreed, 'db-1']), /db-1 runs more than once/)
 })

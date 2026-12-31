@@ -1,7 +1,7 @@
 // B2-Q: the database steps of the cart-prices phase (scripts/cart-prices-db.mjs), offline with fakes. Written before the module.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkConfirm, checkNoWrite, db1, db1b, db2, snapshotLine } from './cart-prices-db.mjs'
+import { checkConfirm, checkNoWrite, db0, db1, db1b, db2, snapshotLine } from './cart-prices-db.mjs'
 
 const line = (over = {}) => ({ id: 'li_1', unit_price: 10, metadata: { merqloom_added_price: '10', merqloom_added_currency: 'usd', note: 'kept' },
   updated_at: '2026-12-31T10:00:00Z', ...over })
@@ -25,23 +25,43 @@ test('the confirmation is checked: unit price is the new amount, the agreed pric
   assert.match(checkConfirm({ after: { ...after, metadata: { ...after.metadata, note: 'lost' } }, to: 12, currency: 'usd', keep: { note: 'kept' } }).join(), /note was not kept/)
 })
 
-test('db-1 reads the price id, reprices through the admin, and writes the state and the before mark', async () => {
+test('db-0 chooses one direct, published, managed-inventory product through the store and writes the handle and variant to the state', async () => {
+  const writes = []
+  const result = await db0({
+    listProducts: async () => [
+      { handle: 'mug', metadata: { source: 'direct' }, variants: [{ id: 'variant_mug', manage_inventory: false, inventory_quantity: 9 }] },
+      { handle: 'tray', metadata: { source: 'direct' }, variants: [{ id: 'variant_tray', manage_inventory: true, inventory_quantity: 9, calculated_price: { currency_code: 'usd', calculated_amount: 10 } }] },
+    ],
+    write: async (file, data) => { writes.push({ file, data }) },
+  })
+  assert.equal(result.ok, true)
+  assert.deepEqual(writes, [{ file: 'state-partial', data: { handle: 'tray', variantId: 'variant_tray' } }])
+})
+
+test('db-0 refuses when no direct, managed-inventory product exists', async () => {
+  const result = await db0({ listProducts: async () => [{ handle: 'mug', metadata: { source: 'supplier' }, variants: [] }], write: async () => {} })
+  assert.equal(result.ok, false)
+})
+
+test('db-1 reads the line the buyer added, reprices it through the admin to from plus two, and writes the full state and the before mark', async () => {
   const writes = []
   const result = await db1({
     findCart: async () => ({ id: 'cart_1' }),
-    readLine: async () => line(),
+    readLine: async () => ({ id: 'li_1', unit_price: 10, metadata: { note: 'kept' }, updated_at: 't0' }),
     readPriceId: async () => 'price_usd',
     operator: async () => 'admin-token',
     adminPost: async (path, body, token) => { writes.push({ path, body, token }); return { ok: true } },
     write: async (file, data) => { writes.push({ file, data }) },
-    from: 10, to: 12, customerId: 'cus_1', productId: 'prod_1', variantId: 'variant_1',
+    customerId: 'cus_1', handle: 'tray', productId: 'prod_1', variantId: 'variant_tray',
   })
   assert.equal(result.ok, true)
-  assert.equal(writes[0].path, '/admin/products/prod_1/variants/variant_1')
+  assert.equal(writes[0].path, '/admin/products/prod_1/variants/variant_tray')
   assert.deepEqual(writes[0].body, { prices: [{ id: 'price_usd', currency_code: 'usd', amount: 12 }] })
   assert.equal(writes[0].token, 'admin-token')
   const state = writes.find(item => item.file === 'state')
-  assert.deepEqual(Object.keys(state.data).sort(), ['customerId', 'from', 'priceId', 'productId', 'to', 'variantId'])
+  assert.deepEqual(Object.keys(state.data).sort(), ['customerId', 'from', 'handle', 'priceId', 'productId', 'to', 'variantId'])
+  assert.equal(state.data.from, 10)
+  assert.equal(state.data.to, 12)
 })
 
 test('db-1b records the line after D, and db-2 checks no write between D and C, then B, then C', async () => {

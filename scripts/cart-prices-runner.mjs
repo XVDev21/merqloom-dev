@@ -2,7 +2,7 @@
 // cleanup always runs and is verified. Each journey is reported from the browser steps, on its own. UNVERIFIED UNTIL THE LIVE RUN.
 import { verifyCleanup } from './cart-prices-steps.mjs'
 
-const order = ['browser-1', 'db-1', 'browser-2a', 'db-1b', 'browser-2b', 'db-2', 'tax-1', 'tax-2']
+const order = ['db-0', 'browser-1', 'db-1', 'browser-2a', 'db-1b', 'browser-2b', 'db-2', 'tax-1', 'tax-2']
 
 export function planSteps() {
   return [...order, 'cleanup']
