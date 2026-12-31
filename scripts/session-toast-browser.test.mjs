@@ -136,9 +136,12 @@ test('STACK: three quick adds stack newest first, older toasts gain time, expans
   assert.ok(body.includes('Show all notifications (3)'), 'the collapsed toggle counts three')
 })
 
-test('STACK: a problem toast is not closed by the timer and closes on Dismiss', () => {
-  assert.ok(body.includes('clock.runFor(60000)'), 'the problem toast is checked after 60 s')
-  assert.ok(body.includes("name: 'Dismiss', exact: true"), 'the shopper closes it')
+test('STACK: a problem toast closes after 4 s like an added one, Dismiss works before that, and problem toasts stack with +10 s', () => {
+  assert.ok(body.includes('the problem toast closed before 4 s'), 'the problem toast is still up at 3.9 s')
+  assert.ok(body.includes('still showing after 4 s'), 'the problem toast is gone by 4.1 s')
+  assert.ok(body.includes("name: 'Dismiss', exact: true") && body.includes('clock.runFor(1000)'), 'Dismiss works before the timer')
+  assert.ok(body.includes('the older problem toast did not gain 10 s') && body.includes('clock.runFor(4500)'), 'problem toasts stack with +10 s')
+  assert.equal(body.includes('clock.runFor(60000)'), false, 'the old 60 s rule is gone')
 })
 
 test('STACK: placement at 1280, 768 and 390; shots for single, collapsed and expanded at each width and theme', () => {

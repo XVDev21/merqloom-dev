@@ -425,20 +425,37 @@ async page => {
         await context.close()
       })
 
-      await run('toast stack: a problem toast stays until the shopper closes it', async () => {
+      // Problem toasts (not added, or could not confirm) close on the timer like added ones (Xyrel, via Opus), and stack with the +10 s rule.
+      // The 409 is synthetic (intercepted); the live refusal path is covered by the PDP journey.
+      await run('toast stack: a problem toast closes after 4 s, Dismiss works before that, and problem toasts stack with +10 s', async () => {
         const { context, surface } = await open({ width: 390 })
         await context.route(url => url.pathname === '/store/cart/action', route => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ added: false, next: '/store/cart?error=unavailable' }) }))
         await surface.goto(store + '/store', { waitUntil: 'load' })
         await hydrated(surface)
         await surface.clock.install()
         await addCard(surface, handles[0])
-        const refused = toasts(surface).first()
-        await refused.waitFor({ state: 'visible', timeout: 15000 })
-        await surface.clock.runFor(60000)
-        check(await refused.isVisible(), 'the refused toast closed by itself')
-        await refused.getByRole('button', { name: 'Dismiss', exact: true }).click()
-        check(await toasts(surface).count() === 0, 'Dismiss did not close the refused toast')
-        seen.problemStays = 'synthetic 409 remains after 60 s and closes on Dismiss'
+        const first = toasts(surface).first()
+        await first.waitFor({ state: 'visible', timeout: 15000 })
+        check(await first.getAttribute('data-cart-toast') === 'refused', 'the synthetic 409 is not the refused state')
+        await surface.clock.runFor(3900)
+        check(await first.isVisible(), 'the problem toast closed before 4 s')
+        await surface.clock.runFor(200)
+        check(await toasts(surface).count() === 0, 'the problem toast is still showing after 4 s')
+        // Dismiss before the timer closes it.
+        await addCard(surface, handles[1])
+        await toasts(surface).first().waitFor({ state: 'visible', timeout: 15000 })
+        await surface.clock.runFor(1000)
+        await toasts(surface).first().getByRole('button', { name: 'Dismiss', exact: true }).click()
+        check(await toasts(surface).count() === 0, 'Dismiss did not close the problem toast before 4 s')
+        // Two problem toasts: the older gains 10 s when the second arrives, so both are up after 4.5 s.
+        await addCard(surface, handles[0])
+        await addCard(surface, handles[1])
+        check(await toasts(surface).count() === 2, `expected 2 problem toasts, found ${await toasts(surface).count()}`)
+        await surface.clock.runFor(4500)
+        check(await toasts(surface).count() === 2, 'the older problem toast did not gain 10 s')
+        await surface.clock.runFor(20000)
+        check(await toasts(surface).count() === 0, 'the problem toasts did not close after the extended time')
+        seen.problemToasts = 'synthetic 409: closes after 4 s, Dismiss before that, stacks with +10 s'
         await context.close()
       })
 
