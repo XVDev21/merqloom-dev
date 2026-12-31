@@ -306,7 +306,7 @@ async page => {
       await shopper.surface.goto(store + '/store/account', { waitUntil: 'load' })
       check(await details(shopper.surface).first.count() === 1, 'a signed-in shopper has no first-name field on /store/account')
       seen.access = 'guest: no details form; signed-in shopper: details form'
-      seen.notExercised = 'merchant and supplier redirects: no merchant session or supplier proof in the disposable runtime'
+      seen.notExercised = 'merchant redirects: covered in session-toast-browser; supplier redirects: supplier proof off (gap, not run)'
       await shopper.context.close()
     })
     await run('disabled 390 light', async () => {

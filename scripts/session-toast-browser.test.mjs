@@ -202,3 +202,35 @@ test('A1R: the spec has no real-device claim: touch is not emulated and the limi
   assert.equal(body.includes('hasTouch: true'), false, 'touch is not switched on in this spec')
   assert.ok(body.includes('real device'), 'the real-device limit is recorded in the spec')
 })
+
+test('A1R merchant fixture: a synthetic applicant through the real create form, with synthetic-only data and no preview touch', () => {
+  assert.ok(body.includes("'/sign-in?mode=create'") && body.includes("'Create merchant account'"), 'the applicant is created through the real create form')
+  assert.ok(body.includes('merchant-a1r-') && body.includes('@example.test'), 'the applicant address is synthetic under example.test')
+  assert.equal(/password\s*=\s*'[^']+'/.test(body), false, 'no literal password is written in the spec')
+  assert.equal(body.includes('console.log'), false, 'the spec does not log')
+})
+
+test('A1R merchant entries: the shopper login routes land on /onboarding and reach no hosted sign-in', () => {
+  assert.ok(body.includes("check(at(surface) === '/onboarding'"), 'a merchant shopper entry lands on /onboarding')
+  assert.ok(body.includes("'/store/account/auth/login?mode=signup&return=/store/cart'"), 'the signup entry uses the real login route, not the nonexistent /store/account/sign-up')
+  assert.equal(body.includes('/store/account/sign-up'), false, 'no reference to a nonexistent /store/account/sign-up route')
+  assert.ok(body.includes('merchant ${path} reached the hosted sign-in'), 'a merchant entry checks the issuer is not reached')
+})
+
+test('A1R merchant entries: the supplier entry is a 404 for a merchant while proof is off; the apply page is observed, not asserted to land on /onboarding', () => {
+  assert.ok(body.includes("check(supplierEntry.status === 404"), 'the supplier entry is asserted as 404 for a merchant')
+  assert.ok(body.includes('seen.supplierApplyObserved'), 'the supplier apply page is recorded as observed only')
+  assert.equal(body.includes("settle(surface, store + '/start/supplier/apply')\n      check"), false, 'no landing assertion on the supplier apply page')
+})
+
+test('A1R merchant chrome and logout: no shopper Sign in or Create account on public pages; Shopper account absent; sign-out then shopper entry reaches the issuer', () => {
+  assert.ok(body.includes("['Sign in', 'Create account', 'Shopper account']"), 'public header and footer are checked for the three shopper names')
+  assert.ok(body.includes("name: 'Sign out', exact: true }).first()"), 'merchant sign-out uses the real control')
+  assert.ok(body.includes('after merchant sign-out the shopper entry did not reach the hosted sign-in'), 'the shopper entry reaches the issuer after merchant sign-out')
+})
+
+test('A1R gaps are recorded, not claimed: supplier and both-signed-in are listed as not run', () => {
+  assert.ok(body.includes('supplier-proof buyer to /store/cart: supplier proof off (gap, not run)'), 'the supplier gap is recorded')
+  assert.ok(body.includes('both signed in: not reachable'), 'the both-signed-in gap is recorded')
+  assert.equal(body.includes('no merchant session in the disposable runtime'), false, 'the old merchant gap note is removed')
+})
