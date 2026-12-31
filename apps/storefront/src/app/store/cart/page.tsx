@@ -10,6 +10,7 @@ import { shopperEmail } from '../account/identity'
 import { isStoreCurrency, money, StoreFailure } from '../cart-native'
 import { buyerForCart, getSessionCart, signInPath } from '../buyer-session'
 import PendingButton from '../pending-button'
+import { priceChanges } from './price-change'
 import { browserSessionActive, readSession } from '../session'
 import styles from '../store.module.css'
 
@@ -76,9 +77,18 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
   const issue = signedIn && (link?.state === 'conflict' || link?.state === 'denied')
   // CR1: an ordinary editable cart, signed in, with nothing to resolve first, can be reviewed read-only.
   const reviewable = signedIn && !issue && !unverified
+  // B2: a price that changed since its line was added is said on that line, and the way forward asks once. The action
+  // route records the accepted prices and goes where the link would have gone.
+  const changes = new Map((cart ? priceChanges(cart) : []).map(change => [change.id, change]))
+  const onward = (next: string, link: React.ReactNode) => changes.size ? <form action="/store/cart/action" method="post">
+    <p>Prices changed since you added these items. Totals are updated.</p>
+    <input type="hidden" name="action" value="accept-prices" /><input type="hidden" name="next" value={next} />
+    <PendingButton icon={<ActionIcon name="forward"/>}>Review changes and continue</PendingButton>
+  </form> : link
   return <section className={view.journey}>
     {search.error && messages[search.error] && !(unverified && search.error === 'account') && <p className={styles.error} role="alert">{messages[search.error]}</p>}
     {search.notice === 'updated' && <p role="status" className={styles.notice}>Cart updated.</p>}
+    {search.notice === 'prices' && !changes.size && <p role="status" className={styles.notice}>Prices confirmed.</p>}
     {!cart?.items?.length || !isStoreCurrency(currency) ? <div className={view.emptyCart}>
       <div><h1>Your cart is empty</h1><Link className={view.action} href="/store"><ActionIcon name="shop"/>Browse products</Link></div>
       <Image src="/studio/concept-visualization.webp" alt="Birch desk tray and canvas pouch" width={1400} height={934} priority />
@@ -88,6 +98,7 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
         <ul className={view.cartLines}>{cart.items.map(item => <li key={item.id}>
           <CartThumbnail sku={item.variant_sku} />
           <div className={view.lineBody}><div className={view.lineHeading}><div><h2>{item.title}</h2><p>{item.variant_title}</p></div><strong>{money(item.total, currency)}</strong></div>
+          {changes.has(item.id) && <p>Price changed from {money(changes.get(item.id)!.from, currency)} to {money(changes.get(item.id)!.to, currency)}</p>}
           <div className={styles.lineActions}>
             <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="update" /><input type="hidden" name="line_id" value={item.id} /><label>Quantity <input type="number" name="quantity" min="1" step="1" defaultValue={item.quantity} required /></label><PendingButton pending="Updating…" icon={<ActionIcon name="update"/>}>Update</PendingButton></form>
             {fixedLines ? <p>Items can’t be removed here. You can change quantities.</p> : <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="remove" /><input type="hidden" name="line_id" value={item.id} /><PendingButton pending="Removing…" icon={<ActionIcon name="remove"/>}>Remove<span className={view.srOnly}> {item.title} {item.variant_title}</span></PendingButton></form>}
@@ -100,13 +111,13 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
           {simulation ? <OrderTotals currency={currency} items={cart.item_subtotal} shipping={cart.shipping_methods?.length ? cart.shipping_total : 'Calculated at checkout'} tax={cart.tax_total} total={cart.total} /> : <dl className={view.totals}><div><dt>Item subtotal</dt><dd>{money(cart.item_subtotal, currency)}</dd></div></dl>}
           {issue && <p className={view.summaryIssue}>There’s an issue with this cart. <Link href="/store/account/saved-cart" prefetch={false}>Review cart issue</Link></p>}
           {signedIn ? <>
-            {reviewable && <Link className={view.action} href="/store/cart/review"><ActionIcon name="forward"/>Review cart</Link>}
+            {reviewable && onward('/store/cart/review', <Link className={view.action} href="/store/cart/review"><ActionIcon name="forward"/>Review cart</Link>)}
             <p>You can change quantities here. No payment is taken.</p>
           </> : <>
-            {simulation ? <Link className={view.action} href="/store/checkout"><ActionIcon name="forward"/>Continue to checkout</Link>
+            {simulation ? onward('/store/checkout', <Link className={view.action} href="/store/checkout"><ActionIcon name="forward"/>Continue to checkout</Link>)
               // SETTINGS: account mode ends at the signed-in cart. The guest signs in and returns to the read-only review. The
               // sign-in route is a handler, so a plain link: nothing fetches it ahead of a click.
-              : <a className={view.action} href="/store/account/auth/login?returnTo=%2Fstore%2Fcart%2Freview"><ActionIcon name="forward"/>Continue to your account</a>}
+              : onward('/store/account/auth/login?returnTo=%2Fstore%2Fcart%2Freview', <a className={view.action} href="/store/account/auth/login?returnTo=%2Fstore%2Fcart%2Freview"><ActionIcon name="forward"/>Continue to your account</a>)}
             {!simulation && <p>Sign in or create an account to review this cart. No payment is taken.</p>}
           </>}
         </aside>

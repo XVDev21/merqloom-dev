@@ -199,3 +199,10 @@ test('the account page links to the book only when told it is there', () => {
   const page = readFileSync(app('account/page.tsx'), 'utf8')
   assert.match(page, /addressBook=\{book\}/)
 })
+
+test('a refused field comes back empty, never showing the stored value beside its error', async () => {
+  const { html } = await page({ query:{ edit:'cuaddr_2', result:'invalid', fields:'postal,phone' } })
+  const input = name => html.match(new RegExp('<input[^>]*id="address-' + name + '"[^>]*>'))[0]
+  for (const name of ['postal', 'phone']) assert.match(input(name), /value=""/)
+  assert.match(input('line1'), /value="2 Sample Street"/)
+})

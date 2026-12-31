@@ -12,6 +12,7 @@ import { isStoreCurrency, money, StoreFailure } from '../../cart-native'
 import { buyerForCart, getSessionCart, signInPath } from '../../buyer-session'
 import { browserSessionActive, readSession } from '../../session'
 import styles from '../../store.module.css'
+import { priceChanges } from '../price-change'
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Review your cart | Merqloom Store', robots: { index: false, follow: false } }
@@ -60,6 +61,8 @@ export default async function CartReviewPage() {
   if (!isStoreCurrency(currency)) return <div className={recovery}><h1>Cart currency unavailable</h1><a href="/store/cart/review">Retry</a></div>
   const items = cart.items ?? []
   if (!items.length) return empty
+  // B2: said on the line it happened to. Confirming it is the cart page's step; this page changes nothing.
+  const changes = new Map(priceChanges(cart).map(change => [change.id, change]))
   const count = (amount: number, word: string) => `${amount} ${word}${amount === 1 ? '' : 's'}`
   return <section className={view.journey}>
     <h1>Review your cart</h1>
@@ -67,7 +70,8 @@ export default async function CartReviewPage() {
       <ul className={view.cartLines}>{items.map(item => <li key={item.id}>
         <CartThumbnail sku={item.variant_sku} />
         <div className={view.lineBody}><div className={view.lineHeading}>
-          <div><h2>{item.title}</h2><p>{item.variant_title}</p><p>Quantity {item.quantity}</p></div>
+          <div><h2>{item.title}</h2><p>{item.variant_title}</p><p>Quantity {item.quantity}</p>
+            {changes.has(item.id) && <p>Price changed from {money(changes.get(item.id)!.from, currency)} to {money(changes.get(item.id)!.to, currency)}</p>}</div>
           <strong>{money(item.total, currency)}</strong>
         </div></div>
       </li>)}</ul>
