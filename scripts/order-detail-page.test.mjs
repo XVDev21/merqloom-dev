@@ -87,3 +87,12 @@ test('the page shows the detail for a full answer and the status card for a shor
   // No readable items means no detail: zero amounts are never shown in place of missing ones.
   for (const items of [null, [], [{}]]) assert.doesNotMatch(await page(order({ items })), /DETAIL/)
 })
+
+test('a cancelled or refunded order does not promise tracking, but still shows numbers it has', () => {
+  for (const key of ['cancelled', 'refunded', 'partly_refunded']) {
+    const state = { key, label:key, next:'' }
+    assert.doesNotMatch(words({ state, tracking:[] }), /No tracking yet/, key)
+    assert.match(words({ state }), /Tracking number: SAMPLE123/, key)
+  }
+  assert.match(words({ tracking:[] }), /No tracking yet/)
+})
