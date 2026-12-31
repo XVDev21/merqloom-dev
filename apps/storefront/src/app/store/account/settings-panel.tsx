@@ -90,7 +90,7 @@ function ProfileForm({ saved, fields = [], email }: { saved: ShopperProfile; fie
         <div className={styles.company}>{text('company', 'Company name', saved.company, { autoComplete: 'organization', maxLength: 120 })}</div>
       </fieldset>
     </Section>
-    <Section id="delivery-address" icon={<ActionIcon name="home"/>} title="Delivery address">
+    <Section id="delivery-address" icon={<ActionIcon name="supplier"/>} title="Delivery address">
       <fieldset className={styles.address}>
         <legend>Address in the Philippines</legend>
         <div className={styles.fields}>

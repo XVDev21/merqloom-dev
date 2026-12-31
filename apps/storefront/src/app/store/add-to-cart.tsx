@@ -249,7 +249,7 @@ export function CartToasts() {
       if (event.defaultPrevented) return
       if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
         const focused = document.activeElement as HTMLElement
-        const controls = [...ref.current?.querySelectorAll<HTMLElement>("button, a") ?? []].filter(item => !item.closest("[inert]") && item.checkVisibility({ visibilityProperty: true }))
+        const controls = [...ref.current?.querySelectorAll<HTMLElement>("button, a") ?? []].filter(item => !item.closest("[inert]") && (typeof item.checkVisibility !== "function" || item.checkVisibility({ visibilityProperty: true })))
         const triggers = list.flatMap(item => item.trigger?.isConnected ? [item.trigger] : [])
         if (triggers.includes(focused)) entry.current = focused
         const back = entry.current?.isConnected ? entry.current : triggers[0] ?? null

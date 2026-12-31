@@ -315,3 +315,8 @@ test('Tab goes from the add button into the stack and back out to what follows t
 test('on phones the open list leaves part of the page showing', () => {
   assert.match(file('cart-toast.module.css'), /@media \(max-width:767\.98px\) \{\s*\.stack\[data-expanded="true"\] \{ max-height:70vh; max-height:70dvh; \}/)
 })
+
+// Safari before 17.4 has no checkVisibility; calling it would abort the Tab handler.
+test('Tab handling does not depend on checkVisibility being there', () => {
+  assert.match(file('add-to-cart.tsx'), /typeof item\.checkVisibility !== "function" \|\| item\.checkVisibility\(/)
+})
