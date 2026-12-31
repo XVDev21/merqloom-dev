@@ -116,3 +116,43 @@ test('S 6edc3fd: landing and help actions for a signed-in shopper and a guest, f
   assert.ok(body.includes("/^(Start your shop|Request a quote)$/"), 'guest start action matches Start your shop or Request a quote')
   assert.ok(body.includes("startsWith('/sign-in?mode=create')"), 'guest start goes to /sign-in?mode=create')
 })
+
+test('STACK: timers run on page.clock; one add closes at 4 s, hover pauses, unhover resumes', () => {
+  assert.ok(body.includes('surface.clock.install()'), 'the clock is installed for the toast journeys')
+  assert.ok(body.includes('clock.runFor(3900)') && body.includes('clock.runFor(200)'), 'the 4 s close is checked to the millisecond')
+  assert.ok(body.includes('.hover()') && body.includes('mouse.move(0, 0)'), 'hover pauses and leaving resumes')
+})
+
+test('STACK: region, kinds, toggle and Escape use the design selectors', () => {
+  assert.ok(body.includes("'[data-cart-toasts]'") && body.includes('data-expanded'), 'the region and data-expanded')
+  assert.ok(body.includes("'[data-cart-toast]'"), 'each toast is [data-cart-toast]')
+  assert.ok(body.includes('Show all notifications') && body.includes("'Show fewer'"), 'the toggle labels')
+  assert.ok(body.includes("'Escape'"), 'Escape collapses')
+})
+
+test('STACK: three quick adds stack newest first, older toasts gain time, expansion is descending', () => {
+  assert.ok(body.includes('newestFirst'), 'the expected order is newest first')
+  assert.ok(body.includes('clock.runFor(4500)'), 'the older toasts are still up after 4.5 s')
+  assert.ok(body.includes('Show all notifications (3)'), 'the collapsed toggle counts three')
+})
+
+test('STACK: a problem toast closes after 4 s like an added one, Dismiss works before that, and problem toasts stack with +10 s', () => {
+  assert.ok(body.includes('the problem toast closed before 4 s'), 'the problem toast is still up at 3.9 s')
+  assert.ok(body.includes('still showing after 4 s'), 'the problem toast is gone by 4.1 s')
+  assert.ok(body.includes("name: 'Dismiss', exact: true") && body.includes('clock.runFor(1000)'), 'Dismiss works before the timer')
+  assert.ok(body.includes('the older problem toast did not gain 10 s') && body.includes('clock.runFor(4500)'), 'problem toasts stack with +10 s')
+  assert.equal(body.includes('clock.runFor(60000)'), false, 'the old 60 s rule is gone')
+})
+
+test('STACK: placement at 1280, 768 and 390; shots for single, collapsed and expanded at each width and theme', () => {
+  assert.ok(body.includes('header') && body.includes('box.y >= header.y + header.height - 1'), 'at 768 and wider the region is under the header')
+  assert.ok(body.includes('covers Cart') && body.includes('covers Account'), 'the region covers neither Cart nor Account')
+  assert.ok(body.includes('viewport.height - 40'), 'under 768 the region is at the bottom')
+  assert.ok(body.includes('stack-single-') && body.includes('stack-collapsed-') && body.includes('stack-expanded-'), 'the three stack shots')
+  assert.ok(body.includes('[390, 768, 1280]') && body.includes("['light', 'dark']"), 'every width and theme')
+})
+
+test('STACK: signed-in shots of /, /start and /help/shopping with the footer in view at 1280 and 390', () => {
+  assert.ok(body.includes("['/', 'home']") && body.includes("['/start', 'start']") && body.includes("['/help/shopping', 'help-shopping']"), 'the three pages')
+  assert.ok(body.includes("footer').scrollIntoViewIfNeeded()") && body.includes('[1280, 390]'), 'the footer is in view at both widths')
+})
