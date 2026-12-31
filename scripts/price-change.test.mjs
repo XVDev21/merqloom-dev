@@ -109,8 +109,12 @@ test('checkout fails closed: an unreadable product or a missing variant is unava
   assert.equal(await priceGate(cart([line(12.5, meta('12.5'))]), async () => null), '/store/cart?error=unavailable')
   assert.equal(await priceGate(cart([line(12.5, meta('12.5'), { variant_id: 'variant_gone' })]), ok), '/store/cart?error=unavailable')
   assert.equal(await priceGate(cart([line(12.5, meta('12.5'), { product_handle: null })]), ok), '/store/cart?error=unavailable')
-  // A variant priced in another currency is readable but not comparable: the line compares with itself.
-  const php = async () => ({ variants: [{ id: 'variant_1', calculated_price: { currency_code: 'php', calculated_amount: 700 } }] })
-  assert.deepEqual(await readCurrentPrices(cart([line(12.5, meta('12.5'))]), php), { prices: {}, complete: true })
-  assert.equal(await priceGate(cart([line(12.5, meta('12.5'))]), php), null)
+  // A variant with no price in the cart's currency (another currency, none, or unreadable) has an unknown current price:
+  // the gate fails closed, while the cart view compares the line with itself.
+  for (const calculated_price of [{ currency_code: 'php', calculated_amount: 700 }, null, { currency_code: 'usd', calculated_amount: Number.NaN }]) {
+    const lookup = async () => ({ variants: [{ id: 'variant_1', calculated_price }] })
+    assert.deepEqual(await readCurrentPrices(cart([line(12.5, meta('12.5'))]), lookup), { prices: {}, complete: false })
+    assert.equal(await priceGate(cart([line(12.5, meta('12.5'))]), lookup), '/store/cart?error=unavailable')
+    assert.deepEqual(priceChanges(cart([line(12.5, meta('12.5'))]), await currentPrices(cart([line(12.5, meta('12.5'))]), lookup)), [])
+  }
 })

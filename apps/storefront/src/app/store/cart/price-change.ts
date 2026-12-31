@@ -57,7 +57,7 @@ export function priceChanges(cart: PricedCart, current: CurrentPrices = {}): Pri
 
 // Reads the current price of every variant on the cart through the store's product lookup (one call per product).
 // complete is false when a product can't be read or a line's variant is missing from it: checkout and confirmation then fail
-// closed (never assume "unchanged"). A variant priced in another currency is left out and its line compares with itself.
+// closed (never assume "unchanged"). So is a variant with no price in the cart's currency: its current price is unknown.
 export async function readCurrentPrices(cart: PricedCart, lookup: (handle: string) => Promise<{ variants?: Priced[] | null } | null | undefined>) {
   const lines = cart.items ?? []
   const handles = [...new Set(lines.map(line => line.product_handle).filter((handle): handle is string => Boolean(handle)))]
@@ -68,11 +68,11 @@ export async function readCurrentPrices(cart: PricedCart, lookup: (handle: strin
     const price = variant.calculated_price
     if (variant.id && price?.currency_code === cart.currency_code && amount(price.calculated_amount) !== null) prices[variant.id] = price.calculated_amount
   }
-  const complete = products.every(Boolean) && lines.every(line => Boolean(line.product_handle) && variants.some(variant => variant.id === line.variant_id))
+  const complete = products.every(Boolean) && lines.every(line => Boolean(line.product_handle && line.variant_id) && Object.hasOwn(prices, line.variant_id!))
   return { prices, complete }
 }
 
-// For showing the cart: the prices that could be read.
+// For showing the cart: the prices that could be read (a line without one compares with itself, for display only).
 export async function currentPrices(cart: PricedCart, lookup: Parameters<typeof readCurrentPrices>[1]) {
   return (await readCurrentPrices(cart, lookup)).prices
 }

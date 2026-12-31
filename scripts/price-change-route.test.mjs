@@ -90,3 +90,18 @@ test('with nothing to confirm the buyer continues without a write, and an unknow
   const away = await accept({ fields: { next: 'https://evil.example/' } })
   assert.equal(away.location, '/store/cart?notice=prices')
 })
+
+test('two changed lines are confirmed in one go; a failure on the second keeps the first and answers a cart message', async () => {
+  const both = await accept({ current: { v_a: 12, v_b: 6 }, fields: { prices: 'a=12;b=6' } })
+  assert.equal(both.location, '/store/checkout')
+  assert.deepEqual(both.writes.map(write => [write.path, write.body.metadata.merqloom_added_price]), [['carts/cart_1/line-items/a', '12'], ['carts/cart_1/line-items/b', '6']])
+  const half = await accept({ current: { v_a: 12, v_b: 6 }, fields: { prices: 'a=12;b=6' }, failOn: 'b' })
+  assert.equal(half.location, '/store/cart?error=service')
+  assert.deepEqual(half.writes.map(write => write.path), ['carts/cart_1/line-items/a'])
+})
+
+test('a variant with no price in the cart currency is never confirmed blind', async () => {
+  const result = await accept({ current: { v_a: 12 } })
+  assert.equal(result.location, '/store/cart?error=unavailable')
+  assert.deepEqual(result.writes, [])
+})
