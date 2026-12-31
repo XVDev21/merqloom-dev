@@ -98,3 +98,23 @@ test('the three cases are independent: a failure in one does not stop the others
   assert.equal(b.ok, false)
   assert.equal(d.ok, true)
 })
+
+import { caseA } from './cart-prices-cases.mjs'
+
+test('A: the changed line shows "Price changed from X to Y" once, and no other line shows it', () => {
+  const page = '<li>Tray</li><p>Price changed from ₱10.00 to ₱12.00</p><li>Mug</li>'
+  const result = caseA({ page, lineName: 'Tray', from: '₱10.00', to: '₱12.00' })
+  assert.equal(result.ok, true, result.findings.join('; '))
+})
+
+test('A: a notice on the wrong line, or shown twice, is a finding', () => {
+  const page = '<li>Tray</li><li>Mug</li><p>Price changed from ₱10.00 to ₱12.00</p><p>Price changed from ₱10.00 to ₱12.00</p>'
+  const result = caseA({ page, lineName: 'Tray', from: '₱10.00', to: '₱12.00' })
+  assert.equal(result.ok, false)
+  assert.ok(result.findings.some(finding => finding.includes('2 times')))
+})
+
+test('A: a missing notice is a finding', () => {
+  const result = caseA({ page: '<li>Tray</li>', lineName: 'Tray', from: '₱10.00', to: '₱12.00' })
+  assert.equal(result.ok, false)
+})

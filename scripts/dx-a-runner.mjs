@@ -234,9 +234,12 @@ async function main() {
   const orders = args.length === 1 && args[0] === '--orders'
   const supplier = args.length === 1 && args[0] === '--supplier'
   const profile = args.length === 1 && args[0] === '--profile'
-  if (args.length && !before && !orders && !supplier && !auth01 && !profile) {
-    throw new Error('Usage: node scripts/dx-a-runner.mjs [--before <ref> | --orders | --supplier | --auth01 [--before <ref>]]')
+  const prices = args.length === 1 && args[0] === '--prices'
+  if (args.length && !before && !orders && !supplier && !auth01 && !profile && !prices) {
+    throw new Error('Usage: node scripts/dx-a-runner.mjs [--before <ref> | --orders | --supplier | --auth01 [--before <ref>] | --profile | --prices]')
   }
+  // B2-Q: the cart-prices phase is declared, but its database and browser steps are not built yet. It stops here, before any lock or Docker step.
+  if (prices) throw new Error('--prices is not enabled yet: its database and browser steps are not built (B2-Q)')
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only commits.')
   const head = git('rev-parse', 'HEAD')
   const built = before ? git('rev-parse', '--verify', args.at(-1) + '^{commit}') : head
