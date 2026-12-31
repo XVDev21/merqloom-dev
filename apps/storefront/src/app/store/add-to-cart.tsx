@@ -14,7 +14,7 @@ const RECOVERY: Record<string, string> = {
   "/store/account/sign-in": "Sign in",
 }
 // The route answers these after a failed or unfinished step that may already have added the line (cart/action/route.ts).
-const MAYBE_WRITTEN = new Set(["/store/cart?error=service", "/store/cart?error=expired"])
+const MAYBE_WRITTEN = new Set(["service", "expired"])
 const recoveryPath = (next: string) => next.split("?")[0]
 
 // One POST, never repeated. Only a confirmed answer is reported as added or refused; everything else is unknown.
@@ -28,7 +28,7 @@ export async function sendAdd(body: URLSearchParams, send: typeof fetch = fetch)
     if (response.status === 200 && data?.added === true) return { kind: "added" }
     // The path must be exactly one of the listed routes, so no other origin, scheme or traversal gets through.
     if (response.status === 409 && data?.added === false && typeof data.next === "string" && Object.hasOwn(RECOVERY, recoveryPath(data.next))
-      && !MAYBE_WRITTEN.has(data.next)) {
+      && !MAYBE_WRITTEN.has(new URLSearchParams(data.next.split("?")[1]).get("error") ?? "")) {
       return { kind: "refused", next: data.next }
     }
   } catch {}
@@ -69,13 +69,14 @@ export function CartToast({ result, name, onDismiss }: { result: AddResult; name
     const toast = ref.current, focused = document.activeElement
     if (!toast || !focused || toast.contains(focused)) return
     delete toast.dataset.at
-    if (focused.getBoundingClientRect().bottom > toast.offsetTop - 8) toast.dataset.at = "top"
+    // 24px: a small gap, plus the entrance animation, which starts up to 1rem low and is part of the box.
+    if (focused.getBoundingClientRect().bottom > toast.getBoundingClientRect().top - 24) toast.dataset.at = "top"
   }, [result])
   const next = result.kind === "refused" ? result.next : "/store/cart"
   return <div ref={ref} className={styles.toast} role="group" aria-label="Cart update" data-cart-toast={result.kind}>
     <p>{message(result, name)}</p>
     {/* A full load, so the cart shown is the server's, never a page kept by the router. */}
-    <a href={next}>{result.kind === "refused" ? RECOVERY[recoveryPath(next)] : "View cart"} →</a>
+    <a href={next}><span>{result.kind === "refused" ? RECOVERY[recoveryPath(next)] : "View cart"} <span aria-hidden="true">→</span></span></a>
     <button type="button" className={styles.dismiss} aria-label="Dismiss" onClick={onDismiss}><ActionIcon name="close" /></button>
   </div>
 }
@@ -158,7 +159,7 @@ export function AddToCartForm({ name, label, icon, className, children }: { name
     <form className={className} action="/store/cart/action" method="post" onSubmit={add.onSubmit}>
       {children}
       {/* aria-disabled, not disabled: the button keeps focus while it waits, and the hook refuses a second send. */}
-      <button type="submit" className={styles.add} aria-disabled={add.busy || undefined}>{icon}<span aria-live="polite">{add.busy ? "Adding…" : label}</span></button>
+      <button type="submit" className={styles.add} aria-disabled={add.busy || undefined}>{icon}<span>{add.busy ? "Adding…" : label}</span></button>
     </form>
     {add.toast}
   </>

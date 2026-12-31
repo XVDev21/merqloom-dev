@@ -68,6 +68,7 @@ async function page({ email = null, merchant = false, kind = 'landing' } = {}) {
   const SiteFrame = load('app/components/site-frame.tsx', {
     './site-footer':stub(() => null), './site-header':stub(SiteHeader), './account-menu':stub(AccountMenu),
     '../store/account/identity':identity,
+    '../store/account/sign-in/active-supplier':{ activeSupplierBuyer:async () => false },
   }).default
   const tree = await resolve(h(SiteFrame, { signedIn:merchant, kind, action:'Go', destination:'/x' }, 'body'))
   const html = renderToStaticMarkup(tree)

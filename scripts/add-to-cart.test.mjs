@@ -63,7 +63,7 @@ test('409 {added:false,next} is a refusal with a recovery link, only to an allow
 
 test('a service error or an ended session can follow a write, so it is never reported as not added', async () => {
   const { sendAdd } = load()
-  for (const next of ['/store/cart?error=service', '/store/cart?error=expired']) {
+  for (const next of ['/store/cart?error=service', '/store/cart?error=expired', '/store/cart?error=service&notice=x', '/store/cart?notice=x&error=expired']) {
     assert.deepEqual(await sendAdd(body, async () => reply(409, { added: false, next })), { kind: 'unknown' }, next)
   }
 })
@@ -95,15 +95,16 @@ test('each outcome says only what is known and links to the right place', () => 
   const show = result => renderToStaticMarkup(React.createElement(CartToast, { result, name: 'Desk Tray', onDismiss() {} }))
   assert.match(show({ kind: 'added' }), /data-cart-toast="added"/)
   assert.match(show({ kind: 'added' }), /Added to your cart: Desk Tray/)
-  assert.match(show({ kind: 'added' }), /href="\/store\/cart"[^>]*>View cart/)
-  assert.match(show({ kind: 'refused', next: '/store/cart?error=separate' }), /Desk Tray was not added.*href="\/store\/cart\?error=separate"[^>]*>Review cart/)
-  assert.match(show({ kind: 'refused', next: '/store/checkout?error=uncertain' }), />Go to checkout/)
-  assert.match(show({ kind: 'refused', next: '/store/confirmation' }), />View your order/)
-  assert.match(show({ kind: 'refused', next: '/store/account/sign-in?next=%2Fstore' }), />Sign in/)
+  // One span holds words and arrow: the link is a flex box, which would otherwise drop the space between them.
+  assert.match(show({ kind: 'added' }), /href="\/store\/cart"[^>]*><span>View cart <span aria-hidden="true">→<\/span><\/span><\/a>/)
+  assert.match(show({ kind: 'refused', next: '/store/cart?error=separate' }), /Desk Tray was not added.*href="\/store\/cart\?error=separate"[^>]*><span>Review cart /)
+  assert.match(show({ kind: 'refused', next: '/store/checkout?error=uncertain' }), /><span>Go to checkout /)
+  assert.match(show({ kind: 'refused', next: '/store/confirmation' }), /><span>View your order /)
+  assert.match(show({ kind: 'refused', next: '/store/account/sign-in?next=%2Fstore' }), /><span>Sign in /)
   const unknown = show({ kind: 'unknown' })
   assert.match(unknown, /couldn’t confirm.*Check your cart before adding it again/)
   assert.doesNotMatch(unknown, /Added to your cart|not added/)
-  assert.match(unknown, />View cart/)
+  assert.match(unknown, /><span>View cart /)
   assert.match(unknown, /<button type="button"[^>]*aria-label="Dismiss"/)
 })
 
@@ -112,7 +113,7 @@ test('without script both forms are still the plain native POST', () => {
   const html = renderToStaticMarkup(React.createElement(AddToCartForm, { name: 'Desk Tray', label: 'Add Natural to cart', icon: null, className: 'c' },
     React.createElement('input', { type: 'hidden', name: 'action', value: 'add' })))
   assert.match(html, /<form class="c" action="\/store\/cart\/action" method="post">/)
-  assert.match(html, /<button type="submit" class="add"><span aria-live="polite">Add Natural to cart<\/span><\/button>/)
+  assert.match(html, /<button type="submit" class="add"><span>Add Natural to cart<\/span><\/button>/)
   assert.doesNotMatch(html, /data-cart-toast|aria-disabled/)
   assert.match(file('quick-add-form.tsx'), /action="\/store\/cart\/action" method="post"/)
   assert.match(file('[handle]/page.tsx'), /<AddToCartForm\b/)
@@ -186,4 +187,10 @@ test('a waiting button stays focusable and refuses a second click', () => {
     assert.doesNotMatch(file(name), /\sdisabled=\{/, name)
   }
   assert.match(file('add-to-cart.tsx'), /if \(sending\.current\) return/)
+})
+
+// The one status region speaks; a second live region on the button would say the same add twice.
+test('only the status region announces, and the toast is placed from its on-screen box', () => {
+  assert.doesNotMatch(file('add-to-cart.tsx'), /aria-live/)
+  assert.doesNotMatch(file('add-to-cart.tsx'), /offsetTop/)
 })
