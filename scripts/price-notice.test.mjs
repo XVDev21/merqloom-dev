@@ -42,6 +42,7 @@ async function render(file, { items = changed, email = 'buyer@example.test', sim
     return { variants:[{ id:item.variant_id, calculated_price:{ currency_code:'php', calculated_amount:current[item.id] ?? item.unit_price } }] } } }
   for (const [name, value] of Object.entries(shared)) { stubs['../' + name] = value; stubs['../../' + name] = value }
   for (const path of ['../../components/action-icon', '../../../components/action-icon']) stubs[path] = { __esModule:true, default:component }
+  stubs['../../pending-button'] = stubs['../pending-button']
   stubs['./price-change'] = stubs['../price-change'] = compile('cart/price-change.ts', {})
   return renderToStaticMarkup(await compile(file, stubs).default({ searchParams:Promise.resolve(search) }))
 }
@@ -118,4 +119,14 @@ test('the review page states a confirmation too, never while a line still differ
   assert.match(await reviewPage({ items:unchanged, search:{ notice:'prices' } }), /role="status"[^>]*>Prices confirmed\./)
   assert.doesNotMatch(await reviewPage({ search:{ notice:'prices' } }), /Prices confirmed/)
   assert.doesNotMatch(await reviewPage({ items:unchanged }), /Prices confirmed/)
+})
+
+test('the review page can confirm a change and returns to itself; unchanged it has no form', async () => {
+  const html = await reviewPage()
+  assert.match(html, /<form[^>]*action="\/store\/cart\/action" method="post"/)
+  assert.match(html, /name="action" value="accept-prices"/); assert.match(html, /name="next" value="\/store\/cart\/review"/)
+  assert.match(html, /name="prices" value="down=150;up=220"/)
+  assert.match(html, /Totals are updated\.[\s\S]*<button[^>]*>Review changes and continue</)
+  assert.match(await reviewPage({ items:unchanged, current:{ same:95 } }), /Confirm to update your totals\./)
+  assert.doesNotMatch(await reviewPage({ items:unchanged }), /<form|<button|accept-prices/)
 })

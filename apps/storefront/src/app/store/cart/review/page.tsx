@@ -1,7 +1,8 @@
 /* eslint-disable @next/next/no-html-link-for-pages -- Retry must issue a fresh document request. */
 // CR1: the signed-in shopper's ordinary cart, read-only. The same readers and refusals as the cart page, in the same order,
 // and stricter where it matters: a guest, a cart saved to an account, an unconfirmed pointer or a recorded conflict or
-// refusal shows no lines here. Nothing is written, reset or consumed; every change happens on the cart page.
+// refusal shows no lines here. Viewing writes, resets and consumes nothing. Cart edits happen on the cart page; the one
+// form here confirms a changed price (B2), because the account flow ends on this page.
 import ActionIcon from '../../../components/action-icon'
 import Link from 'next/link'
 import { isSimulationCheckout } from '../../checkout-mode'
@@ -12,7 +13,8 @@ import { isStoreCurrency, money, StoreFailure } from '../../cart-native'
 import { buyerForCart, getSessionCart, signInPath } from '../../buyer-session'
 import { browserSessionActive, readSession } from '../../session'
 import styles from '../../store.module.css'
-import { currentPrices, priceChanges } from '../price-change'
+import { currentPrices, pricesToken, priceChanges } from '../price-change'
+import PendingButton from '../../pending-button'
 import { getProduct } from '../../catalog'
 
 export const dynamic = 'force-dynamic'
@@ -62,8 +64,10 @@ export default async function CartReviewPage({ searchParams }: { searchParams: P
   if (!isStoreCurrency(currency)) return <div className={recovery}><h1>Cart currency unavailable</h1><a href="/store/cart/review">Retry</a></div>
   const items = cart.items ?? []
   if (!items.length) return empty
-  // B2: said on the line it happened to. Confirming it is the cart page's step; this page changes nothing.
-  const changes = new Map(priceChanges(cart, await currentPrices(cart, getProduct)).map(change => [change.id, change]))
+  // B2: said on the line it happened to, and confirmed in the summary.
+  const changed = priceChanges(cart, await currentPrices(cart, getProduct))
+  const changes = new Map(changed.map(change => [change.id, change]))
+  const updated = changed.every(change => items.some(item => item.id === change.id && Number(item.unit_price) === change.to))
   const { notice } = await searchParams
   const count = (amount: number, word: string) => `${amount} ${word}${amount === 1 ? '' : 's'}`
   return <section className={view.journey}>
@@ -82,6 +86,11 @@ export default async function CartReviewPage({ searchParams }: { searchParams: P
         <h2>Cart summary</h2>
         <p className={view.summaryCount}>{`${count(items.reduce((units, item) => units + item.quantity, 0), 'item')} in ${count(items.length, 'line')}`}</p>
         <dl className={view.totals}><div><dt>Item subtotal</dt><dd>{money(cart.item_subtotal, currency)}</dd></div></dl>
+        {changes.size > 0 && <form className={view.priceAccept} action="/store/cart/action" method="post">
+          <p>Prices changed since you added these items. {updated ? 'Totals are updated.' : 'Confirm to update your totals.'}</p>
+          <input type="hidden" name="action" value="accept-prices" /><input type="hidden" name="next" value="/store/cart/review" /><input type="hidden" name="prices" value={pricesToken(changed)} />
+          <PendingButton icon={<ActionIcon name="forward"/>}>Review changes and continue</PendingButton>
+        </form>}
         <Link className={view.action} href="/store/cart"><ActionIcon name="edit"/>Edit cart</Link>
         <p>No payment is taken.</p>
       </aside>
