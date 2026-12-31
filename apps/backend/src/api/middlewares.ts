@@ -152,8 +152,9 @@ function attachDiagnostic(req: MedusaRequest, res: MedusaResponse) {
   })
 }
 
-// PREVIEW-BINDING: on the local preview, internal buyer routes answer only the Compose-network host name. Anything else gets the
-// same 404 as a binding denial, before any work.
+// PREVIEW-BINDING: on the local preview, internal buyer routes answer only a TCP peer inside the explicit Compose subnet, and not its
+// gateway (host-port traffic arrives from the gateway). The Host header is never read. Anything else gets the same 404 as a binding
+// denial, before any work.
 const buyerIngressGuard = (req: any, res: any, next: () => void) => {
   if (internalIngressAllowed(process.env, req.socket?.remoteAddress)) return next()
   res.status(404).json({ code: 'BUYER_BINDING_UNAVAILABLE' })
