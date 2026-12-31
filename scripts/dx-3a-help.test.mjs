@@ -19,6 +19,8 @@ const has = path => existsSync(new URL('src/app/' + path, storefront))
 const styleStub = { __esModule: true, default: new Proxy({}, { get: (_, name) => String(name) }) }
 const runtime = { 'react/jsx-runtime': load('react/jsx-runtime'), react: React, 'next/navigation': { notFound: () => { throw new Error('NOT_FOUND') } } }
 const nextLink = { __esModule: true, default: ({ prefetch: _p, ...props }) => h('a', props) }
+const entryGuard = { __esModule: true, publicEntryElsewhere: async () => null, merchantEntryElsewhere: async () => null }
+const supplierGuest = { __esModule: true, activeSupplierBuyer: async () => null }
 const plain = name => ({ __esModule: true, default: () => h('div', { 'data-stub': name }) })
 const sourcePath = path => ['', '.ts', '.tsx', '/index.ts', '/index.tsx'].map(ext => path + ext).find(candidate => existsSync(new URL('src/' + candidate, storefront)))
 function loader(overrides = {}) {
@@ -29,6 +31,10 @@ function loader(overrides = {}) {
     const loaded = { exports: {} }
     cache.set(path, loaded)
     new Function('require', 'module', 'exports', js)(id => {
+      // Guest entry: entry-guard reaches the real buyer-session (node:crypto), which the page loader does not provide. A guest has no active session.
+      if (/(^|\/)entry-guard$/.test(id)) return entryGuard
+      // Guest: the header and site frame ask for a supplier buyer through active-supplier, which reaches buyer-session (node:crypto). None here.
+      if (/(^|\/)active-supplier$/.test(id)) return supplierGuest
       if (id in runtime) return runtime[id]
       if (id === 'next/link') return nextLink
       if (id === 'server-only') return {}

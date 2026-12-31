@@ -22,6 +22,8 @@ const runtime = { 'react/jsx-runtime': load('react/jsx-runtime'), react: React }
 const nextLink = { __esModule: true, default: ({ prefetch: _p, ...props }) => h('a', props) }
 const nextImage = { __esModule: true, default: ({ priority: _p, ...props }) => h('img', props) }
 const plain = name => ({ __esModule: true, default: props => h('div', { 'data-stub': name }, props.children), [name]: props => h('div', { 'data-stub': name }) })
+const entryGuard = { __esModule: true, publicEntryElsewhere: async () => null, merchantEntryElsewhere: async () => null }
+const supplierGuest = { __esModule: true, activeSupplierBuyer: async () => null }
 const pending = { __esModule: true, default: () => h('span', { role: 'status' }) }
 const sourcePath = path => ['', '.ts', '.tsx', '/index.ts', '/index.tsx'].map(ext => path + ext).find(candidate => existsSync(new URL('src/' + candidate, storefront)))
 function loader(overrides = {}) {
@@ -33,6 +35,10 @@ function loader(overrides = {}) {
     cache.set(path, loaded)
     new Function('require', 'module', 'exports', js)(id => {
       if (id.endsWith('/action-icon')) return { __esModule:true, default:() => null } // DX-LIGHT: icons are dx-light-icons' subject
+      // Guest entry: entry-guard reaches the real buyer-session (node:crypto), which the page loader does not provide. A guest has no active session.
+      if (/(^|\/)entry-guard$/.test(id)) return entryGuard
+      // Guest: the header and site frame ask for a supplier buyer through active-supplier, which reaches buyer-session (node:crypto). None here.
+      if (/(^|\/)active-supplier$/.test(id)) return supplierGuest
       if (id in runtime) return runtime[id]
       if (id === 'next/link') return nextLink
       if (id === 'next/image') return nextImage
