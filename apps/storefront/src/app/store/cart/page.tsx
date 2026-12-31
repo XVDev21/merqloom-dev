@@ -80,7 +80,7 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
   // B2: a price that changed since its line was added is said on that line, and the way forward asks once. The action
   // route records the accepted prices and goes where the link would have gone.
   const changes = new Map((cart ? priceChanges(cart) : []).map(change => [change.id, change]))
-  const onward = (next: string, link: React.ReactNode) => changes.size ? <form action="/store/cart/action" method="post">
+  const onward = (next: string, link: React.ReactNode) => changes.size ? <form className={view.priceAccept} action="/store/cart/action" method="post">
     <p>Prices changed since you added these items. Totals are updated.</p>
     <input type="hidden" name="action" value="accept-prices" /><input type="hidden" name="next" value={next} />
     <PendingButton icon={<ActionIcon name="forward"/>}>Review changes and continue</PendingButton>
