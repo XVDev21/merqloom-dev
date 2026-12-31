@@ -80,11 +80,11 @@ test('the invalid URL check reads only the decoded query and hash, never the who
 })
 
 // ACCOUNT-1 (Q): navigation, sign-out and re-entry, two distinct shoppers, disabled and temporary-failure states, cart separation.
-test('navigation: in-page links to Personal details, Delivery address, Security and Orders reach their sections', () => {
+test('navigation: the Personal details link reaches its section', () => {
   assert.ok(body.includes('navigationJourney = async'), 'the navigationJourney journey')
-  for (const name of ['Personal details', 'Delivery address', 'Security', 'Orders']) assert.ok(body.includes(`'${name}'`), `the ${name} link`)
+  for (const name of ['Personal details']) assert.ok(body.includes(`'${name}'`), `the ${name} link`)
   assert.ok(body.includes("getByRole('navigation', { name: 'Account sections' })"), 'links are in the Account sections navigation (U dbd0b29)')
-  for (const id of ['personal-details', 'delivery-address', 'security', 'orders']) assert.ok(body.includes(`'${id}'`), `the #${id} target`)
+  for (const id of ['personal-details']) assert.ok(body.includes(`'${id}'`), `the #${id} target`)
   assert.ok(body.includes('getBoundingClientRect') && body.includes('innerHeight'), 'the target section is brought into the viewport')
 })
 

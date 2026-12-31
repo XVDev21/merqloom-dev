@@ -50,7 +50,7 @@ test('assignment loss during overview keeps sign-out without claiming expiry or 
         readActivation:async()=>({status:'assigned',name:'EarlierName',storeName:'EarlierStore',email:'EarlierEmail'}),
         presentationEnabled:()=>true, readPresentation:async()=>({status}),
       },
-      '../actions':{signOutApplicant:async()=>{}}, '../../(access)/sign-in/return-path':returnPath,
+      '../merchant-nav':{default:()=>'Sign out'}, '../../(access)/sign-in/return-path':returnPath,
       '../merchant.module.css':{default:{}},
       'next/link':{default:'a'}, '../../store/pending-button':{default:'button'},
       '../../components/action-icon':{default:()=>null}, // DX-LIGHT: icons are dx-light-icons' subject

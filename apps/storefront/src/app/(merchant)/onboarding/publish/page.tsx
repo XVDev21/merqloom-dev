@@ -1,8 +1,9 @@
 import ActionIcon from '../../../components/action-icon'
 import { redirect } from 'next/navigation'
-import { signOutApplicant, submitPublication } from '../../actions'
+import { submitPublication } from '../../actions'
 import { signInFor } from '../../../(access)/sign-in/return-path'
 import { publicationPage } from '../../session'
+import MerchantNav from '../../merchant-nav'
 import styles from '../../merchant.module.css'
 import PublishReview from './publish-review'
 import VersionDetail from './version-detail'
@@ -36,10 +37,7 @@ export default async function Review({params,searchParams}:{
     action:submitPublication.bind(null,ready.seal,ready.retry ? handle : undefined),
   }
   return <div className={styles.activation}>
-    <aside className={styles.rail} aria-label="Merchant workspace">
-      <a href="/onboarding" className={styles.railItem}><ActionIcon name="back"/>Back to setup</a>
-      <form className={styles.signOut} action={signOutApplicant}><button><ActionIcon name="sign-out"/>Sign out</button></form>
-    </aside>
+    <MerchantNav current={history || number ? '/onboarding/publish/versions' : '/onboarding/publish'} shop={page?.status === 'ready'} />
     <section className={styles.panel}>
       {!props ? <>
         <h1>{reason === 'missing' ? 'Version not found.' : reason === 'name-required' ? 'Save your shop name first.'

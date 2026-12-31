@@ -124,7 +124,6 @@ export default function SettingsPanel({ profile, details, failed: unread, addres
   const saved = details?.profile
   const failed = !saved && unread
   const emailRow = email && <div><dt>Email</dt><dd>{email}{emailVerified !== undefined && <small>{emailVerified ? 'Verified' : 'Not verified'}</small>}</dd></div>
-  const sections = [['personal-details', 'Personal details'], ...(saved ? [['delivery-address', 'Delivery address']] : []), ['security', 'Security'], ...(orders ? [['orders', 'Orders']] : [])]
   // The outcome of a save is shown only beside the saved record it speaks about. Refused fields take the focus themselves.
   const outcome = !saved ? undefined
     : details.status === 'saved' ? { role: 'status', text: 'Your details are saved.' }
@@ -138,9 +137,6 @@ export default function SettingsPanel({ profile, details, failed: unread, addres
       <p>Shopper account</p>
       <h1>Your account</h1>
     </div>
-    <nav className={styles.sections} aria-label="Account sections">
-      {sections.map(([id, label]) => <a key={id} className={styles.link} href={'#' + id}>{label}</a>)}
-    </nav>
     {outcome && <p className={styles.notice} role={outcome.role} tabIndex={-1} autoFocus={!marked}>{outcome.text}</p>}
     {saved ? <ProfileForm saved={saved} fields={details.fields} email={emailRow && <><dl className={styles.email}>{emailRow}</dl>
       <p className={styles.hint}>Your email comes from your sign-in and can&apos;t be changed here.</p></>}/>

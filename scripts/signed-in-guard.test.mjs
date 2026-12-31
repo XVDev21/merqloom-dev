@@ -500,6 +500,7 @@ test('cross-actor: /store/account sends a merchant or supplier with no shopper s
         buyerSubject:hash, shopperProfile:async () => 'unavailable' },
       '../session':{ disconnectSession:async () => {}, readSession:async () => ({}) }, './entry-notice':{ consumeEntry:async () => undefined },
       './addresses':{ addressBook:async () => 'refused' },
+      './account-frame':{ __esModule:true, default:({ children }) => children },
       './settings-profile':{ settingsProfile:() => ({}) }, './settings-panel':{ __esModule:true, default:() => null, profileQuery:() => ({}) },
     }).default
     return { open:() => Page({ searchParams:Promise.resolve({}) }), asked }

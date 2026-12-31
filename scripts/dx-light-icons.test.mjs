@@ -120,6 +120,7 @@ const USES = {
   'store/checkout/checkout-form.tsx':['orders'],
   'store/confirmation/page.tsx':['add-to-cart'],
   'store/tray-gallery.tsx':['close', 'preview'],
+  'store/account/account-frame.tsx':['sign-out'],
   'store/account/page.tsx':['sign-in', 'user-plus', 'refresh'],
   'store/account/addresses/page.tsx':['save', 'remove', 'save'],
   'store/account/security/page.tsx':['sign-in', 'sign-out', 'account'],
@@ -130,12 +131,12 @@ const USES = {
   'store/account/sign-in/page.tsx':['sign-in'],
   'store/account/recovery/page.tsx':['sign-in', 'back'],
   '(merchant)/entry-switch.tsx':['user-plus', 'sign-in'],
-  '(merchant)/onboarding/page.tsx':['refresh', 'features', 'features', 'setup', 'sign-out', 'sign-in'],
+  '(merchant)/merchant-nav.tsx':['sign-out'],
+  '(merchant)/onboarding/page.tsx':['refresh', 'sign-in'],
   '(merchant)/onboarding/setup-panel.tsx':['edit', 'refresh'],
   '(merchant)/onboarding/name-form.tsx':['save', 'save'],
-  '(merchant)/onboarding/presentation/page.tsx':['back', 'sign-out', 'save', 'preview'],
-  '(merchant)/onboarding/publish/page.tsx':['refresh', 'publish', 'restore', 'back', 'sign-out'],
-  '(merchant)/onboarding/quote/page.tsx':['back', 'sign-out'],
+  '(merchant)/onboarding/presentation/page.tsx':['save', 'preview'],
+  '(merchant)/onboarding/publish/page.tsx':['refresh', 'publish', 'restore'],
   '(merchant)/onboarding/quote/quote-form.tsx':['send'],
   '(merchant)/onboarding/quote/quote-status.tsx':['withdraw'],
   '(preview)/layout.tsx':['sign-out'],
@@ -232,11 +233,8 @@ test('every header and menu navigation link has its own picture beside its words
     ['sign-in', 'Merchant sign-in'], ['store', 'Explore the store']])
 })
 
-test('every merchant workspace rail link shows an icon', () => {
-  const rail = tsxFiles().flatMap(file => [...source(file).matchAll(/<(a|Link|span)\b[^>]*className=\{styles\.railItem\}[\s\S]*?<\/\1>/g)]
-    .map(found => [file, found[0]]))
-  assert.ok(rail.length >= 5, `only ${rail.length} rail links found`)
-  for (const [file, link] of rail) assert.match(link, /<ActionIcon /, `${file}: ${link}`)
+test('every entry of the shared section navigation shows an icon', () => {
+  assert.match(source('components/section-nav.tsx'), /<ActionIcon name=\{item\.icon\}\/>\{item\.label\}/)
 })
 
 test('the icons are 18 to 20 pixels, and Appearance matches their weight and marks itself as a dropdown', () => {

@@ -200,15 +200,14 @@ async page => {
   }
   // Navigation: each in-page link reaches its section, and the section is in the viewport after the click.
   // U dbd0b29: role navigation "Account sections"; each link targets its section id, and the section's h2 names it.
-  const sections = [['Personal details', 'personal-details'], ['Delivery address', 'delivery-address'], ['Security', 'security'], ['Orders', 'orders']]
+  const sections = [['Personal details', 'personal-details']]
   const navigationJourney = async (surface, width, theme) => {
     await surface.goto(store + '/store/account')
     const nav = surface.getByRole('navigation', { name: 'Account sections' })
     for (const [name, id] of sections) {
       const link = nav.getByRole('link', { name, exact: true })
-      if (name === 'Orders' && await link.count() === 0) continue
       check(await link.count() === 1, `no Account sections link named ${name}, ${width} ${theme}`)
-      check(await link.getAttribute('href') === '#' + id, `the ${name} link does not target #${id}, ${width} ${theme}`)
+      check(await link.getAttribute('href') === '/store/account#' + id, `the ${name} link does not target #${id}, ${width} ${theme}`)
       await link.click()
       const target = await surface.evaluate(id => {
         const el = document.getElementById(id)
@@ -217,8 +216,7 @@ async page => {
         return { top: box.top, bottom: box.bottom, height: innerHeight, heading: el.querySelector('h2')?.textContent?.trim() ?? '' }
       }, id)
       check(target !== null, `the ${name} link targets no element, ${width} ${theme}`)
-      // The Orders heading reads "Your orders"; the other headings carry the link name.
-      check(target.heading.toLowerCase().includes(name === 'Orders' ? 'orders' : name.toLowerCase()), `the ${name} link targets "${target.heading}", ${width} ${theme}`)
+      check(target.heading.toLowerCase().includes(name.toLowerCase()), `the ${name} link targets "${target.heading}", ${width} ${theme}`)
       check(target.top < target.height && target.bottom > 0, `the ${name} section is not in the viewport after its link, ${width} ${theme}`)
     }
     await overflow(surface, `navigation ${width} ${theme}`)

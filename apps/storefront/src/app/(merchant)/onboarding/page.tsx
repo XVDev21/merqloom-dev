@@ -2,7 +2,7 @@ import ActionIcon from '../../components/action-icon'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { readActivation, setupProofEnabled, readPresentation, presentationEnabled, publicationStatus, quoteSummaryView } from '../session'
-import { signOutApplicant } from '../actions'
+import MerchantNav from '../merchant-nav'
 import { signInFor } from '../../(access)/sign-in/return-path'
 import PendingButton from '../../store/pending-button'
 import SetupPanel from './setup-panel'
@@ -49,13 +49,7 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{e
   const quoteCard = quote && <QuoteCard view={quote} />
 
   return <div className={styles.activation}>
-    {showRail && <aside className={styles.rail} aria-label="Merchant workspace">
-      <p className={styles.railLabel}>Workspace</p>
-      {hasOverview && editing
-        ? <Link className={styles.railItem} href="/onboarding" prefetch={false}><ActionIcon name="features"/>Overview</Link>
-        : <span className={styles.railItem} aria-current="page"><ActionIcon name={showWorkspace ? 'features' : 'setup'}/>{showWorkspace ? 'Overview' : 'Shop setup'}</span>}
-      <form action={signOutApplicant} className={styles.signOut}><PendingButton pending="Signing out…" icon={<ActionIcon name="sign-out"/>}>Sign out</PendingButton></form>
-    </aside>}
+    {showRail && <MerchantNav current={editing ? undefined : '/onboarding'} shop={!!shop?.name} />}
     <section className={styles.panel} aria-labelledby="activation-title">
       <p className={styles.eyebrow}>{showWorkspace ? 'Merchant workspace' : shop ? 'Shop setup' : 'Store assignment'}</p>
       {query.error === 'logout' && <p role="alert">Sign-out could not be completed. Try again.</p>}

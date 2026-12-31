@@ -11,7 +11,7 @@ import {
 export function QuoteProblem({ kind }: { kind: QuoteProblemKind }) {
   return <div className={styles.quote}>
     <h1>{kind === 'expired' ? copy.expired.title : kind === 'unavailable' ? copy.unavailable.title : copy.service.title}</h1>
-    {kind === 'expired' && <><p>{copy.expired.body}</p><a className={styles.link} href="/sign-in">{copy.expired.action}</a></>}
+    {kind === 'expired' && <><p>{copy.expired.body}</p><a className={styles.link} href="/sign-in?return=%2Fonboarding%2Fquote">{copy.expired.action}</a></>}
     {kind === 'unavailable' && <a className={styles.link} href="/onboarding">{copy.back}</a>}
     {kind === 'service' && <a className={styles.link} href="/onboarding/quote">{copy.service.action}</a>}
   </div>

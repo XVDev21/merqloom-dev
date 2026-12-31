@@ -46,9 +46,9 @@ export function sameAsLive(live: Snapshot | null, shown: { name: string; tagline
   return !!live && live.name === shown.name && live.tagline === shown.tagline && live.introduction === shown.introduction && live.preset === shown.preset
 }
 
-export function Expired() {
+export function Expired({back = '/onboarding/publish'}:{back?:string}) {
   return <section className={styles.review}><h1>Your session expired.</h1>
-    <p>Nothing was published or restored. Sign in again to continue.</p><a className={styles.link} href="/sign-in">Sign in</a></section>
+    <p>Nothing was published or restored. Sign in again to continue.</p><a className={styles.link} href={'/sign-in?' + new URLSearchParams({return:back})}>Sign in</a></section>
 }
 
 // A success notice is shown only when the fresh read agrees (the page checks the receipt; this checks the read again).
