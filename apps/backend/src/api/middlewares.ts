@@ -17,7 +17,8 @@ import { paymentProofAuthentication } from './admin/payment-proof/owner'
 
 const buyerOrderListPath = /^\/store\/orders\/?$/i
 const buyerOrderPath = /^\/store\/orders(?:\/[^/]+(?:\/transfer\/[^/]+)?)?\/?$/i
-import { guardTransferCartMutation, transferProofRequested } from '../modules/buyer-ownership/service'
+import { cartOfPaymentCollection, guardTransferCartMutation, transferCartProtected, transferProofRequested } from '../modules/buyer-ownership/service'
+import { refuseProtectedCart } from '../modules/buyer-ownership/cart-guard'
 import { carriesReservedKey, nativeTotalsUnconfirmed } from '../modules/buyer-ownership/owner-edit'
 
 const buyerTransferPath = /^\/internal\/buyer\/transfer\/?$/i
@@ -160,6 +161,7 @@ const buyerIngressGuard = (req: any, res: any, next: () => void) => {
   res.status(404).json({ code: 'BUYER_BINDING_UNAVAILABLE' })
 }
 const nativeErrorHandler = errorHandler()
+const protectedByScope = (req: any, cart: string) => transferCartProtected(req.scope, cart)
 
 // MQ-401-1 (G-W3-4, G-W3-5): answers that depend on who is asking are private to that caller.
 // Medusa's own handlers set no Cache-Control (only the two SSE subscribe routes, which write their own head and are left alone),
@@ -193,19 +195,25 @@ export default defineMiddlewares({
             res.status(409).json({ code: 'CART_TOTALS_UNCONFIRMED' })
           } catch (error) { next(error) }
         }] },
+      // Narrowed (Xyrel, option A): these refuse only a protected cart; an ordinary preview cart works as before.
       { matcher: '/store/carts/:id/line-items/:line_id', method:['DELETE' as const],
-        middlewares: [(_req: MedusaRequest, res: MedusaResponse) => checkoutUnavailable(res)] },
+        middlewares: [refuseProtectedCart(req => Promise.resolve(req.params.id), { isProtected: protectedByScope }, res => checkoutUnavailable(res))] },
       { matcher: '/store/carts/:id/complete', method:['POST' as const],
         middlewares: [async (req: MedusaRequest, _res: MedusaResponse, next: MedusaNextFunction) => {
           try { await guardTransferCartMutation(req.scope, req.params.id); next() }
           catch (error) { next(error) }
         }] },
       { matcher: '/store/carts/:id/promotions', method:['POST' as const, 'DELETE' as const],
-        middlewares: [(_req: MedusaRequest, res: MedusaResponse) => checkoutUnavailable(res)] },
-      ...['/store/payment-collections', '/store/payment-collections/:id/payment-sessions', '/store/carts/:id/taxes'].map(matcher => ({
-        matcher, method:['POST' as const],
-        middlewares: [(_req: MedusaRequest, res: MedusaResponse) => checkoutUnavailable(res)],
-      })),
+        middlewares: [refuseProtectedCart(req => Promise.resolve(req.params.id), { isProtected: protectedByScope }, res => checkoutUnavailable(res))] },
+      { matcher: '/store/carts/:id/taxes', method:['POST' as const],
+        middlewares: [refuseProtectedCart(req => Promise.resolve(req.params.id), { isProtected: protectedByScope }, res => checkoutUnavailable(res))] },
+      // The cart of a new collection comes from body.cart_id; a missing or invalid one goes to native validation.
+      { matcher: '/store/payment-collections', method:['POST' as const],
+        middlewares: [refuseProtectedCart(req => { const id = req.body?.cart_id; return Promise.resolve(typeof id === 'string' && id ? id : undefined) },
+          { isProtected: protectedByScope }, res => checkoutUnavailable(res))] },
+      // The cart of an existing collection comes from its cart link; a collection with no live link is refused.
+      { matcher: '/store/payment-collections/:id/payment-sessions', method:['POST' as const],
+        middlewares: [refuseProtectedCart(req => cartOfPaymentCollection(req.scope, req.params.id), { isProtected: protectedByScope }, res => checkoutUnavailable(res))] },
     ] : []),
     { matcher: '/internal/buyer/{*rest}', middlewares: [buyerIngressGuard] },
     { matcher: '/internal/buyer/session', method:['POST'], bodyParser:{sizeLimit:'1kb'} },

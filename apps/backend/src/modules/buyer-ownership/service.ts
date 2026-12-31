@@ -310,6 +310,19 @@ export async function guardTransferCartMutation(container: MedusaContainer, id: 
   if (await protectedCart(db, id)) unavailable()
 }
 
+// Whether a cart is protected, for the narrowed route guards. Off when the transfer proof is off, so ordinary carts are unaffected.
+export async function transferCartProtected(container: MedusaContainer, id: string) {
+  if (!transferProofRequested()) return false
+  return protectedCart(await transferDatabase(container), id)
+}
+
+// The cart a payment collection belongs to, through the cart payment link. Null when no live link exists: the caller refuses.
+export async function cartOfPaymentCollection(container: MedusaContainer, collection: string): Promise<string | null> {
+  const db = await transferDatabase(container)
+  const link = await db('cart_payment_collection').where({ payment_collection_id: collection }).whereNull('deleted_at').first('cart_id')
+  return link?.cart_id ?? null
+}
+
 export async function protectedCart(db: Database, id: string) {
   if (await db('guest_transfer_intent').where({ cart_id: id }).first('id')) return true
   return Boolean(await db('cart as c').join('customer as u', 'u.id', 'c.customer_id').where('c.id', id)
