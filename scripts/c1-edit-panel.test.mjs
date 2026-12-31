@@ -358,6 +358,7 @@ function entryPage(initial) {
   const world = { values, revoked, key, lock:key + ':lock', detached:key + ':detached', during:undefined,
     stored:() => JSON.parse(values.get(key) ?? 'null'), write:session => values.set(key, JSON.stringify(session)) }
   const Page = loader({ '../session':store, './cart-edit':actions, '../buyer-session':{ getSessionCart:async () => null },
+    'next/navigation':{ redirect:() => assert.fail('unexpected account redirect') }, '../../active-session':{ otherActorHome:async () => null },
     './cart-edit-panel':{ __esModule:true, default:() => null },
     './auth0':{ buyerAuth:() => ({ getSession:async () => ({ user:{ sub:'sub', email:'shopper@example.test' }, internal:{ sid:'sid', createdAt:1 } }) }),
       buyerRoutes:{ login:'/login', logout:'/logout' }, socialConnections:() => ({}) },

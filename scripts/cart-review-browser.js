@@ -72,12 +72,14 @@ async page => {
     const form = card.locator('form[action="/store/cart/action"][method="post"]')
     check(await form.count() === 1, `no quick add form on the ${handle} card`)
     if (await form.count() !== 1) return null
+    await surface.locator('[data-cart-announcer][role=status]').waitFor({ state: 'attached', timeout: 15000 }) // hydrated before the JS click
+    // A JS add answers 200 { added: true } and the page stays: the toast is the proof, not a redirect. (The 303 is the native POST only.)
     const [response] = await Promise.all([surface.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/store/cart/action'), form.locator('button[type="submit"]').click()])
-    check(response.status() === 303, `cart action answered ${response.status()}, not the 303 redirect`)
-    const location = new URL(response.headers().location, store)
-    check(location.origin === new URL(store).origin && location.pathname === '/store/cart' && location.searchParams.get('notice') === 'updated' && !location.searchParams.has('error'), `add redirected to ${location.pathname}, not the cart with notice=updated, error key present ${location.searchParams.has('error')}`)
-    await surface.waitForURL(url => url.origin === location.origin && url.pathname === location.pathname && url.search === location.search, { timeout: 8000 })
-    await surface.waitForLoadState('load')
+    check(response.status() === 200, `JS add answered ${response.status()}, not the 200 JSON answer`)
+    check((await response.json()).added === true, 'the JS add did not confirm added')
+    await surface.locator('[data-cart-toast="added"]').waitFor({ state: 'visible', timeout: 8000 })
+    check(new URL(surface.url()).pathname === '/store', 'the JS add left the catalog')
+    await surface.goto(store + '/store/cart', { waitUntil: 'load' })
     check(await surface.getByRole('heading', { level: 2, name: title, exact: true }).count() === 1, `the cart has no h2 line for ${title}`)
     return title
   }

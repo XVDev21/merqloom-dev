@@ -114,6 +114,7 @@ async page => {
   }
   const addToCart = async surface => {
     await surface.getByRole('button', { name:/^Add .* to cart$/ }).click()
+    if (!['/store/cart', '/store/checkout'].includes(new URL(surface.url()).pathname)) await surface.locator('[data-cart-toast] a').click()
     await surface.waitForURL(url => url.pathname === '/store/cart')
   }
 

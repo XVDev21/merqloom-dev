@@ -2,7 +2,8 @@ import 'server-only'
 import { Auth0Client } from '@auth0/nextjs-auth0/server'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { NextRequest, NextResponse } from 'next/server'
-import { browserSession, sessionCookie } from '../session'
+import { otherActorHome } from '../../active-session'
+import { browserSession, readSession, sessionCookie } from '../session'
 import { buyerCancelled, buyerRevoked, buyerSignedIn, buyerSignedOut, buyerSubject, ownershipEnabled, type VerifiedBuyer } from './ownership'
 import { shopperReturn } from './return-path'
 
@@ -76,13 +77,14 @@ export function buyerAuth() {
 // SIGNED-IN-GUARD: true only for a shopper sign-in this store still honours, so that no second sign-in or sign-up starts over
 // it. Ended, revoked, unreadable or another account's state reads as signed out, the same way the account page reads it: the
 // account page must never offer a sign-in that would only send the shopper back.
-async function activeShopper(request:NextRequest) {
+// SESSION + TOAST v1: also read by the merchant and supplier entries (no request: a page, action or route reads its cookies).
+export async function shopperActive(request?:NextRequest) {
   try {
     const auth = buyerAuth()
-    const session = auth && await auth.getSession(request)
+    const session = auth && await (request ? auth.getSession(request) : auth.getSession())
     if (!session) return false
     if (!ownershipEnabled()) return true
-    const browser = await browserSession(request.cookies.get(sessionCookie)?.value)
+    const browser = request ? await browserSession(request.cookies.get(sessionCookie)?.value) : await readSession()
     if (await buyerRevoked(session.internal.sid)) return false
     const subject = buyerSubject(session.user.sub)
     const expiry = browser.expiredAccount
@@ -110,7 +112,19 @@ export async function handleBuyerAuth(request:NextRequest) {
   }
   if (!auth) return recover(base)
   const url = new URL(path, base)
+  // SESSION + TOAST v1: a merchant or supplier session closes every shopper sign-in, sign-up, reset and callback. Sign-out stays open.
+  const elsewhere = async () => {
+    const home = path === buyerRoutes.logout ? null : await otherActorHome('shopper', null)
+    return home && new NextResponse(null, {status:303, headers:{...privateHeaders, Location:new URL(home, base).href}})
+  }
+  // SESSION + TOAST v1: the shopper signed in now. A callback for another account, from a sign-in left open in another tab or a
+  // Change password form where someone else signed in, never replaces it. The same account (Change password) completes as before.
+  let holder: string | undefined
   if (path === buyerRoutes.callback) {
+    const away = await elsewhere()
+    if (away) return away
+    // Fail closed: a shopper who is signed in but cannot be read again is still the one to keep ('' matches no account).
+    if (await shopperActive(request)) holder = (await auth.getSession(request).catch(() => null))?.user.sub ?? ''
     url.search = request.nextUrl.search
   } else if (path === buyerRoutes.login) {
     const mode = request.nextUrl.searchParams.get('mode')
@@ -118,9 +132,11 @@ export async function handleBuyerAuth(request:NextRequest) {
     // The header names the page it was on. The account page names none and keeps the account as its return.
     const from = request.nextUrl.searchParams.get('returnTo')
     // Change password is the one sign-in a signed-in shopper may open.
-    if (mode !== 'reset' && await activeShopper(request)) {
+    if (mode !== 'reset' && await shopperActive(request)) {
       return new NextResponse(null, {status:303, headers:{...privateHeaders, Location:new URL(shopperReturn(from) ?? accountPath, base).href}})
     }
+    const away = await elsewhere()
+    if (away) return away
     if (mode === 'signup') url.searchParams.set('screen_hint', 'signup')
     // Forgot password: the hosted login form must show, so an existing sign-in cannot skip it, and no provider is chosen.
     if (mode === 'reset') url.searchParams.set('prompt', 'login')
@@ -157,6 +173,12 @@ export async function handleBuyerAuth(request:NextRequest) {
       return cleanup(recovery)
     }
     response.headers.set('Cache-Control', privateHeaders['Cache-Control'])
+    if (holder !== undefined && result.buyer && result.buyer.sub !== holder) {
+      // Only the SDK's transaction cleanup is kept: the other account's session cookie never reaches the browser.
+      const kept = new NextResponse(null, {status:303, headers:{...privateHeaders, Location:new URL(accountPath, base).href}})
+      for (const cookie of response.cookies.getAll()) if (cookie.name.startsWith('merqloom_store_tx_')) kept.cookies.set(cookie)
+      return kept
+    }
     if (result.buyer) {
       // A moved or retrieved cart, a conflict or a refusal is shown on the saved-cart page, so it is never skipped past.
       const state = await buyerSignedIn(request, response, result.buyer)

@@ -96,6 +96,7 @@ async page => {
     check(await link(page, 'Natural').getAttribute('aria-current') === 'true', 'Sign-in changed the selected finish')
     await page.getByText('2 in stock', { exact: true }).waitFor()
     await button(page, 'Add Natural to cart').click()
+    if (!['/store/cart', '/store/checkout'].includes(new URL(page.url()).pathname)) await page.locator('[data-cart-toast] a').click()
     const display = await checkout(page, undefined, 330, 'Organizer pouch', 'supplier-receipt-390')
     await link(page, 'View order status').click()
     await heading(page, 'Preparing with supplier').waitFor()

@@ -109,7 +109,7 @@ function buyerAuthHarness() {
     }
   }
   const auth = load('app/store/account/auth0.ts', {
-    '@auth0/nextjs-auth0/server':{ Auth0Client }, 'node:async_hooks':storefront('node:async_hooks'),
+    'next/headers':{}, '../../active-session':{ otherActorHome:async () => null }, '@auth0/nextjs-auth0/server':{ Auth0Client }, 'node:async_hooks':storefront('node:async_hooks'),
     'next/server':{ NextRequest, NextResponse }, '../session':{ sessionCookie:'merqloom_checkout_session' },
     './ownership':{ buyerSignedIn:async () => seen.signedIn, buyerSignedOut:async () => false, buyerCancelled:async () => false },
     './return-path':load('app/store/account/return-path.ts'),
@@ -217,7 +217,7 @@ test('signed out, the menu signs a shopper in and brings them back to this page'
 test('signed in, the menu says who it is and offers sign out', () => {
   const { links, html } = menu({ email:'b@example.test', merchant:false })
   assert.match(html, /Signed in as b@example\.test/)
-  assert.deepEqual(links, { 'Your account':'/store/account', 'Sign out':'/store/account/auth/logout', 'Become a merchant':'/sign-in?mode=create', 'Become a supplier':'/start/supplier' })
+  assert.deepEqual(links, { 'Your account':'/store/account', 'Sign out':'/store/account/auth/logout', 'Become a supplier':'/start/supplier' })
 })
 
 test('a signed-in merchant is offered their shop instead of becoming a merchant', () => {
@@ -231,6 +231,7 @@ test('the store header shows the account menu in every checkout mode', () => {
     const { default:Layout } = load('app/store/layout.tsx', {
       'next/link':link, '../components/account-menu':{ __esModule:true, default:() => React.createElement('i', { 'data-account-menu':'' }) },
       './checkout-mode':{ isSimulationCheckout:() => simulation }, '../components/appearance':{ Appearance:() => null },
+      './add-to-cart':{ CartToasts:() => null },
     }, { loose:true })
     const html = renderToStaticMarkup(React.createElement(Layout, null, 'x'))
     assert.match(html, /data-account-menu/, 'simulation ' + simulation)
@@ -300,6 +301,7 @@ test('every protected merchant page sends a signed-out visitor to sign-in with i
 function actions(accept) {
   const calls = []
   const exported = load('app/(merchant)/actions.ts', {
+    '../entry-guard':{ merchantEntryElsewhere:async () => null },
     'next/cache':{ revalidatePath() {} }, 'next/navigation':navigation(),
     './session':{ readApplicant:async () => null, enterApplicant:async (...args) => { calls.push(args); return accept }, leaveApplicant:async () => {}, saveActivation:async () => ({}),
       postPresentation:async () => null, presentationEnabled:() => true, readPresentation:async () => null },
@@ -373,6 +375,7 @@ test('an assigned merchant is told the operator signs in separately, with no way
 test('the account page offers only the providers that are configured', async () => {
   const page = async connections => {
     const { default:AccountPage } = load('app/store/account/page.tsx', {
+      'next/navigation':navigation(), '../../active-session':{ otherActorHome:async () => null },
       'next/link':link, './auth0':{ buyerAuth:() => ({ getSession:async () => null }), socialConnections:() => connections,
         buyerRoutes:{ login:'/store/account/auth/login', logout:'/store/account/auth/logout' } },
       './ownership':{ ownershipEnabled:() => false },
@@ -413,6 +416,7 @@ test('the account shows settings without reading products and suppresses a revok
   for (const proof of [true, false]) for (const revoked of proof ? [true,false] : [false]) {
     const session = { user:{sub:'google-oauth2|one', email:'person@example.test'}, internal:{sid:'one'} }
     const page = load('app/store/account/page.tsx', {
+      'next/navigation':navigation(), '../../active-session':{ otherActorHome:async () => null },
       'next/link':link,
       './auth0':{ buyerAuth:() => ({getSession:async () => session}), buyerRoutes:{login:'/login',logout:'/logout'}, socialConnections:() => ({}) },
       './ownership':{ ownershipEnabled:() => proof, buyerAccountExpired:async () => false, buyerRevoked:async () => revoked,
@@ -437,6 +441,7 @@ test('the account page loads saved details after its guards, and passes only kno
     const { proof = true, revoked = false, answer } = options, calls = [], shown = []
     const session = { user:{sub:'google-oauth2|one', email:'person@example.test'}, internal:{sid:'one'} }
     const page = load('app/store/account/page.tsx', {
+      'next/navigation':navigation(), '../../active-session':{ otherActorHome:async () => null },
       'next/link':link,
       './auth0':{ buyerAuth:() => ({getSession:async () => session}), buyerRoutes:{login:'/login',logout:'/logout'}, socialConnections:() => ({}) },
       './ownership':{ ownershipEnabled:() => proof, buyerAccountExpired:async () => false, buyerRevoked:async () => revoked,

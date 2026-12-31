@@ -53,6 +53,7 @@ async page => {
       check(/PHP\s*[\d,]+\.\d\d/.test(product), `${name}: no PHP price on the product page`)
       if (!await surface.locator('[data-simulation-notice]').count()) findings.push(`${name}: no simulation notice on the product page`)
       await act(surface, surface.getByRole('button', { name:/^Add .* to cart$/ }), keyboard, `${name}: add to cart`)
+      if (options.javaScriptEnabled !== false) await act(surface, surface.locator('[data-cart-toast] a'), keyboard, `${name}: view cart`)
       await surface.waitForURL(url => url.pathname === '/store/cart')
       await look(surface, `${name}-cart`)
       await act(surface, surface.getByRole('link', { name:'Continue to checkout' }), keyboard, `${name}: to checkout`)
@@ -91,6 +92,7 @@ async page => {
   const addDirect = async surface => {
     await surface.goto(store + '/store/desk-tray')
     await surface.getByRole('button', { name:/^Add .* to cart$/ }).click()
+    if (!['/store/cart', '/store/checkout'].includes(new URL(surface.url()).pathname)) await surface.locator('[data-cart-toast] a').click()
     await surface.waitForURL(url => url.pathname === '/store/cart')
   }
 
@@ -192,6 +194,7 @@ async page => {
       check(/USD\s*[\d,]+\.\d\d/.test(product), 'no USD price on the supplier product')
       check(await page.locator('[data-simulation-notice]').count(), 'no simulation notice on the supplier product')
       await page.getByRole('button', { name:/^Add .* to cart$/ }).click()
+      if (!['/store/cart', '/store/checkout'].includes(new URL(page.url()).pathname)) await page.locator('[data-cart-toast] a').click()
       await page.waitForURL(url => url.pathname === '/store/cart')
       check((await look(page, 'cart')).includes('Organizer pouch'), 'the supplier cart does not show the pouch')
     },

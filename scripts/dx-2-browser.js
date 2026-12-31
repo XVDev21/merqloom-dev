@@ -83,6 +83,7 @@ async page => {
     })
     if (!before && !(gap >= 12)) findings.push(`${tag}-product: the test-mode notice is ${gap}px under the title, expected 12 or more`)
     await surface.getByRole('button', { name:/^Add .* to cart$/ }).click()
+    if (!['/store/cart', '/store/checkout'].includes(new URL(surface.url()).pathname)) await surface.locator('[data-cart-toast] a').click()
     await surface.waitForURL(url => url.pathname === '/store/cart')
     await look(surface, `${tag}-cart`)
     await surface.getByRole('link', { name:'Continue to checkout' }).click()
@@ -401,6 +402,7 @@ async page => {
       try {
         await surface.goto(store + '/store/desk-tray')
         await surface.getByRole('button', { name:/^Add .* to cart$/ }).click()
+        if (!['/store/cart', '/store/checkout'].includes(new URL(surface.url()).pathname)) await surface.locator('[data-cart-toast] a').click()
         await surface.waitForURL(url => url.pathname === '/store/cart')
         await surface.goto(store + '/store/checkout')
         const fields = { Email:'dx2-text@example.test', 'First name':'Test', 'Last name':'Shopper', 'Street address':'1 Test Street', 'City or municipality':'Makati', 'Philippine postal code':'1200' }

@@ -9,7 +9,9 @@ import styles from "./account-menu.module.css"
 
 const auth = "/store/account/auth/"
 
-export default function AccountMenuPanel({ email, merchant, orders }: { email: string | null; merchant: boolean; orders: boolean }) {
+export default function AccountMenuPanel({ email, merchant, supplier = false, orders }: { email: string | null; merchant: boolean; supplier?: boolean; orders: boolean }) {
+  // Another actor's session: no shopper sign-in, sign-up or account link, and no merchant sign-up.
+  const elsewhere = email === null && (merchant || supplier)
   const menu = useRef<HTMLDetailsElement>(null)
   const path = usePathname()
   const query = useSearchParams().toString()
@@ -33,19 +35,21 @@ export default function AccountMenuPanel({ email, merchant, orders }: { email: s
     <summary><ActionIcon name="account"/>Account<ActionIcon name="chevron"/></summary>
     <div className={styles.panel}>
       {/* A signed-in merchant also has a shopper side. The label says which account these links are for. */}
-      {merchant && <p className={styles.label}>Shopper account</p>}
-      {email !== null ? <p>{email ? "Signed in as " + email : "Signed in"}</p> : <>
+      {/* Only when both are signed in; a merchant alone sees just Shop setup, with no shopper label. */}
+      {merchant && email !== null && <p className={styles.label}>Shopper account</p>}
+      {/* SESSION + TOAST v1: a merchant with no shopper session is offered no shopper sign-in, and a shopper no merchant sign-up. */}
+      {email !== null ? <p>{email ? "Signed in as " + email : "Signed in"}</p> : !elsewhere && <>
         <a href={auth + "login?" + new URLSearchParams({ returnTo })}><ActionIcon name="sign-in"/>Sign in</a>
         <a href={auth + "login?" + new URLSearchParams({ mode: "signup", returnTo })}><ActionIcon name="user-plus"/>Create account</a>
       </>}
-      <Link href="/store/account" prefetch={false} onClick={close}><ActionIcon name="account"/>Your account</Link>
+      {!elsewhere && <Link href="/store/account" prefetch={false} onClick={close}><ActionIcon name="account"/>Your account</Link>}
       {email && orders && <Link href="/store/account/orders" prefetch={false} onClick={close}><ActionIcon name="orders"/>Orders</Link>}
       {/* A full navigation: the sign-out route is answered before any page, so it must never be prefetched. */}
       {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
       {email !== null && <a href={auth + "logout"}><ActionIcon name="sign-out"/>Sign out</a>}
       {merchant
         ? <Link className={styles.work} href="/onboarding" prefetch={false} onClick={close}><ActionIcon name="setup"/>Shop setup</Link>
-        : <Link className={styles.work} href="/sign-in?mode=create" prefetch={false} onClick={close}><ActionIcon name="shop"/>Become a merchant</Link>}
+        : email === null && !supplier && <Link className={styles.work} href="/sign-in?mode=create" prefetch={false} onClick={close}><ActionIcon name="shop"/>Become a merchant</Link>}
       <Link className={`${styles.work}`} href="/start/supplier" prefetch={false} onClick={close}><ActionIcon name="supplier"/>Become a supplier</Link>
     </div>
   </details>

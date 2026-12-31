@@ -1,3 +1,4 @@
+import { publicEntryElsewhere } from "../../entry-guard"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { readApplicant } from "../../(merchant)/session"
@@ -15,9 +16,10 @@ export const metadata: Metadata = {
 
 export default async function BecomeMerchant() {
   const signedIn = !!await readApplicant().catch(()=>null)
+  const elsewhere = await publicEntryElsewhere(signedIn)
   const quote = quoteActionEnabled()
   const offer = platformOffer()
-  const { destination, action } = siteAction(signedIn, quote)
+  const { destination, action } = siteAction(signedIn, quote, elsewhere)
   const steps = setupSteps(quote)
   return <SiteFrame signedIn={signedIn} kind="site" action={action} destination={destination}>
     <section className={`${site.band} ${styles.hero}`}><div className={site.wrap}><div className={`${styles.heroGrid} ${styles.single}`}>

@@ -25,10 +25,14 @@ test('the public pages are / /start /help /roadmap and /start/merchant', () => {
   assert.ok(body.includes("const publicPages = ['/', '/start', '/help', '/roadmap', '/start/merchant']"), 'the five public pages')
 })
 
-test('signed in: the Account menu shows, no shopper Sign in or Create account, and the merchant link stays labelled Merchant', () => {
+test('signed in: the Account menu shows, and a shopper reaches no merchant entry (menu, header, mobile menu, footer)', () => {
   assert.ok(body.includes("name: 'Sign in', exact: true }).count() === 0"), 'no Sign in in the signed-in menu')
   assert.ok(body.includes("name: 'Create account', exact: true }).count() === 0"), 'no Create account in the signed-in menu')
-  assert.ok(body.includes("getByText(/Merchant/)"), 'a merchant link labelled Merchant')
+  assert.ok(body.includes("name: 'Become a merchant', exact: true }).count() === 0"), 'no Become a merchant in the signed-in menu')
+  assert.ok(body.includes("getByRole('link', { name: /merchant/i }).count() === 0"), 'no merchant link in the signed-in header')
+  assert.ok(body.includes("check(!mobile.merchant"), 'no Merchant sign-in in the signed-in mobile menu')
+  assert.ok(body.includes("footer') .getByRole('link', { name: 'Start your shop'") || body.includes("locator('footer')") && body.includes("'Start your shop'"), 'no Start your shop in the signed-in footer')
+  assert.equal(body.includes("getByText(/Merchant/)"), false, 'the old merchant-visible expectation is gone')
 })
 
 test('signed out: no Account menu on the public pages, checked by the account slot', () => {

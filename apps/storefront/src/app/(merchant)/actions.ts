@@ -1,5 +1,6 @@
 'use server'
 
+import { merchantEntryElsewhere } from '../entry-guard'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { enterApplicant, leaveApplicant, readApplicant, saveActivation } from './session'
@@ -18,6 +19,9 @@ export async function submitApplicant(register:boolean, form:FormData) {
   const back = merchantReturn(form.get('return'))
   // No second sign-in or sign-up over a current merchant session, even from a form left open in another tab.
   if (await readApplicant().catch(() => null)) redirect(back ?? '/onboarding')
+  // SESSION + TOAST v1: nor over a shopper or supplier session.
+  const elsewhere = await merchantEntryElsewhere()
+  if (elsewhere) redirect(elsewhere)
   // One entry page: a failed submission returns to it in the mode the user submitted from.
   const failed = (error:string) => '/sign-in?' + new URLSearchParams({...(register && {mode:'create'}), ...(back && {return:back}), error})
   if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())

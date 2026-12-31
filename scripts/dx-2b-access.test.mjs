@@ -155,13 +155,22 @@ test('menu: every state offers "Become a supplier", pointing at /start/supplier'
   }
 })
 
-test('menu: a signed-in merchant sees a "Shopper account" label above the shopper links, and nobody else does', () => {
+test('menu: a signed-in merchant sees setup and no shopper login', () => {
   const merchant = renderMenu({ email: null, merchant: true, orders: false })
-  assert.match(merchant, /<p[^>]*>Shopper account<\/p>/)
-  assert.ok(merchant.indexOf('Shopper account') < merchant.indexOf('>Sign in<'), 'the label comes before the shopper links')
+  // SESSION + TOAST v1: the label names whose links follow, so it shows only when a shopper is signed in too.
+  assert.doesNotMatch(merchant, /Shopper account/)
+  assert.doesNotMatch(merchant, />Sign in<|>Create account<|>Your account</)
   assert.equal(hrefs(merchant)['Shop setup'], '/onboarding')
   assert.doesNotMatch(renderMenu({ email: null, merchant: false, orders: false }), /Shopper account/)
   assert.doesNotMatch(renderMenu({ email: 'b@example.test', merchant: false, orders: true }), /Shopper account/)
+})
+
+test('menu: with merchant and shopper both signed in, "Shopper account" comes before the shopper links', () => {
+  const both = renderMenu({ email: 'b@example.test', merchant: true, orders: true })
+  const label = both.search(/<p[^>]*>Shopper account<\/p>/)
+  assert.ok(label >= 0, 'the label shows')
+  for (const href of ['/store/account"', '/store/account/orders"', '/store/account/auth/logout"']) assert.ok(both.indexOf(href) > label, href)
+  assert.equal(hrefs(both)['Shop setup'], '/onboarding')
 })
 
 test('menu: the trigger is ink like Cart, accent only on hover and while open, in role names', () => {

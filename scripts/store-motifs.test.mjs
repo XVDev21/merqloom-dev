@@ -17,7 +17,7 @@ function layout() {
   new Function('require', 'module', 'exports', js)(id => {
     if (id === 'react/jsx-runtime') return load(id)
     if (id.endsWith('.module.css')) return { __esModule:true, default:new Proxy({}, { get:(_, name) => String(name) }) }
-    return { __esModule:true, default:() => null, Appearance:() => null }
+    return { __esModule:true, default:() => null, Appearance:() => null, CartToasts:() => null }
   }, loaded, loaded.exports)
   return renderToStaticMarkup(h(loaded.exports.default, null, 'body'))
 }

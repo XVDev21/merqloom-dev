@@ -6,6 +6,7 @@ async page => {
   await page.goto('http://127.0.0.1:18000/store/desk-tray')
   await page.getByRole('link', {name:'Natural'}).click()
   await page.getByRole('button', {name:'Add Natural to cart'}).click()
+  if (!['/store/cart', '/store/checkout'].includes(new URL(page.url()).pathname)) await page.locator('[data-cart-toast] a').click()
   await page.waitForURL('**/store/cart**')
   await page.getByRole('link', {name:'Continue to checkout'}).click()
   await page.getByLabel('Email').fill('fulfillment@example.test')

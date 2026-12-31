@@ -52,6 +52,7 @@ async function page({ email = null, merchant = false, kind = 'landing' } = {}) {
     '../store/account/return-path':load('app/store/account/return-path.ts', {}),
   }).default
   const AccountMenu = load('app/components/account-menu.tsx', {
+    '../store/account/sign-in/active-supplier':{ activeSupplierBuyer:async () => false },
     '../(merchant)/session':{ readApplicant:async () => { reads.merchant++; return merchant ? {} : null } },
     '../store/account/identity':identity, '../store/account/ownership':{ ownershipEnabled:() => true },
     './account-menu-panel':stub(Panel),
@@ -67,6 +68,7 @@ async function page({ email = null, merchant = false, kind = 'landing' } = {}) {
   const SiteFrame = load('app/components/site-frame.tsx', {
     './site-footer':stub(() => null), './site-header':stub(SiteHeader), './account-menu':stub(AccountMenu),
     '../store/account/identity':identity,
+    '../store/account/sign-in/active-supplier':{ activeSupplierBuyer:async () => false },
   }).default
   const tree = await resolve(h(SiteFrame, { signedIn:merchant, kind, action:'Go', destination:'/x' }, 'body'))
   const html = renderToStaticMarkup(tree)
@@ -105,10 +107,13 @@ test('signed in: the mobile menu has the shopper account entry', async () => {
   for (const email of ['one@example.test', '']) assert.match((await page({ email })).mobile, shopperEntry)
 })
 
-test('the merchant entries keep their labels whatever the shopper sign-in is', async () => {
+test('merchant entry is available to guests, setup to merchants and neither to shoppers', async () => {
   for (const email of [null, 'one@example.test']) for (const merchant of [false, true]) {
     const { header, mobile } = await page({ email, merchant })
-    for (const shown of [header, mobile]) assert.match(shown, merchant ? />Shop setup<\/a>/ : />Merchant sign-in<\/a>/, `${email} ${merchant}`)
+    for (const shown of [header, mobile]) {
+      if (email && !merchant) assert.doesNotMatch(shown, /Merchant sign-in|Shop setup/)
+      else assert.match(shown, merchant ? />Shop setup<\/a>/ : />Merchant sign-in<\/a>/, `${email} ${merchant}`)
+    }
     assert.match(header, />Start selling<\/a>/)
     assert.equal(/>Shopper account</.test(header), Boolean(email) && merchant)
   }
@@ -117,6 +122,7 @@ test('the merchant entries keep their labels whatever the shopper sign-in is', a
 test('the store header still reads both sessions itself', async () => {
   let reads = 0
   const AccountMenu = load('app/components/account-menu.tsx', {
+    '../store/account/sign-in/active-supplier':{ activeSupplierBuyer:async () => false },
     '../(merchant)/session':{ readApplicant:async () => { reads++; return null } },
     '../store/account/identity':{ shopperEmail:async () => { reads++; return null } },
     '../store/account/ownership':{ ownershipEnabled:() => true }, './account-menu-panel':stub(() => null),

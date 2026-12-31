@@ -51,6 +51,7 @@ async page => {
     await surface.goto(base + '/store/desk-tray')
     await surface.getByRole('link', { name: 'Walnut' }).click()
     await surface.getByRole('button', { name: 'Add Walnut to cart' }).click()
+    if (!['/store/cart', '/store/checkout'].includes(new URL(surface.url()).pathname)) await surface.locator('[data-cart-toast] a').click()
     await surface.waitForURL(url => url.pathname === '/store/cart')
     await surface.getByText('Walnut', { exact: true }).waitFor()
   }
@@ -115,6 +116,7 @@ async page => {
     await surface.goto(base + '/store/desk-tray')
     await surface.getByRole('link', { name: 'Natural' }).click()
     await surface.getByRole('button', { name: 'Add Natural to cart' }).click()
+    if (!['/store/cart', '/store/checkout'].includes(new URL(surface.url()).pathname)) await surface.locator('[data-cart-toast] a').click()
     await surface.waitForURL(url => url.pathname === '/store/cart' || url.pathname === '/store/checkout')
     await surface.locator('main h1').waitFor()
     const url = new URL(surface.url())

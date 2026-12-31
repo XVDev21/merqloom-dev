@@ -376,6 +376,7 @@ async page => {
         expect(/USD\s?18\.50/.test(squash(await status(buyer).first().innerText())), 'selection: Walnut is not USD 18.50')
         await buyer.getByLabel('Quantity').fill('2')
         await buyer.getByRole('button', { name: /^Add .* to cart$/ }).click()
+        if (!['/store/cart', '/store/checkout'].includes(new URL(buyer.url()).pathname)) await buyer.locator('[data-cart-toast] a').click()
         await buyer.waitForURL('**/store/cart**')
         before = await cartLine(buyer)
         expect(before?.quantity === '2', 'selection: the guest cart does not hold Walnut x2: ' + JSON.stringify(before))

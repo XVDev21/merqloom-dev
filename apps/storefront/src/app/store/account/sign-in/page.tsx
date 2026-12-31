@@ -6,6 +6,8 @@ import PendingButton from '../../pending-button'
 import styles from '../../store.module.css'
 import { supplierProofKey } from '../../supplier-config'
 import view from '../../transaction.module.css'
+import { otherActorHome } from '../../../active-session'
+import { shopperActive } from '../auth0'
 import { activeSupplierBuyer } from './active-supplier'
 
 export const dynamic = 'force-dynamic'
@@ -15,6 +17,9 @@ export default async function SignInPage({searchParams}: {searchParams:Promise<{
   if (!supplierProofKey()) notFound()
   // The cart never redirects here, so this cannot loop. Some pages that ask for this sign-in would.
   if (await activeSupplierBuyer()) redirect('/store/cart')
+  // SESSION + TOAST v1: a shopper or merchant session sees no supplier sign-in.
+  const elsewhere = await otherActorHome('supplier', shopperActive)
+  if (elsewhere) redirect(elsewhere)
   const {next,error} = await searchParams
   return <section className={view.journey}>
     <Link className={view.returnLink} href="/store">Back to store</Link>

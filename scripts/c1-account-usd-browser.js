@@ -59,6 +59,7 @@ async page => {
       }
       await surface.getByLabel('Quantity').fill('2')
       await add.click()
+      if (!['/store/cart', '/store/checkout'].includes(new URL(surface.url()).pathname)) await surface.locator('[data-cart-toast] a').click()
       await surface.waitForURL(target => target.pathname === '/store/cart')
       const cart = await look('cart')
       const quantity = surface.getByRole('spinbutton', { name: 'Quantity' })
