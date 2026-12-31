@@ -195,7 +195,7 @@ test('a sign-in may return to the address book', () => {
 
 test('the account page links to the book only when told it is there', () => {
   const panel = readFileSync(app('account/settings-panel.tsx'), 'utf8')
-  assert.match(panel, /\{addressBook && <p><Link[^>]*href="\/store\/account\/addresses"/)
+  assert.match(panel, /\{addressBook && <p[^>]*><Link[^>]*href="\/store\/account\/addresses"/)
   const page = readFileSync(app('account/page.tsx'), 'utf8')
   assert.match(page, /addressBook=\{book\}/)
 })

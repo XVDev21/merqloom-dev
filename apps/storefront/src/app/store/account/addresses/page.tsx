@@ -85,11 +85,11 @@ export default async function AddressBook({ searchParams }: { searchParams: Prom
   const answer = await addressBook(buyer, { purpose: 'addresses' })
   // The route refuses a plain read only where the address book is switched off or not for this account.
   if (answer === 'refused') notFound()
-  const back = <p><Link className={styles.link} href="/store/account" prefetch={false}>Back to your account</Link></p>
+  const back = <p className={styles.more}><Link className={styles.link} href="/store/account" prefetch={false}>Back to your account</Link></p>
   if (answer === 'unavailable') return <section className={styles.settings}>
-    <div className={styles.intro}><p>Shopper account</p><h1>Saved addresses</h1></div>
+    <div className={`${styles.intro} ${styles.long}`}><p>Shopper account</p><h1>Saved addresses</h1></div>
     <p className={styles.notice} role="alert">We couldn’t load your addresses. Nothing was changed.</p>
-    <p><Link className={styles.link} href={path} prefetch={false}>Try again</Link></p>
+    <p className={styles.more}><Link className={styles.link} href={path} prefetch={false}>Try again</Link></p>
     {back}
   </section>
 
@@ -104,27 +104,32 @@ export default async function AddressBook({ searchParams }: { searchParams: Prom
   const outcome = result ? outcomes[result] : undefined
 
   return <section className={styles.settings}>
-    <div className={styles.intro}><p>Shopper account</p><h1>Saved addresses</h1></div>
+    <div className={`${styles.intro} ${styles.long}`}><p>Shopper account</p><h1>Saved addresses</h1></div>
     {outcome && <p className={styles.notice} role={outcome.role} tabIndex={-1} autoFocus={!fields.length}>{outcome.text}</p>}
     {deleting ? <section className={styles.card} aria-labelledby="delete-title">
       <h2 id="delete-title">Delete this address?</h2>
       {lines(deleting)}
-      <Change action="delete" id={deleting.id} pending="Deleting…" icon={<ActionIcon name="remove"/>}>Delete address</Change>
-      <p><Link className={styles.link} href={path} prefetch={false}>Keep address</Link></p>
+      <div className={styles.save}>
+        <Change action="delete" id={deleting.id} pending="Deleting…" icon={<ActionIcon name="remove"/>}>Delete address</Change>
+        <Link className={styles.link} href={path} prefetch={false}>Keep address</Link>
+      </div>
     </section> : adding || editing ? <AddressForm address={editing} fields={fields}/> : <>
       {addresses.length === 0 ? <p>No saved address yet.</p> : <div className={styles.cards}>
         {addresses.map((item, index) => <section className={styles.card} key={item.id} aria-labelledby={item.id + '-title'}>
           <h2 id={item.id + '-title'}>{item.default ? 'Default address' : 'Address ' + (index + 1)}</h2>
           {lines(item)}
-          <p><Link className={styles.link} href={`${path}?edit=${item.id}`} prefetch={false} aria-label={`Edit address: ${item.line1}`}>Edit</Link></p>
-          {item.default ? addresses.length > 1 && <p>To delete this address, make another one the default first.</p> : <>
-            <Change action="default" id={item.id} pending="Saving…" icon={<ActionIcon name="save"/>}>Make default</Change>
-            <p><Link className={styles.link} href={`${path}?delete=${item.id}`} prefetch={false} aria-label={`Delete address: ${item.line1}`}>Delete</Link></p>
-          </>}
+          <div className={styles.save}>
+            <Link className={styles.link} href={`${path}?edit=${item.id}`} prefetch={false} aria-label={`Edit address: ${item.line1}`}>Edit</Link>
+            {!item.default && <>
+              <Change action="default" id={item.id} pending="Saving…" icon={<ActionIcon name="save"/>}>Make default</Change>
+              <Link className={styles.link} href={`${path}?delete=${item.id}`} prefetch={false} aria-label={`Delete address: ${item.line1}`}>Delete</Link>
+            </>}
+          </div>
+          {item.default && addresses.length > 1 && <p>To delete this address, make another one the default first.</p>}
         </section>)}
       </div>}
       {full ? <p>You have {most} saved addresses, the most allowed. Delete one to add another.</p>
-        : <p><Link className={styles.link} href={path + '?add=1'} prefetch={false}>Add an address</Link></p>}
+        : <p className={styles.more}><Link className={styles.link} href={path + '?add=1'} prefetch={false}>Add an address</Link></p>}
     </>}
     {back}
   </section>

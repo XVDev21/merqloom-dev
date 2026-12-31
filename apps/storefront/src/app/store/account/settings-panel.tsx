@@ -152,7 +152,7 @@ export default function SettingsPanel({ profile, details, failed: unread, addres
         <a className={styles.link} href="/store/account"><ActionIcon name="refresh"/>Try again</a>
       </> : <p className={styles.off}>Saving your details isn&apos;t available on this store yet.</p>}
     </Section>}
-    {addressBook && <p><Link className={styles.link} href="/store/account/addresses" prefetch={false}>Manage saved addresses</Link></p>}
+    {addressBook && <p className={styles.more}><Link className={styles.link} href="/store/account/addresses" prefetch={false}>Manage saved addresses</Link></p>}
     <div className={styles.cards}>
       <Section id="security" icon={<ActionIcon name="sign-in"/>} title="Security">
         <h3>Sign-in method</h3>
