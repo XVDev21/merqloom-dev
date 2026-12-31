@@ -373,9 +373,9 @@ async page => {
       return title
     }
     const handles = ['cable-keeper', 'pen-rest', 'felt-desk-mat']
-    // page.clock keeps flowing with real time after install, so a real add (about a second to the server and back) has already
-    // spent part of a toast's 4 s before the first runFor. The checks therefore leave a 1.5 s margin on each side of a deadline
-    // (live run 5 stopped on an exact 3.9 s check). Holds from hover or focus are released before the clock is run.
+    // Live run 5 showed that an installed page.clock still flows with real time, so a real add spent part of the 4 s. Freezing
+    // right after install means only runFor moves the timers, and every deadline is checked exactly: 1 ms before and 1 ms after.
+    // Holds from hover or focus are released before the clock is run.
     // Install the fake clock and pause it, so only runFor moves the toast timers (the toast timer is the only setTimeout on the add
     // path; the network and React do not wait on it). Real time spent on adds then costs nothing.
     const freeze = async surface => { await surface.clock.install(); await surface.clock.pauseAt(await surface.evaluate(() => Date.now() + 1000)) }
@@ -388,19 +388,20 @@ async page => {
         await freeze(surface)
         await addCard(surface, handles[0])
         await toasts(surface).first().waitFor({ state: 'visible', timeout: 15000 })
-        await surface.clock.runFor(2500)
-        check(await toasts(surface).count() >= 1, 'a single added toast closed before 4 s')
-        await surface.clock.runFor(2000)
+        await release(surface)
+        await surface.clock.runFor(3999)
+        check(await toasts(surface).count() === 1, 'a single added toast closed before 4 s')
+        await surface.clock.runFor(2)
         check(await toasts(surface).count() === 0, 'a single added toast is still showing after 4 s')
         await addCard(surface, handles[0])
         await toasts(surface).first().hover()
         await surface.clock.runFor(10000)
         check(await toasts(surface).count() >= 1, 'hover did not pause the toast past 4 s')
         await release(surface)
-        // About 2.5 to 4 s were left when the pointer arrived.
-        await surface.clock.runFor(1000)
-        check(await toasts(surface).count() >= 1, 'the toast closed before the resumed time was spent')
-        await surface.clock.runFor(3500)
+        // The pointer arrived with the full 4 s left (the clock is frozen), so the resumed toast closes exactly 4 s after unhover.
+        await surface.clock.runFor(3999)
+        check(await toasts(surface).count() === 1, 'the toast closed before the resumed time was spent')
+        await surface.clock.runFor(2)
         check(await toasts(surface).count() === 0, 'the toast did not resume after unhover')
         seen.timing = 'single 4 s; hover pauses past 4 s; unhover resumes with the time left'
         await context.close()
@@ -426,12 +427,16 @@ async page => {
         check(newestFirst.every((title, index) => expandedOrder[index] && expandedOrder[index].includes(title)), `the expanded list is not descending: ${expandedOrder.join(' | ')}`)
         await surface.keyboard.press('Escape')
         check(await region(surface).getAttribute('data-expanded') === 'false', 'Escape did not collapse the stack')
-        // Timing, with hover and focus released: the newest had only its own 4 s, the older two gained 10 s each time one arrived.
+        // Timing, holds released. All three arrived at the same frozen instant: the newest has its own 4 s, the middle one gained
+        // 10 s once (14 s) and the oldest twice (24 s).
         await release(surface)
-        await surface.clock.runFor(6000)
-        check(await toasts(surface).count() === 2, `after 6 s the newest should be gone and the older two up, found ${await toasts(surface).count()}`)
-        await surface.clock.runFor(30000)
-        check(await toasts(surface).count() === 0, 'the older toasts did not close after their extended time')
+        const left = async (ms, expected, label) => { await surface.clock.runFor(ms); const shown = await shownTitles(surface); check(shown.length === expected.length && expected.every((title, index) => shown[index].includes(title)), `${label}: expected ${expected.join(' | ') || 'none'}, found ${shown.join(' | ') || 'none'}`) }
+        await left(3999, newestFirst, 'just before 4 s all three are up')
+        await left(2, newestFirst.slice(1), 'just after 4 s the newest has closed')
+        await left(9997, newestFirst.slice(1), 'just before 14 s the older two are up')
+        await left(2, newestFirst.slice(2), 'just after 14 s only the oldest (+10 s twice) is up')
+        await left(9997, newestFirst.slice(2), 'just before 24 s the oldest is up')
+        await left(2, [], 'just after 24 s none is up')
         seen.stack = 'newest first, +10 s on arrival, toggle expands in descending order, Escape collapses'
         await context.close()
       })
@@ -448,9 +453,10 @@ async page => {
         const first = toasts(surface).first()
         await first.waitFor({ state: 'visible', timeout: 15000 })
         check(await first.getAttribute('data-cart-toast') === 'refused', 'the synthetic 409 is not the refused state')
-        await surface.clock.runFor(2500)
+        await release(surface)
+        await surface.clock.runFor(3999)
         check(await first.isVisible(), 'the problem toast closed before 4 s')
-        await surface.clock.runFor(2000)
+        await surface.clock.runFor(2)
         check(await toasts(surface).count() === 0, 'the problem toast is still showing after 4 s')
         // Dismiss before the timer closes it.
         await addCard(surface, handles[1])
@@ -458,14 +464,17 @@ async page => {
         await surface.clock.runFor(1000)
         await toasts(surface).first().getByRole('button', { name: 'Dismiss', exact: true }).click()
         check(await toasts(surface).count() === 0, 'Dismiss did not close the problem toast before 4 s')
-        // Two problem toasts: the older gains 10 s when the second arrives, so after 6 s only the newer one has closed.
-        await addCard(surface, handles[0])
+        // Two problem toasts at the same frozen instant: the newer closes at 4 s, the older (+10 s) at 14 s.
+        const older = await addCard(surface, handles[0])
         await addCard(surface, handles[1])
         check(await toasts(surface).count() === 2, `expected 2 problem toasts, found ${await toasts(surface).count()}`)
         await release(surface)
-        await surface.clock.runFor(6000)
-        check(await toasts(surface).count() === 1, 'the older problem toast did not gain 10 s, or the newer one outlived its 4 s')
-        await surface.clock.runFor(30000)
+        await surface.clock.runFor(4001)
+        const remaining = await shownTitles(surface)
+        check(remaining.length === 1 && remaining[0].includes(older), `just after 4 s only the older problem toast should be up, found ${remaining.join(' | ') || 'none'}`)
+        await surface.clock.runFor(9997)
+        check(await toasts(surface).count() === 1, 'the older problem toast did not gain 10 s')
+        await surface.clock.runFor(2)
         check(await toasts(surface).count() === 0, 'the problem toasts did not close after the extended time')
         seen.problemToasts = 'synthetic 409: closes after 4 s, Dismiss before that, stacks with +10 s'
         await context.close()

@@ -119,7 +119,8 @@ test('S 6edc3fd: landing and help actions for a signed-in shopper and a guest, f
 
 test('STACK: timers run on page.clock; one add closes at 4 s, hover pauses, unhover resumes', () => {
   assert.ok(body.includes('surface.clock.install()'), 'the clock is installed for the toast journeys')
-  assert.ok(body.includes('clock.runFor(2500)') && body.includes('clock.runFor(2000)') && body.includes('const release ='), 'the 4 s close is checked with a margin, holds released')
+  assert.ok(body.includes('clock.runFor(3999)') && body.includes('clock.runFor(2)') && body.includes('const release ='), 'the 4 s close is checked 1 ms either side, holds released')
+  assert.equal(/runFor\((2500|6000|30000)\)/.test(body), false, 'no loose margins remain')
   assert.ok(body.includes('clock.pauseAt(') && !body.includes('await surface.clock.install()\n'), 'every fake clock is paused after install, so real time on adds does not count')
   assert.ok(body.includes('.hover()') && body.includes('mouse.move(0, 0)'), 'hover pauses and leaving resumes')
 })
@@ -133,7 +134,7 @@ test('STACK: region, kinds, toggle and Escape use the design selectors', () => {
 
 test('STACK: three quick adds stack newest first, older toasts gain time, expansion is descending', () => {
   assert.ok(body.includes('newestFirst'), 'the expected order is newest first')
-  assert.ok(body.includes('clock.runFor(6000)') && body.includes('after 6 s the newest should be gone and the older two up'), 'after 6 s the newest has closed and the older two, extended, are up')
+  assert.ok(['just after 4 s the newest has closed', 'just after 14 s only the oldest (+10 s twice) is up', 'just after 24 s none is up'].every(text => body.includes(text)), 'the 4, 14 and 24 s deadlines of three stacked toasts are checked by title')
   assert.ok(body.includes('Show all notifications (3)'), 'the collapsed toggle counts three')
 })
 
@@ -141,7 +142,7 @@ test('STACK: a problem toast closes after 4 s like an added one, Dismiss works b
   assert.ok(body.includes('the problem toast closed before 4 s'), 'the problem toast is still up at 3.9 s')
   assert.ok(body.includes('still showing after 4 s'), 'the problem toast is gone by 4.1 s')
   assert.ok(body.includes("name: 'Dismiss', exact: true") && body.includes('clock.runFor(1000)'), 'Dismiss works before the timer')
-  assert.ok(body.includes('the older problem toast did not gain 10 s') && body.includes('count() === 1'), 'problem toasts stack with +10 s: after 6 s only the newer one has closed')
+  assert.ok(body.includes('the older problem toast did not gain 10 s') && body.includes('just after 4 s only the older problem toast should be up'), 'problem toasts stack with +10 s, checked by title at 4 s and by count at 14 s')
   assert.equal(body.includes('clock.runFor(60000)'), false, 'the old 60 s rule is gone')
 })
 
