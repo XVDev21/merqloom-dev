@@ -294,6 +294,21 @@ async page => {
   // The disabled variant is a separate run: the runner sets profileOff, and the same account page shows the off notice.
   if (globalThis.DXL.profileOff) {
     const { context, surface } = await open({ width: 390, theme: 'light' })
+    // A1R access: a guest gets no details form on /store/account; a signed-in shopper does; the other actors' sign-in routes do not reach the hosted form.
+    await run('access: a guest has no details form, a signed-in shopper has one (390 light)', async () => {
+      const guest = await open({ width: 390, theme: 'light' })
+      await guest.surface.goto(store + '/store/account', { waitUntil: 'load' })
+      check(await details(guest.surface).first.count() === 0, 'a guest sees the first-name field on /store/account')
+      check(await details(guest.surface).phone.count() === 0, 'a guest sees the mobile field on /store/account')
+      await guest.context.close()
+      const shopper = await open({ width: 390, theme: 'light' })
+      await signIn(shopper.surface, 'profile-p@example.test')
+      await shopper.surface.goto(store + '/store/account', { waitUntil: 'load' })
+      check(await details(shopper.surface).first.count() === 1, 'a signed-in shopper has no first-name field on /store/account')
+      seen.access = 'guest: no details form; signed-in shopper: details form'
+      seen.notExercised = 'merchant and supplier redirects: no merchant session or supplier proof in the disposable runtime'
+      await shopper.context.close()
+    })
     await run('disabled 390 light', async () => {
       context.subject = 'auth0|profile-p'
       context.email = 'profile-p@example.test'
