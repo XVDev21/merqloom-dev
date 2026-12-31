@@ -38,3 +38,68 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   await supplierBuyer()
   console.log('supplier buyer ready (credentials stay in the disposable state file)')
 }
+
+// The disposable seed for the supplier redirect run. It makes the Philippine region USD and prices the supplier variant and its
+// shipping option in USD, as the C6 seed does. It does NOT touch payment providers: the simulator provider (pp_mq-sim_mq-sim)
+// is registered only under the C4 payment proof, which loads on mq_c4 or the combined mq_c5b database. This run's database is
+// mq203a_proof, so the provider does not exist here and naming it cannot succeed. The redirect checks never reach checkout.
+export const redirectSeedSource = String.raw`
+import { writeFileSync } from 'node:fs'
+import type { MedusaContainer } from '@medusajs/framework'
+import { ContainerRegistrationKeys, MedusaError } from '@medusajs/framework/utils'
+import { updateProductVariantsWorkflow, updateRegionsWorkflow, updateShippingOptionsWorkflow } from '@medusajs/medusa/core-flows'
+
+export default async function redirectSeed({ container }: { container: MedusaContainer }) {
+  if (process.env.REDIRECT_SEED !== 'yes') throw new MedusaError(MedusaError.Types.NOT_ALLOWED, 'Disposable supplier redirect seed only.')
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const one = async (entity: string, fields: string[], filters: Record<string, unknown>) => {
+    const { data } = await query.graph({ entity, fields, filters })
+    if (data.length !== 1) throw new MedusaError(MedusaError.Types.INVALID_DATA, 'Expected one ' + entity)
+    return data[0] as Record<string, any>
+  }
+  const variant = await one('product_variant', ['id'], { sku:'MQ-SUPPLIER-POUCH' })
+  const option = await one('shipping_option', ['id'], { name:'Simulated supplier shipping' })
+  const region = await one('region', ['id'], { currency_code:'php' })
+  const supplier = await one('supplier', ['id'], { code:'fictional-north' })
+  const channel = await one('sales_channel', ['id'], { name:'MQ-203a supplier routing proof' })
+  const key = await one('api_key', ['token'], { title:'MQ-203a supplier proof key' })
+  await updateProductVariantsWorkflow(container).run({ input:{ selector:{ id:variant.id },
+    update:{ prices:[{ currency_code:'php', amount:320 }, { currency_code:'usd', amount:7 }] } } })
+  await updateShippingOptionsWorkflow(container).run({ input:[{ id:option.id,
+    prices:[{ currency_code:'php', amount:10 }, { currency_code:'usd', amount:5 }] }] })
+  await updateRegionsWorkflow(container).run({ input:{ selector:{ id:region.id }, update:{ currency_code:'usd' } } })
+  writeFileSync('/tmp/c5b-fixture.json', JSON.stringify({ regionId:region.id, publishableKey:key.token,
+    channelId:channel.id, variantId:variant.id, supplierId:supplier.id, shippingOptionName:'Simulated supplier shipping' }), { mode:0o600 })
+}
+`
+
+// Redacts credentials inside any connection string before a message leaves the worker. A regex literal, pasted into the wrapper as code.
+export const redactLiteral = String.raw`/(postgres(?:ql)?:\/\/)[^@\s/]*@/g`
+
+// The one entry point the worker runs through medusa exec. It runs one named step, prints one result line with the error's name,
+// code and a redacted message, and rethrows so that medusa exits non-zero. The safe logger never sees the message.
+export const redirectStepSource = String.raw`
+import type { MedusaContainer } from '@medusajs/framework'
+import fixture from './mq203a-routing-fixture'
+import seed from './redirect-seed'
+
+const steps: Record<string, (input: { container: MedusaContainer }) => Promise<void>> = { fixture, seed }
+const redact = (text: string) => text.replace(${redactLiteral}, '$1***@').slice(0, 300)
+
+export default async function redirectStep({ container }: { container: MedusaContainer }) {
+  const name = process.env.REDIRECT_STEP ?? ''
+  const run = steps[name]
+  if (!run) throw new Error('unknown redirect step')
+  try {
+    await run({ container })
+    console.log('REDIRECT_STEP_RESULT ' + JSON.stringify({ step: name, ok: true }))
+  } catch (error) {
+    const failure = error as { name?: unknown; code?: unknown; message?: unknown }
+    console.log('REDIRECT_STEP_RESULT ' + JSON.stringify({ step: name, ok: false,
+      name: typeof failure.name === 'string' ? failure.name : null,
+      code: typeof failure.code === 'string' ? failure.code : null,
+      message: redact(String(failure.message ?? '')) }))
+    throw error
+  }
+}
+`

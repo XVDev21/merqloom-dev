@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { buildCommand, checkPhaseResult, resultOf } from './account-profile-db-runner.mjs'
 import { sample, report } from './host-memory.mjs'
 import { guestMemoryOk, hostMemoryOk, supplierInputsOk, supplierVerdict } from './supplier-redirect-guards.mjs'
+import { redirectSeedSource, redirectStepSource } from './supplier-redirect-fixture.mjs'
 
 const cwd = fileURLToPath(new URL('../', import.meta.url))
 function run(command, args, options = {}) {
@@ -223,12 +224,16 @@ case "$1" in
     export MQ203A_PROOF_ORIGIN=http://127.0.0.1:19001 MERQLOOM_MQ203A_DISPOSABLE=yes MERQLOOM_SUPPLIER_ROUTING_PROOF=true
     # Freshness is a day: the import made in this run must still count as fresh when the browser looks at it.
     export SUPPLIER_FRESHNESS_MS=86400000
-    pnpm --dir apps/backend exec medusa db:migrate >>/tmp/migrate.log 2>&1 || { tail -20 /tmp/migrate.log; exit 1; }
-    run_exec() { local script=$1; shift; env "$@" pnpm --dir apps/backend exec medusa exec "./src/scripts/$script" >>/tmp/fixture.log 2>&1 || { tail -30 /tmp/fixture.log; exit 1; }; }
-    run_exec mq203a-routing-fixture.ts MQ203A_FIXTURE_ACTION=init-operation
-    run_exec mq203a-routing-fixture.ts MQ203A_FIXTURE_ACTION=link
-    run_exec mq203a-routing-fixture.ts MQ203A_FIXTURE_ACTION=import MQ203A_IMPORT_KEY=routing-redirect MQ203A_IMPORT_QUANTITY=1000
-    run_exec c6-seed.ts C6_SEED=yes
+    # Every step is named before it runs. A fixture step reports its own error through the wrapper's result line (never the safe logger).
+    echo '== step: migrate'
+    pnpm --dir apps/backend exec medusa db:migrate >/tmp/migrate.log 2>&1 || { echo '== step failed: migrate (its messages are safe-logged; see the codes above)'; tail -20 /tmp/migrate.log; exit 1; }
+    run_exec() { local script=$1; shift; echo "== step: $*"; rm -f /tmp/fixture.log
+      if env "$@" pnpm --dir apps/backend exec medusa exec "./src/scripts/$script" >/tmp/fixture.log 2>&1; then grep -a REDIRECT_STEP_RESULT /tmp/fixture.log || true
+      else grep -a REDIRECT_STEP_RESULT /tmp/fixture.log || echo '== no result line: the step failed before the wrapper reported'; echo "== step failed: $*"; exit 1; fi; }
+    run_exec redirect-step.ts REDIRECT_STEP=fixture MQ203A_FIXTURE_ACTION=init-operation
+    run_exec redirect-step.ts REDIRECT_STEP=fixture MQ203A_FIXTURE_ACTION=link
+    run_exec redirect-step.ts REDIRECT_STEP=fixture MQ203A_FIXTURE_ACTION=import MQ203A_IMPORT_KEY=routing-redirect MQ203A_IMPORT_QUANTITY=1000
+    run_exec redirect-step.ts REDIRECT_STEP=seed REDIRECT_SEED=yes
     launch backend apps/backend/.medusa/server env NODE_ENV=production node ../../node_modules/@medusajs/cli/cli.js start --host 127.0.0.1 --port 19001
     ready http://127.0.0.1:19001/health backend
     node scripts/c6-fixtures.mjs public
@@ -335,10 +340,11 @@ async function main() {
     // B1-Q2: the address book and saved items proofs reach the disposable backend only, and only in the profile run.
     stepEnv = profile ? ['-e', 'MERQLOOM_ADDRESS_BOOK_PROOF=yes', '-e', 'MERQLOOM_SAVED_ITEMS_PROOF=yes'] : []
     if (redirect) {
-      // The seed is the proven MQ-401 supplier seed (c6-fixtures.mjs), copied in after the build so the build never sees it.
-      const { supplierSeed } = await import('./c6-fixtures.mjs')
-      writeFileSync(join(scratch, 'c6-seed.ts'), supplierSeed)
-      docker(['cp', join(scratch, 'c6-seed.ts'), worker + ':/workspace/apps/backend/src/scripts/c6-seed.ts'])
+      // The redirect seed and the step wrapper are copied in after the build, so the build never compiles them.
+      for (const [name, source] of [['redirect-seed.ts', redirectSeedSource], ['redirect-step.ts', redirectStepSource]]) {
+        writeFileSync(join(scratch, name), source)
+        docker(['cp', join(scratch, name), worker + ':/workspace/apps/backend/src/scripts/' + name])
+      }
       // The guest is the disposable worker: its own MemAvailable must hold 5 GiB before the stack starts.
       const guest = spawnSync('docker', ['exec', worker, 'cat', '/proc/meminfo'], { encoding:'utf8', timeout:60_000 })
       if (guest.status !== 0 || !guestMemoryOk(guest.stdout)) throw new Error('supplier-redirect needs at least 5 GiB in the guest; nothing was started')

@@ -33,10 +33,10 @@ test('the worker has its own stack and storefront steps, separate from DX-P and 
   assert.match(worker, /MERQLOOM_SUPPLIER_ROUTING_PROOF=true/)
   assert.match(worker, /MERQLOOM_MQ203A_DISPOSABLE=yes/)
   assert.match(worker, /SUPPLIER_FRESHNESS_MS=86400000/)
-  assert.match(worker, /run_exec mq203a-routing-fixture\.ts MQ203A_FIXTURE_ACTION=init-operation/)
-  assert.match(worker, /run_exec mq203a-routing-fixture\.ts MQ203A_FIXTURE_ACTION=link/)
-  assert.match(worker, /run_exec mq203a-routing-fixture\.ts MQ203A_FIXTURE_ACTION=import MQ203A_IMPORT_KEY=routing-redirect MQ203A_IMPORT_QUANTITY=1000/)
-  assert.match(worker, /run_exec c6-seed\.ts C6_SEED=yes/)
+  assert.match(worker, /run_exec redirect-step\.ts REDIRECT_STEP=fixture MQ203A_FIXTURE_ACTION=init-operation/)
+  assert.match(worker, /run_exec redirect-step\.ts REDIRECT_STEP=fixture MQ203A_FIXTURE_ACTION=link/)
+  assert.match(worker, /run_exec redirect-step\.ts REDIRECT_STEP=fixture MQ203A_FIXTURE_ACTION=import MQ203A_IMPORT_KEY=routing-redirect MQ203A_IMPORT_QUANTITY=1000/)
+  assert.match(worker, /run_exec redirect-step\.ts REDIRECT_STEP=seed REDIRECT_SEED=yes/)
   assert.match(worker, /MERQLOOM_SUPPLIER_BUYER_PROOF=true/)
   assert.match(worker, /MERQLOOM_SUPPLIER_BUYER_KEY="\$\(sfact publishableKey\)"/)
 })
@@ -110,4 +110,35 @@ test('the verdict passes only with an after-side supplier result and no findings
   assert.equal(supplierVerdict({ phase:'supplier', side:'after', findings:['a'], seen:{} }).ok, false)
   assert.equal(supplierVerdict({ phase:'supplier', side:'before', findings:[], seen:{} }).ok, false)
   assert.equal(supplierVerdict(undefined).ok, false)
+})
+
+test('every worker step is named before it runs, and a failed fixture step reports through its result line', () => {
+  assert.match(worker, /echo '== step: migrate'/)
+  assert.match(worker, /echo "== step: \$\*"/)
+  assert.match(worker, /rm -f \/tmp\/fixture\.log/) // a stale result line from the step before cannot pass for this one
+  assert.match(worker, /grep -a REDIRECT_STEP_RESULT \/tmp\/fixture\.log/)
+  assert.match(worker, /== step failed: \$\*/)
+})
+
+test('the seed the run uses names no payment provider: the simulator loads only under the C4 proof, which this database lacks', () => {
+  const seed = readFileSync(fileURLToPath(new URL('./supplier-redirect-fixture.mjs', import.meta.url)), 'utf8')
+  const seedSource = seed.slice(seed.indexOf('export const redirectSeedSource'), seed.indexOf('// Redacts credentials'))
+  assert.ok(!/mq-sim|payment_providers|providerId/.test(seedSource), 'the redirect seed touches no payment provider')
+  assert.match(seedSource, /updateRegionsWorkflow\(container\)\.run\(\{ input:\{ selector:\{ id:region\.id \}, update:\{ currency_code:'usd' \} \} \}\)/)
+  assert.match(seedSource, /REDIRECT_SEED !== 'yes'/)
+  // medusa-config loads the mq-sim provider only under the C4 flag, so the stack must not set it or the combined profile.
+  const stack = worker.slice(worker.indexOf('supplier-redirect-stack)'), worker.indexOf('supplier-redirect-storefront)'))
+  assert.ok(!/MERQLOOM_C4_PAYMENT_PROOF|MERQLOOM_C5B_PAYMENT_DISPATCH_PROOF|MERQLOOM_SUPPLIER_DISPATCH_PROOF/.test(stack))
+  assert.ok(!/c6-seed/.test(worker), 'the C6 seed is not used by this run')
+})
+
+test('the step wrapper reports one result line with the error name, code and a redacted message, then rethrows', async () => {
+  const { redirectStepSource, redactLiteral } = await import('./supplier-redirect-fixture.mjs')
+  assert.match(redirectStepSource, /console\.log\('REDIRECT_STEP_RESULT '/)
+  assert.match(redirectStepSource, /code: typeof failure\.code === 'string'/)
+  assert.match(redirectStepSource, /\n    throw error\n/)
+  assert.match(redirectStepSource, /text\.replace\(\/\(postgres/)
+  const redact = eval(redactLiteral)
+  assert.equal('postgres://postgres:s3cr3t@postgres:5432/x'.replace(redact, '$1***@'), 'postgres://***@postgres:5432/x')
+  assert.equal('no url here'.replace(redact, '$1***@'), 'no url here')
 })
