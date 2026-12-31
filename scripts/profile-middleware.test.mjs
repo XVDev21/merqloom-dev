@@ -11,6 +11,6 @@ test('the profile route has a 1kb body limit row, like orders', () => {
 })
 
 test('the profile route is in the internal buyer allowlist, so refusals and errors answer 404 BUYER_BINDING_UNAVAILABLE', () => {
-  assert.ok(/buyerBindingPath = \/\^\\\/internal\\\/buyer\\\/\(\?:session\|orders\|profile\)\\\/\?\$\/i/.test(source), 'buyerBindingPath includes profile')
+  assert.ok(/buyerBindingPath = \/\^\\\/internal\\\/buyer\\\/\(\?:session\|orders\|profile\|saved\|addresses\)\\\/\?\$\/i/.test(source), 'buyerBindingPath includes profile')
   assert.ok(source.includes("res.status(statusCode >= 500 ? 503 : 404).json({code:'BUYER_BINDING_UNAVAILABLE'})"), 'the uniform answer is unchanged')
 })
