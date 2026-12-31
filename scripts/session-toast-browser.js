@@ -430,13 +430,15 @@ async page => {
         // Timing, holds released. All three arrived at the same frozen instant: the newest has its own 4 s, the middle one gained
         // 10 s once (14 s) and the oldest twice (24 s).
         await release(surface)
-        const left = async (ms, expected, label) => { await surface.clock.runFor(ms); const shown = await shownTitles(surface); check(shown.length === expected.length && expected.every((title, index) => shown[index].includes(title)), `${label}: expected ${expected.join(' | ') || 'none'}, found ${shown.join(' | ') || 'none'}`) }
+        // Times are absolute from the frozen instant, so steps cannot add up wrong.
+        let at = 0
+        const left = async (until, expected, label) => { await surface.clock.runFor(until - at); at = until; const shown = await shownTitles(surface); check(shown.length === expected.length && expected.every((title, index) => shown[index].includes(title)), `${label}: expected ${expected.join(' | ') || 'none'}, found ${shown.join(' | ') || 'none'}`) }
         await left(3999, newestFirst, 'just before 4 s all three are up')
-        await left(2, newestFirst.slice(1), 'just after 4 s the newest has closed')
-        await left(9997, newestFirst.slice(1), 'just before 14 s the older two are up')
-        await left(2, newestFirst.slice(2), 'just after 14 s only the oldest (+10 s twice) is up')
-        await left(9997, newestFirst.slice(2), 'just before 24 s the oldest is up')
-        await left(2, [], 'just after 24 s none is up')
+        await left(4001, newestFirst.slice(1), 'just after 4 s the newest has closed')
+        await left(13999, newestFirst.slice(1), 'just before 14 s the older two are up')
+        await left(14001, newestFirst.slice(2), 'just after 14 s only the oldest (+10 s twice) is up')
+        await left(23999, newestFirst.slice(2), 'just before 24 s the oldest is up')
+        await left(24001, [], 'just after 24 s none is up')
         seen.stack = 'newest first, +10 s on arrival, toggle expands in descending order, Escape collapses'
         await context.close()
       })
@@ -472,9 +474,9 @@ async page => {
         await surface.clock.runFor(4001)
         const remaining = await shownTitles(surface)
         check(remaining.length === 1 && remaining[0].includes(older), `just after 4 s only the older problem toast should be up, found ${remaining.join(' | ') || 'none'}`)
-        await surface.clock.runFor(9997)
+        await surface.clock.runFor(9998) // 13999 ms
         check(await toasts(surface).count() === 1, 'the older problem toast did not gain 10 s')
-        await surface.clock.runFor(2)
+        await surface.clock.runFor(2) // 14001 ms
         check(await toasts(surface).count() === 0, 'the problem toasts did not close after the extended time')
         seen.problemToasts = 'synthetic 409: closes after 4 s, Dismiss before that, stacks with +10 s'
         await context.close()
