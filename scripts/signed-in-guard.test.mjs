@@ -499,6 +499,7 @@ test('cross-actor: /store/account sends a merchant or supplier with no shopper s
       './ownership':{ ownershipEnabled:() => false, buyerAccountExpired:async () => false, buyerRevoke:async () => {}, buyerRevoked:async () => false,
         buyerSubject:hash, shopperProfile:async () => 'unavailable' },
       '../session':{ disconnectSession:async () => {}, readSession:async () => ({}) }, './entry-notice':{ consumeEntry:async () => undefined },
+      './addresses':{ addressBook:async () => 'refused' },
       './settings-profile':{ settingsProfile:() => ({}) }, './settings-panel':{ __esModule:true, default:() => null, profileQuery:() => ({}) },
     }).default
     return { open:() => Page({ searchParams:Promise.resolve({}) }), asked }
