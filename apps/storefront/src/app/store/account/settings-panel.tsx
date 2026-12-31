@@ -32,7 +32,7 @@ const mobile = `${gap}(0|\\+${gap}6${gap}3)${gap}9(${gap}[0-9]){9}${gap}`
 const messages: Record<FieldName, string> = {
   firstName: 'Enter your first name again, using at most 80 characters.',
   lastName: 'Enter your last name again, using at most 80 characters.',
-  phone: 'Enter your phone number again, as 09XXXXXXXXX or +639XXXXXXXXX.',
+  phone: 'Enter your phone number again, as 09XX XXX XXXX or +63 9XX XXX XXXX.',
   work: 'Choose Company, Self-employed or Prefer not to say again.',
   company: 'Enter your company name again, using at most 120 characters.',
   line1: 'Enter your street address again. An address needs street, city, province and postal code.',
@@ -80,7 +80,7 @@ function ProfileForm({ saved, fields = [], email }: { saved: ShopperProfile; fie
       <div className={styles.fields}>
         {text('firstName', 'First name', saved.firstName, { autoComplete: 'given-name', maxLength: 80 })}
         {text('lastName', 'Last name', saved.lastName, { autoComplete: 'family-name', maxLength: 80 })}
-        {text('phone', 'Mobile number', saved.phone, { type: 'tel', inputMode: 'tel', autoComplete: 'tel', maxLength: 24, pattern: mobile, title: '09XXXXXXXXX or +639XXXXXXXXX' })}
+        {text('phone', 'Mobile number', saved.phone, { type: 'tel', inputMode: 'tel', autoComplete: 'tel', maxLength: 24, pattern: mobile, title: '09XX XXX XXXX or +63 9XX XXX XXXX' })}
       </div>
       <fieldset className={styles.work} aria-describedby={bad('work') ? 'profile-work-error' : undefined}>
         <legend>Work</legend>
@@ -90,7 +90,7 @@ function ProfileForm({ saved, fields = [], email }: { saved: ShopperProfile; fie
         <div className={styles.company}>{text('company', 'Company name', saved.company, { autoComplete: 'organization', maxLength: 120 })}</div>
       </fieldset>
     </Section>
-    <Section id="delivery-address" icon={<ActionIcon name="supplier"/>} title="Delivery address">
+    <Section id="delivery-address" icon={<ActionIcon name="home"/>} title="Delivery address">
       <fieldset className={styles.address}>
         <legend>Address in the Philippines</legend>
         <div className={styles.fields}>

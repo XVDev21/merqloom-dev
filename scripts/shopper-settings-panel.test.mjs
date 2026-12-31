@@ -217,3 +217,16 @@ test('after a redirect, focus goes to the first refused field, else to the outco
   }
   assert.equal(focused(render(base, { profile:saved })).length, 0)
 })
+
+// A1R: the phone examples broke mid-number at 320px with 200% text, and the address card carried a parcel picture.
+test('the phone examples are written in groups, so they wrap between groups and never inside one', () => {
+  const markup = render(base, { profile:empty, status:'invalid', fields:['phone'] })
+  assert.match(markup, /as 09XX XXX XXXX or \+63 9XX XXX XXXX\./)
+  assert.match(markup, /title="09XX XXX XXXX or \+63 9XX XXX XXXX"/)
+  assert.doesNotMatch(markup, /09XXXXXXXXX|639XXXXXXXXX/)
+})
+
+test('the delivery address card is marked with a house, not a parcel', () => {
+  const markup = render(base, { profile:saved })
+  assert.match(markup, /id="delivery-address-title"><svg[^>]*data-action-icon="home"/)
+})
