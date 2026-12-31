@@ -46,6 +46,8 @@ export function buildCommand(target) {
     `node -e 'fetch("http://127.0.0.1:19001/health").then(r=>process.exit(r.ok?0:7),()=>process.exit(7))'`,
     `node -e '${check}'`,
     'node --test scripts/profile-route-db.test.mjs',
+    'node --test scripts/address-book-route-db.test.mjs',
+    'node --test scripts/saved-route-db.test.mjs',
   ].join(' && ')
   return { command: 'docker', argv: ['exec', target.worker, 'bash', '-c', script] }
 }

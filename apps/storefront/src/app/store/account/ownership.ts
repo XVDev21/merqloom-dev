@@ -28,7 +28,7 @@ function settings() {
 export const ownershipEnabled = () => Boolean(settings())
 
 async function call(config: NonNullable<ReturnType<typeof settings>>,
-  route: 'session' | 'transfer' | 'orders' | 'profile' | 'saved' | 'cart' | 'cart/edit' | 'cart/outcome' | 'cart/totals', claims: object,
+  route: 'session' | 'transfer' | 'orders' | 'profile' | 'saved' | 'addresses' | 'cart' | 'cart/edit' | 'cart/outcome' | 'cart/totals', claims: object,
   timeout = 20000) {
   const payload = 'v1.' + Buffer.from(JSON.stringify({ iss: config.issuer, aud: 'merqloom:buyer', store: config.store,
     channel: config.channel, nonce: newToken(), exp: Math.floor(Date.now() / 1000) + 45, ...claims })).toString('base64url')
@@ -87,6 +87,15 @@ export async function shopperProfile(buyer: Pick<VerifiedBuyer, 'sub' | 'sid'>, 
   } catch {
     return 'unavailable'
   }
+}
+
+// B1-U2: the signed call for the address book (store/account/addresses.ts). The subject comes from the verified buyer only;
+// a revoked sign-in or a switched-off binding answers null before anything is sent.
+export async function callBuyer(buyer: Pick<VerifiedBuyer, 'sub' | 'sid'>, route: 'addresses', claims: object): Promise<Response | null> {
+  const config = settings()
+  if (!config) return null
+  if (await buyerRevoked(buyer.sid)) return null
+  return call(config, route, { ...claims, sub: buyer.sub })
 }
 
 export type SavedQuery = { purpose: 'saved' } | { purpose: 'saved-merge'; handles: string[] } | { purpose: 'saved-remove'; handle: string }

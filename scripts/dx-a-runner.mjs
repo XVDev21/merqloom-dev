@@ -49,7 +49,9 @@ function stream(args, { timeout = 1_800_000, input } = {}) {
     })
   })
 }
-const step = (...args) => stream(['exec', worker, 'bash', '/tmp/dxa.sh', ...args])
+// B1-Q2: extra docker exec env for the stack step only (set by the profile run, see below). Empty for every other mode.
+let stepEnv = []
+const step = (...args) => stream(['exec', ...stepEnv, worker, 'bash', '/tmp/dxa.sh', ...args])
 
 function cleanup() {
   const listed = kind => {
@@ -291,6 +293,8 @@ async function main() {
     for (const name of ['issuer.key', 'issuer.pem', 'dxa.sh']) docker(['cp', join(scratch, name), worker + ':/tmp/' + name])
 
     await step('build')
+    // B1-Q2: the address book and saved items proofs reach the disposable backend only, and only in the profile run.
+    stepEnv = profile ? ['-e', 'MERQLOOM_ADDRESS_BOOK_PROOF=yes', '-e', 'MERQLOOM_SAVED_ITEMS_PROOF=yes'] : []
     await step(supplier ? 'supplier-db' : 'stack')
     const cli = (...rest) => stream(['exec', '-w', '/work', worker, 'playwright-cli', ...rest], { timeout:900_000 })
     const phase = async (name, more = {}) => {
