@@ -665,9 +665,12 @@ async page => {
         await surface.goto(store + '/store', { waitUntil: 'load' })
         await hydrated(surface)
         await freeze(surface)
+        // Each add is busy until its answer comes back (add-to-cart.tsx refuses a second send while busy), so the next click waits for the toast count to rise.
         for (let index = 0; index < 6; index++) {
           await cardFor(surface, handles[index % handles.length]).getByRole('button', { name: /^Add .*to cart/i }).evaluate(element => element.click())
+          await surface.waitForFunction(count => document.querySelectorAll('[data-cart-toast]').length >= count, index + 1, { timeout: 15000 })
         }
+        check(await toasts(surface).count() === 6, `expected six toasts before expanding, found ${await toasts(surface).count()}`)
         await toggle(surface).waitFor({ state: 'visible', timeout: 15000 })
         await toggle(surface).click()
         check(await region(surface).getAttribute('data-expanded') === 'true', 'the stack did not expand with six toasts')

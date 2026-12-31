@@ -248,3 +248,9 @@ test('Milestone A scroll: six toasts at 390 expanded; the list stays within 70dv
   assert.ok(body.includes('the last toast Dismiss was not reachable inside the list'), 'the last Dismiss is reachable and used')
   assert.ok(body.includes('frozen') || body.includes('freeze(surface)'), 'the frozen clock is used')
 })
+
+test('Milestone A scroll fix: each add waits for the toast count to rise, and six are asserted before expanding', () => {
+  assert.ok(body.includes("waitForFunction(count => document.querySelectorAll('[data-cart-toast]').length >= count, index + 1"), 'the next click waits for the count to rise')
+  assert.ok(body.includes('expected six toasts before expanding'), 'the count of six is asserted before expanding')
+  assert.ok(body.indexOf('expected six toasts before expanding') < body.indexOf("check(await region(surface).getAttribute('data-expanded') === 'true', 'the stack did not expand with six toasts')"), 'the six check comes before the expand check')
+})
