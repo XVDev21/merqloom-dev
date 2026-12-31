@@ -9,6 +9,9 @@ const when = (value:string | null) => value && !Number.isNaN(Date.parse(value)) 
 
 type Status = { display_id:number; total:string | number; currency_code:string; state:{ key:string; label:string; next:string } }
 
+// A cancelled or refunded order has nothing left to track, so none is promised.
+const closed = ['cancelled', 'refunded', 'partly_refunded']
+
 // Presentation only: everything shown is in the order given. No step, date or courier is inferred. readDetail has already
 // dropped a tracking link that is not a web address.
 export default function OrderDetailView({order, detail, href}:{order:Status; detail:OrderDetail; href:string}) {
@@ -40,7 +43,7 @@ export default function OrderDetailView({order, detail, href}:{order:Status; det
         <dl className={styles.dates}>{dates.map(([label, date]) => <div key={label}><dt>{label}</dt><dd>{date}</dd></div>)}</dl>
         {detail.tracking.length ? <ul className={styles.tracking}>{detail.tracking.map(entry => <li key={entry.number}>
           Tracking number: {entry.url ? <a href={entry.url} rel="noreferrer">{entry.number}</a> : entry.number}
-        </li>)}</ul> : <p>No tracking yet</p>}
+        </li>)}</ul> : !closed.includes(order.state.key) && <p>No tracking yet</p>}
         {address && <><h2>Delivery address</h2>
         <address className={styles.address}>{lines.map((line, index) => <span key={index}>{line}<br/></span>)}</address></>}
       </div>
