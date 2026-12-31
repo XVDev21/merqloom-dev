@@ -32,3 +32,22 @@ test('the --prices dispatch is an exact argv mode, takes the lock, runs the plan
   assert.ok(dxa.includes('runPlan({ memory: () => sample()'), 'the memory report stays')
   assert.ok(dxa.includes("if (!verdict.ok) throw new Error('cart-prices phase did not pass"), 'a failed plan fails the run')
 })
+
+test('the --prices branch declares no worker binding of its own (the module-level worker is in scope)', () => {
+  const dxa = readFileSync(new URL('./dx-a-runner.mjs', import.meta.url), 'utf8')
+  const branch = dxa.slice(dxa.indexOf('} else if (prices) {'), dxa.indexOf('} else if (supplier) {'))
+  assert.ok(branch.length > 0)
+  assert.equal(/const\s+worker\b/.test(branch), false, 'no inner worker declaration')
+  assert.equal(dxa.includes('const worker = worker'), false, 'the self-shadowing line is gone')
+})
+
+test('a failing DB step is a failed step, not a lost line: the runner catches the non-zero exit', () => {
+  const dxa = readFileSync(new URL('./dx-a-runner.mjs', import.meta.url), 'utf8')
+  assert.ok(dxa.includes("catch { return { ok:false, error:`step ${name} exited non-zero` } }"))
+  assert.ok(dxa.includes("catch { return { ok:false, error:`step ${name} printed no result` } }"))
+})
+
+test('the step entry always exits 0, so its JSON line reaches the runner', () => {
+  const step = readFileSync(new URL('./cart-prices-step.mjs', import.meta.url), 'utf8')
+  assert.equal(step.includes('process.exitCode'), false)
+})

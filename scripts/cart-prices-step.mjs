@@ -132,7 +132,7 @@ async function cartOf(db, state) {
 }
 
 const step = process.argv[2]
+// Always exits 0: the JSON line carries ok. A non-zero exit would lose the line in the runner's stream.
 main(step).then(result => console.log(JSON.stringify({ step, ...result })), error => {
   console.log(JSON.stringify({ step, ok: false, error: error.message }))
-  process.exitCode = 1
 })

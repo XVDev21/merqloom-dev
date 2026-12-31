@@ -327,9 +327,14 @@ async function main() {
       // Steps run in the worker through the CLI entry (cart-prices-step.mjs), which prints one JSON line. The browser steps run in
       // the spec (cart-prices-browser.js) at HEAD, and the verdict is runPlan's: a failed database step skips what depends on it.
       const { runPlan } = await import('./cart-prices-runner.mjs')
-      const worker = worker
       const lastJson = output => JSON.parse(output.split('\n').filter(line => line.startsWith('{')).at(-1))
-      const dbStep = async name => lastJson(await stream(['exec', '-w', '/workspace', worker, 'bash', '-c', `. /tmp/dxa-env.sh && node scripts/cart-prices-step.mjs ${name}`], { timeout:900_000 }))
+      // A failing step exits non-zero, which stream() reports as a rejection; that becomes a failed step here, not a thrown run.
+      const dbStep = async name => {
+        let output
+        try { output = await stream(['exec', '-w', '/workspace', worker, 'bash', '-c', `. /tmp/dxa-env.sh && node scripts/cart-prices-step.mjs ${name}`], { timeout:900_000 }) }
+        catch { return { ok:false, error:`step ${name} exited non-zero` } }
+        try { return lastJson(output) } catch { return { ok:false, error:`step ${name} printed no result` } }
+      }
       const readState = async () => { try { return JSON.parse(await stream(['exec', worker, 'cat', '/tmp/cart-prices-state.json'], { timeout:60_000 })) } catch { return {} } }
       const specText = git('show', 'HEAD:scripts/cart-prices-browser.js').split('\n').filter(line => !line.startsWith('//')).join('\n').trim()
       const pricesPhase = async (name, more = {}) => {

@@ -50,3 +50,15 @@ test('a clean run is ok only when every step, every journey and the cleanup pass
   const verdict = await runPlan({ steps: allOk(), cleanup: async () => ({ ok: true, left: [] }), memory: () => ({ swapOut: 0 }) })
   assert.equal(verdict.ok, true)
 })
+
+test('a step that throws is failed, and its dependants are skipped, not run', async () => {
+  const ran = []
+  const steps = allOk()
+  steps['db-1'] = async () => { ran.push('db-1'); throw new Error('boom') }
+  for (const name of ['browser-2a', 'db-1b', 'browser-2b', 'db-2']) steps[name] = async () => { ran.push(name); return { ok: true, journeys: {} } }
+  const verdict = await runPlan({ steps, cleanup: async () => ({ ok: true, left: [] }), memory: () => ({ swapOut: 0 }) })
+  assert.deepEqual(ran, ['db-1'], 'nothing after the throw runs')
+  assert.equal(verdict.steps.find(step => step.step === 'db-1').status, 'failed')
+  assert.equal(verdict.steps.find(step => step.step === 'db-1').error, 'boom')
+  assert.equal(verdict.ok, false)
+})
