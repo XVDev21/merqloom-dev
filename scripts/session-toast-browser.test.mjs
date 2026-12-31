@@ -184,7 +184,8 @@ for (const phase of ['session', 'toast']) {
 }
 
 test('A1R: focus pause on the frozen clock, the emulated hidden-tab pause, and both are labelled as emulated', () => {
-  assert.ok(body.includes("focus()") && body.includes("'View cart →'"), 'keyboard focus is put on a toast control')
+  assert.ok(body.includes("focus()") && body.includes("'View cart', exact: true"), 'keyboard focus is put on the toast View cart link, named View cart')
+  assert.equal(body.includes('View cart →'), false, 'no toast link name carries the aria-hidden arrow')
   assert.ok(body.includes('clock.runFor(10000)') && body.includes('the toast closed before the full 4 s after focus left'), 'focus holds past 4 s and resumes with the full 4 s')
   assert.ok(body.includes("visibilitychange") && body.includes('emulated visibilitychange'), 'hidden-tab timing is emulated and labelled')
   assert.ok(body.includes('not a real keyboard'), 'the focus check is labelled emulated')

@@ -491,7 +491,7 @@ async page => {
         await addCard(surface, handles[0])
         const toast = toasts(surface).first()
         await toast.waitFor({ state: 'visible', timeout: 15000 })
-        await toast.getByRole('link', { name: 'View cart →', exact: true }).focus()
+        await toast.getByRole('link', { name: 'View cart', exact: true }).focus() // the arrow is aria-hidden (522782f): the accessible name is View cart
         await surface.clock.runFor(10000)
         check(await toasts(surface).count() === 1, 'keyboard focus inside the stack did not pause the toast past 4 s')
         await release(surface)
@@ -535,7 +535,8 @@ async page => {
         await hydrated(surface)
         await addCard(surface, handles[0])
         await toasts(surface).first().waitFor({ state: 'visible', timeout: 15000 })
-        const add = cardFor(surface, handles[1]).getByRole('button', { name: /^Add .*to cart/i })
+        // Tab enters the stack only from the Add that raised a visible toast (U's triggers): that is handles[0], added above.
+        const add = cardFor(surface, handles[0]).getByRole('button', { name: /^Add .*to cart/i })
         await add.focus()
         await surface.keyboard.press('Tab')
         const inStack = await surface.evaluate(() => Boolean(document.activeElement && document.activeElement.closest('[data-cart-toasts]')))
