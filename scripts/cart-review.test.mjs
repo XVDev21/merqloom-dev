@@ -31,9 +31,12 @@ async function render(file, { email = null, simulation = false, items = two, ses
     '../checkout-mode':{ isSimulationCheckout:() => simulation },
     '../../checkout-mode':{ isSimulationCheckout:() => simulation },
     '../order-totals':{ __esModule:true, default:component('order-totals') },
+    '../price-change':{ currentPrices:async () => ({}), priceChanges:() => [] }, './price-change':{ currentPrices:async () => ({}), priceChanges:() => [] },
+    '../catalog':{}, '../../catalog':{},
     '../product-image':{ CartThumbnail:component('thumb') },
     '../../product-image':{ CartThumbnail:component('thumb') },
     '../pending-button':{ __esModule:true, default:({ children }) => h('button', null, children) },
+    '../../pending-button':{ __esModule:true, default:({ children }) => h('button', null, children) },
   }
   const shared = {
     'cart-native':{ isStoreCurrency:value => value === 'php' || value === 'usd', money, StoreFailure },
@@ -160,8 +163,12 @@ test('review source: read-only, uncached, unindexed, and built from the cart pag
   const source = readFileSync(new URL('page.tsx', dir), 'utf8')
   assert.match(source, /export const dynamic = 'force-dynamic'/)
   assert.match(source, /robots: \{ index: false, follow: false \}/)
-  for (const write of ['saveSession', 'withSessionLock', 'clearSession', 'createSession', "'use server'", '/store/cart/action', 'method="post"', 'fetch(']) {
+  for (const write of ['saveSession', 'withSessionLock', 'clearSession', 'createSession', "'use server'", 'fetch(']) {
     assert.ok(!source.includes(write), write)
   }
+  // B2: the one form confirms a changed price, because the account flow ends here. The page itself still writes nothing.
+  assert.equal(source.split('method="post"').length - 1, 1)
+  assert.equal(source.split('/store/cart/action').length - 1, 1)
+  assert.match(source, /name="action" value="accept-prices"/)
   for (const reader of ["from '../../session'", "from '../../buyer-session'", "from '../../account/identity'", "from '../../cart-native'"]) assert.ok(source.includes(reader), reader)
 })

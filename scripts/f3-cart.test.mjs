@@ -41,6 +41,8 @@ function world({ session = { phase:'open', cartId:'cart_1' }, items = [line] } =
     '../checkout-mode':{ isSimulationCheckout:() => false },
     '../account/identity':{ shopperEmail:async () => null }, // DX-LIGHT: the cart summary asks who is signed in; these cases are a guest
     '../order-totals':{ __esModule:true, default:component },
+    // B2: price changes have their own tests (price-notice.test.mjs).
+    './price-change':{ currentPrices:async () => ({}), priceChanges:() => [] }, '../catalog':{},
     '../product-image':{ CartThumbnail:component },
     '../pending-button':{ __esModule:true, default:({ children }) => h('button', null, children) },
     '../cart-native':{ isStoreCurrency:() => true, money:amount => 'PHP ' + amount / 100, StoreFailure },

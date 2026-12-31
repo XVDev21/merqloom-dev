@@ -26,6 +26,7 @@ async function post({ enhanced = true, fields = {}, from = origin, busy = false,
     '../../catalog':{ getProduct:async handle => ({ handle, metadata:{source:'direct'}, variants:[{id:'variant_1',manage_inventory:true,inventory_quantity:3,calculated_price:{}}] }), isSupplierProofProduct:()=>false },
     '../../buyer-session':{ buyerForCart:async()=>null, getSessionCart:async()=>({ items:[{id:'line',variant_id:'variant_1',quantity:1,product_handle:'tray'}] }) },
     '../../session':{ readSession:async()=>({token:'t',session}), withSessionLock:async(_,fn)=>busy?{busy}:{busy,value:await fn()}, saveSession:async()=>{},browserSessionActive:async()=>true },
+    '../price-change':{addedPrice:()=>undefined},
     '../../cart-native':{StoreFailure:class extends Error {},native:async(path,body)=>{writes.push({path,body});if(failure) throw new Error('private detail')}},
   })
   const response = await POST(new NextRequest(url, {method:'POST',headers:{origin:from,host:'shop.example.test',...(enhanced?{'X-Merqloom-Add':'1'}:{})},

@@ -940,6 +940,8 @@ test('the cart action shows or changes an unconfirmed pointer only as that open 
       '../../catalog':{ isSupplierProofProduct:() => supplier,
         getProduct:async handle => ({ handle, metadata:{ source:'direct' }, variants:[{ id:'variant_1', manage_inventory:true, inventory_quantity:9, calculated_price:{} }] }) },
       '../../buyer-session':{ ...reader, buyerForCart:async () => undefined, readBuyer:async () => null },
+      // B2: the price this line was added at (store/cart/price-change.ts); not under test here.
+      '../price-change':{ addedPrice:() => undefined },
       '../../cart-native':{ StoreFailure, createCart:async () => { calls.push('create'); return emptyGuest({ id:'cart_new' }) },
         native:async (path, _body, method) => { calls.push(`${method} ${path}`) } },
       '../../session':{ readSession:async () => ({ session, token:'t' }), browserSessionActive:async () => true, clearSession:async () => {},
@@ -1227,6 +1229,8 @@ test('F4-R1: while the lookup is unavailable and no cart is held, Add creates no
       '../../buyer-session':{ buyerForCart:async () => supplier ? { access:{ token:'t' }, customer:{ id:'cus_s' } } : undefined,
         readBuyer:async () => supplier ? { access:{ token:'t' }, customer:{ id:'cus_s' } } : null,
         checkCartOwner:cart => cart, getSessionCart:async () => emptyGuest({ id:'cart_new' }), signInPath:to => '/sign-in?next=' + to },
+      // B2: the price this line was added at (store/cart/price-change.ts); not under test here.
+      '../price-change':{ addedPrice:() => undefined },
       '../../cart-native':{ StoreFailure, createCart:async () => { calls.push('create'); return emptyGuest({ id:'cart_new' }) },
         native:async (path, _body, method) => { calls.push(`${method} ${path}`) } },
       '../../session':{ readSession:async () => ({ session, token:'t' }), browserSessionActive:async () => true, clearSession:async () => {},

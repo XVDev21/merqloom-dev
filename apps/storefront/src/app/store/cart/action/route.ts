@@ -4,6 +4,7 @@ import { privateResponse, redirectForm, sameOrigin } from '../../form-security'
 import { getProduct, isSupplierProofProduct } from '../../catalog'
 import { buyerForCart, checkCartOwner, getSessionCart, readBuyer, signInPath } from '../../buyer-session'
 import { createCart, native, StoreFailure } from '../../cart-native'
+import { addedPrice, confirmedMetadata, confirmedPath, priceChanges, priceGate, pricesToken, readCurrentPrices } from '../price-change'
 import { browserSessionActive, clearSession, createSession, readSession, saveSession, withSessionLock } from '../../session'
 
 const safeQuantity = (value: FormDataEntryValue | null) => {
@@ -53,12 +54,12 @@ export async function POST(request: NextRequest) {
       })
       return respond(reset.busy ? '/store/cart?error=busy' : reset.value)
     }
-    if (!['add', 'update', 'remove'].includes(String(action))) return respond('/store/cart?error=invalid')
+    if (!['add', 'update', 'remove', 'accept-prices'].includes(String(action))) return respond('/store/cart?error=invalid')
     if (current.expired && !(current.detached && action === 'add')) return respond('/store/cart?error=expired')
     if (!current.session && action !== 'add') return respond('/store/cart?error=expired')
 
-    const quantity = action === 'remove' ? null : safeQuantity(form.get('quantity'))
-    if (action !== 'remove' && quantity === null) return respond('/store/cart?error=quantity')
+    const quantity = action === 'remove' || action === 'accept-prices' ? null : safeQuantity(form.get('quantity'))
+    if (action !== 'remove' && action !== 'accept-prices' && quantity === null) return respond('/store/cart?error=quantity')
     const handle = String(form.get('handle') ?? '')
     const variantId = String(form.get('variant_id') ?? '')
     if (action === 'add' && (!/^[a-z0-9-]{1,128}$/.test(handle) || !/^variant_[A-Za-z0-9]{1,100}$/.test(variantId))) {
@@ -103,7 +104,7 @@ export async function POST(request: NextRequest) {
         if (action !== 'add') return '/store/cart?error=expired'
         const buyerId = buyer?.customer.id
         // Create and validate the new source's first line before replacing the session binding.
-        const firstLine = access || replaceEmptyCart ? {variant_id:variantId,quantity:quantity!} : undefined
+        const firstLine = access || replaceEmptyCart ? {variant_id:variantId,quantity:quantity!,metadata:addedPrice(variant!)} : undefined
         const cart = checkCartOwner(await createCart(access, firstLine), buyerId)
         session.cartId = cart.id
         session.supplierBuyerId = buyerId
@@ -114,10 +115,38 @@ export async function POST(request: NextRequest) {
       }
       const cart = await getSessionCart(session, access)
       if (cart.completed_at) return '/store/cart?error=expired'
+      if (action === 'accept-prices') {
+        // B2: "Review changes and continue". Each changed line is updated natively with its own quantity, which reprices it to
+        // the current calculated price, and records that price as agreed. It applies only to the prices the buyer was shown:
+        // if anything changed again since, nothing is written and the cart shows the new prices.
+        // A product that can't be read is never confirmed blind: nothing is written.
+        const current = await readCurrentPrices(cart, getProduct)
+        if (!current.complete) return '/store/cart?error=unavailable'
+        const changes = priceChanges(cart, current.prices)
+        if (changes.length && pricesToken(changes) !== String(form.get('prices') ?? '')) return '/store/cart?error=prices'
+        // Lines are written one by one. If one write fails, the lines already written keep their confirmed price, and the
+        // generic catch answers error=unavailable or error=service; the cart then shows only the lines still changed.
+        for (const change of changes) {
+          const line = cart.items.find(item => item.id === change.id)!
+          await native(`carts/${session.cartId}/line-items/${line.id}`, { quantity: line.quantity, metadata: confirmedMetadata(line, change.to, cart.currency_code) }, 'POST', access)
+        }
+        if (changes.length) {
+          const after = await getSessionCart(session, access)
+          if (await priceGate(after, getProduct)) return '/store/cart?error=prices'
+          session.phase = 'open'
+          if (session.account?.cartLookup) delete session.account.cartLookup
+          await saveSession(token, session)
+        }
+        return confirmedPath(form.get('next'))
+      }
       if (action === 'add') {
         const existing = cart.items?.filter(item => item.variant_id === variantId).reduce((sum, item) => sum + item.quantity, 0) ?? 0
         if (existing + quantity! > variant!.inventory_quantity!) return '/store/cart?error=unavailable'
-        await native(`carts/${session.cartId}/line-items`, { variant_id: variantId, quantity }, 'POST', access)
+        // B2: a new line records the price it was added at. Adding the same variant again sends that line's own metadata, so
+        // Medusa's native add merges into it (it matches variant and metadata) and the first added price is kept.
+        const same = cart.items?.find(item => item.variant_id === variantId)
+        const metadata = same ? same.metadata ?? undefined : addedPrice(variant!)
+        await native(`carts/${session.cartId}/line-items`, { variant_id: variantId, quantity, ...(metadata && { metadata }) }, 'POST', access)
       } else {
         const lineId = String(form.get('line_id') ?? '')
         const line = cart.items?.find(item => item.id === lineId)
