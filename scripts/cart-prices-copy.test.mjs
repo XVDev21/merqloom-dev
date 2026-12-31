@@ -51,7 +51,7 @@ test('the journeys use the selectors and actions from the source: accept-prices,
 })
 
 test('the spec returns one result object with phase, side and findings, and each journey is reported on its own', () => {
-  assert.ok(spec.includes('return { phase, side, findings, seen: { journeys, before: Boolean(before) } }'))
+  assert.ok(spec.includes('return { phase, side, findings: all, seen: { journeys, before: Boolean(before) } }'))
   assert.equal(spec.split('return {').length - 1, 1, 'one return')
   assert.ok(spec.includes('const attempt = async (name, body) =>'), 'each journey is attempted on its own')
 })
@@ -81,4 +81,57 @@ test('the synthetic buyer in the spec is the one the --profile run uses', () => 
     assert.ok(source.includes(literal), `${literal} in profile-browser.js`)
     assert.ok(spec.includes(literal), `${literal} in the cart-prices spec`)
   }
+})
+
+test('check is copied verbatim from profile-browser.js, and signIn uses only helpers the spec defines', () => {
+  const checkLine = source.split('\n').find(line => line.startsWith('  const check = (value, message) =>'))
+  assert.ok(checkLine, 'profile-browser.js has its check helper')
+  assert.ok(spec.includes(checkLine), 'the spec copies check verbatim')
+  assert.ok(spec.includes('const findings = []'), 'check has the findings it pushes to')
+  for (const helper of ['const wire =', 'const summary =', 'const menu =', 'const signIn =', 'const postForm =', 'const locationOf =', 'const sees =']) assert.ok(spec.includes(helper), helper)
+})
+
+test('every post carries the store origin, so the same-origin check accepts it', () => {
+  assert.ok(spec.includes('headers: { origin: store }'))
+  assert.equal(/context\.request\.post\(store \+ path, \{ form/.test(spec), true)
+})
+
+test('the locations are compared as path and query, and every redirect is checked as 303', () => {
+  assert.ok(spec.includes('const url = new URL(location, store)'))
+  assert.ok(spec.includes('return url.pathname + url.search'))
+  assert.ok(spec.includes("response.status() === 303"))
+  assert.equal(spec.includes("startsWith('/store/cart?error=prices')\n"), false, 'no bare location comparison remains')
+})
+
+test('the add journey is the no-JS form post with the variant, expecting 303 to notice=updated; browser-1 is given the variant', () => {
+  const browserOne = spec.slice(spec.indexOf("if (phase === 'browser-1')"), spec.indexOf("if (phase === 'browser-2a')"))
+  assert.ok(browserOne.includes("postForm('/store/cart/action', { action: 'add', handle, variant_id: variantId, quantity: '1' })"))
+  assert.ok(browserOne.includes("sees(answer, '/store/cart?notice=updated')"))
+  assert.equal(browserOne.includes('.click()'), false, 'browser-1 does not click the enhanced quick-add')
+  const dxa = readFileSync(new URL('../scripts/dx-a-runner.mjs', import.meta.url), 'utf8')
+  assert.ok(dxa.includes("pricesPhase('browser-1', { handle:state.handle, variantId:state.variantId })"))
+})
+
+test('the buyer prices are read only in browser-2a, so browser-1 (no buyer) never reads buyer.from', () => {
+  const before2a = spec.slice(0, spec.indexOf("if (phase === 'browser-2a')"))
+  assert.equal(before2a.includes('buyer.from'), false, 'no buyer read before the 2a branch')
+  assert.equal(before2a.includes('money(buyer'), false, 'no money text of the buyer before the 2a branch')
+  assert.equal(before2a.includes('fromText'), false, 'no price text before the 2a branch')
+  assert.ok(spec.slice(spec.indexOf("if (phase === 'browser-2a')")).includes('const fromText = money(buyer.from)'))
+})
+
+test('the checkout answer is the six fields that pass the real checkoutInput and invalidFields', () => {
+  const match = /const checkoutAnswer = (\{[^}]*\})/.exec(spec)
+  assert.ok(match, 'the spec has its checkout answer')
+  const answer = new Function('return ' + match[1])()
+  assert.deepEqual(Object.keys(answer).sort(), ['address_1', 'city', 'email', 'first_name', 'last_name', 'postal_code'])
+  const ts = createRequire(new URL('../apps/storefront/package.json', import.meta.url))('typescript')
+  const validation = ts.transpileModule(read('apps/storefront/src/app/store/checkout/validation.ts'),
+    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const exports = {}
+  new Function('exports', validation)(exports)
+  const form = { get: name => answer[name] ?? null }
+  const input = exports.checkoutInput(form)
+  assert.deepEqual(input, answer, 'checkoutInput reads exactly these fields, unchanged')
+  assert.deepEqual(exports.invalidFields(input), [], 'no field is invalid, so B reaches the price gate')
 })

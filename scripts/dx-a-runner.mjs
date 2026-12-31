@@ -347,7 +347,7 @@ async function main() {
       const journeysOf = result => Object.fromEntries(Object.entries(result.seen?.journeys ?? {}))
       const verdict = await runPlan({ memory: () => sample(), cleanup: async () => dbStep('cleanup'), steps: {
         'db-0': async () => dbStep('db-0'),
-        'browser-1': async () => { const state = await readState(); const result = await pricesPhase('browser-1', { handle:state.handle }); return { ok: result.findings.length === 0, journeys: journeysOf(result) } },
+        'browser-1': async () => { const state = await readState(); const result = await pricesPhase('browser-1', { handle:state.handle, variantId:state.variantId }); return { ok: result.findings.length === 0, journeys: journeysOf(result) } },
         'db-1': async () => dbStep('db-1'),
         'browser-2a': async () => { const state = await readState(); const buyer = { from:state.from, to:state.to }; const result = await pricesPhase('browser-2a', { handle:state.handle, currency:state.currency, buyer }); return { ok: result.findings.length === 0, journeys: journeysOf(result) } },
         'db-1b': async () => dbStep('db-1b'),
