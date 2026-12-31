@@ -174,6 +174,57 @@ async page => {
       check(context.issuerHits === afterLogout + 1, 'login did not reach the issuer after sign-out')
       await context.close()
     })
+
+    // A1R merchant fixture: a synthetic applicant is created through the real form in a fresh context, then the entries are checked in that context.
+    // Only synthetic values are used: an example.test address and a random password that is never stored, logged or echoed.
+    await run('session: merchant applicant lands on /onboarding and the public chrome shows no shopper entry', async () => {
+      const { context, surface } = await open({ width: 1280, theme: 'light' })
+      const email = `merchant-a1r-${crypto.randomUUID().slice(0, 8)}@example.test`
+      const password = crypto.randomUUID() + crypto.randomUUID()
+      await surface.goto(store + '/sign-in?mode=create', { waitUntil: 'load' })
+      await surface.getByLabel('Email address').fill(email)
+      await surface.getByLabel('Password', { exact: true }).fill(password)
+      await Promise.all([
+        surface.waitForURL(url => url.pathname === '/onboarding', { timeout: 15000 }),
+        surface.getByRole('button', { name: 'Create merchant account', exact: true }).click(),
+      ])
+      seen.merchantApplicant = 'synthetic applicant created through the real create form'
+      // (a) The shopper login entries land on the merchant's own home and never reach the hosted sign-in.
+      for (const path of ['/store/account/auth/login', '/store/account/auth/login?mode=signup&return=/store/cart']) {
+        const issuerBefore = context.issuerHits
+        const { hops } = await settle(surface, store + path)
+        check(hops <= 4, `merchant ${path}: ${hops} navigations, a loop is possible`)
+        check(at(surface) === '/onboarding', `merchant ${path} did not land on /onboarding, it is ${at(surface)}`)
+        check(context.issuerHits === issuerBefore, `merchant ${path} reached the hosted sign-in`)
+      }
+      // The supplier entry checks supplier proof first and calls notFound(): a 404 for everyone while proof is off, merchant included.
+      const supplierEntry = await settle(surface, store + '/store/account/sign-in')
+      check(supplierEntry.status === 404, `merchant /store/account/sign-in answered ${supplierEntry.status}, expected 404 while supplier proof is off`)
+      // The supplier apply page is recorded as observed: it does not redirect a merchant to /onboarding in the code (no assertion on its landing).
+      const apply = await settle(surface, store + '/start/supplier/apply')
+      seen.supplierApplyObserved = `status ${apply.status}, path ${at(surface)}`
+      // (c) Public pages: a merchant session offers no shopper Sign in, Create account or Shopper account.
+      for (const path of ['/store', '/']) {
+        await settle(surface, store + path)
+        for (const name of ['Sign in', 'Create account', 'Shopper account']) {
+          check(await surface.locator('header, footer').getByRole('link', { name, exact: true }).count() === 0, `merchant on ${path}: the header or footer offers ${name}`)
+        }
+        if (await summary(surface).count()) {
+          await summary(surface).click()
+          for (const name of ['Sign in', 'Create account']) check(await menu(surface).getByRole('link', { name, exact: true }).count() === 0, `merchant on ${path}: the account menu offers ${name}`)
+        }
+      }
+      // (d) Merchant sign-out returns to the merchant sign-in page; afterwards the shopper entry reaches the hosted sign-in again.
+      await settle(surface, store + '/onboarding')
+      await Promise.all([
+        surface.waitForURL(url => url.pathname === '/sign-in', { timeout: 15000 }),
+        surface.getByRole('button', { name: 'Sign out', exact: true }).first().click(),
+      ])
+      const afterMerchant = context.issuerHits
+      await settle(surface, store + '/store/account/auth/login')
+      check(context.issuerHits === afterMerchant + 1, 'after merchant sign-out the shopper entry did not reach the hosted sign-in')
+      await context.close()
+    })
   }
 
   // Landing, start and help primary actions (S 6edc3fd). A signed-in shopper with no merchant session sees no sign-in link and
@@ -482,6 +533,108 @@ async page => {
         await context.close()
       })
 
+      // A1R (U 38e53b9): focus pause on the frozen clock. Focus inside the stack holds every timer until it leaves.
+      await run('toast stack: keyboard focus pauses every timer and leaving resumes with the full 4 s (emulated keyboard focus)', async () => {
+        const { context, surface } = await open({ width: 1280 })
+        await surface.goto(store + '/store', { waitUntil: 'load' })
+        await hydrated(surface)
+        await freeze(surface)
+        await addCard(surface, handles[0])
+        const toast = toasts(surface).first()
+        await toast.waitFor({ state: 'visible', timeout: 15000 })
+        await toast.getByRole('link', { name: 'View cart', exact: true }).focus() // the arrow is aria-hidden (522782f): the accessible name is View cart
+        await surface.clock.runFor(10000)
+        check(await toasts(surface).count() === 1, 'keyboard focus inside the stack did not pause the toast past 4 s')
+        await release(surface)
+        await surface.clock.runFor(3999)
+        check(await toasts(surface).count() === 1, 'the toast closed before the full 4 s after focus left')
+        await surface.clock.runFor(2)
+        check(await toasts(surface).count() === 0, 'the toast did not resume after focus left')
+        seen.focusPause = 'emulated: focus() on the View cart link, released with blur; not a real keyboard'
+        await context.close()
+      })
+
+      // A1R: hidden-tab timing, emulated. The page reports itself hidden, the timers hold, and visible again resumes with the time left.
+      await run('toast stack: a hidden page pauses the timers and a visible page resumes them (emulated visibility change)', async () => {
+        const { context, surface } = await open({ width: 1280 })
+        await surface.goto(store + '/store', { waitUntil: 'load' })
+        await hydrated(surface)
+        await freeze(surface)
+        await addCard(surface, handles[0])
+        await toasts(surface).first().waitFor({ state: 'visible', timeout: 15000 })
+        const setHidden = async hidden => surface.evaluate(value => {
+          Object.defineProperty(document, 'hidden', { configurable: true, get: () => value })
+          Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value ? 'hidden' : 'visible' })
+          document.dispatchEvent(new Event('visibilitychange'))
+        }, hidden)
+        await setHidden(true)
+        await surface.clock.runFor(10000)
+        check(await toasts(surface).count() === 1, 'a hidden page did not pause the toast')
+        await setHidden(false)
+        await surface.clock.runFor(3999)
+        check(await toasts(surface).count() === 1, 'the toast closed before the full 4 s after the page became visible')
+        await surface.clock.runFor(2)
+        check(await toasts(surface).count() === 0, 'the toast did not resume after the page became visible')
+        seen.hiddenTab = 'emulated visibilitychange, not a real tab switch'
+        await context.close()
+      })
+
+      // A1R (U 38e53b9): Tab goes Add, then into the stack, then Dismiss, then on. Focus moves only on Tab, and the stack stays inside the page.
+      await run('toast stack: Tab steps from Add into the stack, through Dismiss, and on', async () => {
+        const { context, surface } = await open({ width: 1280 })
+        await surface.goto(store + '/store', { waitUntil: 'load' })
+        await hydrated(surface)
+        await addCard(surface, handles[0])
+        await toasts(surface).first().waitFor({ state: 'visible', timeout: 15000 })
+        // Tab enters the stack only from the Add that raised a visible toast (U's triggers): that is handles[0], added above.
+        const add = cardFor(surface, handles[0]).getByRole('button', { name: /^Add .*to cart/i })
+        await add.focus()
+        await surface.keyboard.press('Tab')
+        const inStack = await surface.evaluate(() => Boolean(document.activeElement && document.activeElement.closest('[data-cart-toasts]')))
+        check(inStack, 'Tab from the Add button did not enter the stack')
+        const steps = []
+        for (let index = 0; index < 4; index++) {
+          steps.push(await surface.evaluate(() => (document.activeElement && (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent || document.activeElement.tagName)).trim()))
+          await surface.keyboard.press('Tab')
+        }
+        check(steps.some(text => /Dismiss/.test(text)), `Tab through the stack did not reach Dismiss: ${steps.join(' | ')}`)
+        check(steps.some(text => /View cart/.test(text)), `Tab through the stack did not reach View cart: ${steps.join(' | ')}`)
+        seen.tabOrder = steps.join(' | ').slice(0, 300)
+        await context.close()
+      })
+
+      // A1R (U 38e53b9): the open list on a phone stops at 70 per cent of the screen, and it is scrollable inside it.
+      await run('toast stack: the open list on a phone is at most 70 per cent of the screen high', async () => {
+        const { context, surface } = await open({ width: 390 })
+        await surface.goto(store + '/store', { waitUntil: 'load' })
+        await hydrated(surface)
+        for (const handle of handles) await addCard(surface, handle)
+        await toggle(surface).click()
+        const viewport = surface.viewportSize()
+        const box = await region(surface).boundingBox()
+        check(box.height <= viewport.height * 0.7 + 1, `the open phone list is ${Math.round(box.height)} px of a ${viewport.height} px screen, over 70 per cent`)
+        seen.phoneList = `open list ${Math.round(box.height)} px of ${viewport.height} px (cap 70 per cent)`
+        await context.close()
+      })
+
+      // A1R (U 38e53b9): pressing Add on a card under the stack scrolls just far enough that the pressed button is not covered.
+      for (const width of [390, 1280]) {
+        await run(`toast stack: the pressed Add is not covered by the stack at ${width}`, async () => {
+          const { context, surface } = await open({ width })
+          await surface.goto(store + '/store', { waitUntil: 'load' })
+          await hydrated(surface)
+          const card = cardFor(surface, handles[2])
+          await card.scrollIntoViewIfNeeded()
+          await card.getByRole('button', { name: /^Add .*to cart/i }).click()
+          await toasts(surface).first().waitFor({ state: 'visible', timeout: 15000 })
+          const button = await card.getByRole('button', { name: /^Add .*to cart/i }).boundingBox()
+          const stackBox = await region(surface).boundingBox()
+          check(!boxOverlaps(button, stackBox), `the stack covers the pressed Add at ${width}`)
+          seen[`pressedAdd${width}`] = 'not covered'
+          await context.close()
+        })
+      }
+
       // Placement: at 768 and wider the region sits under the header and covers neither Cart nor Account; under 768 it sits at the bottom.
       for (const width of [1280, 768, 390]) {
         await run(`toast stack placement at ${width}`, async () => {
@@ -546,7 +699,8 @@ async page => {
   }
 
   // Not exercised in this runtime: an active merchant (no merchant Google config) and a supplier-proof buyer (supplier proof off).
-  seen.notExercised = ['active merchant to /onboarding: no merchant session in the disposable runtime', 'supplier-proof buyer to /store/cart: supplier proof off']
+  seen.notExercised = ['supplier-proof buyer to /store/cart: supplier proof off (gap, not run)', 'shopper and merchant both signed in: not reachable through the entries, so Shopper account is checked only as absent (gap, not run)']
+  seen.realDevice = 'not covered: no touch emulation is switched on here and no real device is run; touch limits are a real-device check'
   if (phase === 'session') await sessionPhase()
   else if (phase === 'toast') await toastPhase()
   else throw new Error('unknown phase ' + phase)

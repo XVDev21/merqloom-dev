@@ -1,0 +1,248 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Merqloom shopper profile contract",
+    "version": "1.0.0",
+    "summary": "The shopper profile endpoints as built at e68a600 (ACCOUNT-1), integrated at aaba4b4. ACCOUNT-1 also narrowed the storefront outcomes: shopperProfile no longer returns invalid, so only local form checks give profile=invalid.",
+    "description": "Two existing URLs. The storefront form action /store/account/profile/action takes the signed-in shopper's form and answers with a redirect. It calls the backend's internal endpoint /internal/buyer/profile server to server, with a signed assertion. The backend finds the customer from the signed subject alone (the existing buyer binding), reads or writes the native Medusa customer and one Philippine address with Medusa workflows, and answers the stored profile. Email is never read or written by either endpoint. All values in this document are synthetic.",
+    "x-evolution": {
+      "policy": "This is contract v1. Additive, optional response fields are minor versions (1.x). Removing or renaming a field, a purpose, an outcome or a status, narrowing a limit, or changing the assertion format is a major version and needs a new assertion version prefix (v2.) accepted alongside v1 until the storefront has moved.",
+      "assertionVersion": "v1",
+      "compatibility": "The backend rejects unknown claims and unknown profile fields (strict schemas), so a storefront must not send a field before the backend accepts it. Ship backend acceptance first, then the storefront change.",
+      "deprecation": "A replaced field or purpose is kept, documented as deprecated here, for at least one release after the storefront stops using it."
+    }
+  },
+  "servers": [
+    { "url": "http://localhost:9000", "description": "Backend (internal path). Never exposed to browsers; reached only by the storefront server." },
+    { "url": "http://localhost:8000", "description": "Storefront (form action path)." }
+  ],
+  "tags": [
+    { "name": "internal", "description": "Server to server, signed. Not a public API." },
+    { "name": "storefront", "description": "Browser form post, same origin only." }
+  ],
+  "paths": {
+    "/internal/buyer/profile": {
+      "post": {
+        "tags": ["internal"],
+        "operationId": "buyerProfile",
+        "summary": "Read or update the signed-in shopper's own profile",
+        "description": "The purpose inside the signed assertion selects read (profile) or update (profile-update). The request body is always the empty object; every value travels inside the signature. An update writes the customer names, phone, work marker and company, and keeps exactly one address marked merqloom_profile (created, updated, extra ones deleted, or deleted when address is null). If any write fails, the previous record is put back and the answer is 503. After a successful write the record is read again and that stored state is answered. There is no pagination: the resource is a single record.",
+        "security": [{ "buyerAssertion": [] }],
+        "requestBody": {
+          "required": true,
+          "x-max-size": "1kb",
+          "description": "Always {}. Any other body is refused like every other refusal (404). Bodies over 1kb are refused by the body parser and masked to the same 404.",
+          "content": {
+            "application/json": {
+              "schema": { "type": "object", "maxProperties": 0, "additionalProperties": false },
+              "examples": { "empty": { "value": {} } }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The stored profile after the read or the write.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ProfileAnswer" },
+                "examples": {
+                  "noAddress": { "value": { "profile": { "firstName": "Sample", "lastName": "Shopper", "phone": "", "work": "none", "company": "", "address": null } } },
+                  "company": { "value": { "profile": { "firstName": "Sample", "lastName": "Buyer", "phone": "+639170000001", "work": "company", "company": "Sample Trading", "address": { "line1": "1 Sample Street", "line2": "Unit 2", "city": "Sample City", "province": "Sample Province", "postal": "1000" } } } }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused. The same answer for every refusal: binding off or not on this database, a non-empty or oversized body, a missing, malformed, wrongly signed, expired, replayed or unknown-purpose assertion, a value outside the limits, no customer bound to the subject, or a missing customer. A Medusa workflow error of type NOT_FOUND during the read or the write (for example, the customer or address removed meanwhile) is also answered 404, not 503. A profile that does not exist looks the same as one that is not this shopper's.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Refusal" },
+                "examples": { "refused": { "value": { "code": "BUYER_BINDING_UNAVAILABLE" } } }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable: a workflow or database failure other than NOT_FOUND (any earlier partial write has been rolled back as far as possible), or the record could not be read after the write. Retrying a read is safe. An update may be retried with a new assertion; it writes the same values.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Refusal" },
+                "examples": { "unavailable": { "value": { "code": "BUYER_BINDING_UNAVAILABLE" } } }
+              }
+            }
+          }
+        },
+        "x-rate-limit": "No endpoint rate limit. Each assertion is single use (nonce), expires within 60 seconds, and is minted only by the storefront server for a signed-in shopper; the storefront form action is same-origin only and body-capped."
+      }
+    },
+    "/store/account/profile/action": {
+      "post": {
+        "tags": ["storefront"],
+        "operationId": "saveProfileForm",
+        "summary": "Save the signed-in shopper's details from the account page form",
+        "description": "Same-origin form post (Origin must be the app origin, Sec-Fetch-Site same-origin when sent). The shopper must be signed in, and the browser session must be linked to that sign-in. The values are checked (parseProfile) and then sent to /internal/buyer/profile with purpose profile-update. The answer is always a 303 to /store/account; the address carries only the outcome and, for refused input, the names of the fields to re-enter. No typed value is kept in the session, a cookie or the address, or logged.",
+        "requestBody": {
+          "required": true,
+          "description": "The capped form body. Values are trimmed. An address is optional, but once any address field is filled, line1, city, province and a 4-digit postal code are required. phone accepts 09XXXXXXXXX or +639XXXXXXXXX (spaces, dashes and brackets removed) and is stored as +639XXXXXXXXX. company is required and kept only when work is company.",
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "firstName": { "type": "string", "maxLength": 80 },
+                  "lastName": { "type": "string", "maxLength": 80 },
+                  "phone": { "type": "string", "description": "Empty, 09XXXXXXXXX or +639XXXXXXXXX." },
+                  "work": { "type": "string", "enum": ["company", "self-employed", "none"] },
+                  "company": { "type": "string", "maxLength": 120 },
+                  "line1": { "type": "string", "maxLength": 120 },
+                  "line2": { "type": "string", "maxLength": 120 },
+                  "city": { "type": "string", "maxLength": 120 },
+                  "province": { "type": "string", "maxLength": 120 },
+                  "postal": { "type": "string", "description": "Four digits when an address is given." }
+                }
+              },
+              "examples": {
+                "saved": { "value": { "firstName": "Sample", "lastName": "Shopper", "phone": "0917 000 0002", "work": "self-employed", "company": "", "line1": "", "line2": "", "city": "", "province": "", "postal": "" } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "303": {
+            "description": "Back to the account page. profile=saved only when the backend answered a stored profile. profile=invalid&fields=<names> only when the storefront's own form check (parseProfile) refuses the values, and profile=invalid with no fields when the form cannot be read. A backend refusal, including a value outside the backend limits (its 404), gives profile=unavailable. profile=unavailable for any other answer, including a failed or unreadable one. No query at all when the sign-in or browser link is missing or someone else's; the account page then says why.",
+            "headers": { "Location": { "$ref": "#/components/headers/AccountOutcome" }, "Cache-Control": { "$ref": "#/components/headers/NoStore" } }
+          },
+          "403": { "description": "Another origin, or a cross-site post. Nothing is read or saved.", "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } } },
+          "405": { "description": "Any method but POST. Allow: POST.", "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } } },
+          "413": { "description": "The form body is over the storefront cap. It is not read; nothing is saved.", "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } } }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "buyerAssertion": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Authorization",
+        "description": "Authorization: Merqloom-Buyer v1.<payload>.<mac>. payload is the base64url (unpadded, canonical) UTF-8 JSON of a BuyerAssertion; mac is the lowercase hex HMAC-SHA256 of 'v1.' + payload, keyed by the hex-decoded MERQLOOM_C1_BINDING_SECRET (64 hex characters), compared in constant time. iss, store and channel must equal the backend's configured issuer, store and sales channel. exp must be in the future and at most 60 seconds ahead; the storefront signs for 45. Each nonce can be used once (it is recorded until it expires), so an assertion works once. Only the storefront server holds the secret; browsers never see an assertion.",
+        "x-format-pattern": "^Merqloom-Buyer v1\\.([A-Za-z0-9_-]+)\\.([a-f0-9]{64})$",
+        "x-max-length": 4096,
+        "x-header-budget": {
+          "description": "The longest valid profile, every text field at its maximum in three-byte UTF-8 characters (the widest a form value can be per UTF-16 unit), with the issuer, subject, store and channel at these lengths, fits under x-max-length. A longer issuer or subject needs this budget checked again.",
+          "issuerMaxLength": 64,
+          "subjectMaxLength": 64,
+          "storeIdMaxLength": 32,
+          "channelIdMaxLength": 32,
+          "worstCaseLength": 3851
+        }
+      }
+    },
+    "headers": {
+      "NoStore": { "description": "Every answer is private and never stored.", "schema": { "type": "string", "const": "private, no-store" } },
+      "AccountOutcome": {
+        "description": "/store/account, optionally with ?profile=<outcome> and, for invalid, &fields=<comma-separated field names>. Never a value.",
+        "schema": { "type": "string", "x-outcomes": ["saved", "invalid", "unavailable"] }
+      }
+    },
+    "schemas": {
+      "Text80": { "type": "string", "maxLength": 80, "pattern": "^[^\\u0000-\\u001f\\u007f]*$" },
+      "Text120": { "type": "string", "maxLength": 120, "pattern": "^[^\\u0000-\\u001f\\u007f]*$" },
+      "Address": {
+        "type": "object",
+        "description": "The one Philippine address the profile keeps (country ph). Stored as a native customer address marked merqloom_profile.",
+        "additionalProperties": false,
+        "required": ["line1", "line2", "city", "province", "postal"],
+        "properties": {
+          "line1": { "$ref": "#/components/schemas/Text120" },
+          "line2": { "$ref": "#/components/schemas/Text120" },
+          "city": { "$ref": "#/components/schemas/Text120" },
+          "province": { "$ref": "#/components/schemas/Text120" },
+          "postal": { "type": "string", "pattern": "^\\d{4}$" }
+        },
+        "examples": [{ "line1": "1 Sample Street", "line2": "", "city": "Sample City", "province": "Sample Province", "postal": "1000" }]
+      },
+      "Profile": {
+        "type": "object",
+        "description": "The shopper's own details on the native Medusa customer. Email is not part of it and is shown read-only from the sign-in. company is empty unless work is company.",
+        "additionalProperties": false,
+        "required": ["firstName", "lastName", "phone", "work", "company", "address"],
+        "properties": {
+          "firstName": { "$ref": "#/components/schemas/Text80" },
+          "lastName": { "$ref": "#/components/schemas/Text80" },
+          "phone": { "type": "string", "pattern": "^(\\+639\\d{9})?$", "description": "Empty, or a Philippine mobile number in +639XXXXXXXXX form." },
+          "work": { "type": "string", "enum": ["company", "self-employed", "none"] },
+          "company": { "$ref": "#/components/schemas/Text120" },
+          "address": { "oneOf": [{ "$ref": "#/components/schemas/Address" }, { "type": "null" }] }
+        },
+        "examples": [{ "firstName": "Sample", "lastName": "Shopper", "phone": "+639170000003", "work": "none", "company": "", "address": null }]
+      },
+      "ProfileAnswer": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["profile"],
+        "properties": { "profile": { "$ref": "#/components/schemas/Profile" } }
+      },
+      "Refusal": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code"],
+        "properties": { "code": { "type": "string", "enum": ["BUYER_BINDING_UNAVAILABLE"] } },
+        "description": "The one refusal body. It names no reason on purpose; the status separates refused (404) from temporarily unavailable (503)."
+      },
+      "AssertionBase": {
+        "type": "object",
+        "description": "Claims common to both purposes.",
+        "properties": {
+          "iss": { "type": "string", "maxLength": 250 },
+          "sub": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "^[\\u0021-\\u007e]+$" },
+          "aud": { "type": "string", "const": "merqloom:buyer" },
+          "store": { "type": "string", "pattern": "^store_[A-Za-z0-9]{1,100}$" },
+          "channel": { "type": "string", "pattern": "^sc_[A-Za-z0-9]{1,100}$" },
+          "nonce": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "exp": { "type": "integer", "description": "Unix seconds; in the future and at most 60 seconds ahead." }
+        }
+      },
+      "ReadAssertion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["iss", "sub", "aud", "store", "channel", "nonce", "exp", "purpose"],
+        "properties": {
+          "iss": { "$ref": "#/components/schemas/AssertionBase/properties/iss" },
+          "sub": { "$ref": "#/components/schemas/AssertionBase/properties/sub" },
+          "aud": { "$ref": "#/components/schemas/AssertionBase/properties/aud" },
+          "store": { "$ref": "#/components/schemas/AssertionBase/properties/store" },
+          "channel": { "$ref": "#/components/schemas/AssertionBase/properties/channel" },
+          "nonce": { "$ref": "#/components/schemas/AssertionBase/properties/nonce" },
+          "exp": { "$ref": "#/components/schemas/AssertionBase/properties/exp" },
+          "purpose": { "type": "string", "const": "profile" }
+        },
+        "examples": [{ "iss": "https://buyer.example.test/", "sub": "auth0|sample", "aud": "merqloom:buyer", "store": "store_sample", "channel": "sc_sample", "nonce": "0000000000000000000000000000000000000000000000000000000000000000", "exp": 1798000000, "purpose": "profile" }]
+      },
+      "UpdateAssertion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["iss", "sub", "aud", "store", "channel", "nonce", "exp", "purpose", "profile"],
+        "properties": {
+          "iss": { "$ref": "#/components/schemas/AssertionBase/properties/iss" },
+          "sub": { "$ref": "#/components/schemas/AssertionBase/properties/sub" },
+          "aud": { "$ref": "#/components/schemas/AssertionBase/properties/aud" },
+          "store": { "$ref": "#/components/schemas/AssertionBase/properties/store" },
+          "channel": { "$ref": "#/components/schemas/AssertionBase/properties/channel" },
+          "nonce": { "$ref": "#/components/schemas/AssertionBase/properties/nonce" },
+          "exp": { "$ref": "#/components/schemas/AssertionBase/properties/exp" },
+          "purpose": { "type": "string", "const": "profile-update" },
+          "profile": { "$ref": "#/components/schemas/Profile" }
+        },
+        "examples": [{ "iss": "https://buyer.example.test/", "sub": "auth0|sample", "aud": "merqloom:buyer", "store": "store_sample", "channel": "sc_sample", "nonce": "1111111111111111111111111111111111111111111111111111111111111111", "exp": 1798000000, "purpose": "profile-update", "profile": { "firstName": "Sample", "lastName": "Shopper", "phone": "", "work": "none", "company": "", "address": null } }]
+      },
+      "BuyerAssertion": {
+        "description": "The decoded payload. Strict: unknown claims are refused.",
+        "x-expiry-window-seconds": 60,
+        "oneOf": [{ "$ref": "#/components/schemas/ReadAssertion" }, { "$ref": "#/components/schemas/UpdateAssertion" }]
+      }
+    }
+  }
+}

@@ -12,6 +12,10 @@
     max-width:calc(100vw - 1.5rem); max-height:calc(100dvh - var(--toast-top, .75rem) - .75rem);
   }
 }
+/* Phones: the open list leaves part of the page showing, to tap outside it. */
+@media (max-width:767.98px) {
+  .stack[data-expanded="true"] { max-height:70vh; max-height:70dvh; }
+}
 .stack ol { display:flex; flex-direction:column; gap:.4rem; margin:0; padding:0; list-style:none; }
 .stack .toast, .toggle, .more { border:1px solid var(--edge); background:var(--canvas); box-shadow:var(--elevation-2); }
 .stack .toast {
