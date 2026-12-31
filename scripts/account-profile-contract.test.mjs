@@ -118,7 +118,7 @@ test('field limits in the spec are the backend and storefront limits', () => {
 
 test('request body, size limit, cache header and the one refusal shape match the middleware and route', () => {
   assert.match(middlewares, /\{ matcher: '\/internal\/buyer\/profile', method:\['POST'\], bodyParser:\{sizeLimit:'1kb'\} \}/)
-  assert.match(middlewares, /buyerBindingPath = \/\^\\\/internal\\\/buyer\\\/\(\?:session\|orders\|profile\)/)
+  assert.match(middlewares, /buyerBindingPath = \/\^\\\/internal\\\/buyer\\\/\(\?:session\|orders\|profile\|saved\|addresses\)/)
   assert.match(middlewares, /res\.status\(statusCode >= 500 \? 503 : 404\)\.json\(\{code:'BUYER_BINDING_UNAVAILABLE'\}\)/)
   assert.match(backendRoute, /z\.object\(\{\}\)\.strict\(\)\.safeParse\(req\.body\)/)
   assert.equal(internal.requestBody['x-max-size'], '1kb')

@@ -1,6 +1,7 @@
 "use client"
 
-// Device-local favourites: a list of store product handles kept in this browser only. No identity, no server, no order or account data.
+// Saved products: signed out, a list of store product handles kept in this browser only; signed in, the same list kept on the
+// account through /store/account/saved (B1), merged once from this device and then cleared here. No order data.
 // One provider owns the list and the filter for the catalog grid. Storage is best effort: a refused write never undoes a toggle.
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
 import ActionIcon from "../components/action-icon"
@@ -55,21 +56,62 @@ function writeStored(value: string) {
 
 const hiddenUntilReady = { visibility: "hidden" } as const
 
-type SavedState = { saved: string[]; ready: boolean; active: boolean; setActive: (on: boolean) => void; toggle: (product: string) => void }
-const SavedContext = createContext<SavedState>({ saved: [], ready: false, active: false, setActive: () => {}, toggle: () => {} })
+// Where the list lives. Signed out it is this device; signed in it is the account and follows it (MILESTONE-B-STANDARDS.md section 4).
+export type SavedMode = "device" | "account"
+export const savedEndpoint = "/store/account/saved"
+export const modeLabel = (mode: SavedMode) => mode === "account" ? "Saved to your account." : "Saved on this device."
+
+// The first request: the device list is merged into the account once, or the account list is read when the device has none.
+export function firstRequest(device: string[]) {
+  return device.length ? { action: "merge", handles: device } : { action: "read" }
+}
+// The request for one toggle on the account list.
+export function toggleRequest(current: string[], product: string) {
+  return current.includes(product) ? { action: "remove", handle: product } : { action: "merge", handles: [product] }
+}
+// A clean saved list from the account answer, or null when the answer is not one.
+export function accountList(body: unknown): string[] | null {
+  const value = (body as { saved?: unknown } | null)?.saved
+  return Array.isArray(value) && value.every(item => typeof item === "string" && handle.test(item)) ? value.slice(0, savedLimit) : null
+}
+
+async function post(body: object): Promise<string[] | null> {
+  try {
+    const response = await fetch(savedEndpoint, { method: "POST", credentials: "same-origin", cache: "no-store",
+      headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+    return response.ok ? accountList(await response.json()) : null
+  } catch { return null }
+}
+
+type SavedState = { saved: string[]; ready: boolean; mode: SavedMode; active: boolean; setActive: (on: boolean) => void; toggle: (product: string) => void }
+const SavedContext = createContext<SavedState>({ saved: [], ready: false, mode: "device", active: false, setActive: () => {}, toggle: () => {} })
 
 // The filter resets on a new page load, so it never hides products the shopper has not asked to see on this view.
 export function SavedProvider({ children }: { children: ReactNode }) {
   const [saved, setSaved] = useState<string[]>([])
   const [ready, setReady] = useState(false)
   const [active, setActive] = useState(false)
+  const [mode, setMode] = useState<SavedMode>("device")
   useEffect(() => {
     // The first read runs after the effect, so the server and first client render stay the same.
     let live = true
-    queueMicrotask(() => { if (live) { setSaved(readSaved()); setReady(true) } })
+    let account = false
+    queueMicrotask(() => {
+      if (!live) return
+      const device = readSaved()
+      setSaved(device); setReady(true)
+      // Signed in: the device list joins the account once and is then cleared, so a shared device keeps nothing of this buyer.
+      // Signed out, or the account list unavailable: the list stays on this device, as before.
+      void post(firstRequest(device)).then(list => {
+        if (!live || !list) return
+        account = true
+        try { window.localStorage.removeItem(storageKey) } catch { /* nothing kept to clear */ }
+        setSaved(list); setMode("account")
+      })
+    })
     // Other tabs change storage; this tab's own toggles are held by the state above, not reloaded from storage.
-    const onStorage = () => setSaved(readSaved())
-    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) setSaved(readSaved()) }
+    const onStorage = () => { if (!account) setSaved(readSaved()) }
+    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted && !account) setSaved(readSaved()) }
     window.addEventListener("storage", onStorage)
     window.addEventListener("pageshow", onPageShow)
     return () => {
@@ -78,8 +120,14 @@ export function SavedProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("pageshow", onPageShow)
     }
   }, [])
-  const toggle = (product: string) => setSaved(current => nextSavedState(current, product, writeStored))
-  return <SavedContext.Provider value={{ saved, ready, active, setActive, toggle }}>{children}</SavedContext.Provider>
+  const toggle = (product: string) => {
+    if (mode === "device") return setSaved(current => nextSavedState(current, product, writeStored))
+    // The account list changes at once on this page; if the account refuses, the page goes back to what the account holds.
+    const before = saved
+    setSaved(toggleSaved(before, product))
+    void post(toggleRequest(before, product)).then(list => setSaved(list ?? before))
+  }
+  return <SavedContext.Provider value={{ saved, ready, mode, active, setActive, toggle }}>{children}</SavedContext.Provider>
 }
 
 // Each card is a list item that the filter can hide. Hidden items leave no blank grid slot.
@@ -103,7 +151,7 @@ export function FavoriteButton({ handle: product, title }: { handle: string; tit
 
 // `pageHandles` is the products on this page, from the server. The count announces the filtered number, not the page total alone.
 export function SavedFilter({ pageHandles }: { pageHandles: string[] }) {
-  const { saved, ready, active, setActive } = useContext(SavedContext)
+  const { saved, ready, mode, active, setActive } = useContext(SavedContext)
   const shown = visibleCards(pageHandles, saved, active)
   return <>
     <button type="button" className={styles.savedFilter} aria-pressed={active} style={ready ? undefined : hiddenUntilReady} onClick={() => setActive(!active)}>
@@ -112,8 +160,8 @@ export function SavedFilter({ pageHandles }: { pageHandles: string[] }) {
     {/* The live region exists as soon as the list is ready and only its text changes, so screen readers announce the change. */}
     <p className={active && shown.length === 0 ? styles.savedEmpty : styles.savedCount} role="status">
       {!active ? "" : shown.length === 0
-        ? "No products on this page are saved. Turn the filter off to see every product."
-        : `Showing ${shown.length} of ${pageHandles.length} products on this page.`}
+        ? `No products on this page are saved. Turn the filter off to see every product. ${modeLabel(mode)}`
+        : `Showing ${shown.length} of ${pageHandles.length} products on this page. ${modeLabel(mode)}`}
     </p>
   </>
 }

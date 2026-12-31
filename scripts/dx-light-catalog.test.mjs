@@ -151,7 +151,8 @@ test('the choose finish link keeps the catalog filter context, the same href as 
 
 test('the saved filter states how many of this page are shown', () => {
   const favorites = storeFile('catalog-favorites.tsx')
-  assert.ok(favorites.includes('`Showing ${shown.length} of ${pageHandles.length} products on this page.`'))
+  // B1: the count is followed by where the list lives (Saved on this device / Saved to your account).
+  assert.ok(favorites.includes('`Showing ${shown.length} of ${pageHandles.length} products on this page. ${modeLabel(mode)}`'))
   assert.ok(favorites.includes('styles.savedCount'), 'the filtered count uses the muted status class')
   assert.ok(/role="status"/.test(favorites) && !/\{active && <p/.test(favorites), 'the live region is always mounted, not conditionally inserted')
 })
