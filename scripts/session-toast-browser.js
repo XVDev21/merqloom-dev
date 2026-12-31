@@ -111,6 +111,20 @@ async page => {
 
     await run('session: signed-in landing actions and help', signedInLandings)
     await run('session: guest landing actions and help', guestLandings)
+    // Signed-in shots for review: the landing, start and help pages at 1280 and 390, with the footer in view.
+    const signedInShots = async () => {
+      for (const width of [1280, 390]) {
+        const { context, surface } = await open({ width })
+        await signIn(context, surface)
+        for (const [page, slug] of [['/', 'home'], ['/start', 'start'], ['/help/shopping', 'help-shopping']]) {
+          await settle(surface, store + page)
+          await surface.locator('footer').scrollIntoViewIfNeeded()
+          await shoot(surface, `signed-in-${slug}-${width}`)
+        }
+        await context.close()
+      }
+    }
+    await run('session: signed-in shots with the footer in view', signedInShots)
     await run('session: signed-in entries, reset, chrome, logout', async () => {
       const { context, surface } = await open({ width: 1280, theme: 'dark' })
       await signIn(context, surface)
@@ -341,6 +355,139 @@ async page => {
       await shoot(surface, 'synthetic-interruption')
       await context.close()
     })
+    // STACK (DESIGN_SYSTEM.md "Notifications (toasts)"): timers run on page.clock, so the 4 s, 10 s and 15 s rules are exact.
+    // The region is [data-cart-toasts] with data-expanded; each toast is [data-cart-toast=kind], newest first in DOM order;
+    // the toggle reads "Show all notifications (N)" or "Show fewer". Escape collapses.
+    const region = surface => surface.locator('[data-cart-toasts]')
+    const toasts = surface => surface.locator('[data-cart-toast]')
+    const toggle = surface => surface.getByRole('button', { name: /^Show (all notifications \(\d+\)|fewer)$/ })
+    const titleOf = card => card.locator('h2').first().textContent().then(text => text.trim())
+    const cardFor = (surface, handle) => surface.locator(`li[data-handle="${handle}"]`)
+    const shownTitles = async surface => (await toasts(surface).allTextContents()).map(text => text.replace(/\s+/g, ' ').trim())
+    const boxOverlaps = (a, b) => Boolean(a && b) && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+    const addCard = async (surface, handle) => {
+      const card = cardFor(surface, handle)
+      const title = await titleOf(card)
+      await card.getByRole('button', { name: /^Add .*to cart/i }).click()
+      await announcer(surface).getByText(title, { exact: false }).first().waitFor({ state: 'attached', timeout: 15000 })
+      return title
+    }
+    const handles = ['cable-keeper', 'pen-rest', 'felt-desk-mat']
+    const stackPhase = async () => {
+      await run('toast stack: one add closes after 4 s, hover pauses it, unhover resumes it', async () => {
+        const { context, surface } = await open({ width: 1280 })
+        await surface.goto(store + '/store', { waitUntil: 'load' })
+        await hydrated(surface)
+        await surface.clock.install()
+        await addCard(surface, handles[0])
+        await toasts(surface).first().waitFor({ state: 'visible', timeout: 15000 })
+        await surface.clock.runFor(3900)
+        check(await toasts(surface).count() >= 1, 'a single added toast closed before 4 s')
+        await surface.clock.runFor(200)
+        check(await toasts(surface).count() === 0, 'a single added toast is still showing after 4 s')
+        await addCard(surface, handles[0])
+        await toasts(surface).first().hover()
+        await surface.clock.runFor(10000)
+        check(await toasts(surface).count() >= 1, 'hover did not pause the toast past 4 s')
+        await surface.mouse.move(0, 0)
+        await surface.clock.runFor(3900)
+        check(await toasts(surface).count() >= 1, 'the toast closed before the resumed time was spent')
+        await surface.clock.runFor(200)
+        check(await toasts(surface).count() === 0, 'the toast did not resume after unhover')
+        seen.timing = 'single 4 s; hover pauses past 4 s; unhover resumes with the time left'
+        await context.close()
+      })
+
+      await run('toast stack: three quick adds stack newest first, older toasts gain 10 s, toggle expands in descending order, Escape collapses', async () => {
+        const { context, surface } = await open({ width: 1280 })
+        await surface.goto(store + '/store', { waitUntil: 'load' })
+        await hydrated(surface)
+        await surface.clock.install()
+        const added = []
+        for (const handle of handles) added.push(await addCard(surface, handle))
+        check(await toasts(surface).count() === 3, `expected 3 toasts, found ${await toasts(surface).count()}`)
+        // Each arrival gave the older toasts 10 more seconds, so all three are still up after 4.5 s.
+        await surface.clock.runFor(4500)
+        check(await toasts(surface).count() === 3, 'the older toasts did not gain time when a new one arrived')
+        const newestFirst = [...added].reverse()
+        const order = await shownTitles(surface)
+        check(newestFirst.every((title, index) => order[index] && order[index].includes(title)), `DOM order is not newest first: ${order.join(' | ')}`)
+        check(await toggle(surface).textContent().then(text => /Show all notifications \(3\)/.test(text)), 'the collapsed toggle does not read Show all notifications (3)')
+        check(await region(surface).getAttribute('data-expanded') === 'false', 'the stack is not collapsed before the toggle')
+        await toggle(surface).click()
+        check(await region(surface).getAttribute('data-expanded') === 'true', 'the toggle did not expand the stack')
+        check(await surface.getByRole('button', { name: 'Show fewer', exact: true }).count() === 1, 'the expanded toggle does not read Show fewer')
+        const expandedOrder = await shownTitles(surface)
+        check(newestFirst.every((title, index) => expandedOrder[index] && expandedOrder[index].includes(title)), `the expanded list is not descending: ${expandedOrder.join(' | ')}`)
+        await surface.keyboard.press('Escape')
+        check(await region(surface).getAttribute('data-expanded') === 'false', 'Escape did not collapse the stack')
+        seen.stack = 'newest first, +10 s on arrival, toggle expands in descending order, Escape collapses'
+        await context.close()
+      })
+
+      await run('toast stack: a problem toast stays until the shopper closes it', async () => {
+        const { context, surface } = await open({ width: 390 })
+        await context.route(url => url.pathname === '/store/cart/action', route => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ added: false, next: '/store/cart?error=unavailable' }) }))
+        await surface.goto(store + '/store', { waitUntil: 'load' })
+        await hydrated(surface)
+        await surface.clock.install()
+        await addCard(surface, handles[0])
+        const refused = toasts(surface).first()
+        await refused.waitFor({ state: 'visible', timeout: 15000 })
+        await surface.clock.runFor(60000)
+        check(await refused.isVisible(), 'the refused toast closed by itself')
+        await refused.getByRole('button', { name: 'Dismiss', exact: true }).click()
+        check(await toasts(surface).count() === 0, 'Dismiss did not close the refused toast')
+        seen.problemStays = 'synthetic 409 remains after 60 s and closes on Dismiss'
+        await context.close()
+      })
+
+      // Placement: at 768 and wider the region sits under the header and covers neither Cart nor Account; under 768 it sits at the bottom.
+      for (const width of [1280, 768, 390]) {
+        await run(`toast stack placement at ${width}`, async () => {
+          const { context, surface } = await open({ width })
+          await surface.goto(store + '/store', { waitUntil: 'load' })
+          await hydrated(surface)
+          await addCard(surface, handles[0])
+          await toasts(surface).first().waitFor({ state: 'visible', timeout: 15000 })
+          const box = await region(surface).boundingBox()
+          check(Boolean(box), `no stack region at ${width}`)
+          if (width >= 768) {
+            const header = await surface.locator('header').first().boundingBox()
+            check(box.y >= header.y + header.height - 1, `the region at ${width} starts above the header bottom`)
+            const cart = await surface.locator('header').getByRole('link', { name: /^Cart/ }).first().boundingBox()
+            const account = await surface.locator('header').locator('summary', { hasText: /^Account$/ }).first().boundingBox()
+            check(!boxOverlaps(box, cart), `the region covers Cart at ${width}`)
+            check(!boxOverlaps(box, account), `the region covers Account at ${width}`)
+          } else {
+            const viewport = surface.viewportSize()
+            check(box.y + box.height >= viewport.height - 40, `the region at ${width} is not at the bottom`)
+            check(box.width >= width * 0.8, `the region at ${width} is not full width`)
+          }
+          await context.close()
+        })
+      }
+
+      // Shots: single, collapsed stack, expanded stack at 390, 768 and 1280, light and dark.
+      for (const width of [390, 768, 1280]) for (const theme of ['light', 'dark']) {
+        await run(`toast stack shots at ${width} ${theme}`, async () => {
+          const { context, surface } = await open({ width, theme })
+          await surface.goto(store + '/store', { waitUntil: 'load' })
+          await hydrated(surface)
+          await surface.clock.install()
+          await addCard(surface, handles[0])
+          await toasts(surface).first().waitFor({ state: 'visible', timeout: 15000 })
+          await shoot(surface, `stack-single-${width}-${theme}`)
+          await addCard(surface, handles[1])
+          await addCard(surface, handles[2])
+          await shoot(surface, `stack-collapsed-${width}-${theme}`)
+          await toggle(surface).click()
+          await shoot(surface, `stack-expanded-${width}-${theme}`)
+          await context.close()
+        })
+      }
+    }
+
     await run('toast: synthetic 409 (labelled, not a live result)', async () => {
       // Labelled synthetic: the answer is intercepted, so this proves only how the candidate renders the refused contract.
       const { context, surface } = await open({ width: 390 })
@@ -359,7 +506,7 @@ async page => {
   // Not exercised in this runtime: an active merchant (no merchant Google config) and a supplier-proof buyer (supplier proof off).
   seen.notExercised = ['active merchant to /onboarding: no merchant session in the disposable runtime', 'supplier-proof buyer to /store/cart: supplier proof off']
   if (phase === 'session') await sessionPhase()
-  else if (phase === 'toast') await toastPhase()
+  else if (phase === 'toast') { await toastPhase(); await stackPhase() }
   else throw new Error('unknown phase ' + phase)
   return { phase, side, findings, seen }
 }
