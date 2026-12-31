@@ -54,3 +54,13 @@ The hero slot was redrawn from “Striped card beside the room” to “Inset ph
 ## Astra decision · November 22
 
 Astra approved the two-line “Commerce, connected” headline and original labeled fixture illustrations for Studio. The adjacent copy explains the merchant benefit, and the two illustrated products map directly to the disclosed fulfillment paths. The image-count and still-page findings are accepted for this surface. The Ivory palette, absence of footage and shorter tablet text lines preserve legibility. At 360 px the three-row navigation pushes the art down, but the development notice and catalog action remain usable. Review Store imagery separately under MQ-102.
+
+## Notifications (toasts) · Xyrel, 31 December 2026
+The store's toasts confirm an action without moving the shopper, as the add-to-cart message does. They follow these rules on every page.
+
+- **Timing.** A toast closes by itself after 4 seconds. When another toast arrives while it is showing, each toast already showing gets 10 more seconds. Pointer hover or keyboard focus anywhere on the toasts pauses every timer, and leaving resumes them from the time that was left; a hidden page pauses them too. A toast that reports a problem (not added, or couldn't confirm) does not close by itself: the shopper closes it, so the warning is never missed.
+- **Stack.** Toasts are kept newest first. Collapsed, the newest shows in full and up to two older ones peek behind it, with a count of the rest. Clicking or tapping the stack, or pressing Enter on its toggle, opens the full list in descending order (newest at the top), each with its own close. Escape, or clicking outside, collapses it. Every toast stays reachable: the open list scrolls inside the screen when it is taller than the space.
+- **Place.** Tablet and desktop (768 px and wider): top right, just below the store header, never covering Cart or Account. Phones (under 768 px): bottom, full width inside the margins and safe areas.
+- **Words and access.** One sentence each, with one link to the next step, and a close button (44 px). Each new message is also read out once through the page's single status region. The toasts never take focus.
+- **Motion.** A short slide and fade in, and the stack opening and closing, run only without reduced motion. With reduced motion, toasts appear and move with no animation.
+- **No script.** Without JavaScript there are no toasts: the form posts natively and the cart page shows the result.
