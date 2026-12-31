@@ -395,6 +395,8 @@ async function orderPage({ shopper = session, enabled = true, supplier, answer, 
   const asked = []
   const { default:Page } = load(app('store/account/orders/[id]/page.tsx'), {
     'next/link':link, 'next/navigation':navigation,
+    // B3: the detail view has its own tests (order-detail-page.test.mjs); these answers carry no items, so the card shows.
+    '../detail-types':{ readDetail:() => ({ items:[] }) }, './order-detail':{ __esModule:true, default:() => null },
     '../shopper':{ signedInShopper:async () => shopper && { sub:shopper.user.sub, sid:shopper.internal.sid },
       shopperSignIn:path => '/store/account/auth/login?' + new URLSearchParams({ returnTo:path }) },
     '../../ownership':{ ownershipEnabled:() => enabled, shopperOrders:async (_who, claim) => { asked.push(claim); return answer } },
