@@ -41,3 +41,23 @@ test('a non-200 listing says why: the status and the store message excerpt', () 
     { ok: false, error: 'store listing answered 400: Invalid publishable key', status: 400 })
   assert.deepEqual(listingAnswer(500, null), { ok: false, error: 'store listing answered 500', status: 500 })
 })
+
+import { operatorEmailFor, operatorSteps } from './cart-prices-key.mjs'
+
+test('no two steps share an operator email, and the emails are synthetic', () => {
+  const emails = operatorSteps.map(operatorEmailFor)
+  assert.equal(new Set(emails).size, operatorSteps.length)
+  for (const email of emails) assert.match(email, /@example\.test$/)
+  assert.equal(operatorEmailFor('tax-1'), 'cart-prices-tax-1-operator@example.test')
+  assert.throws(() => operatorEmailFor('db-0'), /has no operator/)
+})
+
+test('the step creates its operator with its own email and soft-deletes every operator it made in cleanup', () => {
+  const step = readFileSync(new URL('./cart-prices-step.mjs', import.meta.url), 'utf8')
+  assert.ok(step.includes('createOperator(db, backend, operatorEmailFor(step)'))
+  assert.equal(step.includes("operatorEmail = 'cart-prices-operator"), false, 'the single shared email is gone')
+  assert.ok(step.includes("update invite set deleted_at = now() where email = any($1::text[])"))
+  assert.ok(step.includes("update \"user\" set deleted_at = now() where email = any($1::text[])"))
+  assert.ok(step.includes("ok: verdict.ok && operatorsLeft.length === 0"))
+  assert.equal(/delete from/i.test(step), false, 'no hard delete')
+})

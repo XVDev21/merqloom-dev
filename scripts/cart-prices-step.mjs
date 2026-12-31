@@ -10,13 +10,12 @@ import { createOperator } from './native-admin-test-helper.mjs'
 import { db0, db1, db1b, db2, listingAnswer, listingFields, phRegion, snapshotLine, taxStep } from './cart-prices-db.mjs'
 import { stateFileError } from './cart-prices-order.mjs'
 import { readPriceId, verifyCleanup } from './cart-prices-steps.mjs'
-import { excerptOf, fixturePath, publishableKeyFrom } from './cart-prices-key.mjs'
+import { excerptOf, fixturePath, operatorEmailFor, operatorSteps, publishableKeyFrom } from './cart-prices-key.mjs'
 
 const statePath = '/tmp/cart-prices-state.json'
 const marksPath = '/tmp/cart-prices-marks.json'
 const restorePath = '/tmp/cart-prices-restore.json'
 const buyerEmail = 'profile-p@example.test'
-const operatorEmail = 'cart-prices-operator@example.test'
 // Read from the fixture file at the moment a store call needs it; a missing key is a clear error, never a silent empty header.
 const keyOf = () => publishableKeyFrom(existsSync(fixturePath) ? readFileSync(fixturePath, 'utf8') : undefined)
 
@@ -36,7 +35,7 @@ async function main(step) {
     const currency = found.currency
     const admin = async () => {
       // Held in memory only: the operator is created in this process and its password is never printed or stored.
-      return createOperator(db, backend, operatorEmail, randomBytes(24).toString('hex'))
+      return createOperator(db, backend, operatorEmailFor(step), randomBytes(24).toString('hex'))
     }
     const adminPost = async (path, body, token) => {
       const response = await fetch(backend + path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
@@ -136,9 +135,14 @@ async function main(step) {
       // The guest carts made for the tax passes are soft-deleted in the disposable database, then checked.
       if (created.length) await db.query('update cart set deleted_at = now() where id = any($1::text[])', [created])
       const remaining = created.length ? (await db.query('select id from cart where id = any($1::text[]) and deleted_at is null', [created])).rows.map(row => row.id) : []
+      // Every operator the steps created is soft-deleted (its invite too) in the disposable database, then checked.
+      const emails = operatorSteps.map(operatorEmailFor)
+      await db.query('update invite set deleted_at = now() where email = any($1::text[]) and deleted_at is null', [emails])
+      await db.query('update "user" set deleted_at = now() where email = any($1::text[]) and deleted_at is null', [emails])
+      const operatorsLeft = (await db.query('select email from "user" where email = any($1::text[]) and deleted_at is null', [emails])).rows.map(row => row.email)
       for (const file of [statePath, marksPath, restorePath]) if (existsSync(file)) unlinkSync(file)
       const verdict = verifyCleanup(created, remaining)
-      return { ok: verdict.ok, left: verdict.left, created: created.length }
+      return { ok: verdict.ok && operatorsLeft.length === 0, left: verdict.left, operatorsLeft, created: created.length }
     }
     throw new Error(`unknown step ${step}`)
   } finally {

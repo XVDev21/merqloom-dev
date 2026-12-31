@@ -17,3 +17,11 @@ export function publishableKeyFrom(fileText) {
 export function excerptOf(text) {
   return String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, cap)
 }
+
+// Each step that needs an operator creates its own synthetic one, so no two steps share an identity. The password is never stored:
+// createOperator takes it from memory in the step's process.
+export const operatorSteps = ['db-1', 'tax-1', 'tax-2', 'cleanup']
+export function operatorEmailFor(step) {
+  if (!operatorSteps.includes(step)) throw new Error(`step ${step} has no operator`)
+  return `cart-prices-${step}-operator@example.test`
+}
