@@ -60,7 +60,7 @@ function AddressForm({ address, fields }: { address?: Address; fields: AddressFi
         const id = 'address-' + name, bad = fields.includes(name)
         return <div className={styles.field} key={name}>
           <label htmlFor={id}>{label}</label>
-          <input id={id} name={name} defaultValue={address?.[name] ?? ''} aria-invalid={bad || undefined}
+          <input id={id} name={name} defaultValue={bad ? '' : address?.[name] ?? ''} aria-invalid={bad || undefined}
             aria-describedby={bad ? id + '-error' : undefined} autoFocus={fields[0] === name} {...input}/>
           {bad && <p id={id + '-error'} className={styles.problem}>{messages[name]}</p>}
         </div>
