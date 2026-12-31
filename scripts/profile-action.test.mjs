@@ -70,11 +70,20 @@ test('invalid input names the fields only: no typed value reaches the address, t
   assert.equal(calls.length, 1)
 })
 
-test('every other answer is stated: refused data, unavailable saving, a failing store', async () => {
-  for (const [options, to] of [[{ answer:'invalid' }, '/store/account?profile=invalid'], [{ answer:'unavailable' }, '/store/account?profile=unavailable'],
+test('every other answer is stated as unavailable: unavailable saving, a failing store, a failing session read', async () => {
+  for (const [options, to] of [[{ answer:'unavailable' }, '/store/account?profile=unavailable'],
     [{ answer:new Error('x') }, '/store/account?profile=unavailable'], [{ readFails:true }, '/store/account?profile=unavailable']]) {
     assert.equal((await route(options).send()).to, to)
   }
+})
+
+test('no answer the data path does not define is read as saved', async () => {
+  // ACCOUNT-1: shopperProfile answers a profile or 'unavailable' only (docs/verification/ACCOUNT-PROFILE.openapi.json).
+  // (undefined is left out: the fixture's default answer is a profile.)
+  for (const answer of ['invalid', 'saved', null, '', 0, {}, { ok:true }]) {
+    assert.equal((await route({ answer }).send()).to, '/store/account?profile=unavailable', JSON.stringify(answer))
+  }
+  assert.equal((await route({ answer:{ profile } }).send()).to, '/store/account?profile=saved')
 })
 
 test('only POST is answered', async () => {

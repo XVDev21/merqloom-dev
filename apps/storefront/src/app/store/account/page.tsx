@@ -43,12 +43,14 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
     }
   }
   if (session) {
-    // PROFILE: the saved details are read for this sign-in only, after the guards above. Any doubt shows the read-only state.
+    // PROFILE: the saved details are read for this sign-in only, after the guards above. Any doubt shows no form: switched
+    // off where saving is not set up, otherwise a failed read that can be tried again.
     const saved = ownership ? await shopperProfile({sub:session.user.sub, sid:session.internal.sid}, {purpose:'profile'}).catch(() => 'unavailable' as const) : 'unavailable'
     return <>
       {notice && <p role="status">{notice}</p>}
       <SettingsPanel profile={settingsProfile(session.user, ownership)}
-        details={{profile:typeof saved === 'string' ? null : saved.profile, ...profileQuery(profile, fields)}}/>
+        details={{profile:typeof saved === 'string' ? null : saved.profile, ...profileQuery(profile, fields)}}
+        failed={ownership && typeof saved === 'string'}/>
     </>
   }
   // SESSION + TOAST v1: a merchant or supplier session with no shopper session is sent to its own home, never offered the shopper

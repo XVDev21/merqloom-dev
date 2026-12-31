@@ -121,7 +121,7 @@ const USES = {
   'store/tray-gallery.tsx':['close', 'preview'],
   'store/account/page.tsx':['sign-in', 'user-plus', 'refresh'],
   'store/account/saved-cart.tsx':['refresh', 'sign-out', 'sign-out', 'edit', 'sign-out'],
-  'store/account/settings-panel.tsx':['save', 'account', 'sign-in', 'forward', 'forward', 'orders', 'forward', 'sign-out'],
+  'store/account/settings-panel.tsx':['account', 'supplier', 'save', 'account', 'refresh', 'sign-in', 'forward', 'forward', 'orders', 'forward', 'sign-out'],
   'store/account/entry-panel.tsx':['back', 'sign-out', 'back', 'sign-out', 'sign-in', 'refresh', 'refresh'],
   'store/account/cart-edit-panel.tsx':['refresh', 'refresh', 'update', 'refresh', 'orders', 'refresh'],
   'store/account/sign-in/page.tsx':['sign-in'],
