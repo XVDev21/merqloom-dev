@@ -97,3 +97,31 @@ test('journey A reads the rendered text of each cart line, with the product titl
   const dxa = readFileSync(new URL('./dx-a-runner.mjs', import.meta.url), 'utf8')
   assert.ok(dxa.includes("pricesPhase('browser-2a', { handle:state.handle, title:state.title,"))
 })
+
+import { originalPreference, preferenceMatches, preferenceQuery } from './cart-prices-tax.mjs'
+
+test('the original tax flag: an existing row is kept as its flag, no row is recorded as not set (null)', () => {
+  assert.deepEqual(originalPreference([{ id: 'prpref_1', is_tax_inclusive: true }]), { exists: true, id: 'prpref_1', is_tax_inclusive: true })
+  assert.deepEqual(originalPreference([{ id: 'prpref_2', is_tax_inclusive: false }]), { exists: true, id: 'prpref_2', is_tax_inclusive: false })
+  assert.deepEqual(originalPreference([]), { exists: false, is_tax_inclusive: null })
+  assert.equal(originalPreference([{ id: 'a', is_tax_inclusive: true }, { id: 'b', is_tax_inclusive: false }]).ok, false)
+})
+
+test('the restore check: a null original means no live row remains; an existing one means the same flag', () => {
+  assert.deepEqual(preferenceMatches([], { exists: false, is_tax_inclusive: null }), { ok: true, error: null })
+  assert.equal(preferenceMatches([{ id: 'p', is_tax_inclusive: true }], { exists: false, is_tax_inclusive: null }).ok, false)
+  assert.deepEqual(preferenceMatches([{ id: 'p', is_tax_inclusive: false }], { exists: true, id: 'p', is_tax_inclusive: false }), { ok: true, error: null })
+  assert.equal(preferenceMatches([{ id: 'p', is_tax_inclusive: true }], { exists: true, id: 'p', is_tax_inclusive: false }).ok, false)
+  assert.equal(preferenceMatches([], { exists: true, id: 'p', is_tax_inclusive: false }).ok, false, 'the row must still be there')
+  assert.equal(preferenceMatches([], undefined).ok, false)
+})
+
+test('the preference is read from price_preference by region id, never from the region table', () => {
+  assert.equal(preferenceQuery, "select id, is_tax_inclusive from price_preference where attribute = 'region_id' and value = $1 and deleted_at is null")
+  const step = readFileSync(new URL('./cart-prices-step.mjs', import.meta.url), 'utf8')
+  assert.equal(step.includes('from region where id = $1'), false, 'no is_tax_inclusive read from the region table')
+  assert.ok(step.includes("if (original.preference === undefined) {"), 'the original is recorded once, before the first pass')
+  assert.ok(step.includes("if (preference?.exists) await adminPost(`/admin/regions/${regionUsd.id}`, { is_tax_inclusive: preference.is_tax_inclusive }, await admin())"), 'an existing flag is restored through the admin region update')
+  assert.ok(step.includes("update price_preference set deleted_at = now() where attribute = 'region_id' and value = $1 and deleted_at is null"), 'a row the passes created is soft-deleted')
+  assert.ok(step.includes('verdict.ok && operatorsLeft.length === 0 && restored.ok'), 'cleanup verifies the preference against the original')
+})

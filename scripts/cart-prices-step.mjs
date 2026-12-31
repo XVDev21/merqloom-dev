@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { backend, connect } from './c6-fixtures.mjs'
 import { createOperator } from './native-admin-test-helper.mjs'
+import { originalPreference, preferenceMatches, preferenceQuery } from './cart-prices-tax.mjs'
 import { calculatedFromStore, db0, db1, db1b, db2, lineCartOf, listingAnswer, listingFields, phRegion, snapshotLine, taxStep } from './cart-prices-db.mjs'
 import { marksError, stateFileError } from './cart-prices-order.mjs'
 import { readPriceId, verifyCleanup } from './cart-prices-steps.mjs'
@@ -117,7 +118,11 @@ async function main(step) {
       const pass = passes[step === 'tax-1' ? 0 : 1]
       const original = read(restorePath)
       // The region's own flag is recorded once, before the first pass, so cleanup can put it back.
-      if (original.is_tax_inclusive === undefined) writeSecret(restorePath, { ...original, is_tax_inclusive: (await one('select is_tax_inclusive from region where id = $1', [regionUsd.id])).is_tax_inclusive })
+      if (original.preference === undefined) {
+        const preference = originalPreference((await db.query(preferenceQuery, [regionUsd.id])).rows)
+        if (preference.ok === false) return preference
+        writeSecret(restorePath, { ...read(restorePath), preference })
+      }
       const result = await taxStep({
         pass,
         setRegion: async (_, update) => adminPost(`/admin/regions/${regionUsd.id}`, update, token),
@@ -149,7 +154,11 @@ async function main(step) {
     if (step === 'cleanup') {
       const original = read(restorePath)
       const created = original.carts ?? []
-      if (original.is_tax_inclusive !== undefined) await adminPost(`/admin/regions/${regionUsd.id}`, { is_tax_inclusive: original.is_tax_inclusive }, await admin())
+      // The region flag goes back through the Admin API when it was set; when it was never set, the row the passes created is soft-deleted.
+      const preference = original.preference
+      if (preference?.exists) await adminPost(`/admin/regions/${regionUsd.id}`, { is_tax_inclusive: preference.is_tax_inclusive }, await admin())
+      else if (preference) await db.query("update price_preference set deleted_at = now() where attribute = 'region_id' and value = $1 and deleted_at is null", [regionUsd.id])
+      const restored = preference ? preferenceMatches((await db.query(preferenceQuery, [regionUsd.id])).rows, preference) : { ok: true, error: null }
       // The guest carts made for the tax passes are soft-deleted in the disposable database, then checked.
       if (created.length) await db.query('update cart set deleted_at = now() where id = any($1::text[])', [created])
       const remaining = created.length ? (await db.query('select id from cart where id = any($1::text[]) and deleted_at is null', [created])).rows.map(row => row.id) : []
@@ -160,7 +169,7 @@ async function main(step) {
       const operatorsLeft = (await db.query('select email from "user" where email = any($1::text[]) and deleted_at is null', [emails])).rows.map(row => row.email)
       for (const file of [statePath, marksPath, restorePath]) if (existsSync(file)) unlinkSync(file)
       const verdict = verifyCleanup(created, remaining)
-      return { ok: verdict.ok && operatorsLeft.length === 0, left: verdict.left, operatorsLeft, created: created.length }
+      return { ok: verdict.ok && operatorsLeft.length === 0 && restored.ok, left: verdict.left, operatorsLeft, created: created.length, taxFlag: restored.error ?? 'matches the original' }
     }
     throw new Error(`unknown step ${step}`)
   } finally {
