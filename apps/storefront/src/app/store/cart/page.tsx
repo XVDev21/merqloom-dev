@@ -10,7 +10,8 @@ import { shopperEmail } from '../account/identity'
 import { isStoreCurrency, money, StoreFailure } from '../cart-native'
 import { buyerForCart, getSessionCart, signInPath } from '../buyer-session'
 import PendingButton from '../pending-button'
-import { priceChanges } from './price-change'
+import { currentPrices, pricesToken, priceChanges } from './price-change'
+import { getProduct } from '../catalog'
 import { browserSessionActive, readSession } from '../session'
 import styles from '../store.module.css'
 
@@ -27,6 +28,7 @@ const messages: Record<string, string> = {
   service: 'Your cart is temporarily unavailable. Please try again.',
   account: 'This cart is saved to your account and cannot be changed here yet.',
   remove: 'Items can’t be removed from this cart. Your cart has not changed.',
+  prices: 'Prices changed again. Check the new prices, then confirm.',
 }
 function Reset() {
   return <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="reset" /><PendingButton icon={<ActionIcon name="add-to-cart"/>}>Start a new cart</PendingButton></form>
@@ -79,10 +81,13 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
   const reviewable = signedIn && !issue && !unverified
   // B2: a price that changed since its line was added is said on that line, and the way forward asks once. The action
   // route records the accepted prices and goes where the link would have gone.
-  const changes = new Map((cart ? priceChanges(cart) : []).map(change => [change.id, change]))
+  const changed = cart ? priceChanges(cart, await currentPrices(cart, getProduct)) : []
+  const changes = new Map(changed.map(change => [change.id, change]))
+  // A catalog change leaves a line's stored price, and so the totals, as they were until it is confirmed.
+  const updated = changed.every(change => cart?.items?.some(item => item.id === change.id && Number(item.unit_price) === change.to))
   const onward = (next: string, link: React.ReactNode) => changes.size ? <form className={view.priceAccept} action="/store/cart/action" method="post">
-    <p>Prices changed since you added these items. Totals are updated.</p>
-    <input type="hidden" name="action" value="accept-prices" /><input type="hidden" name="next" value={next} />
+    <p>Prices changed since you added these items. {updated ? 'Totals are updated.' : 'Confirm to update your totals.'}</p>
+    <input type="hidden" name="action" value="accept-prices" /><input type="hidden" name="next" value={next} /><input type="hidden" name="prices" value={pricesToken(changed)} />
     <PendingButton icon={<ActionIcon name="forward"/>}>Review changes and continue</PendingButton>
   </form> : link
   return <section className={view.journey}>

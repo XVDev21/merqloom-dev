@@ -22,11 +22,12 @@ function compile(file, stubs) {
 }
 
 const line = (id, unit, added) => ({ id, title:id, variant_title:'Natural', variant_sku:id, quantity:1, total:unit, unit_price:unit,
+  product_handle:'h-' + id, variant_id:'variant_' + id,
   metadata:added === undefined ? {} : { merqloom_added_price:String(added), merqloom_added_currency:'php' } })
 const changed = [line('up', 220, 190), line('down', 150, 180), line('same', 90, 90), line('old', 70)]
 const unchanged = [line('same', 90, 90), line('old', 70)]
 
-async function render(file, { items = changed, email = 'buyer@example.test', simulation = false, search = {}, state } = {}) {
+async function render(file, { items = changed, email = 'buyer@example.test', simulation = false, search = {}, state, current = {}, asked = [] } = {}) {
   const component = () => null
   const cart = { id:'cart_1', currency_code:'php', completed_at:null, items, item_subtotal:items.reduce((sum, item) => sum + item.total, 0) }
   const stubs = { 'react/jsx-runtime':need('react/jsx-runtime'), 'next/link':{ __esModule:true, default:({ prefetch:_, ...p }) => h('a', p) },
@@ -37,6 +38,8 @@ async function render(file, { items = changed, email = 'buyer@example.test', sim
     'buyer-session':{ buyerForCart:async () => undefined, getSessionCart:async () => cart, signInPath:next => next },
     session:{ readSession:async () => ({ session:{ phase:'open', cartId:'cart_1', account:state && { state } }, token:'t' }), browserSessionActive:async () => true },
     'account/identity':{ shopperEmail:async () => email } }
+  shared.catalog = { getProduct:async handle => { asked.push(handle); const item = items.find(found => found.product_handle === handle)
+    return { variants:[{ id:item.variant_id, calculated_price:{ currency_code:'php', calculated_amount:current[item.id] ?? item.unit_price } }] } } }
   for (const [name, value] of Object.entries(shared)) { stubs['../' + name] = value; stubs['../../' + name] = value }
   for (const path of ['../../components/action-icon', '../../../components/action-icon']) stubs[path] = { __esModule:true, default:component }
   stubs['./price-change'] = stubs['../price-change'] = compile('cart/price-change.ts', {})
@@ -89,4 +92,30 @@ test('the confirmation is stated once the change is accepted, never while a line
   assert.match(await cartPage({ items:unchanged, search:{ notice:'prices' } }), /role="status"[^>]*>Prices confirmed\./)
   assert.doesNotMatch(await cartPage({ search:{ notice:'prices' } }), /Prices confirmed/)
   assert.doesNotMatch(await cartPage({ items:unchanged }), /Prices confirmed/)
+})
+
+test('the confirmation carries exactly the prices that were shown', async () => {
+  const html = await cartPage()
+  assert.match(html, /name="prices" value="down=150;up=220"/)
+})
+
+test('a catalog change on an untouched line is shown, and totals are not claimed to be updated yet', async () => {
+  const asked = []
+  const html = await cartPage({ items:unchanged, current:{ same:95 }, asked })
+  assert.deepEqual(asked, ['h-same', 'h-old'])
+  assert.match(lines(html)[0], /Price changed from PHP 90\.00 to PHP 95\.00/)
+  assert.match(html, /name="prices" value="same=95"/)
+  assert.match(html, /Prices changed since you added these items\. Confirm to update your totals\./)
+  assert.doesNotMatch(html, /Totals are updated/)
+  assert.match(lines(await reviewPage({ items:unchanged, current:{ same:95 } }))[0], /to PHP 95\.00/)
+})
+
+test('a refused confirmation says the prices changed again', async () => {
+  assert.match(await cartPage({ search:{ error:'prices' } }), /role="alert"[^>]*>Prices changed again\. Check the new prices, then confirm\./)
+})
+
+test('the review page states a confirmation too, never while a line still differs', async () => {
+  assert.match(await reviewPage({ items:unchanged, search:{ notice:'prices' } }), /role="status"[^>]*>Prices confirmed\./)
+  assert.doesNotMatch(await reviewPage({ search:{ notice:'prices' } }), /Prices confirmed/)
+  assert.doesNotMatch(await reviewPage({ items:unchanged }), /Prices confirmed/)
 })
