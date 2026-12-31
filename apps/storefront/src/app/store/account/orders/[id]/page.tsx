@@ -9,6 +9,8 @@ import TestModeNotice from '../../../test-mode-notice'
 import view from '../../../transaction.module.css'
 import { ownershipEnabled, shopperOrders } from '../../ownership'
 import { shopperSignIn, signedInShopper } from '../shopper'
+import { readDetail } from '../detail-types'
+import OrderDetailView from './order-detail'
 
 export const dynamic = 'force-dynamic'
 export const metadata = {title:'Order status | Merqloom Store', robots:{index:false, follow:false}}
@@ -58,8 +60,11 @@ export default async function OrderStatus({params}: {params:Promise<{id:string}>
     const answer = await shopperOrders(shopper, {purpose:'order', order:id})
     if (answer.status === 'ok') {
       const found = (answer.body as {order?:Status}).order
-      return usable(found) ? <OrderCard order={found} href={href} back="/store/account/orders" backLabel="Back to order history" />
-        : <TemporarilyUnavailable href={href} />
+      if (!usable(found)) return <TemporarilyUnavailable href={href} />
+      // Without readable items there is no detail to show, only the status card.
+      const detail = readDetail(found)
+      return detail.items.length ? <><OrderDetailView order={found} detail={detail} href={href} /><TestModeNotice /></>
+        : <OrderCard order={found} href={href} back="/store/account/orders" backLabel="Back to order history" />
     }
     if (answer.status === 'unavailable') return <TemporarilyUnavailable href={href} />
     if (answer.status === 'denied') return <section className={styles.message}><h1>Order unavailable</h1>
