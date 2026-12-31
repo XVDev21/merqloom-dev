@@ -14,17 +14,21 @@ test('the state file has exactly the agreed keys, with numeric from and to that 
   assert.match(stateFileError({ ...state, to: 10 }), /from and to must differ/)
 })
 
-test('the steps run in order: browser 1, DB 1, browser 2, DB 2, the tax passes, then cleanup', () => {
-  assert.equal(checkStepOrder(['browser-1', 'db-1', 'browser-2', 'db-2', 'tax-1', 'tax-2', 'cleanup']), null)
-  assert.match(checkStepOrder(['db-1', 'browser-1', 'browser-2', 'db-2', 'tax-1', 'tax-2', 'cleanup']), /browser-1 must come before db-1/)
-  assert.match(checkStepOrder(['browser-1', 'db-1', 'browser-2', 'db-2', 'tax-1', 'cleanup']), /missing tax-2/)
-  assert.match(checkStepOrder(['browser-1', 'db-1', 'browser-2', 'db-2', 'tax-1', 'tax-2', 'cleanup', 'db-1']), /db-1 runs more than once/)
+test('the steps run in order: browser-1, db-1, browser-2a, db-1b, browser-2b, db-2, tax-1, tax-2, cleanup', () => {
+  const agreed = ['browser-1', 'db-1', 'browser-2a', 'db-1b', 'browser-2b', 'db-2', 'tax-1', 'tax-2', 'cleanup']
+  assert.equal(checkStepOrder(agreed), null)
+  assert.match(checkStepOrder(['db-1', 'browser-1', 'browser-2a', 'db-1b', 'browser-2b', 'db-2', 'tax-1', 'tax-2', 'cleanup']), /browser-1 must come before db-1/)
+  assert.match(checkStepOrder(['browser-1', 'db-1', 'browser-2a', 'browser-2b', 'db-1b', 'db-2', 'tax-1', 'tax-2', 'cleanup']), /db-1b must come before browser-2b/)
+  assert.match(checkStepOrder(agreed.filter(step => step !== 'tax-2')), /missing tax-2/)
+  assert.match(checkStepOrder([...agreed, 'db-1']), /db-1 runs more than once/)
 })
 
-test('browser 2 runs A, then B, then D, then C: D must come before C because C changes the price', () => {
-  assert.equal(checkBrowserTwo(['A', 'B', 'D', 'C']), null)
-  assert.match(checkBrowserTwo(['A', 'C', 'B', 'D']), /D must come before C/)
-  assert.match(checkBrowserTwo(['A', 'B', 'C']), /missing D/)
+test('browser 2a runs A, B, D; browser 2b runs C alone; D is before C because C changes the price', () => {
+  assert.equal(checkBrowserTwo(['A', 'B', 'D'], ['C']), null)
+  assert.match(checkBrowserTwo(['A', 'C', 'D'], ['B']), /C must not run in 2a/)
+  assert.match(checkBrowserTwo(['A', 'B'], ['C']), /missing D/)
+  assert.match(checkBrowserTwo(['A', 'B', 'D'], []), /missing C/)
+  assert.match(checkBrowserTwo(['B', 'A', 'D'], ['C']), /A must come before B/)
 })
 
 test('the open cart is found by the bound customer: exactly one open row, or the step stops', () => {

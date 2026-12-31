@@ -1,6 +1,6 @@
 // B2-Q: the step order, the browser-2 journey order, the state file shape and the open-cart rule for the cart-prices phase.
 // Pure. The live run calls these checks on its own record of the steps and the state file it writes to the worker.
-const steps = ['browser-1', 'db-1', 'browser-2', 'db-2', 'tax-1', 'tax-2', 'cleanup']
+const steps = ['browser-1', 'db-1', 'browser-2a', 'db-1b', 'browser-2b', 'db-2', 'tax-1', 'tax-2', 'cleanup']
 const keys = ['customerId', 'productId', 'variantId', 'priceId', 'from', 'to']
 
 // Null when the record is the agreed order; otherwise the first problem found.
@@ -15,12 +15,15 @@ export function checkStepOrder(record) {
   return null
 }
 
-// Browser 2 runs A, B, D, C, in that order: D (a tampered confirm) must come before C (the real confirm), since C changes the price.
-export function checkBrowserTwo(record) {
-  for (const journey of ['A', 'B', 'C', 'D']) if (!record.includes(journey)) return `missing ${journey}`
-  if (record.indexOf('D') > record.indexOf('C')) return 'D must come before C'
-  if (record.indexOf('A') > record.indexOf('B')) return 'A must come before B'
-  if (record.indexOf('B') > record.indexOf('D')) return 'B must come before D'
+// Browser 2 is split: 2a runs A, B and D (D is a tampered confirm, which must change nothing); 2b runs C, the real confirm.
+// Between them, db-1b records the line after D, so the no-write check can compare the line before and after C.
+export function checkBrowserTwo(twoA, twoB) {
+  if (twoA.includes('C')) return 'C must not run in 2a'
+  for (const journey of ['A', 'B', 'D']) if (!twoA.includes(journey)) return `missing ${journey}`
+  if (!twoB.includes('C')) return 'missing C'
+  if (twoB.some(journey => journey !== 'C')) return 'only C runs in 2b'
+  if (twoA.indexOf('A') > twoA.indexOf('B')) return 'A must come before B'
+  if (twoA.indexOf('B') > twoA.indexOf('D')) return 'B must come before D'
   return null
 }
 
