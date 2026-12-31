@@ -16,39 +16,85 @@ const load = () => {
   new Function('module', 'exports', 'require', out)(module, module.exports, () => ({}))
   return module.exports
 }
-const { addedPrice, priceChange, priceChanges, addedKey } = load()
+const { addedPrice, priceChange, priceChanges, addedKey, currentPrices, pricesToken, confirmedMetadata, confirmedPath } = load()
+const meta = (price, currency = 'usd') => ({ [addedKey]: price, merqloom_added_currency: currency })
+const line = (unit, metadata, extra = {}) => ({ id: 'li_1', variant_id: 'variant_1', product_handle: 'cable-keeper', quantity: 2, unit_price: unit, metadata, ...extra })
 
-test('the added price is the shown calculated amount and its currency, as text', () => {
-  assert.deepEqual(addedPrice({ calculated_price: { currency_code: 'usd', calculated_amount: 12.5 } }), { [addedKey]: '12.5', merqloom_added_currency: 'usd' })
+test('the added price is the shown calculated amount and its currency, as text, and reads back even in exponent form', () => {
+  assert.deepEqual(addedPrice({ calculated_price: { currency_code: 'usd', calculated_amount: 12.5 } }), meta('12.5'))
   assert.equal(addedPrice({ calculated_price: null }), undefined)
   assert.equal(addedPrice({ calculated_price: { currency_code: 'usd', calculated_amount: Number.NaN } }), undefined)
+  const tiny = addedPrice({ calculated_price: { currency_code: 'usd', calculated_amount: 1e-7 } })
+  assert.equal(tiny[addedKey], '1e-7')
+  assert.deepEqual(priceChange(line(1e-7, tiny), 'usd', 2), { id: 'li_1', from: 1e-7, to: 2 })
 })
 
-test('a line shows a change only when its stored added price differs from its current unit price in the same currency', () => {
-  const line = (unit, meta) => ({ id: 'li_1', unit_price: unit, metadata: meta })
-  assert.deepEqual(priceChange(line(15, { [addedKey]: '12.5', merqloom_added_currency: 'usd' }), 'usd'), { id: 'li_1', from: 12.5, to: 15 })
-  assert.deepEqual(priceChange(line(10, { [addedKey]: '12.5', merqloom_added_currency: 'usd' }), 'usd'), { id: 'li_1', from: 12.5, to: 10 })
-  assert.equal(priceChange(line(12.5, { [addedKey]: '12.5', merqloom_added_currency: 'usd' }), 'usd'), null)
-  // A line added before B2, an unreadable value, or another currency shows nothing rather than a guess.
-  for (const meta of [undefined, {}, { [addedKey]: 'abc', merqloom_added_currency: 'usd' }, { [addedKey]: '12.5', merqloom_added_currency: 'php' }])
-    assert.equal(priceChange(line(15, meta), 'usd'), null)
+test('a catalog change on an untouched line is shown: the line keeps its stale unit price, the variant has a new current price', () => {
+  // Medusa 2.25.1 leaves unit_price as added until the line changes, so the current price comes from the variant.
+  assert.deepEqual(priceChange(line(12.5, meta('12.5')), 'usd', 15), { id: 'li_1', from: 12.5, to: 15 })
+  assert.deepEqual(priceChange(line(12.5, meta('12.5')), 'usd', 10), { id: 'li_1', from: 12.5, to: 10 })
+  assert.equal(priceChange(line(12.5, meta('12.5')), 'usd', 12.5), null)
 })
 
-test('the cart lists every changed line, in cart order', () => {
+test('a line Medusa repriced on a repeat add or quantity update is shown against the agreed price', () => {
+  assert.deepEqual(priceChange(line(15, meta('12.5')), 'usd', 15), { id: 'li_1', from: 12.5, to: 15 })
+  // Without a readable current price, the line's own unit price stands in.
+  assert.deepEqual(priceChange(line(15, meta('12.5')), 'usd', undefined), { id: 'li_1', from: 12.5, to: 15 })
+})
+
+test('a line that would be charged a price other than the current one counts as changed even if the agreed price matches', () => {
+  assert.deepEqual(priceChange(line(14, meta('12.5')), 'usd', 12.5), { id: 'li_1', from: 14, to: 12.5 })
+})
+
+test('a line added before B2, an unreadable record, or a record in another currency compares the unit price with the current one', () => {
+  for (const metadata of [undefined, null, {}, meta('abc'), meta('12.5', 'php'), meta('-1')]) {
+    assert.equal(priceChange(line(15, metadata), 'usd', 15), null)
+    assert.deepEqual(priceChange(line(15, metadata), 'usd', 18), { id: 'li_1', from: 15, to: 18 })
+  }
+  assert.equal(priceChange(line(null, meta('12.5')), 'usd', 15), null)
+})
+
+test('the cart lists every changed line in cart order, using each variant\'s current price', () => {
   const items = [
-    { id: 'a', unit_price: 5, metadata: { [addedKey]: '5', merqloom_added_currency: 'usd' } },
-    { id: 'b', unit_price: 8, metadata: { [addedKey]: '6', merqloom_added_currency: 'usd' } },
-    { id: 'c', unit_price: 3, metadata: null },
+    line(5, meta('5'), { id: 'a', variant_id: 'v_a' }),
+    line(6, meta('6'), { id: 'b', variant_id: 'v_b' }),
+    line(3, null, { id: 'c', variant_id: 'v_c' }),
   ]
-  assert.deepEqual(priceChanges({ currency_code: 'usd', items }), [{ id: 'b', from: 6, to: 8 }])
+  assert.deepEqual(priceChanges({ currency_code: 'usd', items }, { v_a: 5, v_b: 8, v_c: 3 }), [{ id: 'b', from: 6, to: 8 }])
+  assert.deepEqual(priceChanges({ currency_code: 'usd', items }), [])
   assert.deepEqual(priceChanges({ currency_code: 'usd', items: undefined }), [])
 })
 
-test('the add action stores the added price on a new line and keeps it on an existing line', () => {
-  const route = readFileSync(path.join(root, 'apps', 'storefront', 'src', 'app', 'store', 'cart', 'action', 'route.ts'), 'utf8')
-  assert.match(route, /import \{ addedPrice \} from '\.\.\/price-change'/)
-  assert.match(route, /const same = cart\.items\?\.find\(item => item\.variant_id === variantId\)/)
-  // A repeat add sends the existing line's metadata, so the native add merges into it and keeps the first added price.
-  assert.match(route, /const metadata = same \? same\.metadata \?\? undefined : addedPrice\(variant!\)/)
-  assert.match(route, /\{ variant_id: variantId, quantity, \.\.\.\(metadata && \{ metadata \}\) \}/)
+test('current prices are read once per product, only in the cart currency, and a failed lookup leaves the line comparing with itself', async () => {
+  const calls = []
+  const products = {
+    'cable-keeper': { variants: [{ id: 'v_1', calculated_price: { currency_code: 'usd', calculated_amount: 9 } }, { id: 'v_2', calculated_price: { currency_code: 'php', calculated_amount: 500 } }] },
+  }
+  const lookup = async handle => { calls.push(handle); if (handle === 'gone') throw new Error('down'); return products[handle] }
+  const cart = { currency_code: 'usd', items: [
+    line(9, null, { id: 'a', variant_id: 'v_1' }), line(9, null, { id: 'b', variant_id: 'v_2' }), line(4, null, { id: 'c', variant_id: 'v_3', product_handle: 'gone' }),
+  ] }
+  assert.deepEqual(await currentPrices(cart, lookup), { v_1: 9 })
+  assert.deepEqual(calls.sort(), ['cable-keeper', 'gone'])
+})
+
+test('the confirmation carries the shown prices, keeps other metadata, and returns only to a known destination', () => {
+  assert.equal(pricesToken([{ id: 'b', from: 1, to: 2 }, { id: 'a', from: 3, to: 4 }]), 'a=4;b=2')
+  assert.deepEqual(confirmedMetadata(line(5, { other: 'kept', ...meta('5') }), 7, 'usd'), { other: 'kept', ...meta('7') })
+  assert.equal(confirmedPath('/store/cart'), '/store/cart?notice=prices')
+  assert.equal(confirmedPath('/store/cart/review'), '/store/cart/review?notice=prices')
+  assert.equal(confirmedPath('/store/checkout'), '/store/checkout')
+  for (const next of [null, '', 'https://evil.example', '//evil.example', '__proto__', 'constructor', '/store/checkout?x=1'])
+    assert.equal(confirmedPath(next), '/store/cart?notice=prices')
+})
+
+test('the routes wire the guard: accept-prices in the cart action, and checkout refuses unconfirmed changes', () => {
+  const store = path.join(root, 'apps', 'storefront', 'src', 'app', 'store')
+  const route = readFileSync(path.join(store, 'cart', 'action', 'route.ts'), 'utf8')
+  assert.match(route, /'add', 'update', 'remove', 'accept-prices'/)
+  assert.match(route, /pricesToken\(changes\) !== String\(form\.get\('prices'\) \?\? ''\)\) return '\/store\/cart\?error=prices'/)
+  assert.match(route, /\{ quantity: line\.quantity, metadata: confirmedMetadata\(line, change\.to, cart\.currency_code\) \}/)
+  const checkout = readFileSync(path.join(store, 'checkout', 'action', 'route.ts'), 'utf8')
+  assert.equal(checkout.match(/if \(await repriced\(cart\)\)/g)?.length, 2)
+  assert.match(readFileSync(path.join(store, 'checkout', 'page.tsx'), 'utf8'), /redirect\('\/store\/cart\?error=prices'\)/)
 })

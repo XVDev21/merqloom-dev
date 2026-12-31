@@ -73,7 +73,7 @@ test('account-mode checkout sends the shopper to the review path, before any ses
     '../buyer-session':{ buyerForCart:async () => reads.push('buyer'), getSessionCart:async () => reads.push('cart'), signInPath:() => '/sign-in' },
     'next/link':{}, '../../components/action-icon':{}, '../cart-native':{}, '../order-totals':{}, '../receipt-lines':{},
     '../transaction.module.css':{}, '../pending-button':{}, '../store.module.css':{},
-    './checkout-form':{}, '../test-mode-notice':{}, './validation':{},
+    './checkout-form':{}, '../test-mode-notice':{}, './validation':{}, '../catalog':{}, '../cart/price-change':{},
   }).default
   const error = await page({ searchParams:Promise.resolve({}) }).catch(error => error)
   assert.ok(error instanceof Redirect, 'checkout redirects')

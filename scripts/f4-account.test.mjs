@@ -192,6 +192,9 @@ test('checkout: a retrieved cart goes to the account before any buyer or cart re
     '../order-totals':{ __esModule:true, default:() => null }, '../receipt-lines':{ __esModule:true, default:() => null },
     './checkout-form':{ __esModule:true, default:() => null }, '../test-mode-notice':{ __esModule:true, default:() => null },
     './validation':{ checkoutFields:[] },
+    // B2: the price-change guard (store/cart/price-change.ts); not reached before this redirect.
+    '../catalog':{ getProduct:async () => { throw new Error('no product read before the account redirect') } },
+    '../cart/price-change':{ currentPrices:async () => ({}), priceChanges:() => [] },
   }
   const page = compile('app/store/checkout/page.tsx', stubs).default
   await assert.rejects(() => page({ searchParams:Promise.resolve({}) }), error => error.to === '/store/account/saved-cart')

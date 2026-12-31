@@ -8,6 +8,13 @@ import { browserSessionActive, readSession, saveSession, withSessionLock, type S
 import { isSimulationCheckout } from '../../checkout-mode'
 import { accountReviewPath } from '../../account/review-path'
 import { checkoutInput, invalidFields } from '../validation'
+import { currentPrices, priceChanges } from '../../cart/price-change'
+
+// B2: a line whose price changed since the buyer agreed to it goes back to the cart to be confirmed first; it never reaches
+// payment at a price the buyer was not shown.
+async function repriced(cart: Cart) {
+  return priceChanges(cart, await currentPrices(cart, getProduct)).length > 0
+}
 
 async function available(cart: Cart, access?: BuyerAccess) {
   if (!cart.items?.length || cart.completed_at) return false
@@ -62,6 +69,7 @@ export async function POST(request: NextRequest) {
         const cart = await getSessionCart(session, access)
         if (cart.currency_code !== currency) return '/store/checkout?error=payment'
         if (!await available(cart, access)) return '/store/cart?error=unavailable'
+        if (await repriced(cart)) return '/store/cart?error=prices'
         const address: Address = { first_name: input.first_name, last_name: input.last_name, address_1: input.address_1, city: input.city, postal_code: input.postal_code, country_code: 'ph' }
         const prepared = await prepareCart(session.cartId, input.email, address, access)
         if (!paymentMatches(prepared, currency)) return '/store/checkout?error=payment'
@@ -75,6 +83,7 @@ export async function POST(request: NextRequest) {
       if (session.phase === 'ready') {
         const cart = await getSessionCart(session, access)
         if (!await available(cart, access)) { session.phase = 'open'; await saveSession(token, session); return '/store/cart?error=unavailable' }
+        if (await repriced(cart)) { session.phase = 'open'; await saveSession(token, session); return '/store/cart?error=prices' }
         if (!paymentMatches(cart, currency) || session.reviewed?.currency !== currency || session.reviewed.total !== cart.total) { session.phase = 'open'; await saveSession(token, session); return '/store/checkout?error=payment' }
         // Persist before the network call: a lost response must never unlock cart mutation.
         session.phase = 'completing'

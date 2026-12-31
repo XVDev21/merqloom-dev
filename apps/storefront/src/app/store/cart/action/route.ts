@@ -4,7 +4,7 @@ import { privateResponse, redirectForm, sameOrigin } from '../../form-security'
 import { getProduct, isSupplierProofProduct } from '../../catalog'
 import { buyerForCart, checkCartOwner, getSessionCart, readBuyer, signInPath } from '../../buyer-session'
 import { createCart, native, StoreFailure } from '../../cart-native'
-import { addedPrice } from '../price-change'
+import { addedPrice, confirmedMetadata, confirmedPath, currentPrices, priceChanges, pricesToken } from '../price-change'
 import { browserSessionActive, clearSession, createSession, readSession, saveSession, withSessionLock } from '../../session'
 
 const safeQuantity = (value: FormDataEntryValue | null) => {
@@ -54,12 +54,12 @@ export async function POST(request: NextRequest) {
       })
       return respond(reset.busy ? '/store/cart?error=busy' : reset.value)
     }
-    if (!['add', 'update', 'remove'].includes(String(action))) return respond('/store/cart?error=invalid')
+    if (!['add', 'update', 'remove', 'accept-prices'].includes(String(action))) return respond('/store/cart?error=invalid')
     if (current.expired && !(current.detached && action === 'add')) return respond('/store/cart?error=expired')
     if (!current.session && action !== 'add') return respond('/store/cart?error=expired')
 
-    const quantity = action === 'remove' ? null : safeQuantity(form.get('quantity'))
-    if (action !== 'remove' && quantity === null) return respond('/store/cart?error=quantity')
+    const quantity = action === 'remove' || action === 'accept-prices' ? null : safeQuantity(form.get('quantity'))
+    if (action !== 'remove' && action !== 'accept-prices' && quantity === null) return respond('/store/cart?error=quantity')
     const handle = String(form.get('handle') ?? '')
     const variantId = String(form.get('variant_id') ?? '')
     if (action === 'add' && (!/^[a-z0-9-]{1,128}$/.test(handle) || !/^variant_[A-Za-z0-9]{1,100}$/.test(variantId))) {
@@ -115,6 +115,25 @@ export async function POST(request: NextRequest) {
       }
       const cart = await getSessionCart(session, access)
       if (cart.completed_at) return '/store/cart?error=expired'
+      if (action === 'accept-prices') {
+        // B2: "Review changes and continue". Each changed line is updated natively with its own quantity, which reprices it to
+        // the current calculated price, and records that price as agreed. It applies only to the prices the buyer was shown:
+        // if anything changed again since, nothing is written and the cart shows the new prices.
+        const changes = priceChanges(cart, await currentPrices(cart, getProduct))
+        if (changes.length && pricesToken(changes) !== String(form.get('prices') ?? '')) return '/store/cart?error=prices'
+        for (const change of changes) {
+          const line = cart.items.find(item => item.id === change.id)!
+          await native(`carts/${session.cartId}/line-items/${line.id}`, { quantity: line.quantity, metadata: confirmedMetadata(line, change.to, cart.currency_code) }, 'POST', access)
+        }
+        if (changes.length) {
+          const after = await getSessionCart(session, access)
+          if (priceChanges(after, await currentPrices(after, getProduct)).length) return '/store/cart?error=prices'
+          session.phase = 'open'
+          if (session.account?.cartLookup) delete session.account.cartLookup
+          await saveSession(token, session)
+        }
+        return confirmedPath(form.get('next'))
+      }
       if (action === 'add') {
         const existing = cart.items?.filter(item => item.variant_id === variantId).reduce((sum, item) => sum + item.quantity, 0) ?? 0
         if (existing + quantity! > variant!.inventory_quantity!) return '/store/cart?error=unavailable'
