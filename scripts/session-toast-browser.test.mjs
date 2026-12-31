@@ -182,3 +182,22 @@ for (const phase of ['session', 'toast']) {
     }
   })
 }
+
+test('A1R: focus pause on the frozen clock, the emulated hidden-tab pause, and both are labelled as emulated', () => {
+  assert.ok(body.includes("focus()") && body.includes("'View cart →'"), 'keyboard focus is put on a toast control')
+  assert.ok(body.includes('clock.runFor(10000)') && body.includes('the toast closed before the full 4 s after focus left'), 'focus holds past 4 s and resumes with the full 4 s')
+  assert.ok(body.includes("visibilitychange") && body.includes('emulated visibilitychange'), 'hidden-tab timing is emulated and labelled')
+  assert.ok(body.includes('not a real keyboard'), 'the focus check is labelled emulated')
+})
+
+test('A1R: Tab goes from Add into the stack, through Dismiss, and on; the pressed Add is not covered; the phone list is capped at 70 per cent', () => {
+  assert.ok(body.includes("closest('[data-cart-toasts]')") && body.includes("/Dismiss/"), 'Tab enters the stack and reaches Dismiss')
+  assert.ok(body.includes("/View cart/") && body.includes('steps.some'), 'Tab reaches View cart in the sequence')
+  assert.ok(body.includes('viewport.height * 0.7 + 1'), 'the phone open list is at most 70 per cent')
+  assert.ok(body.includes('the stack covers the pressed Add'), 'the pressed Add is not covered at 390 and 1280')
+})
+
+test('A1R: the spec has no real-device claim: touch is not emulated and the limit is recorded', () => {
+  assert.equal(body.includes('hasTouch: true'), false, 'touch is not switched on in this spec')
+  assert.ok(body.includes('real device'), 'the real-device limit is recorded in the spec')
+})
