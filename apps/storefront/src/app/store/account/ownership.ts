@@ -28,7 +28,7 @@ function settings() {
 export const ownershipEnabled = () => Boolean(settings())
 
 async function call(config: NonNullable<ReturnType<typeof settings>>,
-  route: 'session' | 'transfer' | 'orders' | 'profile' | 'cart' | 'cart/edit' | 'cart/outcome' | 'cart/totals', claims: object,
+  route: 'session' | 'transfer' | 'orders' | 'profile' | 'saved' | 'addresses' | 'cart' | 'cart/edit' | 'cart/outcome' | 'cart/totals', claims: object,
   timeout = 20000) {
   const payload = 'v1.' + Buffer.from(JSON.stringify({ iss: config.issuer, aud: 'merqloom:buyer', store: config.store,
     channel: config.channel, nonce: newToken(), exp: Math.floor(Date.now() / 1000) + 45, ...claims })).toString('base64url')
@@ -84,6 +84,34 @@ export async function shopperProfile(buyer: Pick<VerifiedBuyer, 'sub' | 'sid'>, 
     const body = await response.json() as { profile?: unknown }
     // Only an object can be a profile; any other answer is not read as a success.
     return body.profile && typeof body.profile === 'object' && !Array.isArray(body.profile) ? { profile: body.profile as ShopperProfile } : 'unavailable'
+  } catch {
+    return 'unavailable'
+  }
+}
+
+// B1-U2: the signed call for the address book (store/account/addresses.ts). The subject comes from the verified buyer only;
+// a revoked sign-in or a switched-off binding answers null before anything is sent.
+export async function callBuyer(buyer: Pick<VerifiedBuyer, 'sub' | 'sid'>, route: 'addresses', claims: object): Promise<Response | null> {
+  const config = settings()
+  if (!config) return null
+  if (await buyerRevoked(buyer.sid)) return null
+  return call(config, route, { ...claims, sub: buyer.sub })
+}
+
+export type SavedQuery = { purpose: 'saved' } | { purpose: 'saved-merge'; handles: string[] } | { purpose: 'saved-remove'; handle: string }
+
+// B1: the signed-in shopper's saved product handles, kept on the account (docs/product/MILESTONE-B-STANDARDS.md section 4).
+// Identity is the signed subject alone. Anything but a clean list of handles is 'unavailable'.
+export async function shopperSaved(buyer: Pick<VerifiedBuyer, 'sub' | 'sid'>, query: SavedQuery): Promise<{ saved: string[] } | 'unavailable'> {
+  const config = settings()
+  if (!config) return 'unavailable'
+  try {
+    if (await buyerRevoked(buyer.sid)) return 'unavailable'
+    const response = await call(config, 'saved', { sub: buyer.sub, ...query })
+    if (!response.ok) return 'unavailable'
+    const body = await response.json() as { saved?: unknown }
+    return Array.isArray(body.saved) && body.saved.every(item => typeof item === 'string' && /^[a-z0-9-]{1,128}$/.test(item))
+      ? { saved: body.saved as string[] } : 'unavailable'
   } catch {
     return 'unavailable'
   }

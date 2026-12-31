@@ -17,6 +17,8 @@ export const excluded = {
   'dx-o-orders.api.test.mjs':'needs the live stack of scripts/dx-a-runner.mjs --orders',
   'dx-p-supplier.api.test.mjs':'needs the live stack of scripts/dx-a-runner.mjs --supplier',
   'profile-route-db.test.mjs':'needs a disposable PostgreSQL with a seeded bound buyer; no runner seeds one yet (PROFILE)',
+  'address-book-route-db.test.mjs':'runs only inside the dx-a worker after the profile DB file (B1-Q2), against the disposable PostgreSQL',
+  'saved-route-db.test.mjs':'runs only inside the dx-a worker after the profile DB file (B1-Q2), against the disposable PostgreSQL',
   'ux003-catalog.test.mjs':'writes a catalog to a real PostgreSQL through medusa exec',
 }
 // Files that need a live stack except for the named tests, which only read the source.

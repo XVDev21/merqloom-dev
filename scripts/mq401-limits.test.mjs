@@ -20,7 +20,7 @@ const formCap = 16 * KB
 // Class "declared": [path, bytes of the sizeLimit in apps/backend/src/api/middlewares.ts].
 const declared = [
   ['/internal/buyer/session', KB], ['/internal/buyer/transfer', KB], ['/internal/buyer/orders', KB], ['/internal/buyer/cart', KB],
-  ['/internal/buyer/cart/edit', KB], ['/internal/buyer/cart/outcome', KB], ['/internal/buyer/cart/totals', KB], ['/internal/buyer/profile', KB], ['/merchant/applicant/activation', 2 * KB],
+  ['/internal/buyer/cart/edit', KB], ['/internal/buyer/cart/outcome', KB], ['/internal/buyer/cart/totals', KB], ['/internal/buyer/profile', KB], ['/internal/buyer/saved', KB], ['/internal/buyer/addresses', 2 * KB], ['/merchant/applicant/activation', 2 * KB],
   ['/merchant/applicant/presentation', 16 * KB], ['/merchant/applicant/publication', 16 * KB], ['/merchant/applicant/publication/1', KB],
   ['/merchant/applicant/quote-request', 8 * KB], ['/merchant/applicant/quote-request/withdraw', KB],
   ['/store/supplier-application', 16 * KB],
@@ -46,6 +46,9 @@ const forms = [
   ['/store/account/cart-lookup', 'probe=1', '403 null', 403],
   // PROFILE: the details form, the same way (originForms measures its cap).
   ['/store/account/profile/action', 'firstName=probe', '403 null', 403],
+  // B1: the address book form and the saved items request refuse the same way, before reading a body.
+  ['/store/account/addresses/action', 'action=probe', '403 null', 403],
+  ['/store/account/saved', 'probe=1', '403 null', 403],
   // Off outside the supplier application proof (DX-P): it answers 404 before reading a body of any size.
   ['/start/supplier/apply/action', 'requestKey=probe', '404 null', 404],
 ]
@@ -58,7 +61,8 @@ const notExercised = ['/merchant/applicant/presentation', '/merchant/applicant/p
 // The internal routes rewrite every client error, a 413 included, to their uniform 404 (middlewares.ts:261-272). The limit
 // itself is observed on the binding profile below.
 const masked = ['/internal/buyer/session', '/internal/buyer/transfer', '/internal/buyer/orders', '/internal/buyer/cart',
-  '/internal/buyer/cart/edit', '/internal/buyer/cart/outcome', '/internal/buyer/cart/totals', '/internal/buyer/profile']
+  '/internal/buyer/cart/edit', '/internal/buyer/cart/outcome', '/internal/buyer/cart/totals', '/internal/buyer/profile',
+  '/internal/buyer/saved', '/internal/buyer/addresses']
 
 // Framework-default behaviour as measured: the status for a 50 KB, 150 KB and 1.5 MB JSON body.
 const sized = (a, b, c) => ({ '50kb':a, '150kb':b, '1536kb':c })

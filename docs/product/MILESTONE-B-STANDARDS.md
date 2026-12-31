@@ -11,14 +11,13 @@ Status: the standard for Milestone B, set at Xyrel's direction ("make a standard
 
 ## 2. Order states and wording
 - **Standard:** the order list groups orders the way PH buyers already know: **To pay, To ship, To receive, Completed, Cancelled, Returns and refunds** (Shopee's buyer tabs). The list shows the group; the detail page keeps the precise label and next step from the order-state module (about 15 states, buyer wording through wordingFor).
-- **Mapping:**
-  - To pay: awaiting_payment, payment_failed and retrying.
-  - To ship: paid_sending, accepted, confirmed, preparing and supplier_problem.
-  - To receive: partly_shipped, shipped, partly_delivered and late.
-  - Completed: delivered and fulfilled.
+- **Mapping** (confirmed against rules.ts, 31 Dec):
+  - To pay: awaiting_payment and payment_failed.
+  - To ship: paid_sending, confirmed, preparing, retrying (a supplier request still pending), late (the expected date passed before shipping) and supplier_problem.
+  - To receive: partly_shipped, shipped and partly_delivered.
+  - Completed: delivered.
   - Cancelled: cancelled.
   - Returns and refunds: partly_refunded and refunded.
-  - Exact keys are confirmed against rules.ts when this is built.
 - **Tracking:** shown only when a source exists. Otherwise the detail page says "No tracking yet" and never shows a made-up step.
 
 ## 3. Price changes between adding and paying

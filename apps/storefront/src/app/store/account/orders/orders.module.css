@@ -4,5 +4,6 @@
 .list a:hover { background: var(--wash-1); }
 .number { font-weight: 700; text-decoration: underline; }
 .total { font-variant-numeric: tabular-nums; }
-.pages { display: flex; flex-wrap: wrap; gap: 1.25rem; margin-top: 1rem; }
-.pages a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+.pages { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-top: 1rem; }
+.pages a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; border-bottom: 3px solid transparent; }
+.pages a[aria-current="page"] { text-decoration: none; border-bottom-color: currentColor; }
