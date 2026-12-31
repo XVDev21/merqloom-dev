@@ -6,3 +6,4 @@
 .total { font-variant-numeric: tabular-nums; }
 .pages { display: flex; flex-wrap: wrap; gap: 1.25rem; margin-top: 1rem; }
 .pages a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+.pages a[aria-current="page"] { text-decoration: none; border-bottom: 3px solid currentColor; }

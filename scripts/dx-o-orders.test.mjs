@@ -313,22 +313,24 @@ const link = { __esModule:true, default:({ href, prefetch:_prefetch, ...rest }) 
 const money = (amount, currency) => `${currency.toUpperCase()} ${amount.toFixed(2)}`
 const session = { user:{ sub:'synthetic|a' }, internal:{ sid:'sid-1' } }
 
-async function history({ signedIn = true, enabled = true, answer, page } = {}) {
+const groups = () => load(app('store/account/orders/groups.ts'), {})
+
+async function history({ signedIn = true, enabled = true, answer, page, group } = {}) {
   const asked = []
   const shopper = load(app('store/account/orders/shopper.ts'), {
     '../auth0':{ buyerAuth:() => ({ getSession:async () => signedIn ? session : null }) },
     'next/headers':{ cookies:async () => ({}) },
   })
   const { default:Page } = load(app('store/account/orders/page.tsx'), {
-    'next/link':link, 'next/navigation':navigation, './shopper':shopper,
-    '../ownership':{ ownershipEnabled:() => enabled, shopperOrders:async (who, claim) => { asked.push({ who, claim }); return answer } },
+    'next/link':link, 'next/navigation':navigation, './shopper':shopper, './groups':groups(),
+    '../ownership':{ ownershipEnabled:() => enabled, shopperOrders:async (who, claim) => { asked.push({ who, claim }); return typeof answer === 'function' ? answer(claim.offset) : answer } },
     '../../cart-native':{ money, isStoreCurrency:value => value === 'php' || value === 'usd' },
     '../../store.module.css':{ __esModule:true, default:{} },
     '../../test-mode-notice':{ __esModule:true, default:() => null },
     './orders.module.css':{ __esModule:true, default:{} },
   })
   try {
-    return { html:renderToStaticMarkup(await Page({ searchParams:Promise.resolve(page ? { page } : {}) })), asked }
+    return { html:renderToStaticMarkup(await Page({ searchParams:Promise.resolve({ ...(page && { page }), ...(group && { group }) }) })), asked }
   } catch (error) {
     if (error instanceof Redirect) return { redirect:error.to, asked }
     if (error instanceof NotFound) return { notFound:true, asked }
@@ -356,7 +358,7 @@ test('each listed order shows its number, date in Manila, state and total, and l
   assert.match(html, /href="\/store\/account\/orders\/order_12"/)
   assert.match(html, /Order #12/)
   assert.match(html, /21 December 2026/, 'the date is the one in Manila')
-  assert.match(html, /Preparing/); assert.match(html, /Delivered/); assert.match(html, /PHP 450\.00/)
+  assert.match(html, /<span>To ship<\/span>/); assert.match(html, /<span>Completed<\/span>/); assert.match(html, /PHP 450\.00/)
   assert.doesNotMatch(html, /page=/, 'one page needs no paging links')
 })
 
@@ -466,4 +468,51 @@ test('"Orders" is in the account menu only for a signed-in shopper where the his
     })
     assert.equal(renderToStaticMarkup(await AccountMenu()), `<i>${expected}</i>`)
   }
+})
+
+// MILESTONE B1-U: the list is grouped the way buyers know; the detail page keeps the exact label.
+const inState = (number, key) => row(number, { state:{ key, label:'Exact ' + key, next:'' } })
+
+test('every order state the backend can report has exactly one group', () => {
+  const { ORDER_STATE_KEYS } = load(new URL('../apps/backend/src/modules/order-state/rules.ts', import.meta.url), {})
+  const { orderGroups, groupOf } = groups()
+  assert.deepEqual(orderGroups.map(group => group.label), ['To pay', 'To ship', 'To receive', 'Completed', 'Cancelled', 'Returns and refunds'])
+  assert.deepEqual(orderGroups.flatMap(group => group.keys).sort(), [...ORDER_STATE_KEYS].sort())
+  for (const key of ['retrying', 'late', 'paid_sending']) assert.equal(groupOf(key).label, 'To ship', key + ' is paid and not yet sent')
+  assert.equal(groupOf('not_a_state'), undefined)
+})
+
+test('the group filters are plain links that mark the one in use', async () => {
+  const all = (await history({ answer:listed([inState(1, 'shipped')]) })).html
+  for (const id of ['to-pay', 'to-ship', 'to-receive', 'completed', 'cancelled', 'returns']) {
+    assert.match(all, new RegExp('href="/store/account/orders\\?group=' + id + '"'))
+  }
+  assert.match(all, /href="\/store\/account\/orders" aria-current="page">All</)
+  const one = (await history({ group:'to-pay', answer:listed([]) })).html
+  assert.match(one, /aria-current="page">To pay</)
+  assert.match(one, /No orders in this group\./)
+  assert.doesNotMatch(one, /You have no orders yet/)
+})
+
+test('a group is looked for across every page, not only the first', async () => {
+  const pages = offset => listed(offset === 20 ? [inState(21, 'awaiting_payment')] : [inState(offset + 1, 'delivered')], 21, offset)
+  const { html, asked } = await history({ group:'to-pay', answer:pages })
+  assert.deepEqual(asked.map(call => call.claim.offset), [0, 10, 20])
+  assert.match(html, /Order #21/); assert.doesNotMatch(html, /Order #1</)
+  assert.doesNotMatch(html, /Older orders|most recent/)
+})
+
+test('a very long history says how far the group looked, and a failed page is never shown as a full answer', async () => {
+  const long = await history({ group:'completed', answer:offset => listed([inState(offset + 1, 'delivered')], 500, offset) })
+  assert.equal(long.asked.length, 10)
+  assert.match(long.html, /Only your 100 most recent orders are shown in groups\./)
+  const broken = await history({ group:'completed', answer:offset => offset ? { status:'unavailable' } : listed([inState(1, 'delivered')], 30) })
+  assert.match(broken.html, /temporarily unavailable/); assert.doesNotMatch(broken.html, /Order #1/)
+  assert.match(broken.html, /href="\/store\/account\/orders\?group=completed"[^>]*>Retry</)
+})
+
+test('an unknown group reads as All, and an unknown state keeps its own words', async () => {
+  const { html, asked } = await history({ group:'<x>', answer:listed([inState(1, 'not_a_state')]) })
+  assert.equal(asked.length, 1)
+  assert.match(html, /Exact not_a_state/); assert.doesNotMatch(html, /<x>/)
 })
