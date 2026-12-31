@@ -3,6 +3,8 @@
 // run with fakes; the live run supplies the real database, the operator from createOperator, and the worker's state file.
 // The reprice never writes the price table directly: it goes through POST /admin/products/:id/variants/:variant_id.
 
+import { findOpenCart } from './cart-prices-order.mjs'
+
 export function snapshotLine(row) {
   return { unit_price: Number(row.unit_price), metadata: row.metadata ?? {}, updated_at: row.updated_at }
 }
@@ -54,8 +56,8 @@ export async function db0({ listProducts, write, currency }) {
     Number(variant.inventory_quantity) >= 2 && variant.calculated_price?.currency_code === currency))
   if (!chosen) return { ok: false, error: `no direct, managed-inventory product priced in ${currency}`, count: products.length, reasons: reasonsOf(products) }
   const variant = chosen.variants.find(item => item.manage_inventory && item.calculated_price?.currency_code === currency)
-  await write('state-partial', { handle: chosen.handle, variantId: variant.id, currency })
-  return { ok: true, handle: chosen.handle, variantId: variant.id, currency }
+  await write('state-partial', { handle: chosen.handle, productId: chosen.id, variantId: variant.id, currency })
+  return { ok: true, handle: chosen.handle, productId: chosen.id, variantId: variant.id, currency }
 }
 
 // The PH region of the stack: the region that contains the country ph, with its own currency. A stack with no PH region stops with a
@@ -108,4 +110,18 @@ export async function taxStep({ pass, setRegion, addFresh, calculated, cleanupId
   const same = Number(fresh.unit_price) === Number(amount)
   return { basis: { inclusive: pass.is_tax_inclusive, basis: same ? 'unit-price-equals-calculated' : 'unit-price-differs', same },
     created: [cleanupId ?? fresh.id] }
+}
+
+// The customer and the open cart the reprice needs. A missing customer or no open cart, or more than one, is a clear answer, never a TypeError.
+export function resolveCart(customerRows, cartRows, email) {
+  if (!customerRows || customerRows.length === 0 || !customerRows[0]?.id) return { ok: false, error: `no customer for ${email}` }
+  try { return { ok: true, customerId: customerRows[0].id, cart: findOpenCart(cartRows ?? []) } } catch (error) { return { ok: false, error: `${error.message} (${email})` } }
+}
+
+// The calculated price as the store API computes it for the buyer's region (the admin variant read has no pricing context).
+export function calculatedFromStore(products, variantId) {
+  const variant = (products ?? []).flatMap(product => product.variants ?? []).find(item => item.id === variantId)
+  const amount = Number(variant?.calculated_price?.calculated_amount)
+  if (!variant?.calculated_price || !Number.isFinite(amount)) return { ok: false, error: `no calculated price for ${variantId} in the store listing` }
+  return { ok: true, amount }
 }

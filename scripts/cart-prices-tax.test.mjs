@@ -61,3 +61,13 @@ test('the browser phases receive the stack currency from the state file, not a c
   assert.ok(cli.includes("where rc.iso_2 = 'ph'"), 'the PH region is found by country')
   assert.ok(cli.includes('if (!found.ok) return found'), 'a missing PH region is a clear answer')
 })
+
+test('the counts read the module link tables with cart_id and deleted_at, and the tax calculated price comes from the store listing', () => {
+  const step = readFileSync(new URL('./cart-prices-step.mjs', import.meta.url), 'utf8')
+  assert.ok(step.includes('select count(*)::int as n from cart_payment_collection where cart_id = $1 and deleted_at is null'))
+  assert.ok(step.includes('select count(*)::int as n from order_cart where cart_id = $1 and deleted_at is null'))
+  assert.equal(/from payment_collection where|from "order" where/.test(step), false, 'no count on a table without cart_id')
+  assert.ok(step.includes("calculated: async () => {"))
+  assert.ok(step.includes("new URLSearchParams({ id: state.productId, region_id: regionUsd.id, limit: '1', fields: listingFields })"))
+  assert.equal(/adminGet\(`\/admin\/products\/\$\{state\.productId\}\/variants\/\$\{state\.variantId\}\?fields=calculated_price/.test(step), false, 'no admin read for the calculated price')
+})

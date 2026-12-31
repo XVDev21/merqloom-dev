@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { backend, connect } from './c6-fixtures.mjs'
 import { createOperator } from './native-admin-test-helper.mjs'
-import { db0, db1, db1b, db2, listingAnswer, listingFields, phRegion, snapshotLine, taxStep } from './cart-prices-db.mjs'
+import { calculatedFromStore, db0, db1, db1b, db2, listingAnswer, listingFields, phRegion, resolveCart, snapshotLine, taxStep } from './cart-prices-db.mjs'
 import { stateFileError } from './cart-prices-order.mjs'
 import { readPriceId, verifyCleanup } from './cart-prices-steps.mjs'
 import { excerptOf, fixturePath, operatorEmailFor, operatorSteps, publishableKeyFrom } from './cart-prices-key.mjs'
@@ -64,12 +64,14 @@ async function main(step) {
       return { ...result, status: answer.status }
     }
     if (step === 'db-1') {
-      const customer = await one('select id from customer where email = $1 and deleted_at is null', [buyerEmail])
+      const customers = (await db.query('select id from customer where email = $1 and deleted_at is null', [buyerEmail])).rows
       const partial = read(statePath)
       const token = await admin()
-      const cart = await one('select id from cart where customer_id = $1 and completed_at is null and deleted_at is null', [customer.id])
+      const carts = customers[0] ? (await db.query('select id, completed_at from cart where customer_id = $1 and deleted_at is null', [customers[0].id])).rows : []
+      const resolved = resolveCart(customers, carts, buyerEmail)
+      if (!resolved.ok) return resolved
       const result = await db1({
-        findCart: async () => cart,
+        findCart: async () => resolved.cart,
         readLine: async (cartId, variantId) => readLineRow(cartId, variantId),
         readPriceId: async (variantId, cur) => readPriceId((await adminGet(`/admin/products/${partial.productId}/variants/${variantId}?fields=*prices`, token)).variant.prices ?? [], cur),
         operator: async () => token,
@@ -82,7 +84,7 @@ async function main(step) {
             writeSecret(statePath, full)
           } else writeSecret(marksPath, data)
         },
-        customerId: customer.id, handle: partial.handle, productId: partial.productId, variantId: partial.variantId, currency: partial.currency,
+        customerId: resolved.customerId, handle: partial.handle, productId: partial.productId, variantId: partial.variantId, currency: partial.currency,
       })
       return { ok: result.ok, from: result.before.unit_price }
     }
@@ -94,8 +96,9 @@ async function main(step) {
       const state = read(statePath), marks = read(marksPath)
       const cartId = await cartOf(db, state)
       const line = await readLineRow(cartId, state.variantId)
-      const counts = { payments: (await one('select count(*)::int as n from payment_collection where cart_id = $1', [cartId])).n,
-        orders: (await one('select count(*)::int as n from "order" where cart_id = $1', [cartId])).n }
+      // The links are the module link tables (link-modules definitions): cart_payment_collection and order_cart, both with cart_id and deleted_at.
+      const counts = { payments: (await one('select count(*)::int as n from cart_payment_collection where cart_id = $1 and deleted_at is null', [cartId])).n,
+        orders: (await one('select count(*)::int as n from order_cart where cart_id = $1 and deleted_at is null', [cartId])).n }
       // The keys the buyer's line carried before the reprice, other than the agreed-price keys, must survive the confirmation.
       const keep = Object.fromEntries(Object.entries(marks.before.metadata ?? {}).filter(([key]) => !key.startsWith('merqloom_added_')))
       const findings = await db2({ marks: { before: marks.before, afterD: marks.afterD }, line, to: state.to, currency: state.currency, keep, counts })
@@ -123,7 +126,17 @@ async function main(step) {
           writeSecret(restorePath, { ...read(restorePath), carts: [...(read(restorePath).carts ?? []), cart.cart.id] })
           return cart.cart.items[0]
         },
-        calculated: async () => Number((await adminGet(`/admin/products/${state.productId}/variants/${state.variantId}?fields=calculated_price`, token)).variant.calculated_price?.calculated_amount),
+        calculated: async () => {
+          // The store listing for this region, after the region update: the price the buyer's region computes, not the admin read.
+          const response = await fetch(`${backend}/store/products?${new URLSearchParams({ id: state.productId, region_id: regionUsd.id, limit: '1', fields: listingFields })}`, {
+            headers: { 'x-publishable-api-key': key.key } })
+          const body = await response.json().catch(() => null)
+          const answer = listingAnswer(response.status, body, excerptOf(JSON.stringify(body)))
+          if (!answer.ok) throw new Error(answer.error)
+          const priced = calculatedFromStore(answer.products, state.variantId)
+          if (!priced.ok) throw new Error(priced.error)
+          return priced.amount
+        },
         cleanupId: null,
       })
       return { ok: result.basis.same, basis: result.basis, created: result.created }
