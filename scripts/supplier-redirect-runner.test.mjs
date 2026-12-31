@@ -41,6 +41,19 @@ test('the worker has its own stack and storefront steps, separate from DX-P and 
   assert.match(worker, /MERQLOOM_SUPPLIER_BUYER_KEY="\$\(sfact publishableKey\)"/)
 })
 
+test('the supplier storefront runs the commercial profile with the C6 journey proof, so checkout currency is usd after the seed', () => {
+  const storefront = worker.slice(worker.indexOf('supplier-redirect-storefront)'), worker.indexOf('  storefront) #'))
+  assert.match(storefront, /MERQLOOM_BOOTSTRAP_PROFILE=commercial/)
+  assert.match(storefront, /MERQLOOM_C6_JOURNEY_PROOF=yes/)
+  assert.match(storefront, /MERQLOOM_TEST_DISPOSABLE=yes/)
+})
+
+test('the backend stack keeps the commercial profile and the C6 flag off: the mq202 location migration skips under commercial, and the C6 guard is inert without the combined profile', () => {
+  const stack = worker.slice(worker.indexOf('supplier-redirect-stack)'), worker.indexOf('supplier-redirect-storefront)'))
+  assert.ok(!/MERQLOOM_BOOTSTRAP_PROFILE/.test(stack))
+  assert.ok(!/MERQLOOM_C6_JOURNEY_PROOF/.test(stack))
+})
+
 test('the supplier-application proof is not set: it needs the DX-P database, which this run does not use', () => {
   assert.ok(!/MERQLOOM_SUPPLIER_APPLICATION_PROOF/.test(worker.slice(worker.indexOf('supplier-redirect-stack)'), worker.indexOf('supplier-redirect-storefront)'))),
     'the redirect stack must not set the application proof')

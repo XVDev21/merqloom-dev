@@ -241,6 +241,7 @@ case "$1" in
       MERQLOOM_CHECKOUT_MODE=simulation MERQLOOM_TEST_DISPOSABLE=yes NODE_EXTRA_CA_CERTS=/tmp/issuer.pem APP_BASE_URL=http://127.0.0.1:8000 \
       AUTH0_DOMAIN=buyer.example.test AUTH0_CLIENT_ID=synthetic-client \
       MERQLOOM_MQ203A_DISPOSABLE=yes MERQLOOM_SUPPLIER_BUYER_PROOF=true MERQLOOM_SUPPLIER_BUYER_KEY="$(sfact publishableKey)" \
+      MERQLOOM_BOOTSTRAP_PROFILE=commercial MERQLOOM_C6_JOURNEY_PROOF=yes MERQLOOM_TEST_DISPOSABLE=yes \
       node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 8000
     ready http://127.0.0.1:8000/store storefront
     ;;
