@@ -158,9 +158,15 @@ export async function POST(request: NextRequest) {
             typeof variant.inventory_quantity !== 'number' || quantity! > variant.inventory_quantity) return '/store/cart?error=unavailable'
           await native(`carts/${session.cartId}/line-items/${line.id}`, { quantity }, 'POST', access)
         } else {
-          // The backend refuses removal while the proof-only cart transfer is on, and its refusal reads like a lost cart.
-          if (process.env.MERQLOOM_C1_CART_TRANSFER_PROOF === 'yes') return '/store/cart?error=remove'
-          await native(`carts/${session.cartId}/line-items/${line.id}`, undefined, 'DELETE', access)
+          // With the cart transfer on, the backend refuses removal from a protected cart, and its refusal reads like a lost cart.
+          const transfer = process.env.MERQLOOM_C1_CART_TRANSFER_PROOF === 'yes'
+          if (transfer && cart.customer) return '/store/cart?error=remove'
+          try { await native(`carts/${session.cartId}/line-items/${line.id}`, undefined, 'DELETE', access) }
+          catch (error) {
+            // A guest cart is protected while its transfer is under way. The cart was just read, so this 404 is that refusal.
+            if (transfer && error instanceof StoreFailure && error.status === 404) return '/store/cart?error=remove'
+            throw error
+          }
         }
       }
       session.phase = 'open'

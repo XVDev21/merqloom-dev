@@ -37,8 +37,6 @@ function Reset() {
 const recovery = `${styles.message} ${styles.cartRecovery}`
 export default async function CartPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const simulation = isSimulationCheckout()
-  // With the proof-only cart transfer on, the backend refuses every line removal, so Remove is not offered.
-  const fixedLines = process.env.MERQLOOM_C1_CART_TRANSFER_PROOF === 'yes'
   const search = await searchParams
   let current: Awaited<ReturnType<typeof readSession>>
   try { current = await readSession() } catch { return <div className={recovery}><h1>Cart temporarily unavailable</h1><p>Please try again.</p><a href="/store/cart">Retry cart</a></div> }
@@ -90,6 +88,9 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
     <input type="hidden" name="action" value="accept-prices" /><input type="hidden" name="next" value={next} /><input type="hidden" name="prices" value={pricesToken(changed)} />
     <PendingButton icon={<ActionIcon name="forward"/>}>Review changes and continue</PendingButton>
   </form> : link
+  // With the cart transfer on, the backend refuses removal from a protected cart. A cart with a customer is not offered
+  // Remove; a guest cart keeps it.
+  const fixedLines = process.env.MERQLOOM_C1_CART_TRANSFER_PROOF === 'yes' && Boolean(cart?.customer)
   return <section className={view.journey}>
     {search.error && messages[search.error] && !(unverified && search.error === 'account') && <p className={styles.error} role="alert">{messages[search.error]}</p>}
     {search.notice === 'updated' && <p role="status" className={styles.notice}>Cart updated.</p>}
