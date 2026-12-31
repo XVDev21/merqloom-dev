@@ -195,7 +195,7 @@ test('checkout: a retrieved cart goes to the account before any buyer or cart re
     './validation':{ checkoutFields:[] },
     // B2: the price-change guard (store/cart/price-change.ts); not reached before this redirect.
     '../catalog':{ getProduct:async () => { throw new Error('no product read before the account redirect') } },
-    '../cart/price-change':{ currentPrices:async () => ({}), priceChanges:() => [] },
+    '../cart/price-change':{ priceGate:async () => { throw new Error('no price gate before the account redirect') } },
   }
   const page = compile('app/store/checkout/page.tsx', stubs).default
   await assert.rejects(() => page({ searchParams:Promise.resolve({}) }), error => error.to === '/store/account/saved-cart')

@@ -96,7 +96,7 @@ test('the routes wire the guard: accept-prices in the cart action, and checkout 
   assert.match(route, /\{ quantity: line\.quantity, metadata: confirmedMetadata\(line, change\.to, cart\.currency_code\) \}/)
   const checkout = readFileSync(path.join(store, 'checkout', 'action', 'route.ts'), 'utf8')
   assert.equal(checkout.match(/const gate = await repriced\(cart\)/g)?.length, 2)
-  assert.match(readFileSync(path.join(store, 'checkout', 'page.tsx'), 'utf8'), /redirect\('\/store\/cart\?error=prices'\)/)
+  assert.match(readFileSync(path.join(store, 'checkout', 'page.tsx'), 'utf8'), /const gate = locked \? null : await priceGate\(cart, getProduct\)\n  if \(gate\) redirect\(gate\)/)
 })
 
 test('checkout fails closed: an unreadable product or a missing variant is unavailable, a changed price goes to confirmation', async () => {

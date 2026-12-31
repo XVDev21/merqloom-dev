@@ -16,7 +16,7 @@ import CheckoutForm from './checkout-form'
 import TestModeNotice from '../test-mode-notice'
 import { checkoutFields, type CheckoutField } from './validation'
 import { getProduct } from '../catalog'
-import { currentPrices, priceChanges } from '../cart/price-change'
+import { priceGate } from '../cart/price-change'
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Checkout | Merqloom Store', robots: { index: false, follow: false } }
@@ -57,7 +57,9 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   const items = cart.items ?? []
   if (!items.length && !locked) redirect('/store/cart')
   // B2: changed prices are confirmed on the cart before checkout (the action checks again before payment).
-  if (!locked && priceChanges(cart, await currentPrices(cart, getProduct)).length) redirect('/store/cart?error=prices')
+  // The page uses the same fail-closed gate as the action, so it never shows the form for a cart the action would refuse.
+  const gate = locked ? null : await priceGate(cart, getProduct)
+  if (gate) redirect(gate)
   const address = cart.shipping_address
   const currency = cart.currency_code
   if (!isStoreCurrency(currency) || currency !== checkoutCurrency(buyer?.access)) return locked ? statusPending : <div className={styles.message}><h1>Checkout currency unavailable</h1><a href="/store/checkout">Retry checkout</a></div>
