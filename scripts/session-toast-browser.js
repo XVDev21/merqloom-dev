@@ -518,12 +518,13 @@ async page => {
       seen.synthetic409 = 'intercepted 409, labelled synthetic'
       await context.close()
     })
+    await stackPhase()
   }
 
   // Not exercised in this runtime: an active merchant (no merchant Google config) and a supplier-proof buyer (supplier proof off).
   seen.notExercised = ['active merchant to /onboarding: no merchant session in the disposable runtime', 'supplier-proof buyer to /store/cart: supplier proof off']
   if (phase === 'session') await sessionPhase()
-  else if (phase === 'toast') { await toastPhase(); await stackPhase() }
+  else if (phase === 'toast') await toastPhase()
   else throw new Error('unknown phase ' + phase)
   return { phase, side, findings, seen }
 }
