@@ -7,6 +7,7 @@ import { deps } from './deps'
 // B1 saved items (docs/product/MILESTONE-B-STANDARDS.md section 4). The signed-in buyer's saved product handles, kept in native
 // customer metadata under one key. The same signed-assertion shape and refusal as internal/buyer/profile/route.ts.
 export const savedLimit = 200
+export const mergeBatch = 50
 const key = 'merqloom_saved'
 // The handle shape the catalog and cart accept (catalog-favorites.tsx), so a stored value never points at anything unsellable.
 const handle = z.string().regex(/^[a-z0-9-]{1,128}$/)
@@ -19,13 +20,14 @@ const base = {
 }
 const assertion = z.discriminatedUnion('purpose', [
   z.object({ ...base, purpose: z.literal('saved') }).strict(),
-  z.object({ ...base, purpose: z.literal('saved-merge'), handles: z.array(handle).min(1).max(savedLimit) }).strict(),
+  // The storefront sends a device list in batches of 25, so one signed header stays well under the size limit.
+  z.object({ ...base, purpose: z.literal('saved-merge'), handles: z.array(handle).min(1).max(mergeBatch) }).strict(),
   z.object({ ...base, purpose: z.literal('saved-remove'), handle }).strict(),
 ])
 
 function verified(header: string | undefined) {
   const secret = process.env.MERQLOOM_C1_BINDING_SECRET
-  if (!secret || !/^[a-f0-9]{64}$/.test(secret) || !header || header.length > 8192) return null
+  if (!secret || !/^[a-f0-9]{64}$/.test(secret) || !header || header.length > 12288) return null
   const parts = /^Merqloom-Buyer v1\.([A-Za-z0-9_-]+)\.([a-f0-9]{64})$/.exec(header)
   if (!parts) return null
   const [, encoded, mac] = parts
@@ -82,7 +84,8 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     if (identity.purpose === 'saved') return res.json({ saved: current })
     const next = identity.purpose === 'saved-merge' ? mergeSaved(current, identity.handles) : removeSaved(current, identity.handle)
     if (same(next, current)) return res.json({ saved: current })
-    // Every other metadata key is written back unchanged, whether Medusa merges metadata or replaces it.
+    // Every other metadata key is written back unchanged, whether Medusa merges metadata or replaces it. There is no lock: two
+    // writes at the same moment (two devices, or a profile save) can lose one change; the last write wins.
     await deps.writeMetadata(req.scope, customer, { ...metadata, [key]: next })
     const after = await deps.readMetadata(req.scope, customer)
     return after ? res.json({ saved: readSaved(after) }) : deny(503)

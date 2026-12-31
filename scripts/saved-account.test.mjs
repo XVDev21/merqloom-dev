@@ -50,11 +50,30 @@ test('the saved route accepts exactly read, merge and remove', () => {
     assert.equal(parseSavedRequest(raw), null)
 })
 
-test('signed in, the device list is cleared after the account takes it, and the account list is never written to storage', () => {
+test('signed in, the device list is cleared only after the account answers, and the account list is never written to storage', () => {
   const source = readFileSync(path.join(store, 'catalog-favorites.tsx'), 'utf8')
-  assert.match(source, /window\.localStorage\.removeItem\(storageKey\)/)
-  assert.match(source, /if \(mode === "device"\) return setSaved\(current => nextSavedState\(current, product, writeStored\)\)/)
-  assert.match(source, /const onStorage = \(\) => \{ if \(!account\) setSaved\(readSaved\(\)\) \}/)
+  assert.match(source, /if \(answer\.kind === "list"\) \{\s*\/\/[^\n]*\n\s*try \{ window\.localStorage\.removeItem\(storageKey\)/)
+  assert.match(source, /if \(modeRef\.current === "device"\) return setSaved\(current => nextSavedState\(current, product, writeStored\)\)/)
+  assert.match(source, /const onStorage = \(\) => \{ if \(modeRef\.current === "device"\) setSaved\(readSaved\(\)\) \}/)
+})
+
+test('review fixes: controls wait for the first answer, a restored page asks again, writes are queued, and a sign-out elsewhere falls back to the device', () => {
+  const source = readFileSync(path.join(store, 'catalog-favorites.tsx'), 'utf8')
+  // ready is set only inside the first answer's handler.
+  assert.doesNotMatch(source, /setSaved\(device\); setReady\(true\)/)
+  assert.match(source, /setReady\(false\); confirmed\.current = \[\]; setMode\("device"\); setSaved\(\[\]\)\s*start\(\)/)
+  assert.match(source, /queue\.current = queue\.current\.then\(/)
+  assert.match(source, /toggleRequest\(confirmed\.current, product\)/)
+  assert.match(source, /if \(answer\.kind === "failed"\) answer = await post\(\{ action: "read" \}\)/)
+  assert.match(source, /if \(answer\.kind === "device"\) \{ confirmed\.current = \[\]; setMode\("device"\)/)
+})
+
+test('an answer is read as list, device (404) or failed', async () => {
+  const response = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body })
+  assert.deepEqual(await favorites.readAnswer(response(200, { saved: ['a'] })), { kind: 'list', list: ['a'] })
+  assert.deepEqual(await favorites.readAnswer(response(404, {})), { kind: 'device' })
+  assert.deepEqual(await favorites.readAnswer(response(503, {})), { kind: 'failed' })
+  assert.deepEqual(await favorites.readAnswer(response(200, { saved: ['Bad'] })), { kind: 'failed' })
 })
 
 test('the storefront route is same-origin, JSON only, capped, private, and refuses a signed-out caller as device', () => {
@@ -62,6 +81,10 @@ test('the storefront route is same-origin, JSON only, capped, private, and refus
   assert.match(route, /sameOrigin\(request\)/)
   assert.match(route, /application\/json/)
   assert.match(route, /text\.length > limit/)
+  assert.match(route, /const limit = 32 \* 1024/)
+  assert.match(route, /const batch = 25/)
+  // 200 of the longest handles fit the storefront body limit.
+  assert.ok(JSON.stringify({ action: 'merge', handles: Array.from({ length: 200 }, () => 'x'.repeat(128)) }).length <= 32 * 1024)
   assert.match(route, /answer\(404, \{ code: 'DEVICE' \}\)/)
   assert.match(route, /'Cache-Control': PRIVATE_CACHE/)
   assert.doesNotMatch(route, /^export (?:function|const) (?!POST)/m)

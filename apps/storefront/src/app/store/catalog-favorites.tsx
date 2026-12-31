@@ -3,7 +3,7 @@
 // Saved products: signed out, a list of store product handles kept in this browser only; signed in, the same list kept on the
 // account through /store/account/saved (B1), merged once from this device and then cleared here. No order data.
 // One provider owns the list and the filter for the catalog grid. Storage is best effort: a refused write never undoes a toggle.
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import ActionIcon from "../components/action-icon"
 import styles from "./catalog-actions.module.css"
 
@@ -75,12 +75,19 @@ export function accountList(body: unknown): string[] | null {
   return Array.isArray(value) && value.every(item => typeof item === "string" && handle.test(item)) ? value.slice(0, savedLimit) : null
 }
 
-async function post(body: object): Promise<string[] | null> {
+// The account's answer: its list; "device" when signed out (404), so the list stays here; or "failed".
+export type SavedAnswer = { kind: "list"; list: string[] } | { kind: "device" } | { kind: "failed" }
+export async function readAnswer(response: { ok: boolean; status: number; json: () => Promise<unknown> }): Promise<SavedAnswer> {
+  if (response.status === 404) return { kind: "device" }
+  if (!response.ok) return { kind: "failed" }
+  const list = accountList(await response.json().catch(() => null))
+  return list ? { kind: "list", list } : { kind: "failed" }
+}
+async function post(body: object): Promise<SavedAnswer> {
   try {
-    const response = await fetch(savedEndpoint, { method: "POST", credentials: "same-origin", cache: "no-store",
-      headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
-    return response.ok ? accountList(await response.json()) : null
-  } catch { return null }
+    return await readAnswer(await fetch(savedEndpoint, { method: "POST", credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(8000),
+      headers: { "content-type": "application/json" }, body: JSON.stringify(body) }))
+  } catch { return { kind: "failed" } }
 }
 
 type SavedState = { saved: string[]; ready: boolean; mode: SavedMode; active: boolean; setActive: (on: boolean) => void; toggle: (product: string) => void }
@@ -91,27 +98,38 @@ export function SavedProvider({ children }: { children: ReactNode }) {
   const [saved, setSaved] = useState<string[]>([])
   const [ready, setReady] = useState(false)
   const [active, setActive] = useState(false)
-  const [mode, setMode] = useState<SavedMode>("device")
+  const [mode, setModeState] = useState<SavedMode>("device")
+  const modeRef = useRef<SavedMode>("device")
+  // The last list the account confirmed, the queue of account writes, and how many are still waiting.
+  const confirmed = useRef<string[]>([])
+  const queue = useRef<Promise<void>>(Promise.resolve())
+  const waiting = useRef(0)
+  const setMode = (next: SavedMode) => { modeRef.current = next; setModeState(next) }
   useEffect(() => {
-    // The first read runs after the effect, so the server and first client render stay the same.
     let live = true
-    let account = false
-    queueMicrotask(() => {
-      if (!live) return
+    // The controls stay hidden until the first answer, so no toggle can land between the device read and the account answer.
+    const start = () => {
       const device = readSaved()
-      setSaved(device); setReady(true)
-      // Signed in: the device list joins the account once and is then cleared, so a shared device keeps nothing of this buyer.
-      // Signed out, or the account list unavailable: the list stays on this device, as before.
-      void post(firstRequest(device)).then(list => {
-        if (!live || !list) return
-        account = true
-        try { window.localStorage.removeItem(storageKey) } catch { /* nothing kept to clear */ }
-        setSaved(list); setMode("account")
+      void post(firstRequest(device)).then(answer => {
+        if (!live) return
+        if (answer.kind === "list") {
+          // Signed in: the device list has joined the account, so this device keeps nothing of this buyer.
+          try { window.localStorage.removeItem(storageKey) } catch { /* nothing kept to clear */ }
+          confirmed.current = answer.list
+          setMode("account"); setSaved(answer.list)
+        } else { setMode("device"); setSaved(device) }
+        setReady(true)
       })
-    })
-    // Other tabs change storage; this tab's own toggles are held by the state above, not reloaded from storage.
-    const onStorage = () => { if (!account) setSaved(readSaved()) }
-    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted && !account) setSaved(readSaved()) }
+    }
+    // The first read runs after the effect, so the server and first client render stay the same.
+    queueMicrotask(() => { if (live) start() })
+    const onStorage = () => { if (modeRef.current === "device") setSaved(readSaved()) }
+    // A page restored from the back-forward cache may be after a sign-out: drop the account list and ask again.
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return
+      setReady(false); confirmed.current = []; setMode("device"); setSaved([])
+      start()
+    }
     window.addEventListener("storage", onStorage)
     window.addEventListener("pageshow", onPageShow)
     return () => {
@@ -121,11 +139,21 @@ export function SavedProvider({ children }: { children: ReactNode }) {
     }
   }, [])
   const toggle = (product: string) => {
-    if (mode === "device") return setSaved(current => nextSavedState(current, product, writeStored))
-    // The account list changes at once on this page; if the account refuses, the page goes back to what the account holds.
-    const before = saved
-    setSaved(toggleSaved(before, product))
-    void post(toggleRequest(before, product)).then(list => setSaved(list ?? before))
+    if (modeRef.current === "device") return setSaved(current => nextSavedState(current, product, writeStored))
+    // The page shows the change at once. Account writes go one at a time, each against the last confirmed list.
+    setSaved(current => toggleSaved(current, product))
+    waiting.current += 1
+    queue.current = queue.current.then(async () => {
+      if (modeRef.current !== "account") { waiting.current -= 1; return }
+      let answer = await post(toggleRequest(confirmed.current, product))
+      // A refused write is followed by a read, so the page goes back to what the account holds.
+      if (answer.kind === "failed") answer = await post({ action: "read" })
+      waiting.current -= 1
+      if (answer.kind === "device") { confirmed.current = []; setMode("device"); setSaved(readSaved()); return }
+      if (answer.kind === "list") confirmed.current = answer.list
+      // While later toggles wait, their changes stay on the page; the last answer settles it.
+      if (waiting.current === 0) setSaved(confirmed.current)
+    })
   }
   return <SavedContext.Provider value={{ saved, ready, mode, active, setActive, toggle }}>{children}</SavedContext.Provider>
 }

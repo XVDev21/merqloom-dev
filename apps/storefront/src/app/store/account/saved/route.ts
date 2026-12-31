@@ -7,7 +7,9 @@ import { parseSavedRequest } from './request'
 
 // B1: the catalog's saved list for a signed-in shopper, from the same page by script. Signed out, or with the account list off,
 // the answer is 404 and the page keeps the list on this device. Nothing is kept in the session, a cookie or the address.
-const limit = 8 * 1024
+// 200 handles of up to 128 characters fit; the backend takes them in batches so each signed header stays small.
+const limit = 32 * 1024
+const batch = 25
 const answer = (status: number, body: object) => Response.json(body, { status, headers: { 'Cache-Control': PRIVATE_CACHE } })
 
 export async function POST(request: NextRequest) {
@@ -24,7 +26,15 @@ export async function POST(request: NextRequest) {
     const sdk = current.token ? await buyerAuth()?.getSession().catch(() => null) : null
     // Signed out, or a sign-in this browser session was not linked to: the list stays on this device.
     if (!sdk || current.session?.account?.subject !== buyerSubject(sdk.user.sub)) return answer(404, { code: 'DEVICE' })
-    const result = await shopperSaved({ sub: sdk.user.sub, sid: sdk.internal.sid }, query)
+    const buyer = { sub: sdk.user.sub, sid: sdk.internal.sid }
+    let result: Awaited<ReturnType<typeof shopperSaved>> = 'unavailable'
+    if (query.purpose === 'saved-merge') {
+      // Batches in order. The account keeps every batch that was accepted; a refused one answers unavailable.
+      for (let start = 0; start < query.handles.length; start += batch) {
+        result = await shopperSaved(buyer, { purpose: 'saved-merge', handles: query.handles.slice(start, start + batch) })
+        if (result === 'unavailable') break
+      }
+    } else result = await shopperSaved(buyer, query)
     return result === 'unavailable' ? answer(503, { code: 'UNAVAILABLE' }) : answer(200, result)
   } catch {
     return answer(503, { code: 'UNAVAILABLE' })

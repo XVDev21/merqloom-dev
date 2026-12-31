@@ -8,7 +8,7 @@ import { after, afterEach, beforeEach, test } from 'node:test'
 import { registerHooks } from 'node:module'
 
 registerHooks({ resolve(specifier, context, next) { try { return next(specifier, context) } catch (error) { if (!specifier.startsWith('.')) throw error; return next(specifier + '.ts', context) } } })
-const { POST, mergeSaved, removeSaved, savedLimit } = await import('../apps/backend/src/api/internal/buyer/saved/route.ts')
+const { POST, mergeSaved, removeSaved, savedLimit, mergeBatch } = await import('../apps/backend/src/api/internal/buyer/saved/route.ts')
 const { deps } = await import('../apps/backend/src/api/internal/buyer/saved/deps.ts')
 
 const secret = randomBytes(32).toString('hex')
@@ -89,7 +89,7 @@ test('flag off, proof off, an unbound subject, a bad signature, a body or an ema
   denied(await call(sign({ purpose: 'saved' }), { handles: ['x'] }))
   denied(await call(sign({ purpose: 'saved', email: 'a@example.test' })))
   denied(await call(sign({ purpose: 'saved-merge', handles: ['Not A Handle'] })))
-  denied(await call(sign({ purpose: 'saved-merge', handles: Array.from({ length: 201 }, (_, i) => 'h' + i) })))
+  denied(await call(sign({ purpose: 'saved-merge', handles: Array.from({ length: mergeBatch + 1 }, (_, i) => 'h' + i) })))
   denied(await call(sign({ purpose: 'saved', exp: Math.floor(Date.now() / 1000) + 120 })))
   assert.deepEqual(writes, [])
 })
@@ -111,4 +111,14 @@ test('the saved and address routes share the internal buyer refusal and have bod
   assert.match(source, /buyerBindingPath = \/\^\\\/internal\\\/buyer\\\/\(\?:session\|orders\|profile\|saved\|addresses\)/)
   assert.ok(source.includes("{ matcher: '/internal/buyer/saved', method:['POST'], bodyParser:{sizeLimit:'1kb'} }"))
   assert.ok(source.includes("{ matcher: '/internal/buyer/addresses', method:['POST'], bodyParser:{sizeLimit:'2kb'} }"))
+})
+
+test('a full batch of the longest handles fits the signed header and is accepted', async () => {
+  store.cus_a.merqloom_saved = []
+  const long = Array.from({ length: mergeBatch }, (_, i) => (String(i).padStart(3, '0') + '-').padEnd(128, 'x'))
+  const authorization = sign({ purpose: 'saved-merge', handles: long })
+  assert.ok(authorization.length <= 12288, `header is ${authorization.length}`)
+  const res = await call(authorization)
+  assert.equal(res.code, 200)
+  assert.equal(res.body.saved.length, mergeBatch)
 })
