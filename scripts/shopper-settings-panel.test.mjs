@@ -29,9 +29,11 @@ function loadPanel() {
   return panel
 }
 // PendingButton is stood in for by a plain button.
-function render(profile, details) { return renderToStaticMarkup(h(loadPanel().default, { profile, details })) }
+function render(profile, details, failed) { return renderToStaticMarkup(h(loadPanel().default, { profile, details, failed })) }
 const words = markup => markup.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim()
 const links = markup => [...markup.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].map(found => [found[1], words(found[2])])
+// Links that leave the section they are in; the in-page section links are checked on their own.
+const away = markup => links(markup).filter(link => !link[0].startsWith('#'))
 const base = { name:'Sample Shopper', email:'shopper@example.test', emailVerified:true, provider:'password', orders:false }
 const LOGOUT = ['/store/account/auth/logout', 'Sign out']
 
@@ -143,7 +145,7 @@ test('password and two-step: each method links to where it is managed, and no to
     const markup = render({ ...base, provider }, { profile:saved })
     assert.ok(words(markup).includes('Sign-in method ' + method), provider)
     assert.match(words(markup), says, provider)
-    assert.deepEqual(links(markup), [...own, LOGOUT], provider)
+    assert.deepEqual(away(markup), [...own, LOGOUT], provider)
     assert.doesNotMatch(markup, /type="checkbox"|role="switch"/, provider)
     assert.doesNotMatch(words(markup), /(two-step|2-step|multi-factor)[^.]*\b(is on|is off|enabled|disabled|set up|active)\b|enroll|MFA/i, provider)
   }
@@ -151,7 +153,7 @@ test('password and two-step: each method links to where it is managed, and no to
 
 test('order history is offered only when there are orders', () => {
   assert.doesNotMatch(render(base, { profile:saved }), /orders|Order history/i)
-  assert.deepEqual(links(render({ ...base, orders:true }, { profile:saved })).map(link => link[0]),
+  assert.deepEqual(away(render({ ...base, orders:true }, { profile:saved })).map(link => link[0]),
     ['/store/account/auth/login?mode=reset', '/store/account/orders', '/store/account/auth/logout'])
 })
 
@@ -159,4 +161,59 @@ test('no cart, products or amounts, and no client code of its own', () => {
   for (const details of [undefined, { profile:saved }]) assert.doesNotMatch(render(base, details), /cart|product|subtotal|checkout|<img/i)
   const code = source('settings-panel.tsx')
   assert.doesNotMatch(code, /'use client'|fetch\(|localStorage|useState|useEffect/)
+})
+
+// ACCOUNT-1: sections reached by in-page links, one save for personal details and address, and an honest failed read.
+const nav = markup => /<nav [^>]*aria-label="Account sections"[^>]*>([\s\S]*?)<\/nav>/.exec(markup)[1]
+const section = (markup, id) => new RegExp('<section [^>]*id="' + id + '"[\\s\\S]*?</section>').exec(markup)?.[0] ?? ''
+
+test('in-page links lead to each section there is, and Orders only with orders', () => {
+  for (const [orders, ids] of [[false, ['personal-details', 'delivery-address', 'security']], [true, ['personal-details', 'delivery-address', 'security', 'orders']]]) {
+    const markup = render({ ...base, orders }, { profile:saved })
+    assert.deepEqual(links(nav(markup)).map(link => link[0]), ids.map(id => '#' + id))
+    for (const id of ids) assert.match(section(markup, id), /aria-labelledby="[^"]+"[\s\S]*<h2 id="[^"]+"/, id)
+    assert.equal(/id="orders"/.test(markup), orders)
+  }
+  assert.deepEqual(links(nav(render(base, { profile:saved }))).map(link => link[1]), ['Personal details', 'Delivery address', 'Security'])
+})
+
+test('one form and one save cover personal details and address, with nothing submitted out of sight', () => {
+  const markup = render(base, { profile:saved })
+  assert.equal(markup.match(/<form/g).length, 1)
+  assert.equal(markup.match(/<button/g).length, 1)
+  assert.doesNotMatch(markup, /type="hidden"/)
+  const form = /<form[\s\S]*<\/form>/.exec(markup)[0]
+  assert.match(section(form, 'personal-details'), /name="firstName"[\s\S]*name="company"/)
+  assert.match(section(form, 'delivery-address'), /name="line1"[\s\S]*name="postal"/)
+  assert.doesNotMatch(section(form, 'personal-details'), /name="line1"/)
+  assert.match(words(form), /Saves your personal details and delivery address\. Save details$/)
+})
+
+test('a failed read says so and offers a plain GET retry; it is not the switched-off state and claims no save', () => {
+  for (const status of [undefined, 'saved', 'invalid', 'unavailable']) {
+    const markup = render(base, { profile:null, status }, true)
+    assert.match(markup, /role="alert"[^>]*>[^<]*We couldn&#x27;t load your saved details/)
+    assert.deepEqual(links(markup).find(link => link[1] === 'Try again'), ['/store/account', 'Try again'])
+    assert.ok(!words(markup).includes(NOT_HERE))
+    assert.match(words(markup), /Name Sample Shopper Email shopper@example\.test/)
+    assert.doesNotMatch(markup, /<form|<input|<button|are saved|couldn&#x27;t save|id="delivery-address"/)
+    assert.deepEqual(links(nav(markup)).map(link => link[0]), ['#personal-details', '#security'])
+  }
+  const off = render(base, { profile:null })
+  assert.ok(words(off).includes(NOT_HERE))
+  assert.doesNotMatch(off, /Try again|couldn&#x27;t load/)
+})
+
+test('after a redirect, focus goes to the first refused field, else to the outcome message', () => {
+  const focused = markup => [...markup.matchAll(/<(\w+) [^>]*autofocus=""[^>]*>/gi)].map(found => found[0])
+  const refused = focused(render(base, { profile:saved, status:'invalid', fields:['phone', 'postal'] }))
+  assert.equal(refused.length, 1)
+  assert.match(refused[0], /name="phone"/)
+  assert.match(focused(render(base, { profile:saved, status:'invalid', fields:['work'] }))[0], /name="work"/)
+  for (const status of ['saved', 'unavailable', 'invalid']) {
+    const found = focused(render(base, { profile:saved, status, fields:[] }))
+    assert.equal(found.length, 1, status)
+    assert.match(found[0], /tabindex="-1"/i, status)
+  }
+  assert.equal(focused(render(base, { profile:saved })).length, 0)
 })

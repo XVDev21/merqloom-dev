@@ -31,7 +31,8 @@ export async function POST(request: NextRequest) {
       return back(new URLSearchParams({ profile: 'invalid', ...(named.length && { fields: named.join() }) }).toString())
     }
     const answer = await shopperProfile({ sub: sdk.user.sub, sid: sdk.internal.sid }, { purpose: 'profile-update', profile: parsed })
-    return back('profile=' + (answer === 'invalid' || answer === 'unavailable' ? answer : 'saved'))
+    // Saved only for a stored profile; every other answer, including one this route does not know, is unavailable.
+    return back('profile=' + (typeof answer === 'object' && answer !== null && 'profile' in answer ? 'saved' : 'unavailable'))
   } catch {
     return back('profile=unavailable')
   }

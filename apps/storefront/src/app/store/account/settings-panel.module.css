@@ -1,8 +1,11 @@
 /* SETTINGS · the shopper account page, in the store's palette B. Cards sit side by side where each keeps about 20rem, else they stack. */
 .settings { padding-block:clamp(1.5rem,4vw,3rem); overflow-wrap:anywhere; }
 .intro p { font-size:.875rem; font-weight:700; color:var(--accent); }
-.settings .intro h1 { margin:.5rem 0 1.5rem; font-size:clamp(2.4rem,5vw,4rem); }
-.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr)); align-items:start; gap:1rem; margin-bottom:1.5rem; }
+.settings .intro h1 { margin:.5rem 0 1.5rem; font-size:clamp(min(2.4rem,18vw),5vw,4rem); }
+.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr)); align-items:start; gap:1rem; margin-block:1rem 1.5rem; }
+/* ACCOUNT-1 · in-page links to the sections; an anchored section lands a little below the top edge. */
+.sections { display:flex; flex-wrap:wrap; gap:.5rem; margin-bottom:1.25rem; }
+.card[id] { scroll-margin-top:1rem; }
 .card { min-width:0; padding:clamp(min(1.25rem,6vw),3vw,2rem); background:var(--surface); border-radius:var(--radius-l); box-shadow:var(--elevation-1); }
 .settings .card h2 { display:flex; align-items:center; gap:.5rem; margin:0 0 1rem; font-size:1.35rem; line-height:1.2; }
 .card h2 > svg { flex:none; margin:0; }
@@ -13,18 +16,27 @@
 .card dt { font-size:.875rem; color:var(--muted); }
 .card dd { margin:0; font-weight:700; }
 .card dd small { display:block; font-size:.875rem; font-weight:400; color:var(--muted); }
-.settings a.link { display:inline-flex; align-items:center; justify-content:center; gap:.4em; min-height:46px; padding:.6rem 1.2rem; border:1px solid var(--edge); border-radius:var(--radius-pill); background:var(--canvas); color:var(--ink); font-weight:700; text-align:center; text-decoration:none; box-shadow:var(--elevation-1); }
+.settings a.link { display:inline-flex; align-items:center; justify-content:center; gap:.4em; min-height:46px; padding:.6rem clamp(.25rem,calc(100vw - 18rem),1.2rem); border:1px solid var(--edge); border-radius:var(--radius-pill); background:var(--canvas); color:var(--ink); font-weight:700; text-align:center; text-decoration:none; box-shadow:var(--elevation-1); }
 .card p + a.link { margin-top:.75rem; }
 .link > svg { flex:none; margin:0; }
+/* Large text on a narrow screen: (100vw - 18rem) falls to nothing, so buttons give their padding and decorative icon to the words.
+   At ordinary text sizes it is larger than both values and changes nothing. */
+.settings a.link > svg { max-width:max(0px,calc(100vw - 18rem)); }
+.settings a.link { column-gap:clamp(0px,calc(100vw - 18rem),.4em); }
 .settings a.link:hover { background:var(--wash-1); box-shadow:var(--elevation-2); }
 .settings a.link:active { box-shadow:var(--elevation-pressed); }
 .settings a.link:focus-visible { outline:var(--focus-width) solid var(--focus-color); outline-offset:var(--focus-offset); }
-/* PROFILE · the details form spans the row. Field shape follows the store's form fields: labels above, 2px danger edge and a message when refused. */
-.details { grid-column:1 / -1; }
-.details dl.email { margin-bottom:1.25rem; }
-.card p.notice { margin:0 0 1rem; padding:.75rem 1rem; border:1px solid var(--edge); border-radius:var(--radius-m); background:var(--canvas); color:var(--ink); font-weight:650; }
+/* PROFILE · the details form holds the personal and address cards. Field shape follows the store's form fields: labels above, 2px danger edge and a message when refused. */
+.card dl.email { margin-bottom:.35rem; }
+.card p.hint { margin:0 0 1.25rem; font-size:.875rem; }
+.settings p.notice { margin:0 0 1rem; padding:.75rem clamp(.25rem,calc(100vw - 18rem),1rem); border:1px solid var(--edge); border-radius:var(--radius-m); background:var(--canvas); color:var(--ink); font-weight:650; }
 .card p.off { margin-top:1.25rem; }
-.form { display:grid; gap:1.25rem; }
+.card dl + p.notice { margin-top:1.25rem; }
+.settings p.notice:focus { outline:var(--focus-width) solid var(--focus-color); outline-offset:3px; }
+.form { display:grid; gap:1rem; }
+.form .work { margin-top:1.25rem; }
+.save { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem 1.25rem; }
+.save p { margin:0; color:var(--muted); }
 .fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); align-items:start; gap:1rem; }
 .address .fields { grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr)); }
 .field { display:grid; gap:.35rem; min-width:0; }
@@ -40,7 +52,7 @@
 /* The company name is asked only of a company, with no script. */
 .company { display:none; margin-top:.75rem; }
 .work:has(input[value="company"]:checked) .company { display:block; }
-.form button { justify-self:start; display:inline-flex; align-items:center; justify-content:center; gap:.4em; min-height:46px; padding:.6rem 1.4rem; border:0; border-radius:var(--radius-pill); background:var(--action); color:var(--on-action); font:inherit; font-weight:750; box-shadow:var(--elevation-1); cursor:pointer; }
+.form button { display:inline-flex; align-items:center; justify-content:center; gap:.4em; min-height:46px; padding:.6rem 1.4rem; border:0; border-radius:var(--radius-pill); background:var(--action); color:var(--on-action); font:inherit; font-weight:750; box-shadow:var(--elevation-1); cursor:pointer; }
 .form button > svg { flex:none; margin:0; }
 .form button:disabled { cursor:default; opacity:.7; }
 .field input:focus-visible, .choices input:focus-visible, .form button:focus-visible { outline:var(--focus-width) solid var(--focus-color); outline-offset:3px; }

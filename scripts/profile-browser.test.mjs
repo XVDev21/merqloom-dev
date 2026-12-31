@@ -22,7 +22,7 @@ test('the journeys: save, reload, clear, invalid and unavailable', () => {
 
 test('the invalid journey keeps only field names in the URL and re-shows the saved values', () => {
   assert.ok(body.includes("=== 'invalid'") && body.includes("searchParams.get('fields')"), 'the URL carries the outcome and field names')
-  assert.ok(body.includes("decodeURIComponent(url.search + url.hash)") && body.includes("carried.includes('Ana')"), 'no typed value is in the URL')
+  assert.ok(body.includes("decodeURIComponent(url.search + url.hash)") && body.includes("carried.includes('Synthetic')"), 'no typed value is in the URL')
   assert.ok(body.includes("noValidate = true"), 'the native pattern is bypassed so the server refusal is what is tested')
 })
 
@@ -77,4 +77,59 @@ test('the invalid URL check reads only the decoded query and hash, never the who
   assert.ok(!body.includes('url.toString().includes'), 'no whole-URL substring check')
   assert.ok(body.includes('decodeURIComponent(url.search + url.hash)'), 'the decoded query and hash are checked')
   assert.ok(body.includes("'1x'") && !body.includes("postal.fill('12')"), 'the postal probe is unambiguous')
+})
+
+// ACCOUNT-1 (Q): navigation, sign-out and re-entry, two distinct shoppers, disabled and temporary-failure states, cart separation.
+test('navigation: in-page links to Personal details, Delivery address, Security and Orders reach their sections', () => {
+  assert.ok(body.includes('navigationJourney = async'), 'the navigationJourney journey')
+  for (const name of ['Personal details', 'Delivery address', 'Security', 'Orders']) assert.ok(body.includes(`'${name}'`), `the ${name} link`)
+  assert.ok(body.includes("getByRole('navigation', { name: 'Account sections' })"), 'links are in the Account sections navigation (U dbd0b29)')
+  for (const id of ['personal-details', 'delivery-address', 'security', 'orders']) assert.ok(body.includes(`'${id}'`), `the #${id} target`)
+  assert.ok(body.includes('getBoundingClientRect') && body.includes('innerHeight'), 'the target section is brought into the viewport')
+})
+
+test('U dbd0b29: the outcome has focus after save; a refused save focuses the first refused field; the read failure and disabled states match', () => {
+  assert.ok(body.includes('activeElement') && body.includes("'Your details are saved.'"), 'the saved outcome has focus')
+  assert.ok(body.includes("labels?.[0]?.innerText") && body.includes("'Mobile number'"), 'the first refused field (phone) has focus')
+  assert.ok(body.includes("We couldn't load your saved details. Nothing was changed."), 'the read-failure alert text')
+  assert.ok(body.includes("getElementById('delivery-address')"), 'no delivery address section on a failed read')
+  assert.ok(body.includes("'Try again'") && body.includes("count() === 0"), 'disabled has no retry link')
+  assert.ok(body.includes("'nav[aria-label=\"Account sections\"]'") || body.includes("closest('nav[aria-label=\"Account sections\"]')"), 'nav links are skipped in the form order')
+})
+
+test('sign-out and re-entry: the saved details are still there after signing out and back in', () => {
+  assert.ok(body.includes('signOutJourney = async'), 'the signOutJourney journey')
+  assert.ok(body.includes("'Sign out'") && body.includes('/store/account/auth/logout'), 'sign-out goes through the logout route')
+  assert.ok(body.includes("inputValue() === 'Synthetic'"), 're-entry shows the saved first name again')
+})
+
+test('two distinct shoppers: the second shopper never sees the first shopper details', () => {
+  assert.ok(body.includes('twoShoppersJourney = async'), 'the twoShoppersJourney journey')
+  assert.ok(body.includes("'auth0|profile-q'") && body.includes('profile-q@example.test'), 'a second synthetic subject')
+  assert.ok(body.includes("inputValue() !== 'Synthetic'"), 'no first-shopper value is shown')
+})
+
+test('disabled is separate from temporary failure: disabled has no form, temporary failure offers a GET retry', () => {
+  assert.ok(body.includes('disabledJourney = async'), 'the disabledJourney journey')
+  assert.ok(body.includes("Saving your details isn't available on this store yet.") && body.includes("getByRole('button', { name: 'Save details'"), 'disabled shows the off notice and no save button')
+  assert.ok(body.includes('readFailureJourney = async') && body.includes("'Try again'") && body.includes("getAttribute('href')") && body.includes("'/store/account'"), 'temporary failure links back with a GET to /store/account')
+  assert.ok(body.includes('DXL.readFailure') || body.includes('readFailure) await run'), 'the read-failure pass runs only when the runner sets readFailure')
+  assert.ok(body.includes("profileOff"), 'the disabled variant comes from the runner flag, not from a guessed route')
+})
+
+test('cart separation: the account page never shows cart or product money', () => {
+  assert.ok(body.includes('cartJourney = async'), 'the cartJourney journey')
+  assert.ok(body.includes('Subtotal|Add to cart|') && body.includes('\\$\\d'), 'the account page is checked for cart and product money')
+})
+
+test('every new journey runs in the matrix or the one-off pass, and the before side records without asserting', () => {
+  assert.ok(body.includes('await run(`navigation'), 'navigation is run through the same run wrapper')
+  assert.ok(body.includes('if (!before) throw error'), 'a failing journey throws only on the after side')
+})
+
+// ACCOUNT-1 Addendum B2: the disabled phase runs only the disabled journey; the enabled matrix and the no-JS pass are skipped.
+test('the disabled phase skips the enabled matrix and the no-JS pass', () => {
+  assert.ok(body.includes('if (!globalThis.DXL.profileOff) {'), 'the matrix and the no-JS pass sit behind the profileOff gate')
+  assert.ok(body.indexOf('if (!globalThis.DXL.profileOff) {') < body.indexOf('for (const width of widths)'), 'the gate opens before the matrix')
+  assert.ok(body.indexOf('if (globalThis.DXL.profileOff) {') > body.indexOf('javaScriptEnabled: false'), 'the disabled variant comes after the gated no-JS pass')
 })

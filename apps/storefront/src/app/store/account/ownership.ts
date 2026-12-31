@@ -68,8 +68,10 @@ export async function shopperOrders(buyer: Pick<VerifiedBuyer, 'sub' | 'sid'>, q
 export type ProfileQuery = { purpose: 'profile' } | { purpose: 'profile-update'; profile: ShopperProfile }
 
 // The signed-in shopper's own details. The backend finds the customer from the signed subject alone; the values travel inside the signature.
+// Contract: docs/verification/ACCOUNT-PROFILE.openapi.json. The backend answers every refusal, a refused value included, with the
+// same 404, so there is no separate invalid answer here: anything but a stored profile is 'unavailable'.
 export async function shopperProfile(buyer: Pick<VerifiedBuyer, 'sub' | 'sid'>, query: ProfileQuery):
-  Promise<{ profile: ShopperProfile } | 'invalid' | 'unavailable'> {
+  Promise<{ profile: ShopperProfile } | 'unavailable'> {
   const config = settings()
   if (!config) return 'unavailable'
   try {
@@ -80,7 +82,8 @@ export async function shopperProfile(buyer: Pick<VerifiedBuyer, 'sub' | 'sid'>, 
     const response = await call(config, 'profile', { sub: buyer.sub, ...claims })
     if (!response.ok) return 'unavailable'
     const body = await response.json() as { profile?: unknown }
-    return body.profile ? { profile: body.profile as ShopperProfile } : 'unavailable'
+    // Only an object can be a profile; any other answer is not read as a success.
+    return body.profile && typeof body.profile === 'object' && !Array.isArray(body.profile) ? { profile: body.profile as ShopperProfile } : 'unavailable'
   } catch {
     return 'unavailable'
   }
