@@ -12,7 +12,7 @@ const draftSchema = z.object({
 }).strict()
 
 export type Draft = z.infer<typeof draftSchema>
-export type BookAddress = Draft & { id: string; isDefault: boolean }
+export type BookAddress = Draft & { id: string; isDefault: boolean; createdAt?: string }
 
 // The one place an address is checked: the same PH rules as the profile (postal 4 digits, +639 phone, Text120 fields).
 export function validateDraft(input: unknown): Draft | null {
@@ -48,9 +48,22 @@ export function planSetDefault(current: BookAddress[], id: string): DefaultPlan 
   return { ok: true, setId: id, unsetIds: current.filter(item => item.id !== id && item.isDefault).map(item => item.id) }
 }
 
-// The invariants every stored book must keep: at most 10, and exactly one default when any address exists.
+// The reported default when no address is marked (for example after the profile cleared its address): the oldest address, by
+// created time and then id. The next write marks it first, so a stored book gets exactly one marker.
+export function withEffectiveDefault(current: BookAddress[]): BookAddress[] {
+  if (current.length === 0 || current.some(item => item.isDefault)) return current
+  const key = (item: BookAddress) => [Date.parse(item.createdAt ?? '') || 0, item.id] as const
+  const sorted = [...current].sort((a, b) => {
+    const [ta, ia] = key(a)
+    const [tb, ib] = key(b)
+    return ta - tb || (ia < ib ? -1 : ia > ib ? 1 : 0)
+  })
+  const oldest = sorted[0].id
+  return current.map(item => ({ ...item, isDefault: item.id === oldest }))
+}
+
+// The invariant a stored book must keep: at most one marked address. The cap of 10 is enforced on adds only (planAdd), so a
+// list of a book that already holds more than 10 still answers; only adds are refused.
 export function invariantsHold(current: BookAddress[]): boolean {
-  if (current.length > MAX_ADDRESSES) return false
-  if (current.length === 0) return true
-  return current.filter(item => item.isDefault).length === 1
+  return current.filter(item => item.isDefault).length <= 1
 }

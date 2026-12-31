@@ -6,7 +6,7 @@ import { registerHooks } from 'node:module'
 
 registerHooks({ resolve(specifier, context, next) { try { return next(specifier, context) } catch (error) { if (!specifier.startsWith('.')) throw error; return next(specifier + '.ts', context) } } })
 const rules = await import('../apps/backend/src/api/internal/buyer/addresses/rules.ts')
-const { MAX_ADDRESSES, validateDraft, planAdd, planDelete, planSetDefault, invariantsHold } = rules
+const { MAX_ADDRESSES, validateDraft, planAdd, planDelete, planSetDefault, invariantsHold, withEffectiveDefault } = rules
 
 const draft = { line1: '1 Sample Street', line2: 'Unit 2', city: 'Sample City', province: 'Sample Province', postal: '1000', phone: '+639170000001' }
 const book = (...rows) => rows.map((row, index) => ({ id: 'addr_' + index, ...draft, isDefault: row, }))
@@ -76,10 +76,38 @@ test('an unknown id is refused for delete and set default', () => {
   assert.equal(planSetDefault(book(true), 'addr_9').ok, false)
 })
 
-test('invariants: at most 10, and exactly one default when any address exists', () => {
+test('invariants: at most one marked address; the cap is for adds, so a list of 11 still holds', () => {
   assert.equal(invariantsHold([]), true)
   assert.equal(invariantsHold(book(true, false)), true)
-  assert.equal(invariantsHold(book(false, false)), false, 'no default is invalid')
-  assert.equal(invariantsHold(book(true, true)), false, 'two defaults is invalid')
-  assert.equal(invariantsHold(Array.from({ length: 11 }, () => ({ id: 'x', ...draft, isDefault: false }))), false, 'eleven is invalid')
+  assert.equal(invariantsHold(book(false, false)), true, 'no marker is allowed: the reported default covers it')
+  assert.equal(invariantsHold(book(true, true)), false, 'two markers is invalid')
+  assert.equal(invariantsHold(Array.from({ length: 11 }, (_, i) => ({ id: 'x' + i, ...draft, isDefault: i === 0 }))), true, 'eleven stored is still a valid list')
+})
+
+test('with no marker, the oldest address is the reported default (created, then id)', () => {
+  const rows = [
+    { id: 'b', ...draft, isDefault: false, createdAt: '2026-12-02T00:00:00Z' },
+    { id: 'a', ...draft, isDefault: false, createdAt: '2026-12-01T00:00:00Z' },
+    { id: 'c', ...draft, isDefault: false, createdAt: '2026-12-03T00:00:00Z' },
+  ]
+  const reported = withEffectiveDefault(rows)
+  assert.deepEqual(reported.filter(item => item.isDefault).map(item => item.id), ['a'])
+  assert.equal(invariantsHold(reported), true)
+})
+
+test('with no marker and no creation times, the smallest id is the reported default', () => {
+  const reported = withEffectiveDefault(book(false, false))
+  assert.deepEqual(reported.filter(item => item.isDefault).map(item => item.id), ['addr_0'])
+})
+
+test('a marked book is reported unchanged', () => {
+  const reported = withEffectiveDefault(book(false, true))
+  assert.deepEqual(reported.map(item => item.isDefault), [false, true])
+})
+
+test('set default works after the reported default is used: the book marks exactly one', () => {
+  const reported = withEffectiveDefault(book(false, false))
+  const plan = planSetDefault(reported, 'addr_1')
+  assert.equal(plan.ok, true)
+  assert.deepEqual(plan.unsetIds, ['addr_0'])
 })

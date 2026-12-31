@@ -7,7 +7,7 @@ import { addressBookDbCases } from './address-book-db-cases.mjs'
 const ids = addressBookDbCases.map(item => item.id)
 
 test('the case list covers isolation, tamper, expiry, replay, the 11th address and the default invariants', () => {
-  for (const id of ['isolation-read', 'isolation-write', 'tampered', 'expired', 'replay', 'cap-11th', 'default-one', 'default-delete-refused']) {
+  for (const id of ['isolation-read', 'isolation-write', 'tampered', 'expired', 'replay', 'cap-11th', 'default-one', 'default-delete-refused', 'profile-cleared-two', 'list-over-cap']) {
     assert.ok(ids.includes(id), `missing ${id}`)
   }
 })

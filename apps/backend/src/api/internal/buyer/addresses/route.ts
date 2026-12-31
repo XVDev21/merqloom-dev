@@ -2,9 +2,10 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { MedusaRequest, MedusaResponse } from '@medusajs/framework/http'
 import { z } from '@medusajs/framework/zod'
 import { deps, type AddressRow } from './deps'
-import { planAdd, planDelete, planSetDefault, invariantsHold, validateDraft, type BookAddress, type Draft } from './rules'
+import { planAdd, planDelete, planSetDefault, invariantsHold, validateDraft, withEffectiveDefault, type BookAddress, type Draft } from './rules'
 
-// MILESTONE B1: the shopper's address book on the bound-customer signed route. Same assertion shape, 60 s window and single use
+// MILESTONE B1: the shopper's address book on the bound-customer signed route. Concurrency: there is no lock across two devices writing
+// at once; the last write wins, and each write reads the book first. (Opus note b.) Same assertion shape, 60 s window and single use
 // as /internal/buyer/profile. Every refusal is the one 404; a temporary failure is 503. Behind MERQLOOM_ADDRESS_BOOK_PROOF=yes.
 const base = {
   iss: z.string().max(250), sub: z.string().min(1).max(160).regex(/^[\u0021-\u007e]+$/),
@@ -51,6 +52,7 @@ function book(rows: AddressRow[]): BookAddress[] {
   return rows.map(row => ({
     id: row.id, line1: row.address_1 ?? '', line2: row.address_2 ?? '', city: row.city ?? '', province: row.province ?? '',
     postal: row.postal_code ?? '', phone: row.phone ?? '', isDefault: row.metadata?.[MARK] === true,
+    createdAt: row.created_at ? String(row.created_at) : undefined,
   }))
 }
 const view = (item: BookAddress) => ({ id: item.id, line1: item.line1, line2: item.line2, city: item.city, province: item.province,
@@ -85,9 +87,19 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   try {
     const customer = await deps.boundCustomer(scope, identity)
     if (!customer) return deny()
-    const rows = await deps.listRows(scope, customer)
+    let rows = await deps.listRows(scope, customer)
+    // List reports a default even when none is marked (the oldest address). Nothing is written by a list.
+    if (op.kind === 'list') return res.json({ addresses: withEffectiveDefault(book(rows)).map(view) })
+    // Writes start from a marked book: if none is marked, the reported default is marked first, then the operation applies.
+    if (rows.length > 0 && !rows.some(row => row.metadata?.[MARK] === true)) {
+      const reported = withEffectiveDefault(book(rows)).find(item => item.isDefault)
+      if (reported) {
+        const row = rows.find(item => item.id === reported.id)
+        await deps.updateAddress(scope, reported.id, { metadata: { ...(row?.metadata ?? {}), [MARK]: true } })
+        rows = await deps.listRows(scope, customer)
+      }
+    }
     const current = book(rows)
-    if (op.kind === 'list') return res.json({ addresses: current.map(view) })
     // One native update per address; each carries the row's own metadata, so nothing else on the row is lost.
     const mark = async (id: string, on: boolean) => {
       const row = rows.find(item => item.id === id)
@@ -135,7 +147,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     if (!await write()) return deny()
     const after = book(await deps.listRows(scope, customer))
     if (!invariantsHold(after)) return deny(503)
-    return res.json({ addresses: after.map(view) })
+    return res.json({ addresses: withEffectiveDefault(after).map(view) })
   } catch (error) {
     return deny((error as { type?: unknown } | null)?.type === 'not_found' ? 404 : 503)
   }

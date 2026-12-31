@@ -11,6 +11,8 @@ export const addressBookDbCases = [
   { id: 'default-delete-refused', statement: 'the default is never deleted, even as the only address: 404, the row stays' },
   { id: 'only-address-delete', statement: 'the only address can be deleted: the book is empty and the invariants hold' },
   { id: 'profile-marker', statement: 'after set-default, exactly one address is marked merqloom_profile and the profile route reads that address' },
+  { id: 'profile-cleared-two', statement: 'after the profile clears its address with 2 book addresses (no marker left), list shows exactly one reported default and set default then marks exactly one address' },
+  { id: 'list-over-cap', statement: 'a list of a book that already holds more than 10 addresses still answers 200; only adds are refused' },
   { id: 'unavailable', statement: 'a database failure during a write answers 503 and the previous default is restored' },
   { id: 'flag-off', statement: 'with MERQLOOM_ADDRESS_BOOK_PROOF unset every request answers 404 and no row changes' },
 ]

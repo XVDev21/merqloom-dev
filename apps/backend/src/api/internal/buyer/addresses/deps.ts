@@ -4,7 +4,7 @@ import { createCustomerAddressesWorkflow, deleteCustomerAddressesWorkflow, updat
 import { boundCustomer as bindCustomer } from '../orders/binding'
 
 // The route's only outside calls, in one place: the binding check (unchanged) and the native Medusa customer address workflows.
-export type AddressRow = { id: string; address_1?: string | null; address_2?: string | null; city?: string | null; province?: string | null
+export type AddressRow = { id: string; created_at?: string | Date | null; address_1?: string | null; address_2?: string | null; city?: string | null; province?: string | null
   postal_code?: string | null; phone?: string | null; metadata?: Record<string, unknown> | null; deleted_at?: unknown }
 
 export const deps = {
