@@ -1,7 +1,7 @@
 "use client"
 
 // Add to cart without leaving the page. The forms stay plain native POSTs: without script, or before it loads, nothing changes.
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type HTMLAttributes, type ReactNode, type Ref } from "react"
 import ActionIcon from "../components/action-icon"
 import styles from "./cart-toast.module.css"
 
@@ -62,80 +62,199 @@ function message(result: AddResult, name: string) {
   return `We couldn’t confirm whether ${name} was added. Check your cart before adding it again.`
 }
 
-export function CartToast({ result, name, onDismiss }: { result: AddResult; name: string; onDismiss: () => void }) {
-  const ref = useRef<HTMLDivElement>(null)
-  // It sits at the bottom, and moves to the top when that would cover the control that still has focus.
-  useEffect(() => {
-    const toast = ref.current, focused = document.activeElement
-    if (!toast || !focused || toast.contains(focused)) return
-    delete toast.dataset.at
-    // 24px: a small gap, plus the entrance animation, which starts up to 1rem low and is part of the box.
-    if (focused.getBoundingClientRect().bottom > toast.getBoundingClientRect().top - 24) toast.dataset.at = "top"
-  }, [result])
+type Toast = { id: number; result: AddResult; name: string; trigger?: HTMLElement | null }
+type Stack = { toasts: Toast[]; expanded: boolean }
+const EMPTY: Stack = { toasts: [], expanded: false }
+const SHOWN_FOR = 4000, EXTRA_PER_NEW = 10000
+
+// One stack for the page, newest first, and its clock. These messages only inform, so all of them close by themselves
+// (docs/design/DESIGN_SYSTEM.md). One that asked the shopper to decide something would have to stay; there is none yet.
+function createToasts() {
+  let state = EMPTY, id = 0, since = 0, timer: ReturnType<typeof setTimeout> | undefined
+  const left = new Map<number, number>(), held = new Set<string>(), listeners = new Set<() => void>()
+  const publish = (next: Stack) => {
+    if (next.toasts.length < 2) next = { ...next, expanded: false }
+    // Nothing on screen can be under the pointer or hold focus.
+    if (!next.toasts.length) { held.delete("hover"); held.delete("focus") }
+    state = next
+    listeners.forEach(run => run())
+  }
+  // Every change goes between these: spend the time that has passed, then set the clock for what remains.
+  function spend() {
+    const now = Date.now()
+    if (!held.size) for (const [key, ms] of left) left.set(key, ms - (now - since))
+    since = now
+  }
+  function wind() {
+    clearTimeout(timer)
+    if (!held.size && left.size) timer = setTimeout(expire, Math.max(0, Math.min(...left.values())))
+  }
+  function expire() {
+    spend()
+    for (const [key, ms] of left) if (ms <= 0) left.delete(key)
+    publish({ ...state, toasts: state.toasts.filter(item => left.has(item.id)) })
+    wind()
+  }
+  return {
+    subscribe(run: () => void) { listeners.add(run); return () => { listeners.delete(run) } },
+    snapshot: () => state,
+    push(toast: Omit<Toast, "id">) {
+      spend()
+      for (const [key, ms] of left) left.set(key, ms + EXTRA_PER_NEW)
+      left.set(++id, SHOWN_FOR)
+      // With focus in the stack it stays open, so the focused message is never folded away under the new one.
+      publish({ toasts: [{ ...toast, id }, ...state.toasts], expanded: state.expanded || held.has("focus") })
+      wind()
+    },
+    dismiss(key: number) {
+      spend()
+      left.delete(key)
+      publish({ ...state, toasts: state.toasts.filter(item => item.id !== key) })
+      wind()
+    },
+    setExpanded(expanded: boolean) { if (expanded !== state.expanded) publish({ ...state, expanded }) },
+    hold(reason: "hover" | "focus" | "hidden") { spend(); held.add(reason); wind() },
+    release(reason: "hover" | "focus" | "hidden") { spend(); held.delete(reason); wind() },
+    clear() { left.clear(); publish(EMPTY); wind() },
+  }
+}
+export const toasts = createToasts()
+
+type StackProps = Stack & {
+  onToggle: () => void; onDismiss: (id: number) => void
+  region?: HTMLAttributes<HTMLDivElement> & { ref?: Ref<HTMLDivElement> }
+}
+
+function ToastItem({ toast, depth, folded, onDismiss }: { toast: Toast; depth: number; folded: boolean; onDismiss: (id: number) => void }) {
+  const { result, name } = toast
   const next = result.kind === "refused" ? result.next : "/store/cart"
-  return <div ref={ref} className={styles.toast} role="group" aria-label="Cart update" data-cart-toast={result.kind}>
+  return <li className={styles.toast} data-cart-toast={result.kind} data-id={toast.id} data-depth={folded ? Math.min(depth, 3) : 0} inert={folded && depth > 0}>
     <p>{message(result, name)}</p>
     {/* A full load, so the cart shown is the server's, never a page kept by the router. */}
     <a href={next}><span>{result.kind === "refused" ? RECOVERY[recoveryPath(next)] : "View cart"} <span aria-hidden="true">→</span></span></a>
-    <button type="button" className={styles.dismiss} aria-label="Dismiss" onClick={onDismiss}><ActionIcon name="close" /></button>
+    <button type="button" className={styles.dismiss} aria-label="Dismiss" onClick={() => onDismiss(toast.id)}><ActionIcon name="close" /></button>
+  </li>
+}
+
+// The newest is shown in full. Folded, two older ones peek from behind it and the rest are counted.
+export function ToastStack({ toasts: list, expanded, onToggle, onDismiss, region }: StackProps) {
+  if (!list.length) return null
+  return <div {...region} className={styles.stack} role="region" aria-label="Notifications" data-cart-toasts="" data-expanded={expanded}>
+    {list.length > 1 && <button type="button" className={styles.toggle} aria-expanded={expanded} onClick={onToggle}>
+      <ActionIcon name="chevron" />{expanded ? "Show fewer" : `Show all notifications (${list.length})`}
+    </button>}
+    <ol>{list.map((toast, depth) => <ToastItem key={toast.id} toast={toast} depth={depth} folded={!expanded} onDismiss={onDismiss} />)}</ol>
+    {!expanded && list.length > 3 && <p className={styles.more}>+{list.length - 3} more</p>}
   </div>
 }
 
-// The newest add owns the screen: starting one closes whatever another form was showing.
-const CLEAR = "merqloom:cart-toast-clear"
+// Mounted once, by the store layout, so messages outlast the card or page that raised them.
+export function CartToasts() {
+  const { toasts: list, expanded } = useSyncExternalStore(toasts.subscribe, toasts.snapshot, () => EMPTY)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    announcer()
+    const seen = () => { if (document.hidden) toasts.hold("hidden"); else toasts.release("hidden") }
+    const forget = () => { toasts.clear(); announcer().textContent = "" }
+    // Back from history: no earlier message.
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) forget() }
+    const outside = (event: Event) => { if (ref.current && !ref.current.contains(event.target as Node)) toasts.setExpanded(false) }
+    seen()
+    document.addEventListener("visibilitychange", seen)
+    document.addEventListener("pointerdown", outside)
+    window.addEventListener("pageshow", restore)
+    return () => {
+      document.removeEventListener("visibilitychange", seen)
+      document.removeEventListener("pointerdown", outside)
+      window.removeEventListener("pageshow", restore)
+      forget()
+    }
+  }, [])
+
+  // A focused element that is removed sends no blur.
+  useEffect(() => {
+    if (!ref.current?.contains(document.activeElement)) toasts.release("focus")
+  }, [list, expanded])
+
+  // Wide screens show it under the store header, so it never covers Cart or Account, wherever the page is scrolled.
+  useEffect(() => {
+    if (!list.length) return
+    const place = () => {
+      const header = document.querySelector("header") // the store layout's own, the first on the page
+      ref.current?.style.setProperty("--toast-top", `${Math.max(12, (header?.getBoundingClientRect().bottom ?? 0) + 8)}px`)
+    }
+    place()
+    window.addEventListener("scroll", place, { passive: true })
+    window.addEventListener("resize", place)
+    return () => { window.removeEventListener("scroll", place); window.removeEventListener("resize", place) }
+  }, [list])
+
+  function dismiss(id: number) {
+    const region = ref.current
+    // Focus moves only if the stack had it: to the next message in an open list, else back to the button that added.
+    if (region?.contains(document.activeElement)) {
+      const at = list.findIndex(item => item.id === id)
+      const beside = expanded ? list[at + 1] ?? list[at - 1] : undefined
+      const to = (beside && region.querySelector<HTMLElement>(`[data-id="${beside.id}"] button`))
+        ?? (list[at]?.trigger?.isConnected ? list[at].trigger : document.getElementById("store-content"))
+      to?.focus()
+    }
+    toasts.dismiss(id)
+    announcer().textContent = ""
+  }
+
+  useEffect(() => {
+    if (!list.length) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return
+      const focused = document.activeElement, region = ref.current
+      const inside = Boolean(region?.contains(focused))
+      if (expanded) {
+        // The folded messages cannot hold focus, so it goes to the toggle first.
+        if (inside) region?.querySelector<HTMLElement>("[aria-expanded]")?.focus()
+        toasts.setExpanded(false)
+      } else if (inside || list.some(item => item.trigger === focused)) {
+        // From elsewhere on the page Escape leaves the messages alone, so an unrelated key press does not close them.
+        dismiss(Number(focused?.closest("[data-id]")?.getAttribute("data-id") ?? list[0].id))
+      }
+    }
+    document.addEventListener("keydown", onKey)
+    return () => document.removeEventListener("keydown", onKey)
+  })
+
+  return <ToastStack toasts={list} expanded={expanded} onToggle={() => toasts.setExpanded(!expanded)} onDismiss={dismiss} region={{
+    ref,
+    onPointerEnter: () => toasts.hold("hover"),
+    onPointerLeave: () => toasts.release("hover"),
+    onFocus: () => toasts.hold("focus"),
+    onBlur: event => { if (!event.currentTarget.contains(event.relatedTarget)) toasts.release("focus") },
+    // A click or tap on the folded stack itself opens it.
+    onClick: event => { if (list.length > 1 && !(event.target as Element).closest("a, button")) toasts.setExpanded(true) },
+  }} />
+}
 
 export function useCartAdd(name: string) {
   const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState<AddResult | null>(null)
   const sending = useRef(false)
-  const trigger = useRef<HTMLButtonElement | null>(null)
   // Counts the times the page was left: an answer to a press made before that is no longer news.
   const visit = useRef(0)
 
   useEffect(() => {
     announcer()
-    const clear = () => setResult(null)
     const leave = () => { visit.current++ }
-    // Back from history: no earlier message. A request still waiting keeps its lock until it answers or times out.
-    const restore = (event: PageTransitionEvent) => {
-      if (!event.persisted) return
-      setResult(null)
-      announcer().textContent = ""
-    }
-    window.addEventListener(CLEAR, clear)
     window.addEventListener("pagehide", leave)
-    window.addEventListener("pageshow", restore)
-    return () => {
-      window.removeEventListener(CLEAR, clear)
-      window.removeEventListener("pagehide", leave)
-      window.removeEventListener("pageshow", restore)
-    }
+    return () => window.removeEventListener("pagehide", leave)
   }, [])
-
-  function dismiss() {
-    const held = document.activeElement?.closest("[data-cart-toast]")
-    setResult(null)
-    announcer().textContent = ""
-    // Focus goes back to the button that added, only if the toast had it.
-    if (held) trigger.current?.focus()
-  }
-
-  useEffect(() => {
-    if (!result) return
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented) dismiss() }
-    document.addEventListener("keydown", onKey)
-    return () => document.removeEventListener("keydown", onKey)
-  })
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (sending.current) return
     sending.current = true
     const form = event.currentTarget
-    trigger.current = form.querySelector("button[type=submit]")
+    const trigger = form.querySelector<HTMLElement>("button[type=submit]")
     // The fields are read now, so a later change to the quantity cannot alter what was asked for.
     const body = new URLSearchParams(new FormData(form) as unknown as Record<string, string>)
-    window.dispatchEvent(new Event(CLEAR))
     announcer().textContent = ""
     setBusy(true)
     const pressed = visit.current
@@ -143,24 +262,20 @@ export function useCartAdd(name: string) {
       sending.current = false
       setBusy(false)
       if (visit.current !== pressed) return
-      window.dispatchEvent(new Event(CLEAR))
-      setResult(outcome)
+      toasts.push({ result: outcome, name, trigger })
       announcer().textContent = message(outcome, name)
     })
   }
 
-  return { busy, onSubmit, toast: result && <CartToast result={result} name={name} onDismiss={dismiss} /> }
+  return { busy, onSubmit }
 }
 
 // The product page's form. Its fields stay in the server component; `name` is what the toast calls the item.
 export function AddToCartForm({ name, label, icon, className, children }: { name: string; label: string; icon: ReactNode; className?: string; children: ReactNode }) {
   const add = useCartAdd(name)
-  return <>
-    <form className={className} action="/store/cart/action" method="post" onSubmit={add.onSubmit}>
-      {children}
+  return <form className={className} action="/store/cart/action" method="post" onSubmit={add.onSubmit}>
+    {children}
       {/* aria-disabled, not disabled: the button keeps focus while it waits, and the hook refuses a second send. */}
       <button type="submit" className={styles.add} aria-disabled={add.busy || undefined}>{icon}<span>{add.busy ? "Adding…" : label}</span></button>
     </form>
-    {add.toast}
-  </>
 }
