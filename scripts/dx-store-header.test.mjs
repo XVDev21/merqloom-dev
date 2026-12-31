@@ -35,6 +35,7 @@ const stubs = {
   '../components/appearance':{ Appearance:() => h('i', { 'data-stub':'appearance' }) },
   '../components/brand':{ __esModule:true, default:() => h('b', null, 'Merqloom') },
   '../components/account-menu':{ __esModule:true, default:() => h('i', { 'data-stub':'account' }) },
+  './add-to-cart':{ CartToasts:() => null }, // the notification stack is add-to-cart.test.mjs' subject
 }
 const page = () => renderToStaticMarkup(h(compile('store/layout.tsx', stubs).default, null, 'body'))
 const band = () => renderToStaticMarkup(h(compile('store/store-utilities.tsx').default))

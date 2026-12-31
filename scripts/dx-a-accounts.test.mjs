@@ -231,6 +231,7 @@ test('the store header shows the account menu in every checkout mode', () => {
     const { default:Layout } = load('app/store/layout.tsx', {
       'next/link':link, '../components/account-menu':{ __esModule:true, default:() => React.createElement('i', { 'data-account-menu':'' }) },
       './checkout-mode':{ isSimulationCheckout:() => simulation }, '../components/appearance':{ Appearance:() => null },
+      './add-to-cart':{ CartToasts:() => null },
     }, { loose:true })
     const html = renderToStaticMarkup(React.createElement(Layout, null, 'x'))
     assert.match(html, /data-account-menu/, 'simulation ' + simulation)

@@ -111,7 +111,7 @@ const USES = {
   'components/appearance.tsx':['chevron'],
   'components/site-header.tsx':['store', 'setup', 'sign-in', 'shop'],
   'components/site-menu.tsx':['menu', 'shop', 'account', 'setup', 'sign-in', 'store'],
-  'store/add-to-cart.tsx':['close'],
+  'store/add-to-cart.tsx':['close', 'chevron'],
   'store/[handle]/page.tsx':['add-to-cart'],
   'store/cart/page.tsx':['add-to-cart', 'shop', 'update', 'remove', 'forward', 'forward', 'forward'],
   'store/cart/review/page.tsx':['shop', 'edit'],
