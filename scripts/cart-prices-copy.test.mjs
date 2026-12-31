@@ -58,7 +58,7 @@ test('the spec returns one result object with phase, side and findings, and each
 
 import { createRequire } from 'node:module'
 
-test('the spec money text is the storefront money() text: the same formatter, evaluated for usd on both sides', () => {
+test('the spec money text is the storefront money() text for the stack currency: php and usd, on both sides', () => {
   const ts = createRequire(new URL('../apps/storefront/package.json', import.meta.url))('typescript')
   const cartNative = read('apps/storefront/src/app/store/cart-native.ts')
   const body = cartNative.split('\n').find(line => line.includes('new Intl.NumberFormat') && line.includes("currencyDisplay: 'code'"))
@@ -69,8 +69,11 @@ test('the spec money text is the storefront money() text: the same formatter, ev
   new Function('exports', compiled)(exports)
   const specMoney = spec.split('\n').find(line => line.includes('const money = amount =>'))
   assert.ok(specMoney, 'the spec has its money formatter')
-  const specFn = new Function(specMoney.trim().replace('const money = amount => ', 'return amount => ').replace(/;$/, '') + '')()
-  for (const amount of [0, 10, 12, 1234.5, 0.01]) assert.equal(specFn(amount), exports.money(amount, 'usd'), `amount ${amount}`)
+  const body2 = specMoney.trim().replace('const money = amount => ', 'return amount => ').replace(/;$/, '')
+  for (const currency of ['php', 'usd']) {
+    const specFn = new Function('currency', body2)(currency)
+    for (const amount of [0, 10, 12, 1234.5, 0.01]) assert.equal(specFn(amount), exports.money(amount, currency), `${currency} ${amount}`)
+  }
 })
 
 test('the synthetic buyer in the spec is the one the --profile run uses', () => {

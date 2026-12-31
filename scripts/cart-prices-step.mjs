@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { backend, connect } from './c6-fixtures.mjs'
 import { createOperator } from './native-admin-test-helper.mjs'
-import { db0, db1, db1b, db2, snapshotLine, taxStep } from './cart-prices-db.mjs'
+import { db0, db1, db1b, db2, phRegion, snapshotLine, taxStep } from './cart-prices-db.mjs'
 import { stateFileError } from './cart-prices-order.mjs'
 import { readPriceId, verifyCleanup } from './cart-prices-steps.mjs'
 
@@ -19,13 +19,19 @@ const operatorEmail = 'cart-prices-operator@example.test'
 const publishable = process.env.MEDUSA_PUBLISHABLE_KEY
 
 const read = path => (existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {})
+const rowsOf = async (db, text) => (await db.query(text)).rows
 const writeSecret = (path, data) => writeFileSync(path, JSON.stringify(data), { mode: 0o600 })
 
 async function main(step) {
   const db = await connect()
   try {
     const one = async (text, values) => (await db.query(text, values)).rows[0]
-    const regionUsd = await one("select id from region where currency_code = 'usd' and deleted_at is null limit 1")
+    // The PH region of this stack, found by country, with its own currency (PHP in the non-commercial stack, USD in the commercial one).
+    const found = phRegion(await rowsOf(db, `select r.id, r.currency_code from region r join region_country rc on rc.region_id = r.id
+      where rc.iso_2 = 'ph' and r.deleted_at is null and rc.deleted_at is null`))
+    if (!found.ok) return found
+    const regionUsd = { id: found.id }
+    const currency = found.currency
     const admin = async () => {
       // Held in memory only: the operator is created in this process and its password is never printed or stored.
       return createOperator(db, backend, operatorEmail, randomBytes(24).toString('hex'))
@@ -46,7 +52,7 @@ async function main(step) {
     if (step === 'db-0') {
       const listing = await fetch(`${backend}/store/products?region_id=${regionUsd.id}&limit=50&fields=handle,metadata,*variants,*variants.calculated_price`, {
         headers: { 'x-publishable-api-key': publishable } }).then(response => response.json())
-      const result = await db0({ listProducts: async () => listing.products ?? [], write: async (file, data) => writeSecret(statePath, { ...read(statePath), ...data }) })
+      const result = await db0({ currency, listProducts: async () => listing.products ?? [], write: async (file, data) => writeSecret(statePath, { ...read(statePath), ...data }) })
       return result
     }
     if (step === 'db-1') {
@@ -57,7 +63,7 @@ async function main(step) {
       const result = await db1({
         findCart: async () => cart,
         readLine: async (cartId, variantId) => readLineRow(cartId, variantId),
-        readPriceId: async (variantId) => readPriceId((await adminGet(`/admin/products/${partial.productId}/variants/${variantId}?fields=*prices`, token)).variant.prices ?? [], 'usd'),
+        readPriceId: async (variantId, cur) => readPriceId((await adminGet(`/admin/products/${partial.productId}/variants/${variantId}?fields=*prices`, token)).variant.prices ?? [], cur),
         operator: async () => token,
         adminPost,
         write: async (file, data) => {
@@ -68,7 +74,7 @@ async function main(step) {
             writeSecret(statePath, full)
           } else writeSecret(marksPath, data)
         },
-        customerId: customer.id, handle: partial.handle, productId: partial.productId, variantId: partial.variantId,
+        customerId: customer.id, handle: partial.handle, productId: partial.productId, variantId: partial.variantId, currency: partial.currency,
       })
       return { ok: result.ok, from: result.before.unit_price }
     }
@@ -84,7 +90,7 @@ async function main(step) {
         orders: (await one('select count(*)::int as n from "order" where cart_id = $1', [cartId])).n }
       // The keys the buyer's line carried before the reprice, other than the agreed-price keys, must survive the confirmation.
       const keep = Object.fromEntries(Object.entries(marks.before.metadata ?? {}).filter(([key]) => !key.startsWith('merqloom_added_')))
-      const findings = await db2({ marks: { before: marks.before, afterD: marks.afterD }, line, to: state.to, currency: 'usd', keep, counts })
+      const findings = await db2({ marks: { before: marks.before, afterD: marks.afterD }, line, to: state.to, currency: state.currency, keep, counts })
       return { ok: findings.every(item => item.ok), findings }
     }
     if (step === 'tax-1' || step === 'tax-2') {

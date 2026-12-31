@@ -51,3 +51,13 @@ test('the step entry always exits 0, so its JSON line reaches the runner', () =>
   const step = readFileSync(new URL('./cart-prices-step.mjs', import.meta.url), 'utf8')
   assert.equal(step.includes('process.exitCode'), false)
 })
+
+test('the browser phases receive the stack currency from the state file, not a constant', () => {
+  const dxa = readFileSync(new URL('./dx-a-runner.mjs', import.meta.url), 'utf8')
+  assert.ok(dxa.includes("pricesPhase('browser-2a', { handle:state.handle, currency:state.currency"))
+  assert.ok(dxa.includes("pricesPhase('browser-2b', { handle:state.handle, currency:state.currency"))
+  const cli = readFileSync(new URL('./cart-prices-step.mjs', import.meta.url), 'utf8')
+  assert.equal(/'usd'/.test(cli), false, 'the CLI entry has no hard-coded usd')
+  assert.ok(cli.includes("where rc.iso_2 = 'ph'"), 'the PH region is found by country')
+  assert.ok(cli.includes('if (!found.ok) return found'), 'a missing PH region is a clear answer')
+})

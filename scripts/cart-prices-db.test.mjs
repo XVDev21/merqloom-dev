@@ -1,7 +1,7 @@
 // B2-Q: the database steps of the cart-prices phase (scripts/cart-prices-db.mjs), offline with fakes. Written before the module.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkConfirm, checkNoWrite, db0, db1, db1b, db2, snapshotLine } from './cart-prices-db.mjs'
+import { checkConfirm, checkNoWrite, db0, db1, db1b, db2, phRegion, snapshotLine } from './cart-prices-db.mjs'
 
 const line = (over = {}) => ({ id: 'li_1', unit_price: 10, metadata: { merqloom_added_price: '10', merqloom_added_currency: 'usd', note: 'kept' },
   updated_at: '2026-12-31T10:00:00Z', ...over })
@@ -25,9 +25,9 @@ test('the confirmation is checked: unit price is the new amount, the agreed pric
   assert.match(checkConfirm({ after: { ...after, metadata: { ...after.metadata, note: 'lost' } }, to: 12, currency: 'usd', keep: { note: 'kept' } }).join(), /note was not kept/)
 })
 
-test('db-0 chooses one direct, published, managed-inventory product through the store and writes the handle and variant to the state', async () => {
+test('db-0 chooses one direct, published, managed-inventory product in the stack currency and writes the handle, variant and currency', async () => {
   const writes = []
-  const result = await db0({
+  const result = await db0({ currency: 'usd',
     listProducts: async () => [
       { handle: 'mug', metadata: { source: 'direct' }, variants: [{ id: 'variant_mug', manage_inventory: false, inventory_quantity: 9 }] },
       { handle: 'tray', metadata: { source: 'direct' }, variants: [{ id: 'variant_tray', manage_inventory: true, inventory_quantity: 9, calculated_price: { currency_code: 'usd', calculated_amount: 10 } }] },
@@ -35,12 +35,37 @@ test('db-0 chooses one direct, published, managed-inventory product through the 
     write: async (file, data) => { writes.push({ file, data }) },
   })
   assert.equal(result.ok, true)
-  assert.deepEqual(writes, [{ file: 'state-partial', data: { handle: 'tray', variantId: 'variant_tray' } }])
+  assert.deepEqual(writes, [{ file: 'state-partial', data: { handle: 'tray', variantId: 'variant_tray', currency: 'usd' } }])
 })
 
-test('db-0 refuses when no direct, managed-inventory product exists', async () => {
-  const result = await db0({ listProducts: async () => [{ handle: 'mug', metadata: { source: 'supplier' }, variants: [] }], write: async () => {} })
+test('db-0 in a PHP stack chooses a product priced in php, and never one in usd', async () => {
+  const writes = []
+  const result = await db0({ currency: 'php',
+    listProducts: async () => [
+      { handle: 'tray-usd', metadata: { source: 'direct' }, variants: [{ id: 'variant_usd', manage_inventory: true, inventory_quantity: 9, calculated_price: { currency_code: 'usd', calculated_amount: 10 } }] },
+      { handle: 'tray-php', metadata: { source: 'direct' }, variants: [{ id: 'variant_php', manage_inventory: true, inventory_quantity: 9, calculated_price: { currency_code: 'php', calculated_amount: 500 } }] },
+    ],
+    write: async (file, data) => { writes.push(data) } })
+  assert.equal(result.ok, true)
+  assert.equal(writes[0].handle, 'tray-php')
+  assert.equal(writes[0].currency, 'php')
+})
+
+test('db-0 refuses with an error when no direct, managed-inventory product exists', async () => {
+  const result = await db0({ currency: 'usd', listProducts: async () => [{ handle: 'mug', metadata: { source: 'supplier' }, variants: [] }], write: async () => {} })
   assert.equal(result.ok, false)
+  assert.match(result.error, /no direct, managed-inventory product priced in usd/)
+})
+
+test('the PH region is found by country and carries its own currency: php in the non-commercial stack, usd in the commercial one', () => {
+  assert.deepEqual(phRegion([{ id: 'reg_ph', currency_code: 'php' }]), { ok: true, id: 'reg_ph', currency: 'php' })
+  assert.deepEqual(phRegion([{ id: 'reg_ph', currency_code: 'usd' }]), { ok: true, id: 'reg_ph', currency: 'usd' })
+})
+
+test('a stack with no PH region gives a clear error, never a TypeError', () => {
+  assert.deepEqual(phRegion([]), { ok: false, error: 'no PH region' })
+  assert.deepEqual(phRegion(undefined), { ok: false, error: 'no PH region' })
+  assert.deepEqual(phRegion([{ id: 'reg_x', currency_code: 'PHP' }]), { ok: false, error: 'no PH region' })
 })
 
 test('db-1 reads the line the buyer added, reprices it through the admin to from plus two, and writes the full state and the before mark', async () => {
@@ -48,18 +73,20 @@ test('db-1 reads the line the buyer added, reprices it through the admin to from
   const result = await db1({
     findCart: async () => ({ id: 'cart_1' }),
     readLine: async () => ({ id: 'li_1', unit_price: 10, metadata: { note: 'kept' }, updated_at: 't0' }),
-    readPriceId: async () => 'price_usd',
+    readPriceId: async (variantId, currency) => { assert.equal(currency, 'php'); return 'price_php' },
     operator: async () => 'admin-token',
     adminPost: async (path, body, token) => { writes.push({ path, body, token }); return { ok: true } },
     write: async (file, data) => { writes.push({ file, data }) },
-    customerId: 'cus_1', handle: 'tray', productId: 'prod_1', variantId: 'variant_tray',
+    customerId: 'cus_1', handle: 'tray', productId: 'prod_1', variantId: 'variant_tray', currency: 'php',
   })
   assert.equal(result.ok, true)
   assert.equal(writes[0].path, '/admin/products/prod_1/variants/variant_tray')
-  assert.deepEqual(writes[0].body, { prices: [{ id: 'price_usd', currency_code: 'usd', amount: 12 }] })
+  assert.deepEqual(writes[0].body, { prices: [{ id: 'price_php', currency_code: 'php', amount: 12 }] })
   assert.equal(writes[0].token, 'admin-token')
+  assert.equal(writes[0].body.prices[0].currency_code, 'php')
   const state = writes.find(item => item.file === 'state')
-  assert.deepEqual(Object.keys(state.data).sort(), ['customerId', 'from', 'handle', 'priceId', 'productId', 'to', 'variantId'])
+  assert.deepEqual(Object.keys(state.data).sort(), ['currency', 'customerId', 'from', 'handle', 'priceId', 'productId', 'to', 'variantId'])
+  assert.equal(state.data.currency, 'php')
   assert.equal(state.data.from, 10)
   assert.equal(state.data.to, 12)
 })

@@ -28,28 +28,36 @@ export function checkConfirm({ after, to, currency, keep }) {
 
 // db-0: one direct, published product whose variant is managed-inventory and priced in the cart currency, chosen through the store
 // listing. Writes the handle and the variant id to the partial state; the browser needs the handle before the reprice.
-export async function db0({ listProducts, write }) {
+export async function db0({ listProducts, write, currency }) {
   const products = await listProducts()
   const chosen = products.find(product => product.metadata?.source === 'direct' && product.variants?.some(variant => variant.manage_inventory &&
-    Number(variant.inventory_quantity) >= 2 && variant.calculated_price?.currency_code === 'usd'))
-  if (!chosen) return { ok: false, reason: 'no direct, managed-inventory product priced in usd' }
-  const variant = chosen.variants.find(item => item.manage_inventory && item.calculated_price?.currency_code === 'usd')
-  await write('state-partial', { handle: chosen.handle, variantId: variant.id })
-  return { ok: true, handle: chosen.handle, variantId: variant.id }
+    Number(variant.inventory_quantity) >= 2 && variant.calculated_price?.currency_code === currency))
+  if (!chosen) return { ok: false, error: `no direct, managed-inventory product priced in ${currency}` }
+  const variant = chosen.variants.find(item => item.manage_inventory && item.calculated_price?.currency_code === currency)
+  await write('state-partial', { handle: chosen.handle, variantId: variant.id, currency })
+  return { ok: true, handle: chosen.handle, variantId: variant.id, currency }
+}
+
+// The PH region of the stack: the region that contains the country ph, with its own currency. A stack with no PH region stops with a
+// clear answer, never a TypeError. The stack bootstraps PHP unless it is the commercial profile, so the currency is read, not assumed.
+export function phRegion(rows) {
+  const found = (rows ?? []).filter(row => row && row.id && typeof row.currency_code === 'string' && /^[a-z]{3}$/.test(row.currency_code))
+  if (found.length === 0) return { ok: false, error: 'no PH region' }
+  return { ok: true, id: found[0].id, currency: found[0].currency_code }
 }
 
 // db-1: the bound customer's open cart and the line the buyer added in browser-1; the existing price id; the reprice through the
 // admin to the line's price plus two; the full state and the before mark. The new price is read from the line, not guessed.
-export async function db1({ findCart, readLine, readPriceId, operator, adminPost, write, customerId, handle, productId, variantId }) {
+export async function db1({ findCart, readLine, readPriceId, operator, adminPost, write, customerId, handle, productId, variantId, currency }) {
   const cart = await findCart(customerId)
   const row = await readLine(cart.id, variantId)
   const from = Number(row.unit_price)
   const to = from + 2
-  const priceId = await readPriceId(variantId, 'usd')
+  const priceId = await readPriceId(variantId, currency)
   const token = await operator()
-  await adminPost(`/admin/products/${productId}/variants/${variantId}`, { prices: [{ id: priceId, currency_code: 'usd', amount: to }] }, token)
+  await adminPost(`/admin/products/${productId}/variants/${variantId}`, { prices: [{ id: priceId, currency_code: currency, amount: to }] }, token)
   const before = snapshotLine(row)
-  await write('state', { customerId, handle, productId, variantId, priceId, from, to })
+  await write('state', { customerId, currency, handle, productId, variantId, priceId, from, to })
   await write('marks', { before })
   return { ok: true, cartId: cart.id, lineId: row.id, before }
 }

@@ -4,9 +4,10 @@
 // UNVERIFIED UNTIL THE LIVE RUN: the selectors come from the storefront source on 5b79c3f (scripts/cart-prices-selectors.mjs),
 // not from a run. Nothing here has been executed. Each journey reports on its own: a failed journey does not hide another.
 async page => {
-  const { phase, side, store, handle, buyer, before } = globalThis.DXL
+  const { phase, side, store, handle, buyer, currency, before } = globalThis.DXL
   // The same synthetic buyer the --profile run uses (profile-browser.js). The money text is the storefront's money() (cart-native.ts).
-  const money = amount => new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'usd', currencyDisplay: 'code' }).format(amount)
+  // The stack's currency (php in the non-commercial stack, usd in the commercial one), from the state file.
+  const money = amount => new Intl.NumberFormat('en-PH', { style: 'currency', currency, currencyDisplay: 'code' }).format(amount)
   const fromText = money(buyer.from), toText = money(buyer.to)
   const context = page.context()
   const browser = context.browser()
