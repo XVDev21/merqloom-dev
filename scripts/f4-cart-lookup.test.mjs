@@ -193,6 +193,7 @@ test('a cart assertion is refused by the session, transfer and orders routes', a
       '@medusajs/medusa/core-flows':{ getOrdersListWorkflow:() => ({ run:async () => { used.push('orders') } }),
         getOrderDetailWorkflow:() => ({ run:async () => { used.push('order') } }) },
       '../../../store/orders/access':{ buyerOrderFields:[], projectBuyerOrders:async () => [] },
+      './detail':{ detailFields:[], detailOf:() => ({}) },
       './binding':{ boundCustomer:async () => { used.push('orders binding'); return 'cus_a' } },
     }).POST,
   }

@@ -6,6 +6,7 @@ import { z } from '@medusajs/framework/zod'
 import { getOrderDetailWorkflow, getOrdersListWorkflow } from '@medusajs/medusa/core-flows'
 import { buyerOrderFields, projectBuyerOrders } from '../../../store/orders/access'
 import { boundCustomer } from './binding'
+import { detailFields, detailOf } from './detail'
 
 const pageSize = 10
 const lastOffset = 990
@@ -68,11 +69,12 @@ export async function POST(req:MedusaRequest, res:MedusaResponse) {
     const filters = { customer_id:customer, is_draft_order:false, sales_channel_id:[identity.channel] }
 
     if (identity.purpose === 'order') {
-      const { result } = await getOrderDetailWorkflow(req.scope).run({ input:{ order_id:identity.order, filters, fields } })
+      // B3: the detail reads the native items, address and fulfillments too (detail.ts); the list stays light.
+      const { result } = await getOrderDetailWorkflow(req.scope).run({ input:{ order_id:identity.order, filters, fields:[...fields, ...detailFields] } })
       const found = result as unknown as Found
       if (found.sales_channel_id !== identity.channel) return deny()
       const [order] = await shown(req, [found])
-      return order ? res.json({ order }) : deny()
+      return order ? res.json({ order:{ ...order, ...detailOf(result as never) } }) : deny()
     }
 
     const { result } = await getOrdersListWorkflow(req.scope).run({ input:{ fields,

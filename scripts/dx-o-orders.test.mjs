@@ -80,6 +80,8 @@ function route({ customer = 'cus_a', list, detail } = {}) {
     '../../../store/orders/access':{ buyerOrderFields:['id', 'sales_channel_id'],
       projectBuyerOrders:async (_container, orders) => orders.map(found => ({ id:found.id, display_id:found.display_id })) },
     './binding':{ boundCustomer:async (_container, identity) => { calls.bound.push(identity); return customer } },
+    // B3: the detail projection is tested in order-detail.test.mjs; here only that the detail (not the list) uses it.
+    './detail':{ detailFields:['items.id'], detailOf:raw => ({ items:raw.id === 'order_1' ? [] : null }) },
   })
   const run = async (authorization, body = {}, env = proof) => {
     const res = { headers:{}, statusCode:200, body:undefined,
@@ -156,6 +158,7 @@ test("the list is the bound customer's only, ten at a time, newest first", async
   assert.deepEqual(calls.list[0].variables, { filters:{ customer_id:'cus_a', is_draft_order:false, sales_channel_id:['sc_1'] },
     skip:10, take:10, order:{ created_at:'DESC' } })
   assert.ok(calls.list[0].fields.includes('created_at'))
+  assert.ok(!calls.list[0].fields.includes('items.id'))
   assert.deepEqual(res.body, { orders:[{ id:'order_1', display_id:12, created_at:'2026-12-20T04:00:00.000Z' }],
     count:11, offset:10, limit:10 })
 })
@@ -166,7 +169,8 @@ test('one order is read with the same scope, and another buyer’s order looks l
   assert.equal(res.statusCode, 200)
   assert.deepEqual(found.calls.detail[0].filters, { customer_id:'cus_a', is_draft_order:false, sales_channel_id:['sc_1'] })
   assert.equal(found.calls.detail[0].order_id, 'order_1')
-  assert.deepEqual(res.body, { order:{ id:'order_1', display_id:12, created_at:'2026-12-20T04:00:00.000Z' } })
+  assert.deepEqual(res.body, { order:{ id:'order_1', display_id:12, created_at:'2026-12-20T04:00:00.000Z', items:[] } })
+  assert.ok(found.calls.detail[0].fields.includes('items.id'))
   // A failed workflow rethrows a plain object, not the error class the step threw.
   const missing = route({ detail:() => { throw { __isMedusaError:true, type:'not_found', message:'order id not found' } } })
   denied(await missing.run(sign(claims({ purpose:'order', offset:undefined, order:'order_2' }))))
@@ -391,6 +395,8 @@ async function orderPage({ shopper = session, enabled = true, supplier, answer, 
   const asked = []
   const { default:Page } = load(app('store/account/orders/[id]/page.tsx'), {
     'next/link':link, 'next/navigation':navigation,
+    // B3: the detail view has its own tests (order-detail-page.test.mjs); these answers carry no items, so the card shows.
+    '../detail-types':{ readDetail:() => ({ items:[] }) }, './order-detail':{ __esModule:true, default:() => null },
     '../shopper':{ signedInShopper:async () => shopper && { sub:shopper.user.sub, sid:shopper.internal.sid },
       shopperSignIn:path => '/store/account/auth/login?' + new URLSearchParams({ returnTo:path }) },
     '../../ownership':{ ownershipEnabled:() => enabled, shopperOrders:async (_who, claim) => { asked.push(claim); return answer } },
