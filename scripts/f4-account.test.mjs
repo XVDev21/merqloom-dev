@@ -37,6 +37,7 @@ const common = {
   'next/link':{ __esModule:true, default:({ prefetch:_, ...props }) => h('a', props) },
   'next/image':{ __esModule:true, default:() => null },
   '../pending-button':{ __esModule:true, default:({ children }) => h('button', null, children) },
+  './price-change':{ currentPrices:async () => ({}), priceChanges:() => [] }, '../catalog':{},
   '../cart-native':{ isStoreCurrency:() => true, money:amount => 'PHP ' + amount / 100, StoreFailure },
 }
 // The cart summary is an async server component, so the streaming renderer is used and awaited in full.
