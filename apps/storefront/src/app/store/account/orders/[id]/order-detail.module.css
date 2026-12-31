@@ -11,3 +11,5 @@
 .tracking { margin: 0; padding: 0; list-style: none; }
 .tracking a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
 .address { font-style: normal; line-height: 1.6; }
+.state a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+div.state h2 { font-size: clamp(min(1.6rem, 9vw), 2.2vw, 2.2rem); }
