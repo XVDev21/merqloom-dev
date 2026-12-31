@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildCommand, checkPhaseResult, resultOf } from './account-profile-db-runner.mjs'
+import { sample, report } from './host-memory.mjs'
 
 const cwd = fileURLToPath(new URL('../', import.meta.url))
 function run(command, args, options = {}) {
@@ -240,6 +241,8 @@ async function main() {
   console.log(`Inputs: build ${built}; browser spec from ${head}${before ? '; BEFORE (observations only)' : ''}`)
   const spec = git('show', `HEAD:scripts/${supplier ? 'dx-p' : 'dx-a'}-browser.js`).split('\n').filter(line => !line.startsWith('//')).join('\n').trim()
   mkdirSync(lock)
+  // Milestone A: the profile run reports host memory and swap-out around itself (host-memory.mjs).
+  const memoryBefore = profile ? sample() : null
   let scratch
   const stop = () => { interrupted = true; child?.kill('SIGTERM') }
   process.once('SIGINT', stop)
@@ -361,6 +364,7 @@ async function main() {
     }
     try { cleanup(); console.log('Disposable containers, network and images removed; cleanup verified.') }
     catch (error) { console.error(error.message); process.exitCode = 1 }
+    if (memoryBefore) console.log(report(memoryBefore, sample()))
     rmSync(lock, { recursive:true, force:true })
   }
 }

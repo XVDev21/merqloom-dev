@@ -198,8 +198,8 @@ test('A1R: Tab goes from Add into the stack, through Dismiss, and on; the presse
   assert.ok(body.includes('the stack covers the pressed Add'), 'the pressed Add is not covered at 390 and 1280')
 })
 
-test('A1R: the spec has no real-device claim: touch is not emulated and the limit is recorded', () => {
-  assert.equal(body.includes('hasTouch: true'), false, 'touch is not switched on in this spec')
+test('A1R: touch is emulated only and labelled as such; the real-device limit is recorded', () => {
+  assert.ok(body.includes('touch emulation, not a real device'), 'the touch check is labelled as emulation')
   assert.ok(body.includes('real device'), 'the real-device limit is recorded in the spec')
 })
 
@@ -233,4 +233,24 @@ test('A1R gaps are recorded, not claimed: supplier and both-signed-in are listed
   assert.ok(body.includes('supplier-proof buyer to /store/cart: supplier proof off (gap, not run)'), 'the supplier gap is recorded')
   assert.ok(body.includes('both signed in: not reachable'), 'the both-signed-in gap is recorded')
   assert.equal(body.includes('no merchant session in the disposable runtime'), false, 'the old merchant gap note is removed')
+})
+
+test('Milestone A touch: a hasTouch and isMobile context at 390, tap Add, tap to expand, tap Dismiss, labelled as emulation', () => {
+  assert.ok(body.includes('hasTouch: true, isMobile: true') && body.includes("viewport: { width: 390"), 'touch emulation context at 390')
+  assert.ok(body.includes('touch emulation, not a real device'), 'the touch check is labelled as emulation')
+  assert.ok(body.includes('.tap()') && body.includes('toggle(surface).tap()'), 'the steps use tap')
+  assert.ok(body.includes('a tap on Dismiss did not remove one toast'), 'Dismiss by tap removes one toast')
+})
+
+test('Milestone A scroll: six toasts at 390 expanded; the list stays within 70dvh, scrolls inside, and the last Dismiss is reachable', () => {
+  assert.ok(body.includes('index < 6'), 'six toasts are added')
+  assert.ok(body.includes('viewport.height * 0.7 + 1') && body.includes('scrollHeight > element.clientHeight'), 'the cap and an inner scroll are checked')
+  assert.ok(body.includes('the last toast Dismiss was not reachable inside the list'), 'the last Dismiss is reachable and used')
+  assert.ok(body.includes('frozen') || body.includes('freeze(surface)'), 'the frozen clock is used')
+})
+
+test('Milestone A scroll fix: each add waits for the toast count to rise, and six are asserted before expanding', () => {
+  assert.ok(body.includes("waitForFunction(count => document.querySelectorAll('[data-cart-toast]').length >= count, index + 1"), 'the next click waits for the count to rise')
+  assert.ok(body.includes('expected six toasts before expanding'), 'the count of six is asserted before expanding')
+  assert.ok(body.indexOf('expected six toasts before expanding') < body.indexOf("check(await region(surface).getAttribute('data-expanded') === 'true', 'the stack did not expand with six toasts')"), 'the six check comes before the expand check')
 })
