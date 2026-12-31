@@ -40,6 +40,6 @@ test('dx-a --profile samples before the run and reports in cleanup; other modes 
   const { readFileSync } = await import('node:fs')
   const runner = readFileSync(new URL('./dx-a-runner.mjs', import.meta.url), 'utf8')
   assert.match(runner, /import \{ sample, report \} from '\.\/host-memory\.mjs'/)
-  assert.match(runner, /const memoryBefore = profile \? sample\(\) : null/)
+  assert.match(runner, /const memoryBefore = profile \|\| prices \? sample\(\) : null/) // B2-Q: the prices run reports memory too; other modes unchanged
   assert.match(runner, /if \(memoryBefore\) console\.log\(report\(memoryBefore, sample\(\)\)\)/)
 })

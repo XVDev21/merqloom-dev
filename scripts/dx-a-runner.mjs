@@ -234,8 +234,9 @@ async function main() {
   const orders = args.length === 1 && args[0] === '--orders'
   const supplier = args.length === 1 && args[0] === '--supplier'
   const profile = args.length === 1 && args[0] === '--profile'
-  if (args.length && !before && !orders && !supplier && !auth01 && !profile) {
-    throw new Error('Usage: node scripts/dx-a-runner.mjs [--before <ref> | --orders | --supplier | --auth01 [--before <ref>]]')
+  const prices = args.length === 1 && args[0] === '--prices'
+  if (args.length && !before && !orders && !supplier && !auth01 && !profile && !prices) {
+    throw new Error('Usage: node scripts/dx-a-runner.mjs [--before <ref> | --orders | --supplier | --auth01 [--before <ref>] | --profile | --prices]')
   }
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only commits.')
   const head = git('rev-parse', 'HEAD')
@@ -244,7 +245,7 @@ async function main() {
   const spec = git('show', `HEAD:scripts/${supplier ? 'dx-p' : 'dx-a'}-browser.js`).split('\n').filter(line => !line.startsWith('//')).join('\n').trim()
   mkdirSync(lock)
   // Milestone A: the profile run reports host memory and swap-out around itself (host-memory.mjs).
-  const memoryBefore = profile ? sample() : null
+  const memoryBefore = profile || prices ? sample() : null
   let scratch
   const stop = () => { interrupted = true; child?.kill('SIGTERM') }
   process.once('SIGINT', stop)
@@ -322,6 +323,43 @@ async function main() {
       await step('profile-off')
       await profilePhase('disabled', { profileOff:true, readFailure:false })
       console.log('\nPASS ACCOUNT-1 profile: database cases, enabled and disabled browser phases.')
+    } else if (prices) { // B2-Q opt-in: the cart-prices steps in the agreed order, each journey reported on its own, one lock
+      // Steps run in the worker through the CLI entry (cart-prices-step.mjs), which prints one JSON line. The browser steps run in
+      // the spec (cart-prices-browser.js) at HEAD, and the verdict is runPlan's: a failed database step skips what depends on it.
+      const { runPlan } = await import('./cart-prices-runner.mjs')
+      const lastJson = output => JSON.parse(output.split('\n').filter(line => line.startsWith('{')).at(-1))
+      // A failing step exits non-zero, which stream() reports as a rejection; that becomes a failed step here, not a thrown run.
+      const dbStep = async name => {
+        let output
+        try { output = await stream(['exec', '-w', '/workspace', worker, 'bash', '-c', `. /tmp/dxa-env.sh && node scripts/cart-prices-step.mjs ${name}`], { timeout:900_000 }) }
+        catch { return { ok:false, error:`step ${name} exited non-zero` } }
+        try { return lastJson(output) } catch { return { ok:false, error:`step ${name} printed no result` } }
+      }
+      const readState = async () => { try { return JSON.parse(await stream(['exec', worker, 'cat', '/tmp/cart-prices-state.json'], { timeout:60_000 })) } catch { return {} } }
+      const specText = git('show', 'HEAD:scripts/cart-prices-browser.js').split('\n').filter(line => !line.startsWith('//')).join('\n').trim()
+      const pricesPhase = async (name, more = {}) => {
+        writeFileSync(join(scratch, 'phase.js'),
+          `async page => {\n  globalThis.DXL = ${JSON.stringify({ phase:name, side:'after', before:false, store:'http://127.0.0.1:8000', out:'/work/out', ...more })}\n  return await (${specText})(page)\n}\n`)
+        docker(['cp', join(scratch, 'phase.js'), worker + ':/work/phase.js'])
+        console.log(`\n== browser: ${name}`)
+        return resultOf(await cli('run-code', '--filename=phase.js'))
+      }
+      const journeysOf = result => Object.fromEntries(Object.entries(result.seen?.journeys ?? {}))
+      const verdict = await runPlan({ memory: () => sample(), cleanup: async () => dbStep('cleanup'), steps: {
+        'db-0': async () => dbStep('db-0'),
+        'browser-1': async () => { const state = await readState(); const result = await pricesPhase('browser-1', { handle:state.handle }); return { ok: result.findings.length === 0, journeys: journeysOf(result) } },
+        'db-1': async () => dbStep('db-1'),
+        'browser-2a': async () => { const state = await readState(); const buyer = { from:state.from, to:state.to }; const result = await pricesPhase('browser-2a', { handle:state.handle, buyer }); return { ok: result.findings.length === 0, journeys: journeysOf(result) } },
+        'db-1b': async () => dbStep('db-1b'),
+        'browser-2b': async () => { const state = await readState(); const result = await pricesPhase('browser-2b', { handle:state.handle, buyer:{ from:state.from, to:state.to } }); return { ok: result.findings.length === 0, journeys: journeysOf(result) } },
+        'db-2': async () => dbStep('db-2'),
+        'tax-1': async () => dbStep('tax-1'),
+        'tax-2': async () => dbStep('tax-2'),
+      } })
+      for (const step of verdict.steps) console.log(`step ${step.step}: ${step.status}${step.error ? ` (${step.error})` : ''}`)
+      for (const [name, value] of Object.entries(verdict.journeys)) console.log(`journey ${name}: ${value.ok ? 'ok' : 'FAILED ' + value.findings.join('; ')}`)
+      if (!verdict.ok) throw new Error('cart-prices phase did not pass; see the steps and journeys above')
+      console.log('\nPASS B2-Q cart prices: database read-backs, browser journeys A, B, C and D, tax passes, verified cleanup.')
     } else if (supplier) {
       await step('supplier-api', 'off')
       await phase('off')
