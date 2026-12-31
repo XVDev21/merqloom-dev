@@ -166,6 +166,9 @@ async page => {
   // "Go to your account"; a guest sees the merchant start and Help shows merchant setup. The cart action needs supplier proof and is not exercised here.
   const hrefsOf = surface => surface.$$eval('a[href]', els => els.map(el => el.getAttribute('href')))
   const landingPages = ['/', '/start', '/start/merchant', '/start/supplier', '/help']
+  // Only these render the primary action in the page body. /start, /start/supplier and /help show it in the footer only, and the footer's
+  // Merchants column is hidden for a shopper, so there is nothing to replace there (Opus correction of the S contract, live run 08:15).
+  const actionPages = ['/', '/start/merchant']
   const signedInLandings = async () => {
     const { context, surface } = await open({ width: 1280 })
     await signIn(context, surface)
@@ -173,6 +176,7 @@ async page => {
       await settle(surface, store + page)
       const hrefs = await hrefsOf(surface)
       check(!hrefs.some(href => href.startsWith('/sign-in')), `signed-in ${page} links to a sign-in route`)
+      if (!actionPages.includes(page)) continue
       check(await surface.getByRole('link', { name: 'Go to your account', exact: true }).count() >= 1, `signed-in ${page} has no Go to your account link`)
       check(await surface.getByRole('link', { name: 'Go to your account', exact: true }).first().getAttribute('href') === '/store/account', `signed-in ${page}: Go to your account is not /store/account`)
     }
@@ -183,6 +187,8 @@ async page => {
     // Help: no merchant setup link; the other chapters keep Browse the store.
     await settle(surface, store + '/help')
     check(await surface.getByRole('link', { name: 'Go to merchant setup', exact: true }).count() === 0, 'signed-in Help offers Go to merchant setup')
+    // Getting started has only the merchant action; the shopping chapter keeps its own.
+    await settle(surface, store + '/help/shopping')
     check(await surface.getByRole('link', { name: 'Browse the store', exact: true }).count() >= 1, 'signed-in Help lost Browse the store')
     // The apply page is skipped unless the runtime enables it.
     const apply = await surface.request.get(store + '/start/supplier/apply', { maxRedirects: 0 }).catch(() => null)
