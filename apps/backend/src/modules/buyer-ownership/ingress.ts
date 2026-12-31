@@ -39,6 +39,8 @@ export function internalIngressAllowed(env: NodeJS.ProcessEnv, remoteAddress: st
   const gateway = ipv4ToInt(env.MERQLOOM_BUYER_INTERNAL_GATEWAY ?? '')
   const peer = peerIpv4(remoteAddress)
   if (!subnet || gateway === null || peer === null) return false
+  // The gateway must sit inside the subnet: a gateway outside it would make the refusal meaningless, so it is refused as malformed.
+  if ((gateway & subnet.mask) >>> 0 !== subnet.network) return false
   if ((peer & subnet.mask) >>> 0 !== subnet.network) return false
   return peer !== gateway
 }

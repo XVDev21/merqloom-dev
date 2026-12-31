@@ -36,6 +36,13 @@ test('a missing or malformed peer address is refused', () => {
   assert.equal(internalIngressAllowed(preview, 'not-an-address'), false)
 })
 
+test('a gateway outside the Compose subnet is refused: it would make the host-port refusal meaningless', () => {
+  const outside = { ...preview, MERQLOOM_BUYER_INTERNAL_GATEWAY: '172.29.0.1' }
+  assert.equal(internalIngressAllowed(outside, '172.28.0.3'), false, 'a container address is refused when the gateway is outside the subnet')
+  assert.equal(internalIngressAllowed(outside, '172.29.0.1'), false, 'the gateway address itself is refused')
+  assert.equal(internalIngressAllowed({ ...preview, MERQLOOM_BUYER_INTERNAL_GATEWAY: '172.28.0.1' }, '172.28.0.3'), true, 'the inside gateway still leaves the container allowed')
+})
+
 test('the preview fails closed when the subnet or gateway is not configured or malformed', () => {
   for (const change of [{ MERQLOOM_BUYER_INTERNAL_SUBNET: undefined }, { MERQLOOM_BUYER_INTERNAL_GATEWAY: undefined },
     { MERQLOOM_BUYER_INTERNAL_SUBNET: '172.28.0.0' }, { MERQLOOM_BUYER_INTERNAL_SUBNET: '172.28.0.0/33' },

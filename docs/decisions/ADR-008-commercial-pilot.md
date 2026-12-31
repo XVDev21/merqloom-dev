@@ -40,6 +40,6 @@ Status: decided by Xyrel on 30 Dec 2026 (20:12 PHT, with the Opus acting lead). 
 - The target is allowed only when `MERQLOOM_C1_BINDING_TARGET=local-preview`, the database name is `merqloom`, the host is `postgres`, the database marker `merqloom.c1_buyer_binding` is `local-preview`, `NODE_ENV` is not production, and `MERQLOOM_C1_BINDING_DATABASE_URL` equals `DATABASE_URL`. Everything else is refused. One function (`modules/buyer-ownership/target.ts`) makes that decision for config, migrations and runtime.
 - Real sign-ins create native customers and buyer bindings in that database. Retention matches PROFILE: kept while the account exists, never in logs, sessions or cookies.
 - Expired binding nonces are pruned in bounded batches on use and by a scheduled job.
-- On the local preview, internal buyer routes answer only the Compose service name; a host-port request is refused.
+- On the local preview, internal buyer routes answer only a TCP peer inside the explicit Compose subnet, and not its gateway (host-port traffic arrives from the gateway); the Host header is never read.
 - A binding is revoked only by the owner's one-binding command. Sign-out and the browser revoke end a session and do not revoke a binding.
 - Not covered here: an independent review of the Auth0 tenant settings, the live rollout (each run needs Xyrel's approval), and any hosted deployment. Those stay held.
