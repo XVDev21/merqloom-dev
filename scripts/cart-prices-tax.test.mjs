@@ -27,7 +27,7 @@ test('the --prices dispatch is an exact argv mode, takes the lock, runs the plan
   assert.ok(dxa.includes('!profile && !prices'), 'the usage check accepts --prices')
   assert.equal(dxa.includes('--prices is not enabled yet'), false, 'the refusal is removed')
   assert.ok(dxa.indexOf('mkdirSync(lock)') < dxa.indexOf('} else if (prices) {'), 'the prices branch runs under the lock')
-  assert.ok(dxa.includes("await step(supplier ? 'supplier-db' : 'stack')"), 'the pinned stack dispatch line is unchanged')
+  assert.ok(dxa.includes("await step(supplier ? 'supplier-db' : redirect ? 'supplier-redirect-stack' : 'stack')"), 'the pinned stack dispatch line is unchanged for every other mode')
   assert.ok(dxa.includes("const { runPlan } = await import('./cart-prices-runner.mjs')"), 'the plan is run by the runner module')
   assert.ok(dxa.includes('runPlan({ memory: () => sample()'), 'the memory report stays')
   assert.ok(dxa.includes("if (!verdict.ok) throw new Error('cart-prices phase did not pass"), 'a failed plan fails the run')

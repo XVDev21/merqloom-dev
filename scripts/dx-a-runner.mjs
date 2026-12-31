@@ -7,6 +7,7 @@
 //   node scripts/dx-a-runner.mjs --supplier       DX-P: supplier applications at HEAD, off and on, with the migration checks
 //   node scripts/dx-a-runner.mjs --auth01 [--before <ref>]  AUTH-01: the store reached at its loopback alias (record only with --before)
 //   node scripts/dx-a-runner.mjs --profile       ACCOUNT-1 (opt-in): the profile DB cases, then the enabled and disabled browser phases
+//   node scripts/dx-a-runner.mjs --supplier-redirect  Milestone A (opt-in): the supplier entry's redirects on the MQ-203a topology
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -15,6 +16,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildCommand, checkPhaseResult, resultOf } from './account-profile-db-runner.mjs'
 import { sample, report } from './host-memory.mjs'
+import { guestMemoryOk, hostMemoryOk, supplierInputsOk, supplierVerdict } from './supplier-redirect-guards.mjs'
 
 const cwd = fileURLToPath(new URL('../', import.meta.url))
 function run(command, args, options = {}) {
@@ -104,6 +106,7 @@ sql() {
   ' "$1" "$2"
 }
 fact() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync("/tmp/c6-fixture.json","utf8"))[process.argv[1]] ?? ""))' "$1"; }
+sfact() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync("/tmp/supplier-redirect-fixture.json","utf8"))[process.argv[1]] ?? ""))' "$1"; }
 
 case "$1" in
   build)
@@ -210,6 +213,37 @@ case "$1" in
     . /tmp/dxa-env.sh
     DXP_STATE=$2 node --test --test-reporter=spec --test-concurrency=1 scripts/dx-p-supplier.api.test.mjs
     ;;
+  supplier-redirect-stack) # SUPPLIER-REDIRECT: the MQ-203a routing topology, the supplier seed and one synthetic supplier buyer, on mq203a_proof only
+    launch issuer /workspace node scripts/c1-buyer-ownership.test.mjs issuer /tmp/issuer.key /tmp/issuer.pem
+    NODE_EXTRA_CA_CERTS=/tmp/issuer.pem ready https://buyer.example.test/.well-known/openid-configuration issuer
+    db=mq203a_proof
+    sql postgres "drop database if exists $db with (force)"
+    sql postgres "create database $db"
+    export DATABASE_URL="$DATABASE_SERVER/$db?sslmode=disable" MQ203A_PROOF_DATABASE_URL="$DATABASE_SERVER/$db?sslmode=disable"
+    export MQ203A_PROOF_ORIGIN=http://127.0.0.1:19001 MERQLOOM_MQ203A_DISPOSABLE=yes MERQLOOM_SUPPLIER_ROUTING_PROOF=true
+    # Freshness is a day: the import made in this run must still count as fresh when the browser looks at it.
+    export SUPPLIER_FRESHNESS_MS=86400000
+    pnpm --dir apps/backend exec medusa db:migrate >>/tmp/migrate.log 2>&1 || { tail -20 /tmp/migrate.log; exit 1; }
+    run_exec() { local script=$1; shift; env "$@" pnpm --dir apps/backend exec medusa exec "./src/scripts/$script" >>/tmp/fixture.log 2>&1 || { tail -30 /tmp/fixture.log; exit 1; }; }
+    run_exec mq203a-routing-fixture.ts MQ203A_FIXTURE_ACTION=init-operation
+    run_exec mq203a-routing-fixture.ts MQ203A_FIXTURE_ACTION=link
+    run_exec mq203a-routing-fixture.ts MQ203A_FIXTURE_ACTION=import MQ203A_IMPORT_KEY=routing-redirect MQ203A_IMPORT_QUANTITY=1000
+    run_exec c6-seed.ts C6_SEED=yes
+    launch backend apps/backend/.medusa/server env NODE_ENV=production node ../../node_modules/@medusajs/cli/cli.js start --host 127.0.0.1 --port 19001
+    ready http://127.0.0.1:19001/health backend
+    node scripts/c6-fixtures.mjs public
+    node scripts/supplier-redirect-fixture.mjs buyer
+    export -p >/tmp/dxa-env.sh
+    ;;
+  supplier-redirect-storefront) # SUPPLIER-REDIRECT: the storefront with supplier buyer proof on; shoppers keep the default key, the supplier entry gets the supplier key
+    halt storefront
+    launch storefront apps/storefront env NODE_ENV=production MEDUSA_BACKEND_URL=http://127.0.0.1:19001 MEDUSA_PUBLISHABLE_KEY="$(fact defaultKey)" \
+      MERQLOOM_CHECKOUT_MODE=simulation MERQLOOM_TEST_DISPOSABLE=yes NODE_EXTRA_CA_CERTS=/tmp/issuer.pem APP_BASE_URL=http://127.0.0.1:8000 \
+      AUTH0_DOMAIN=buyer.example.test AUTH0_CLIENT_ID=synthetic-client \
+      MERQLOOM_MQ203A_DISPOSABLE=yes MERQLOOM_SUPPLIER_BUYER_PROOF=true MERQLOOM_SUPPLIER_BUYER_KEY="$(sfact publishableKey)" \
+      node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 8000
+    ready http://127.0.0.1:8000/store storefront
+    ;;
   storefront) # shop | merchant | supplier | reversed: the merchant flags switch the commercial profile, whose currency the demo catalog does not have
     halt storefront
     export MERQLOOM_C1_BINDING_STORE=$(fact storeId) MERQLOOM_C1_BINDING_CHANNEL=$(fact channelId)
@@ -235,17 +269,20 @@ async function main() {
   const supplier = args.length === 1 && args[0] === '--supplier'
   const profile = args.length === 1 && args[0] === '--profile'
   const prices = args.length === 1 && args[0] === '--prices'
-  if (args.length && !before && !orders && !supplier && !auth01 && !profile && !prices) {
-    throw new Error('Usage: node scripts/dx-a-runner.mjs [--before <ref> | --orders | --supplier | --auth01 [--before <ref>] | --profile | --prices]')
+  const redirect = args.length === 1 && args[0] === '--supplier-redirect'
+  if (args.length && !before && !orders && !supplier && !auth01 && !profile && !prices && !redirect) {
+    throw new Error('Usage: node scripts/dx-a-runner.mjs [--before <ref> | --orders | --supplier | --auth01 [--before <ref>] | --profile | --prices | --supplier-redirect]')
   }
   if (git('status', '--porcelain')) throw new Error('Commit the proof inputs first. The runner uses only commits.')
   const head = git('rev-parse', 'HEAD')
   const built = before ? git('rev-parse', '--verify', args.at(-1) + '^{commit}') : head
   console.log(`Inputs: build ${built}; browser spec from ${head}${before ? '; BEFORE (observations only)' : ''}`)
-  const spec = git('show', `HEAD:scripts/${supplier ? 'dx-p' : 'dx-a'}-browser.js`).split('\n').filter(line => !line.startsWith('//')).join('\n').trim()
-  mkdirSync(lock)
+  const spec = git('show', `HEAD:scripts/${redirect ? 'supplier-redirect' : supplier ? 'dx-p' : 'dx-a'}-browser.js`).split('\n').filter(line => !line.startsWith('//')).join('\n').trim()
   // Milestone A: the profile run reports host memory and swap-out around itself (host-memory.mjs).
-  const memoryBefore = profile || prices ? sample() : null
+  const memoryBefore = profile || prices || redirect ? sample() : null
+  // SUPPLIER-REDIRECT: refuse before anything is started when the host is short of memory (2 GiB free).
+  if (redirect && !hostMemoryOk(memoryBefore.availableKiB)) throw new Error('supplier-redirect needs at least 2 GiB free on the host; nothing was started')
+  mkdirSync(lock)
   let scratch
   const stop = () => { interrupted = true; child?.kill('SIGTERM') }
   process.once('SIGINT', stop)
@@ -296,7 +333,16 @@ async function main() {
     await step('build')
     // B1-Q2: the address book and saved items proofs reach the disposable backend only, and only in the profile run.
     stepEnv = profile ? ['-e', 'MERQLOOM_ADDRESS_BOOK_PROOF=yes', '-e', 'MERQLOOM_SAVED_ITEMS_PROOF=yes'] : []
-    await step(supplier ? 'supplier-db' : 'stack')
+    if (redirect) {
+      // The seed is the proven MQ-401 supplier seed (c6-fixtures.mjs), copied in after the build so the build never sees it.
+      const { supplierSeed } = await import('./c6-fixtures.mjs')
+      writeFileSync(join(scratch, 'c6-seed.ts'), supplierSeed)
+      docker(['cp', join(scratch, 'c6-seed.ts'), worker + ':/workspace/apps/backend/src/scripts/c6-seed.ts'])
+      // The guest is the disposable worker: its own MemAvailable must hold 5 GiB before the stack starts.
+      const guest = spawnSync('docker', ['exec', worker, 'cat', '/proc/meminfo'], { encoding:'utf8', timeout:60_000 })
+      if (guest.status !== 0 || !guestMemoryOk(guest.stdout)) throw new Error('supplier-redirect needs at least 5 GiB in the guest; nothing was started')
+    }
+    await step(supplier ? 'supplier-db' : redirect ? 'supplier-redirect-stack' : 'stack')
     const cli = (...rest) => stream(['exec', '-w', '/work', worker, 'playwright-cli', ...rest], { timeout:900_000 })
     const phase = async (name, more = {}) => {
       writeFileSync(join(scratch, 'phase.js'),
@@ -306,7 +352,7 @@ async function main() {
       const output = await cli('run-code', '--filename=phase.js')
       if (!output.includes('### Result') || output.includes('### Error')) throw new Error(`browser phase ${name} failed`)
     }
-    await step('storefront', 'shop')
+    await step(...(redirect ? ['supplier-redirect-storefront'] : ['storefront', 'shop']))
     await cli('open', 'http://127.0.0.1:8000/store')
     if (profile) { // ACCOUNT-1 opt-in: the DB cases, then the enabled and disabled browser phases, all inside this run's one lock
       // The DB step runs on this run's own worker through the shared guard (account-profile-db-runner.mjs), never an arbitrary worker.
@@ -369,6 +415,22 @@ async function main() {
       await phase('on')
       await step('supplier-api', 'after')
       console.log('\nPASS DX-P supplier applications: migration, gate, route, operator command and browser journeys.')
+    } else if (redirect) { // SUPPLIER-REDIRECT (Milestone A) opt-in: the supplier entry's redirects, one browser phase, one lock
+      // The state file holds the synthetic password, so it is read and checked here and never echoed or logged.
+      const state = JSON.parse(spawnSync('docker', ['exec', worker, 'cat', '/tmp/supplier-redirect-fixture.json'], { encoding:'utf8' }).stdout)
+      if (!supplierInputsOk(state)) throw new Error('supplier-redirect state file is missing its buyer or product page')
+      writeFileSync(join(scratch, 'phase.js'),
+        `async page => {\n  globalThis.DXL = ${JSON.stringify({ phase:'supplier', side:'after', before:false, store:'http://127.0.0.1:8000', supplierBuyer:state.supplierBuyer, supplierPdp:state.productPage })}\n  return await (${spec})(page)\n}\n`)
+      docker(['cp', join(scratch, 'phase.js'), worker + ':/work/phase.js'])
+      console.log('\n== browser: supplier redirects')
+      // Captured, not streamed: the phase file carries the synthetic password, and the run-code output must not echo it.
+      const output = spawnSync('docker', ['exec', '-w', '/work', worker, 'playwright-cli', 'run-code', '--filename=phase.js'],
+        { encoding:'utf8', timeout:900_000, maxBuffer:64 * 1024 ** 2 }).stdout ?? ''
+      const value = resultOf(output)
+      const verdict = supplierVerdict(value)
+      console.log(`journeys seen: ${JSON.stringify(value.seen ?? {})}`)
+      if (!verdict.ok) throw new Error(`supplier redirects did not pass: ${verdict.reason}`)
+      console.log('\nPASS Milestone A supplier redirects: guest entry, sign-in, supplier add to /store/cart, shopper login without the hosted sign-in.')
     } else if (auth01) {
       await phase('auth01')
       if (!before) {

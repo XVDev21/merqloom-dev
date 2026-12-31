@@ -1,0 +1,100 @@
+// SUPPLIER-REDIRECT (Q, Milestone A): structure of the opt-in --supplier-redirect branch in scripts/dx-a-runner.mjs, and the guards.
+// Offline: the runner is read as text and never started, and the guards are pure functions.
+//   node --test scripts/supplier-redirect-runner.test.mjs
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { guestMemoryOk, hostMemoryOk, supplierInputsOk, supplierVerdict } from './supplier-redirect-guards.mjs'
+
+const runner = readFileSync(fileURLToPath(new URL('./dx-a-runner.mjs', import.meta.url)), 'utf8')
+const worker = runner.slice(runner.indexOf('const workerScript'), runner.indexOf('async function main'))
+const branch = runner.slice(runner.indexOf('} else if (redirect)'), runner.indexOf('} else if (auth01)'))
+
+test('the flag is its own opt-in: --supplier stays DX-P and the usage names --supplier-redirect', () => {
+  assert.match(runner, /const redirect = args\.length === 1 && args\[0\] === '--supplier-redirect'/)
+  assert.match(runner, /const supplier = args\.length === 1 && args\[0\] === '--supplier'/) // DX-P unchanged
+  assert.match(runner, /!prices && !redirect\)/)
+  assert.match(runner, /\| --prices \| --supplier-redirect\]/)
+})
+
+test('the branch reads the supplier spec from the committed HEAD and runs it as phase supplier', () => {
+  assert.match(runner, /redirect \? 'supplier-redirect' : supplier \? 'dx-p' : 'dx-a'/)
+  assert.match(branch, /const value = resultOf\(output\)/)
+  assert.match(branch, /const verdict = supplierVerdict\(value\)/)
+  assert.match(branch, /phase:'supplier', side:'after', before:false/)
+  assert.ok(!/console\.log\([^)]*(password|supplierBuyer)/.test(branch), 'the password is never logged')
+})
+
+test('the worker has its own stack and storefront steps, separate from DX-P and the default stack', () => {
+  assert.match(worker, /supplier-redirect-stack\)/)
+  assert.match(worker, /supplier-redirect-storefront\)/)
+  assert.match(worker, /db=mq203a_proof/) // the routing-proof database, not the DX-P or C6 database
+  assert.match(worker, /MERQLOOM_SUPPLIER_ROUTING_PROOF=true/)
+  assert.match(worker, /MERQLOOM_MQ203A_DISPOSABLE=yes/)
+  assert.match(worker, /SUPPLIER_FRESHNESS_MS=86400000/)
+  assert.match(worker, /run_exec mq203a-routing-fixture\.ts MQ203A_FIXTURE_ACTION=init-operation/)
+  assert.match(worker, /run_exec mq203a-routing-fixture\.ts MQ203A_FIXTURE_ACTION=link/)
+  assert.match(worker, /run_exec mq203a-routing-fixture\.ts MQ203A_FIXTURE_ACTION=import MQ203A_IMPORT_KEY=routing-redirect MQ203A_IMPORT_QUANTITY=1000/)
+  assert.match(worker, /run_exec c6-seed\.ts C6_SEED=yes/)
+  assert.match(worker, /MERQLOOM_SUPPLIER_BUYER_PROOF=true/)
+  assert.match(worker, /MERQLOOM_SUPPLIER_BUYER_KEY="\$\(sfact publishableKey\)"/)
+})
+
+test('the supplier-application proof is not set: it needs the DX-P database, which this run does not use', () => {
+  assert.ok(!/MERQLOOM_SUPPLIER_APPLICATION_PROOF/.test(worker.slice(worker.indexOf('supplier-redirect-stack)'), worker.indexOf('supplier-redirect-storefront)'))),
+    'the redirect stack must not set the application proof')
+})
+
+test('the buyer is created by the fixture file, which writes its state with mode 0600 and prints no credentials', () => {
+  assert.match(worker, /node scripts\/supplier-redirect-fixture\.mjs buyer/)
+  assert.ok(!/console\.log\(.*password/.test(readFileSync(fileURLToPath(new URL('./supplier-redirect-fixture.mjs', import.meta.url)), 'utf8')))
+})
+
+test('the memory guards run before the browser: 2 GiB on the host and 5 GiB in the guest', () => {
+  assert.match(runner, /hostMemoryOk\(memoryBefore\.availableKiB\)/)
+  assert.match(runner, /guestMemoryOk\(/)
+  assert.match(runner, /supplierInputsOk\(/)
+})
+
+test('the run keeps the shared lock, the clean-tree check and the verified cleanup', () => {
+  assert.match(runner, /mkdirSync\(lock\)/)
+  assert.match(runner, /git\('status', '--porcelain'\)/)
+  assert.match(runner, /cleanup\(\); console\.log\('Disposable containers, network and images removed; cleanup verified\.'\)/)
+})
+
+test('the password is read without echo: no stream() call carries the state file', () => {
+  assert.match(runner, /spawnSync\('docker', \['exec', worker, 'cat', '\/tmp\/supplier-redirect-fixture\.json'\]/)
+  assert.ok(!/stream\(\[[^\]]*supplier-redirect-fixture/.test(runner))
+})
+
+test('the memory pin of the earlier profile and prices runs now includes the redirect run', () => {
+  assert.match(runner, /const memoryBefore = profile \|\| prices \|\| redirect \? sample\(\) : null/)
+})
+
+test('host memory: refuses below 2 GiB and refuses an unknown reading', () => {
+  assert.equal(hostMemoryOk(2 * 1024 ** 2), true)
+  assert.equal(hostMemoryOk(2 * 1024 ** 2 - 1), false)
+  assert.equal(hostMemoryOk(null), false)
+})
+
+test('guest memory: reads MemAvailable from the worker and refuses below 5 GiB', () => {
+  assert.equal(guestMemoryOk('MemTotal: 9000000 kB\nMemAvailable: 5242880 kB\n'), true)
+  assert.equal(guestMemoryOk('MemAvailable: 5242879 kB\n'), false)
+  assert.equal(guestMemoryOk('MemTotal: 9000000 kB\n'), false)
+})
+
+test('the supplier inputs need an example.test buyer and a product page on the store', () => {
+  const good = { productPage:'/store/organizer-pouch', supplierBuyer:{ email:'supplier-redirect-1@example.test', password:'x' } }
+  assert.equal(supplierInputsOk(good), true)
+  assert.equal(supplierInputsOk({ ...good, productPage:'/store/a/../b' }), false)
+  assert.equal(supplierInputsOk({ ...good, supplierBuyer:{ email:'a@real.example.org', password:'x' } }), false)
+  assert.equal(supplierInputsOk(null), false)
+})
+
+test('the verdict passes only with an after-side supplier result and no findings', () => {
+  assert.deepEqual(supplierVerdict({ phase:'supplier', side:'after', findings:[], seen:{} }), { ok:true })
+  assert.equal(supplierVerdict({ phase:'supplier', side:'after', findings:['a'], seen:{} }).ok, false)
+  assert.equal(supplierVerdict({ phase:'supplier', side:'before', findings:[], seen:{} }).ok, false)
+  assert.equal(supplierVerdict(undefined).ok, false)
+})

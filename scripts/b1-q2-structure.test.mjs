@@ -36,7 +36,7 @@ test('every DB file reads the rows back natively (not only the route answer)', (
 test('the proof flags are set only on the disposable backend, only in the profile run', () => {
   assert.ok(runner.includes("'-e', 'MERQLOOM_ADDRESS_BOOK_PROOF=yes', '-e', 'MERQLOOM_SAVED_ITEMS_PROOF=yes'"), 'the flags are passed to the worker step')
   assert.ok(runner.includes('stepEnv = profile ? [') && runner.includes("const step = (...args) => stream(['exec', ...stepEnv, worker"), 'the flags are conditional on the profile run and reach only the step')
-  assert.ok(runner.includes("await step(supplier ? 'supplier-db' : 'stack')"), 'the stack dispatch line is unchanged')
+  assert.ok(runner.includes("await step(supplier ? 'supplier-db' : redirect ? 'supplier-redirect-stack' : 'stack')"), 'the stack dispatch line is unchanged for every other mode')
   assert.equal(/export\s+MERQLOOM_(ADDRESS_BOOK|SAVED_ITEMS)_PROOF/.test(runner), false, 'the flags are not exported into the shell environment')
 })
 

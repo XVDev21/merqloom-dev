@@ -136,7 +136,7 @@ const unchangedDispatch = [
   "const supplier = args.length === 1 && args[0] === '--supplier'",
   "const built = before ? git('rev-parse', '--verify', args.at(-1) + '^{commit}') : head",
   "mkdirSync(lock)",
-  "await step(supplier ? 'supplier-db' : 'stack')",
+  "await step(supplier ? 'supplier-db' : redirect ? 'supplier-redirect-stack' : 'stack')",
   "await step('storefront', 'shop')",
   "} else if (auth01) {",
   "} else if (orders) {",
@@ -145,7 +145,7 @@ const unchangedDispatch = [
   "await phase('matrix')",
   "await step('assign')",
   "await step('build')",
-  "throw new Error('Usage: node scripts/dx-a-runner.mjs [--before <ref> | --orders | --supplier | --auth01 [--before <ref>] | --profile | --prices]')",
+  "throw new Error('Usage: node scripts/dx-a-runner.mjs [--before <ref> | --orders | --supplier | --auth01 [--before <ref>] | --profile | --prices | --supplier-redirect]')",
 ]
 test('dx-a: every committed dispatch line for default, auth01, supplier, orders, before and the lock is still present', () => {
   const lines = new Set(dxa.split('\n').map(line => line.trim()))
@@ -153,7 +153,7 @@ test('dx-a: every committed dispatch line for default, auth01, supplier, orders,
 })
 test('dx-a: profile is an opt-in mode that takes no other argument and refuses --before', () => {
   assert.ok(dxa.includes("const profile = args.length === 1 && args[0] === '--profile'"))
-  assert.ok(dxa.includes("if (args.length && !before && !orders && !supplier && !auth01 && !profile && !prices) {"))
+  assert.ok(dxa.includes("if (args.length && !before && !orders && !supplier && !auth01 && !profile && !prices && !redirect) {"))
   assert.ok(dxa.includes('if (profile) {'))
 })
 test('dx-a: the profile branch uses the one parent lock, its own worker only, and the profile spec', () => {
