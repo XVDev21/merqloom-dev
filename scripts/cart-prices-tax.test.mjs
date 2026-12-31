@@ -71,3 +71,12 @@ test('the counts read the module link tables with cart_id and deleted_at, and th
   assert.ok(step.includes("new URLSearchParams({ id: state.productId, region_id: regionUsd.id, limit: '1', fields: listingFields })"))
   assert.equal(/adminGet\(`\/admin\/products\/\$\{state\.productId\}\/variants\/\$\{state\.variantId\}\?fields=calculated_price/.test(step), false, 'no admin read for the calculated price')
 })
+
+test('the buyer cart is found by its line created after the recorded database time, not by its customer', () => {
+  const step = readFileSync(new URL('./cart-prices-step.mjs', import.meta.url), 'utf8')
+  assert.ok(step.includes("select now()::text as since"), 'db-0 records the database time')
+  assert.ok(step.includes('where li.variant_id = $1 and li.deleted_at is null and c.deleted_at is null and c.created_at >= $2::timestamptz'))
+  assert.ok(step.includes('lineCartOf(await cartRowsOf(db, partial), buyerEmail)'), 'db-1 uses the line rule')
+  assert.ok(step.includes('const found = lineCartOf(await cartRowsOf(db, state), buyerEmail)'), 'cartOf uses the line rule')
+  assert.equal(/customer_id = \$1/.test(step), false, 'no lookup of the cart by its customer')
+})

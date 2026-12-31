@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { backend, connect } from './c6-fixtures.mjs'
 import { createOperator } from './native-admin-test-helper.mjs'
-import { calculatedFromStore, db0, db1, db1b, db2, listingAnswer, listingFields, phRegion, resolveCart, snapshotLine, taxStep } from './cart-prices-db.mjs'
+import { calculatedFromStore, db0, db1, db1b, db2, lineCartOf, listingAnswer, listingFields, phRegion, snapshotLine, taxStep } from './cart-prices-db.mjs'
 import { stateFileError } from './cart-prices-order.mjs'
 import { readPriceId, verifyCleanup } from './cart-prices-steps.mjs'
 import { excerptOf, fixturePath, operatorEmailFor, operatorSteps, publishableKeyFrom } from './cart-prices-key.mjs'
@@ -60,18 +60,18 @@ async function main(step) {
       try { body = JSON.parse(text) } catch { body = null }
       const answer = listingAnswer(response.status, body, excerptOf(text))
       if (!answer.ok) return answer
-      const result = await db0({ currency, listProducts: async () => answer.products, write: async (file, data) => writeSecret(statePath, { ...read(statePath), ...data }) })
+      // The database time is recorded now: the buyer's cart is the one created after it, with the line this run adds.
+      const since = (await one('select now()::text as since')).since
+      const result = await db0({ currency, since, listProducts: async () => answer.products, write: async (file, data) => writeSecret(statePath, { ...read(statePath), ...data }) })
       return { ...result, status: answer.status }
     }
     if (step === 'db-1') {
-      const customers = (await db.query('select id from customer where email = $1 and deleted_at is null', [buyerEmail])).rows
       const partial = read(statePath)
       const token = await admin()
-      const carts = customers[0] ? (await db.query('select id, completed_at from cart where customer_id = $1 and deleted_at is null', [customers[0].id])).rows : []
-      const resolved = resolveCart(customers, carts, buyerEmail)
-      if (!resolved.ok) return resolved
+      const found = lineCartOf(await cartRowsOf(db, partial), buyerEmail)
+      if (!found.ok) return found
       const result = await db1({
-        findCart: async () => resolved.cart,
+        findCart: async () => found.cart,
         readLine: async (cartId, variantId) => readLineRow(cartId, variantId),
         readPriceId: async (variantId, cur) => readPriceId((await adminGet(`/admin/products/${partial.productId}/variants/${variantId}?fields=*prices`, token)).variant.prices ?? [], cur),
         operator: async () => token,
@@ -84,7 +84,7 @@ async function main(step) {
             writeSecret(statePath, full)
           } else writeSecret(marksPath, data)
         },
-        customerId: resolved.customerId, handle: partial.handle, productId: partial.productId, variantId: partial.variantId, currency: partial.currency,
+        customerId: found.customerId, since: partial.since, handle: partial.handle, productId: partial.productId, variantId: partial.variantId, currency: partial.currency,
       })
       return { ok: result.ok, from: result.before.unit_price }
     }
@@ -163,9 +163,15 @@ async function main(step) {
   }
 }
 
+// The carts with a live line for the variant, created after the recorded database time. Only the rows; lineCartOf decides.
+async function cartRowsOf(db, state) {
+  return (await db.query(`select c.id, c.completed_at, c.customer_id from cart c join cart_line_item li on li.cart_id = c.id
+    where li.variant_id = $1 and li.deleted_at is null and c.deleted_at is null and c.created_at >= $2::timestamptz`, [state.variantId, state.since])).rows
+}
 async function cartOf(db, state) {
-  const customer = (await db.query('select id from customer where email = $1 and deleted_at is null', [buyerEmail])).rows[0]
-  return (await db.query('select id from cart where customer_id = $1 and deleted_at is null order by created_at desc limit 1', [customer.id])).rows[0].id
+  const found = lineCartOf(await cartRowsOf(db, state), buyerEmail)
+  if (!found.ok) throw new Error(found.error)
+  return found.cart.id
 }
 
 const step = process.argv[2]

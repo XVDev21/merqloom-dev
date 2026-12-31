@@ -27,7 +27,7 @@ test('the confirmation is checked: unit price is the new amount, the agreed pric
 
 test('db-0 chooses one direct, published, managed-inventory product in the stack currency and writes the handle, variant and currency', async () => {
   const writes = []
-  const result = await db0({ currency: 'usd',
+  const result = await db0({ currency: 'usd', since: '2026-12-31 10:00:00+00',
     listProducts: async () => [
       { handle: 'mug', metadata: { source: 'direct' }, variants: [{ id: 'variant_mug', manage_inventory: false, inventory_quantity: 9 }] },
       { id: 'prod_tray', handle: 'tray', metadata: { source: 'direct' }, variants: [{ id: 'variant_tray', manage_inventory: true, inventory_quantity: 9, calculated_price: { currency_code: 'usd', calculated_amount: 10 } }] },
@@ -35,7 +35,7 @@ test('db-0 chooses one direct, published, managed-inventory product in the stack
     write: async (file, data) => { writes.push({ file, data }) },
   })
   assert.equal(result.ok, true)
-  assert.deepEqual(writes, [{ file: 'state-partial', data: { handle: 'tray', productId: 'prod_tray', variantId: 'variant_tray', currency: 'usd' } }])
+  assert.deepEqual(writes, [{ file: 'state-partial', data: { handle: 'tray', productId: 'prod_tray', variantId: 'variant_tray', currency: 'usd', since: '2026-12-31 10:00:00+00' } }])
   assert.equal(writes[0].data.productId, 'prod_tray', 'the partial state carries the product id the admin URLs need')
 })
 
@@ -86,7 +86,7 @@ test('db-1 reads the line the buyer added, reprices it through the admin to from
   assert.equal(writes[0].token, 'admin-token')
   assert.equal(writes[0].body.prices[0].currency_code, 'php')
   const state = writes.find(item => item.file === 'state')
-  assert.deepEqual(Object.keys(state.data).sort(), ['currency', 'customerId', 'from', 'handle', 'priceId', 'productId', 'to', 'variantId'])
+  assert.deepEqual(Object.keys(state.data).sort(), ['currency', 'customerId', 'from', 'handle', 'priceId', 'productId', 'since', 'to', 'variantId'])
   assert.equal(state.data.currency, 'php')
   assert.equal(state.data.from, 10)
   assert.equal(state.data.to, 12)
@@ -170,15 +170,17 @@ test('the reasons never invent a value: a product with no variants shows nulls',
   assert.deepEqual(reasonsOf([{ handle: 'bare' }]), [{ handle: 'bare', source: null, manage_inventory: null, inventory_quantity: null, currency: null }])
 })
 
-import { calculatedFromStore, resolveCart } from './cart-prices-db.mjs'
+import { calculatedFromStore, lineCartOf } from './cart-prices-db.mjs'
 
-test('db-1 has a clear answer when there is no customer, no open cart, or more than one open cart', () => {
-  assert.deepEqual(resolveCart([], [], 'profile-p@example.test'), { ok: false, error: 'no customer for profile-p@example.test' })
-  assert.deepEqual(resolveCart([{ id: 'cus_1' }], [], 'profile-p@example.test').ok, false)
-  assert.match(resolveCart([{ id: 'cus_1' }], [{ id: 'c1', completed_at: '2026-01-01' }], 'profile-p@example.test').error, /no open cart/)
-  assert.match(resolveCart([{ id: 'cus_1' }], [{ id: 'c1', completed_at: null }, { id: 'c2', completed_at: null }], 'profile-p@example.test').error, /more than one open cart/)
-  const one = resolveCart([{ id: 'cus_1' }], [{ id: 'c1', completed_at: null }, { id: 'c0', completed_at: '2026-01-01' }], 'profile-p@example.test')
-  assert.deepEqual(one, { ok: true, customerId: 'cus_1', cart: { id: 'c1' } })
+test('db-1 finds the cart by its line: none, one and two open carts give a clear answer for none or several, and one cart is kept', () => {
+  assert.deepEqual(lineCartOf([], 'profile-p@example.test'), { ok: false, error: 'no open cart with the line for the variant (profile-p@example.test)' })
+  assert.deepEqual(lineCartOf([{ id: 'c0', completed_at: '2026-01-01', customer_id: 'cus_1' }]).ok, false)
+  const two = lineCartOf([{ id: 'c1', completed_at: null, customer_id: null }, { id: 'c2', completed_at: null, customer_id: null }], 'profile-p@example.test')
+  assert.equal(two.ok, false)
+  assert.match(two.error, /more than one open cart with the line for the variant/)
+  assert.deepEqual(lineCartOf([{ id: 'c1', completed_at: null, customer_id: null }, { id: 'c0', completed_at: '2026-01-01', customer_id: null }]),
+    { ok: true, cart: { id: 'c1' }, customerId: undefined }, 'a cart with no customer is found by its line and carries no customer')
+  assert.deepEqual(lineCartOf([{ id: 'c1', completed_at: null, customer_id: 'cus_1' }]), { ok: true, cart: { id: 'c1' }, customerId: 'cus_1' })
 })
 
 test('the calculated price is the store listing price for the variant, and a missing one is a clear error, never NaN', () => {

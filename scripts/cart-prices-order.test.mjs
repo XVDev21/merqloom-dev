@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { checkBrowserTwo, checkStepOrder, findOpenCart, stateFileError } from './cart-prices-order.mjs'
 
-const state = { customerId: 'cus_1', currency: 'php', handle: 'tray', productId: 'prod_1', variantId: 'variant_1', priceId: 'price_1', from: 10, to: 12 }
+const state = { currency: 'php', handle: 'tray', productId: 'prod_1', variantId: 'variant_1', since: '2026-12-31 10:00:00+00', priceId: 'price_1', from: 10, to: 12 }
 
 test('the state file has exactly the agreed keys, with numeric from and to that differ', () => {
   assert.equal(stateFileError(state), null)
@@ -12,6 +12,9 @@ test('the state file has exactly the agreed keys, with numeric from and to that 
   assert.match(stateFileError({ ...state, priceId: undefined }), /missing priceId/)
   assert.match(stateFileError({ ...state, from: '10' }), /from must be a number/)
   assert.match(stateFileError({ ...state, currency: 'PHP' }), /currency must be a three-letter code/)
+  assert.equal(stateFileError({ ...state, customerId: 'cus_1' }), null, 'the customer is optional')
+  assert.match(stateFileError({ ...state, customerId: '' }), /customerId must be a non-empty string/)
+  assert.match(stateFileError({ ...state, since: undefined }), /missing since/)
   assert.match(stateFileError({ ...state, to: 10 }), /from and to must differ/)
 })
 

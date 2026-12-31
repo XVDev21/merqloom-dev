@@ -1,8 +1,11 @@
 // B2-Q: the step order, the browser-2 journey order, the state file shape and the open-cart rule for the cart-prices phase.
 // Pure. The live run calls these checks on its own record of the steps and the state file it writes to the worker.
 const steps = ['db-0', 'browser-1', 'db-1', 'browser-2a', 'db-1b', 'browser-2b', 'db-2', 'tax-1', 'tax-2', 'cleanup']
-const keys = ['customerId', 'currency', 'handle', 'productId', 'variantId', 'priceId', 'from', 'to']
-// db-0 writes the first three; db-1 adds customerId, priceId, from and to. The whole file is checked once db-1 has written it.
+// The buyer's cart is found by its line, not its customer: a direct product's cart is not always bound to the customer (cart/action/route.ts),
+// so customerId is optional and only kept when db-1 finds it. since is the database time db-0 records; the cart must be created after it.
+const keys = ['currency', 'handle', 'productId', 'variantId', 'since', 'priceId', 'from', 'to']
+const optionalKeys = ['customerId']
+// db-0 writes the first five; db-1 adds priceId, from and to (and customerId when found). The whole file is checked once db-1 has written it.
 
 // Null when the record is the agreed order; otherwise the first problem found.
 export function checkStepOrder(record) {
@@ -31,8 +34,9 @@ export function checkBrowserTwo(twoA, twoB) {
 // The state file the DB steps write in the worker: exactly these keys, and a real price change from one number to another.
 export function stateFileError(state) {
   for (const key of keys) if (state[key] === undefined) return `missing ${key}`
-  for (const key of Object.keys(state)) if (!keys.includes(key)) return `unexpected key ${key}`
-  for (const key of ['customerId', 'handle', 'productId', 'variantId', 'priceId']) if (typeof state[key] !== 'string' || !state[key]) return `${key} must be a non-empty string`
+  for (const key of Object.keys(state)) if (!keys.includes(key) && !optionalKeys.includes(key)) return `unexpected key ${key}`
+  if (state.customerId !== undefined && (typeof state.customerId !== 'string' || !state.customerId)) return 'customerId must be a non-empty string when present'
+  for (const key of ['handle', 'productId', 'variantId', 'priceId', 'since']) if (typeof state[key] !== 'string' || !state[key]) return `${key} must be a non-empty string`
   if (typeof state.currency !== 'string' || !/^[a-z]{3}$/.test(state.currency)) return 'currency must be a three-letter code'
   if (typeof state.from !== 'number' || typeof state.to !== 'number') return 'from must be a number, and to must be a number'
   if (state.from === state.to) return 'from and to must differ'
