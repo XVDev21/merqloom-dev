@@ -635,6 +635,55 @@ async page => {
         })
       }
 
+      // Milestone A: touch emulation, not a real device. A context with hasTouch and isMobile at 390: tap Add twice, tap the stack to expand, tap Dismiss.
+      await run('toast stack: touch emulation at 390 (not a real device): tap Add, tap the stack to expand, tap Dismiss', async () => {
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, javaScriptEnabled: true })
+        await context.addInitScript(value => localStorage.setItem('merqloom-appearance', value), 'light')
+        await wire(context)
+        const surface = await context.newPage()
+        surface.setDefaultTimeout(30000)
+        await surface.goto(store + '/store', { waitUntil: 'load' })
+        await hydrated(surface)
+        await freeze(surface)
+        await cardFor(surface, handles[0]).getByRole('button', { name: /^Add .*to cart/i }).tap()
+        await toasts(surface).first().waitFor({ state: 'visible', timeout: 15000 })
+        await cardFor(surface, handles[1]).getByRole('button', { name: /^Add .*to cart/i }).tap()
+        await toggle(surface).waitFor({ state: 'visible', timeout: 15000 })
+        await toggle(surface).tap()
+        check(await region(surface).getAttribute('data-expanded') === 'true', 'a tap on the stack did not expand it')
+        const before = await toasts(surface).count()
+        await toasts(surface).first().getByRole('button', { name: 'Dismiss', exact: true }).tap()
+        check(await toasts(surface).count() === before - 1, 'a tap on Dismiss did not remove one toast')
+        seen.touch = 'touch emulation, not a real device: hasTouch and isMobile at 390'
+        await context.close()
+      })
+
+      // Milestone A: six toasts at 390, expanded. The open list scrolls inside its 70dvh cap and the last toast's Dismiss is reachable.
+      // The add is a script click: at 390 the folded stack can cover the button, and the check is about the open list, not the add.
+      await run('toast stack: six toasts at 390, expanded: the list scrolls inside its 70dvh cap and the last Dismiss is reachable', async () => {
+        const { context, surface } = await open({ width: 390 })
+        await surface.goto(store + '/store', { waitUntil: 'load' })
+        await hydrated(surface)
+        await freeze(surface)
+        for (let index = 0; index < 6; index++) {
+          await cardFor(surface, handles[index % handles.length]).getByRole('button', { name: /^Add .*to cart/i }).evaluate(element => element.click())
+        }
+        await toggle(surface).waitFor({ state: 'visible', timeout: 15000 })
+        await toggle(surface).click()
+        check(await region(surface).getAttribute('data-expanded') === 'true', 'the stack did not expand with six toasts')
+        const viewport = surface.viewportSize()
+        const box = await region(surface).boundingBox()
+        check(box.height <= viewport.height * 0.7 + 1, `the open list is ${Math.round(box.height)} px of a ${viewport.height} px screen, over 70 per cent`)
+        check(await region(surface).evaluate(element => element.scrollHeight > element.clientHeight), 'the open list does not scroll inside its cap with six toasts')
+        const before = await toasts(surface).count()
+        const dismiss = toasts(surface).last().getByRole('button', { name: 'Dismiss', exact: true })
+        await dismiss.scrollIntoViewIfNeeded()
+        await dismiss.click()
+        check(await toasts(surface).count() === before - 1, 'the last toast Dismiss was not reachable inside the list')
+        seen.scrollList = `six toasts; open list ${Math.round(box.height)} px of ${viewport.height} px (cap 70 per cent); scrolls inside; last Dismiss reached`
+        await context.close()
+      })
+
       // Placement: at 768 and wider the region sits under the header and covers neither Cart nor Account; under 768 it sits at the bottom.
       for (const width of [1280, 768, 390]) {
         await run(`toast stack placement at ${width}`, async () => {
@@ -700,7 +749,7 @@ async page => {
 
   // Not exercised in this runtime: an active merchant (no merchant Google config) and a supplier-proof buyer (supplier proof off).
   seen.notExercised = ['supplier-proof buyer to /store/cart: supplier proof off (gap, not run)', 'shopper and merchant both signed in: not reachable through the entries, so Shopper account is checked only as absent (gap, not run)']
-  seen.realDevice = 'not covered: no touch emulation is switched on here and no real device is run; touch limits are a real-device check'
+  seen.realDevice = 'not covered: touch is emulated only (hasTouch and isMobile) and no real device is run; real-device touch behaviour is not checked'
   if (phase === 'session') await sessionPhase()
   else if (phase === 'toast') await toastPhase()
   else throw new Error('unknown phase ' + phase)
