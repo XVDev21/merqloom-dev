@@ -174,6 +174,57 @@ async page => {
       check(context.issuerHits === afterLogout + 1, 'login did not reach the issuer after sign-out')
       await context.close()
     })
+
+    // A1R merchant fixture: a synthetic applicant is created through the real form in a fresh context, then the entries are checked in that context.
+    // Only synthetic values are used: an example.test address and a random password that is never stored, logged or echoed.
+    await run('session: merchant applicant lands on /onboarding and the public chrome shows no shopper entry', async () => {
+      const { context, surface } = await open({ width: 1280, theme: 'light' })
+      const email = `merchant-a1r-${crypto.randomUUID().slice(0, 8)}@example.test`
+      const password = crypto.randomUUID() + crypto.randomUUID()
+      await surface.goto(store + '/sign-in?mode=create', { waitUntil: 'load' })
+      await surface.getByLabel('Email address').fill(email)
+      await surface.getByLabel('Password', { exact: true }).fill(password)
+      await Promise.all([
+        surface.waitForURL(url => url.pathname === '/onboarding', { timeout: 15000 }),
+        surface.getByRole('button', { name: 'Create merchant account', exact: true }).click(),
+      ])
+      seen.merchantApplicant = 'synthetic applicant created through the real create form'
+      // (a) The shopper login entries land on the merchant's own home and never reach the hosted sign-in.
+      for (const path of ['/store/account/auth/login', '/store/account/auth/login?mode=signup&return=/store/cart']) {
+        const issuerBefore = context.issuerHits
+        const { hops } = await settle(surface, store + path)
+        check(hops <= 4, `merchant ${path}: ${hops} navigations, a loop is possible`)
+        check(at(surface) === '/onboarding', `merchant ${path} did not land on /onboarding, it is ${at(surface)}`)
+        check(context.issuerHits === issuerBefore, `merchant ${path} reached the hosted sign-in`)
+      }
+      // The supplier entry checks supplier proof first and calls notFound(): a 404 for everyone while proof is off, merchant included.
+      const supplierEntry = await settle(surface, store + '/store/account/sign-in')
+      check(supplierEntry.status === 404, `merchant /store/account/sign-in answered ${supplierEntry.status}, expected 404 while supplier proof is off`)
+      // The supplier apply page is recorded as observed: it does not redirect a merchant to /onboarding in the code (no assertion on its landing).
+      const apply = await settle(surface, store + '/start/supplier/apply')
+      seen.supplierApplyObserved = `status ${apply.status}, path ${at(surface)}`
+      // (c) Public pages: a merchant session offers no shopper Sign in, Create account or Shopper account.
+      for (const path of ['/store', '/']) {
+        await settle(surface, store + path)
+        for (const name of ['Sign in', 'Create account', 'Shopper account']) {
+          check(await surface.locator('header, footer').getByRole('link', { name, exact: true }).count() === 0, `merchant on ${path}: the header or footer offers ${name}`)
+        }
+        if (await summary(surface).count()) {
+          await summary(surface).click()
+          for (const name of ['Sign in', 'Create account']) check(await menu(surface).getByRole('link', { name, exact: true }).count() === 0, `merchant on ${path}: the account menu offers ${name}`)
+        }
+      }
+      // (d) Merchant sign-out returns to the merchant sign-in page; afterwards the shopper entry reaches the hosted sign-in again.
+      await settle(surface, store + '/onboarding')
+      await Promise.all([
+        surface.waitForURL(url => url.pathname === '/sign-in', { timeout: 15000 }),
+        surface.getByRole('button', { name: 'Sign out', exact: true }).first().click(),
+      ])
+      const afterMerchant = context.issuerHits
+      await settle(surface, store + '/store/account/auth/login')
+      check(context.issuerHits === afterMerchant + 1, 'after merchant sign-out the shopper entry did not reach the hosted sign-in')
+      await context.close()
+    })
   }
 
   // Landing, start and help primary actions (S 6edc3fd). A signed-in shopper with no merchant session sees no sign-in link and
@@ -648,7 +699,7 @@ async page => {
   }
 
   // Not exercised in this runtime: an active merchant (no merchant Google config) and a supplier-proof buyer (supplier proof off).
-  seen.notExercised = ['active merchant to /onboarding: no merchant session in the disposable runtime', 'supplier-proof buyer to /store/cart: supplier proof off']
+  seen.notExercised = ['supplier-proof buyer to /store/cart: supplier proof off (gap, not run)', 'shopper and merchant both signed in: not reachable through the entries, so Shopper account is checked only as absent (gap, not run)']
   seen.realDevice = 'not covered: no touch emulation is switched on here and no real device is run; touch limits are a real-device check'
   if (phase === 'session') await sessionPhase()
   else if (phase === 'toast') await toastPhase()
