@@ -3,7 +3,7 @@
   "info": {
     "title": "Merqloom shopper profile contract",
     "version": "1.0.0",
-    "summary": "The existing shopper profile endpoints, as built at main 4d3469f. Describes, does not change.",
+    "summary": "The shopper profile endpoints as built at e68a600 (ACCOUNT-1), integrated at aaba4b4. ACCOUNT-1 also narrowed the storefront outcomes: shopperProfile no longer returns invalid, so only local form checks give profile=invalid.",
     "description": "Two existing URLs. The storefront form action /store/account/profile/action takes the signed-in shopper's form and answers with a redirect. It calls the backend's internal endpoint /internal/buyer/profile server to server, with a signed assertion. The backend finds the customer from the signed subject alone (the existing buyer binding), reads or writes the native Medusa customer and one Philippine address with Medusa workflows, and answers the stored profile. Email is never read or written by either endpoint. All values in this document are synthetic.",
     "x-evolution": {
       "policy": "This is contract v1. Additive, optional response fields are minor versions (1.x). Removing or renaming a field, a purpose, an outcome or a status, narrowing a limit, or changing the assertion format is a major version and needs a new assertion version prefix (v2.) accepted alongside v1 until the storefront has moved.",
@@ -54,7 +54,7 @@
             }
           },
           "404": {
-            "description": "Refused. The same answer for every refusal: binding off or not on this database, a non-empty or oversized body, a missing, malformed, wrongly signed, expired, replayed or unknown-purpose assertion, a value outside the limits, no customer bound to the subject, or a missing customer. A profile that does not exist looks the same as one that is not this shopper's.",
+            "description": "Refused. The same answer for every refusal: binding off or not on this database, a non-empty or oversized body, a missing, malformed, wrongly signed, expired, replayed or unknown-purpose assertion, a value outside the limits, no customer bound to the subject, or a missing customer. A Medusa workflow error of type NOT_FOUND during the read or the write (for example, the customer or address removed meanwhile) is also answered 404, not 503. A profile that does not exist looks the same as one that is not this shopper's.",
             "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
             "content": {
               "application/json": {
@@ -64,7 +64,7 @@
             }
           },
           "503": {
-            "description": "Temporarily unavailable: a workflow or database failure (any earlier partial write has been rolled back as far as possible), or the record could not be read after the write. Retrying a read is safe. An update may be retried with a new assertion; it writes the same values.",
+            "description": "Temporarily unavailable: a workflow or database failure other than NOT_FOUND (any earlier partial write has been rolled back as far as possible), or the record could not be read after the write. Retrying a read is safe. An update may be retried with a new assertion; it writes the same values.",
             "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
             "content": {
               "application/json": {
@@ -111,7 +111,7 @@
         },
         "responses": {
           "303": {
-            "description": "Back to the account page. profile=saved only when the backend answered a stored profile. profile=invalid&fields=<names> when the form values were refused. profile=unavailable for any other answer, including a failed or unreadable one. No query at all when the sign-in or browser link is missing or someone else's; the account page then says why.",
+            "description": "Back to the account page. profile=saved only when the backend answered a stored profile. profile=invalid&fields=<names> only when the storefront's own form check (parseProfile) refuses the values, and profile=invalid with no fields when the form cannot be read. A backend refusal, including a value outside the backend limits (its 404), gives profile=unavailable. profile=unavailable for any other answer, including a failed or unreadable one. No query at all when the sign-in or browser link is missing or someone else's; the account page then says why.",
             "headers": { "Location": { "$ref": "#/components/headers/AccountOutcome" }, "Cache-Control": { "$ref": "#/components/headers/NoStore" } }
           },
           "403": { "description": "Another origin, or a cross-site post. Nothing is read or saved.", "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } } },
