@@ -10,13 +10,15 @@ import { createOperator } from './native-admin-test-helper.mjs'
 import { db0, db1, db1b, db2, listingAnswer, listingFields, phRegion, snapshotLine, taxStep } from './cart-prices-db.mjs'
 import { stateFileError } from './cart-prices-order.mjs'
 import { readPriceId, verifyCleanup } from './cart-prices-steps.mjs'
+import { excerptOf, fixturePath, publishableKeyFrom } from './cart-prices-key.mjs'
 
 const statePath = '/tmp/cart-prices-state.json'
 const marksPath = '/tmp/cart-prices-marks.json'
 const restorePath = '/tmp/cart-prices-restore.json'
 const buyerEmail = 'profile-p@example.test'
 const operatorEmail = 'cart-prices-operator@example.test'
-const publishable = process.env.MEDUSA_PUBLISHABLE_KEY
+// Read from the fixture file at the moment a store call needs it; a missing key is a clear error, never a silent empty header.
+const keyOf = () => publishableKeyFrom(existsSync(fixturePath) ? readFileSync(fixturePath, 'utf8') : undefined)
 
 const read = path => (existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {})
 const rowsOf = async (db, text) => (await db.query(text)).rows
@@ -50,10 +52,14 @@ async function main(step) {
       'select id, unit_price, metadata, updated_at from cart_line_item where cart_id = $1 and variant_id = $2 and deleted_at is null', [cartId, variantId]))
 
     if (step === 'db-0') {
+      const key = keyOf()
+      if (!key.ok) return key
       const response = await fetch(`${backend}/store/products?${new URLSearchParams({ region_id: regionUsd.id, limit: '50', fields: listingFields })}`, {
-        headers: { 'x-publishable-api-key': publishable } })
-      const body = await response.json().catch(() => null)
-      const answer = listingAnswer(response.status, body)
+        headers: { 'x-publishable-api-key': key.key } })
+      const text = await response.text()
+      let body = null
+      try { body = JSON.parse(text) } catch { body = null }
+      const answer = listingAnswer(response.status, body, excerptOf(text))
       if (!answer.ok) return answer
       const result = await db0({ currency, listProducts: async () => answer.products, write: async (file, data) => writeSecret(statePath, { ...read(statePath), ...data }) })
       return { ...result, status: answer.status }
@@ -97,6 +103,8 @@ async function main(step) {
       return { ok: findings.every(item => item.ok), findings }
     }
     if (step === 'tax-1' || step === 'tax-2') {
+      const key = keyOf()
+      if (!key.ok) return key
       const state = read(statePath), token = await admin()
       const passes = (await import('./cart-prices-tax.mjs')).taxPasses()
       const pass = passes[step === 'tax-1' ? 0 : 1]
@@ -108,8 +116,11 @@ async function main(step) {
         setRegion: async (_, update) => adminPost(`/admin/regions/${regionUsd.id}`, update, token),
         addFresh: async () => {
           // A fresh guest cart with the variant: the native add is what sets unit_price, as a buyer's add does.
-          const cart = await fetch(`${backend}/store/carts`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-publishable-api-key': publishable },
-            body: JSON.stringify({ region_id: regionUsd.id, items: [{ variant_id: state.variantId, quantity: 1 }] }) }).then(response => response.json())
+          const response = await fetch(`${backend}/store/carts`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-publishable-api-key': key.key },
+            body: JSON.stringify({ region_id: regionUsd.id, items: [{ variant_id: state.variantId, quantity: 1 }] }) })
+          const text = await response.text()
+          if (!response.ok) throw new Error(`store cart answered ${response.status}: ${excerptOf(text)}`)
+          const cart = JSON.parse(text)
           writeSecret(restorePath, { ...read(restorePath), carts: [...(read(restorePath).carts ?? []), cart.cart.id] })
           return cart.cart.items[0]
         },

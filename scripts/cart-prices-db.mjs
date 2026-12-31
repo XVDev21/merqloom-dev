@@ -31,8 +31,8 @@ export function checkConfirm({ after, to, currency, keep }) {
 export const listingFields = 'id,title,handle,metadata,variants.id,variants.title,variants.manage_inventory,variants.inventory_quantity,*variants.calculated_price'
 
 // A listing answer: a non-200 is its own error, and a body without a products array is never read as "no products".
-export function listingAnswer(status, body) {
-  if (status !== 200) return { ok: false, error: `store listing answered ${status}`, status }
+export function listingAnswer(status, body, excerpt = '') {
+  if (status !== 200) return { ok: false, error: `store listing answered ${status}${excerpt ? ': ' + excerpt : ''}`, status }
   if (!body || !Array.isArray(body.products)) return { ok: false, error: 'store listing had no products array', status, count: 0 }
   return { ok: true, products: body.products, status }
 }
