@@ -130,3 +130,9 @@ test('the review page can confirm a change and returns to itself; unchanged it h
   assert.match(await reviewPage({ items:unchanged, current:{ same:95 } }), /Confirm to update your totals\./)
   assert.doesNotMatch(await reviewPage({ items:unchanged }), /<form|<button|accept-prices/)
 })
+
+test('on review, Edit cart is outlined only when there is a change to confirm', async () => {
+  const edit = html => html.match(/<a [^>]*href="\/store\/cart"[^>]*>(?:<[^>]*>)*Edit cart/)[0]
+  assert.match(edit(await reviewPage()), /class="action outline"/)
+  assert.match(edit(await reviewPage({ items:unchanged })), /class="action"/)
+})

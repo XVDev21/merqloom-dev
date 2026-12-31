@@ -97,3 +97,6 @@
 .priceAccept p { margin:0; }
 .journey .priceAccept button[type=submit] { padding-inline:clamp(.25rem,calc(100vw - 18rem),22px); border-radius:var(--radius-l); }
 .priceAccept button > svg { max-width:max(0px,calc(100vw - 18rem)); margin-inline-end:clamp(0px,calc(100vw - 18rem),.45em); }
+/* B2: beside the price confirmation, Edit cart is the outlined choice, so one button is filled. */
+.journey .action.outline { background:var(--canvas); color:var(--ink); border:1px solid var(--edge); }
+.journey .action.outline:hover { background:var(--wash-1); filter:none; }

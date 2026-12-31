@@ -91,7 +91,7 @@ export default async function CartReviewPage({ searchParams }: { searchParams: P
           <input type="hidden" name="action" value="accept-prices" /><input type="hidden" name="next" value="/store/cart/review" /><input type="hidden" name="prices" value={pricesToken(changed)} />
           <PendingButton icon={<ActionIcon name="forward"/>}>Review changes and continue</PendingButton>
         </form>}
-        <Link className={view.action} href="/store/cart"><ActionIcon name="edit"/>Edit cart</Link>
+        <Link className={changes.size ? `${view.action} ${view.outline}` : view.action} href="/store/cart"><ActionIcon name="edit"/>Edit cart</Link>
         <p>No payment is taken.</p>
       </aside>
     </div>
