@@ -44,6 +44,8 @@ export default function AccountMenuPanel({ email, merchant, supplier = false, or
       </>}
       {!elsewhere && <Link href="/store/account" prefetch={false} onClick={close}><ActionIcon name="account"/>Your account</Link>}
       {email && orders && <Link href="/store/account/orders" prefetch={false} onClick={close}><ActionIcon name="orders"/>Orders</Link>}
+      {email && orders && <Link href="/store/account/notifications" prefetch={false} onClick={close}><ActionIcon name="bell"/>Order updates</Link>}
+      {email !== null && <Link href="/store/account/security" prefetch={false} onClick={close}><ActionIcon name="sign-in"/>Account security</Link>}
       {/* A full navigation: the sign-out route is answered before any page, so it must never be prefetched. */}
       {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
       {email !== null && <a href={auth + "logout"}><ActionIcon name="sign-out"/>Sign out</a>}

@@ -75,6 +75,7 @@ test('store nav: Merqloom, Account and Cart carry icons and keep their words', (
   const Layout = loader({
     '../components/appearance':{ Appearance:() => h('i') }, '../components/brand':{ __esModule:true, default:() => h('b', null, 'Merqloom') },
     '../components/account-menu':{ __esModule:true, default:() => h(panel, { email:null, merchant:false, orders:false }) },
+    './store-band':{ __esModule:true, default:() => null },
   })('store/layout.tsx').default
   const nav = /<nav[^>]*>([\s\S]*?)<\/nav>/.exec(renderToStaticMarkup(h(Layout, null, 'x')))[1]
   assert.match(nav, /<a href="\/"><svg[^>]*data-action-icon="home"[^>]*>[\s\S]*?<\/svg>Merqloom<\/a>/)
@@ -89,7 +90,7 @@ test('account menu: each entry has its own icon, signed out, signed in and for a
   assert.deepEqual(icons(guest), ['account', 'chevron', 'sign-in', 'user-plus', 'account', 'shop', 'supplier'])
   assert.deepEqual(text(guest), ['Account', 'Sign in', 'Create account', 'Your account', 'Become a merchant', 'Become a supplier'])
   const signedIn = shown({ email:'shopper@example.test', merchant:true, orders:true })
-  assert.deepEqual(icons(signedIn), ['account', 'chevron', 'account', 'orders', 'sign-out', 'setup', 'supplier'])
+  assert.deepEqual(icons(signedIn), ['account', 'chevron', 'account', 'orders', 'bell', 'sign-in', 'sign-out', 'setup', 'supplier'])
 })
 
 test('a waiting button keeps its icon and says only what it is doing', () => {
@@ -106,8 +107,8 @@ test('a waiting button keeps its icon and says only what it is doing', () => {
 // Which icon each file uses, in source order. A new action control is caught by the rule below.
 const USES = {
   'store/layout.tsx':['home', 'cart'],
-  'store/store-utilities.tsx':['help', 'restore', 'bell', 'facebook', 'instagram'],
-  'components/account-menu-panel.tsx':['account', 'chevron', 'sign-in', 'user-plus', 'account', 'orders', 'sign-out', 'setup', 'shop', 'supplier'],
+  'store/store-utilities.tsx':['help', 'restore', 'bell', 'bell', 'facebook', 'instagram'],
+  'components/account-menu-panel.tsx':['account', 'chevron', 'sign-in', 'user-plus', 'account', 'orders', 'bell', 'sign-in', 'sign-out', 'setup', 'shop', 'supplier'],
   'components/appearance.tsx':['chevron'],
   'components/site-header.tsx':['store', 'setup', 'sign-in', 'shop'],
   'components/site-menu.tsx':['menu', 'shop', 'account', 'setup', 'sign-in', 'store'],
@@ -121,6 +122,7 @@ const USES = {
   'store/tray-gallery.tsx':['close', 'preview'],
   'store/account/page.tsx':['sign-in', 'user-plus', 'refresh'],
   'store/account/addresses/page.tsx':['save', 'remove', 'save'],
+  'store/account/security/page.tsx':['sign-in', 'sign-out', 'account'],
   'store/account/saved-cart.tsx':['refresh', 'sign-out', 'sign-out', 'edit', 'sign-out'],
   'store/account/settings-panel.tsx':['account', 'supplier', 'save', 'account', 'refresh', 'sign-in', 'forward', 'forward', 'orders', 'forward', 'sign-out'],
   'store/account/entry-panel.tsx':['back', 'sign-out', 'back', 'sign-out', 'sign-in', 'refresh', 'refresh'],
