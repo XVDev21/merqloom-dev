@@ -7,11 +7,13 @@ import OrderTotals from '../order-totals'
 import { CartThumbnail } from '../product-image'
 import view from '../transaction.module.css'
 import { shopperEmail } from '../account/identity'
-import { isStoreCurrency, money, StoreFailure } from '../cart-native'
+import { isStoreCurrency, money, StoreFailure, supplierAvailable } from '../cart-native'
 import { buyerForCart, getSessionCart, signInPath } from '../buyer-session'
 import PendingButton from '../pending-button'
 import { currentPrices, pricesToken, priceChanges } from './price-change'
-import { getProduct } from '../catalog'
+import { lineStock } from './line-stock'
+import SaveForLater from './save-for-later'
+import { getProduct, isSupplierProofProduct } from '../catalog'
 import { browserSessionActive, readSession } from '../session'
 import styles from '../store.module.css'
 
@@ -79,20 +81,34 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
   const reviewable = signedIn && !issue && !unverified
   // B2: a price that changed since its line was added is said on that line, and the way forward asks once. The action
   // route records the accepted prices and goes where the link would have gone.
-  const changed = cart ? priceChanges(cart, await currentPrices(cart, getProduct)) : []
+  // One read per product serves both the price check and the stock check.
+  const lookups = new Map<string, ReturnType<typeof getProduct>>()
+  const lookup = async (handle: string) => {
+    if (!lookups.has(handle)) lookups.set(handle, getProduct(handle))
+    return lookups.get(handle)
+  }
+  const changed = cart ? priceChanges(cart, await currentPrices(cart, lookup)) : []
   const changes = new Map(changed.map(change => [change.id, change]))
   // A catalog change leaves a line's stored price, and so the totals, as they were until it is confirmed.
   const updated = changed.every(change => cart?.items?.some(item => item.id === change.id && Number(item.unit_price) === change.to))
+  // With the cart transfer on, the backend refuses removal from a protected cart. A cart with a customer is not offered
+  // Remove; a guest cart keeps it.
+  const fixedLines = process.env.MERQLOOM_C1_CART_TRANSFER_PROOF === 'yes' && Boolean(cart?.customer)
+  // Milestone B section 3: a line that can't be bought blocks only itself. Checkout stays refused until it is dealt with.
+  const access = buyer?.access
+  const stock = new Map(await Promise.all((cart?.items ?? []).map(async item => [item.id, await lineStock(item, cart!.currency_code, lookup,
+    product => access ? isSupplierProofProduct(product) : product.metadata?.source === 'direct',
+    access && ((variantId, quantity) => supplierAvailable(access.publishableKey, variantId, quantity)))] as const)))
+  const blocked = cart?.items?.find(item => stock.get(item.id))
+  // A protected cart offers nothing to do on the line, so the note doesn't ask for it.
+  const blockedNote = blocked && <>{blocked.title} is {stock.get(blocked.id) === 'short' ? 'short of stock' : 'unavailable'}{fixedLines && stock.get(blocked.id) !== 'short' ? ', so this cart can’t be checked out. ' : '. '}<a href={`#line-${blocked.id}`}>See the item</a>{fixedLines && stock.get(blocked.id) !== 'short' ? '.' : ' to continue.'}</>
   const onward = (next: string, link: React.ReactNode) => changes.size ? <form className={view.priceAccept} action="/store/cart/action" method="post">
     <p>Prices changed since you added these items. {updated ? 'Totals are updated.' : 'Confirm to update your totals.'}</p>
     <input type="hidden" name="action" value="accept-prices" /><input type="hidden" name="next" value={next} /><input type="hidden" name="prices" value={pricesToken(changed)} />
     <PendingButton icon={<ActionIcon name="forward"/>}>Review changes and continue</PendingButton>
   </form> : link
-  // With the cart transfer on, the backend refuses removal from a protected cart. A cart with a customer is not offered
-  // Remove; a guest cart keeps it.
-  const fixedLines = process.env.MERQLOOM_C1_CART_TRANSFER_PROOF === 'yes' && Boolean(cart?.customer)
   return <section className={view.journey}>
-    {search.error && messages[search.error] && !(unverified && search.error === 'account') && <p className={styles.error} role="alert">{messages[search.error]}</p>}
+    {search.error && messages[search.error] && !(unverified && search.error === 'account') && <p className={styles.error} role="alert">{search.error === 'unavailable' && blockedNote || messages[search.error]}</p>}
     {search.notice === 'updated' && <p role="status" className={styles.notice}>Cart updated.</p>}
     {search.notice === 'prices' && !changes.size && <p role="status" className={styles.notice}>Prices confirmed.</p>}
     {!cart?.items?.length || !isStoreCurrency(currency) ? <div className={view.emptyCart}>
@@ -101,26 +117,34 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
     </div> : <>
       <h1>Your cart</h1>
       <div className={view.columns}>
-        <ul className={view.cartLines}>{cart.items.map(item => <li key={item.id}>
+        <ul className={view.cartLines}>{cart.items.map(item => {
+          const short = stock.get(item.id) === 'short', gone = stock.get(item.id) === 'unavailable'
+          const name = `${item.title} ${item.variant_title}`
+          return <li key={item.id} id={`line-${item.id}`}>
           <CartThumbnail sku={item.variant_sku} />
           <div className={view.lineBody}><div className={view.lineHeading}><div><h2>{item.title}</h2><p>{item.variant_title}</p></div><strong>{money(item.total, currency)}</strong></div>
           {changes.has(item.id) && <p>Price changed from {money(changes.get(item.id)!.from, currency)} to {money(changes.get(item.id)!.to, currency)}</p>}
+          {gone && <p><strong>Unavailable.</strong> This item can’t be bought right now.</p>}
+          {short && <p><strong>Not enough stock for this quantity.</strong></p>}
           <div className={styles.lineActions}>
-            <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="update" /><input type="hidden" name="line_id" value={item.id} /><label>Quantity <input type="number" name="quantity" min="1" step="1" defaultValue={item.quantity} required /></label><PendingButton pending="Updating…" icon={<ActionIcon name="update"/>}>Update</PendingButton></form>
-            {fixedLines ? <p>Items can’t be removed here. You can change quantities.</p> : <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="remove" /><input type="hidden" name="line_id" value={item.id} /><PendingButton pending="Removing…" icon={<ActionIcon name="remove"/>}>Remove<span className={view.srOnly}> {item.title} {item.variant_title}</span></PendingButton></form>}
+            {!gone && <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="update" /><input type="hidden" name="line_id" value={item.id} /><label>Quantity <input type="number" name="quantity" min="1" step="1" defaultValue={item.quantity} required /></label><PendingButton pending="Updating…" icon={<ActionIcon name="update"/>}>Update</PendingButton></form>}
+            {!fixedLines && (gone || short) && item.product_handle && <SaveForLater handle={item.product_handle} lineId={item.id} name={name} />}
+            {fixedLines ? <p>Items can’t be removed here.{!gone && ' You can change quantities.'}</p> : <form action="/store/cart/action" method="post"><input type="hidden" name="action" value="remove" /><input type="hidden" name="line_id" value={item.id} /><PendingButton pending="Removing…" icon={<ActionIcon name="remove"/>}>Remove<span className={view.srOnly}> {item.title} {item.variant_title}</span></PendingButton></form>}
           </div>
           </div>
-        </li>)}</ul>
+        </li>
+        })}</ul>
         <aside className={view.paper}>
           <h2>{simulation ? 'Order summary' : 'Cart summary'}</h2>
           {signedIn && <p className={view.summaryCount}>{`${count(cart.items.reduce((units, item) => units + item.quantity, 0), 'item')} in ${count(cart.items.length, 'line')}`}</p>}
           {simulation ? <OrderTotals currency={currency} items={cart.item_subtotal} shipping={cart.shipping_methods?.length ? cart.shipping_total : 'Calculated at checkout'} tax={cart.tax_total} total={cart.total} /> : <dl className={view.totals}><div><dt>Item subtotal</dt><dd>{money(cart.item_subtotal, currency)}</dd></div></dl>}
           {issue && <p className={view.summaryIssue}>There’s an issue with this cart. <Link href="/store/account/saved-cart" prefetch={false}>Review cart issue</Link></p>}
+          {blocked && <p className={view.summaryIssue}>{blockedNote}</p>}
           {signedIn ? <>
             {reviewable && onward('/store/cart/review', <Link className={view.action} href="/store/cart/review"><ActionIcon name="forward"/>Review cart</Link>)}
             <p>You can change quantities here. No payment is taken.</p>
           </> : <>
-            {simulation ? onward('/store/checkout', <Link className={view.action} href="/store/checkout"><ActionIcon name="forward"/>Continue to checkout</Link>)
+            {simulation ? !blocked && onward('/store/checkout', <Link className={view.action} href="/store/checkout"><ActionIcon name="forward"/>Continue to checkout</Link>)
               // SETTINGS: account mode ends at the signed-in cart. The guest signs in and returns to the read-only review. The
               // sign-in route is a handler, so a plain link: nothing fetches it ahead of a click.
               : onward('/store/account/auth/login?returnTo=%2Fstore%2Fcart%2Freview', <a className={view.action} href="/store/account/auth/login?returnTo=%2Fstore%2Fcart%2Freview"><ActionIcon name="forward"/>Continue to your account</a>)}

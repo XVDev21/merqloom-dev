@@ -31,6 +31,7 @@ async function render(file, { email = null, simulation = false, items = two, ses
     '../checkout-mode':{ isSimulationCheckout:() => simulation },
     '../../checkout-mode':{ isSimulationCheckout:() => simulation },
     '../order-totals':{ __esModule:true, default:component('order-totals') },
+    './line-stock':{ lineStock:async () => undefined }, './save-for-later':{ __esModule:true, default:() => null }, // no unavailable lines here (b-line-unavailable.test.mjs)
     '../price-change':{ currentPrices:async () => ({}), priceChanges:() => [] }, './price-change':{ currentPrices:async () => ({}), priceChanges:() => [] },
     '../catalog':{}, '../../catalog':{},
     '../product-image':{ CartThumbnail:component('thumb') },
