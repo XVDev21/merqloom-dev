@@ -70,10 +70,16 @@ test('isolation: B reads none of A\'s handles, and B\'s merge never changes A\'s
   assert.deepEqual((await metadata(customerB)).merqloom_saved, ['felt-desk-mat'])
 })
 
-test('isolation: B cannot remove A\'s handle; the answer is 404 and A\'s metadata is unchanged', async () => {
-  const before = await snapshot(customerA)
-  deny(await remove(B, 'cable-keeper'))
-  assert.equal(await snapshot(customerA), before)
+// A saved list has no ids: a remove acts only on the caller's own list. B removing a handle that only A saved is a no-op on B's
+// list (200, B's list as it was) and never touches A. (Corrected after the 9d47414 live run, where the case expected 404.)
+test('isolation: B removing a handle only A saved changes only B\'s own list (a no-op), and A\'s metadata is unchanged', async () => {
+  const beforeA = await snapshot(customerA)
+  const beforeB = await snapshot(customerB)
+  const result = await remove(B, 'cable-keeper')
+  assert.equal(result.status, 200)
+  assert.ok(!JSON.parse(result.text).saved.includes('cable-keeper'), 'B never sees A\'s handle')
+  assert.equal(await snapshot(customerA), beforeA)
+  assert.equal(await snapshot(customerB), beforeB)
 })
 
 test('tampered: a tampered assertion answers 404 and writes nothing', async () => {

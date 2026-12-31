@@ -22,7 +22,7 @@ test('the address DB file covers the required cases by name', () => {
 })
 
 test('the saved DB file covers the required cases by name', () => {
-  for (const name of ['isolation: B cannot remove', 'tampered', 'expired and over-window', 'replay', 'merge is idempotent',
+  for (const name of ['isolation: B removing a handle only A saved', 'tampered', 'expired and over-window', 'replay', 'merge is idempotent',
     'other metadata keys survive', '50 long handles', 'batch over 50 is refused']) {
     assert.ok(saved.includes(name), `missing case: ${name}`)
   }
