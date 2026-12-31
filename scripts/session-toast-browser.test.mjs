@@ -56,7 +56,7 @@ test('session: logout returns the guest entries, and login reaches the issuer ag
 
 test('toast: catalog and PDP add shows the data-cart-toast group with View cart, and the cart shows the quantity (U contract)', () => {
   assert.ok(body.includes("'[data-cart-toast]'") && body.includes("'added'"), 'the visible toast is the data-cart-toast added state')
-  assert.ok(body.includes("'View cart →'"), 'View cart link with the arrow')
+  assert.ok(body.includes("'View cart'"), 'View cart link (the arrow is aria-hidden since U 186930a)')
   assert.ok(body.includes("/^Add .*to cart/i"), 'PDP and catalog button names via the Add ... to cart pattern')
   assert.ok(body.includes("'/store/cart'"), 'View cart leads to the cart')
   assert.ok(body.includes('quantity') && body.includes('confirmed'), 'the quantity is confirmed in the cart')
@@ -75,7 +75,7 @@ test('toast: dismiss hides it, focus stays on a real control, and reduced motion
 })
 
 test('toast: unavailable and malformed answers show honest uncertainty with View cart and no resubmit', () => {
-  assert.ok(body.includes("'refused'") && body.includes('Review cart →') && body.includes('error=unavailable'), 'the unavailable state is the refused toast with Review cart')
+  assert.ok(body.includes("'refused'") && body.includes("'Review cart'") && body.includes('error=unavailable'), 'the unavailable state is the refused toast with Review cart')
   assert.ok(body.includes('resubmit'), 'no resubmit is asserted')
 })
 
