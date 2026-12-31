@@ -16,5 +16,6 @@ export function report(before, after) {
   const delta = before.pswpout === null || after.pswpout === null ? null : after.pswpout - before.pswpout
   // A swap page is 4 KiB on this host.
   const swap = delta === null ? 'swap-out unknown' : `swap-out +${delta} pages (${(delta * 4 / 1024).toFixed(1)} MiB)`
-  return `host memory: available ${gib(before.availableKiB)} before, ${gib(after.availableKiB)} after; ${swap} during the run`
+  // Host-wide and net between start and cleanup: not attributed to this run, and the lowest point between is not sampled.
+  return `host memory: available ${gib(before.availableKiB)} at start, ${gib(after.availableKiB)} at cleanup; host-wide ${swap} in between (net, not attributed to this run; minimum not sampled)`
 }

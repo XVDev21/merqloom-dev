@@ -28,12 +28,12 @@ test('an unreadable /proc gives an unknown sample instead of throwing', () => {
 
 test('the report states available memory before and after and the swap-out delta', () => {
   const line = report({ availableKiB: 3145728, pswpout: 120, at: 0 }, { availableKiB: 2097152, pswpout: 13182, at: 60000 })
-  assert.equal(line, 'host memory: available 3.00 GiB before, 2.00 GiB after; swap-out +13062 pages (51.0 MiB) during the run')
+  assert.equal(line, 'host memory: available 3.00 GiB at start, 2.00 GiB at cleanup; host-wide swap-out +13062 pages (51.0 MiB) in between (net, not attributed to this run; minimum not sampled)')
 })
 
 test('with no swap-out the report says 0, and unknown values are named unknown', () => {
   assert.match(report({ availableKiB: 1048576, pswpout: 7, at: 0 }, { availableKiB: 1048576, pswpout: 7, at: 1 }), /swap-out \+0 pages \(0\.0 MiB\)/)
-  assert.match(report({ availableKiB: null, pswpout: null, at: 0 }, { availableKiB: 1, pswpout: 2, at: 1 }), /available unknown before.*swap-out unknown/)
+  assert.match(report({ availableKiB: null, pswpout: null, at: 0 }, { availableKiB: 1, pswpout: 2, at: 1 }), /available unknown at start.*swap-out unknown/)
 })
 
 test('dx-a --profile samples before the run and reports in cleanup; other modes are unchanged', async () => {
