@@ -156,3 +156,27 @@ test('STACK: signed-in shots of /, /start and /help/shopping with the footer in 
   assert.ok(body.includes("['/', 'home']") && body.includes("['/start', 'start']") && body.includes("['/help/shopping', 'help-shopping']"), 'the three pages')
   assert.ok(body.includes("footer').scrollIntoViewIfNeeded()") && body.includes('[1280, 390]'), 'the footer is in view at both widths')
 })
+
+// Runs the real spec with a stub page whose browser refuses to open a context. Every journey then fails inside run(), so anything
+// that escapes is a scope or syntax error in the spec itself (the live run 4 ReferenceError: stackPhase is not defined).
+for (const phase of ['session', 'toast']) {
+  test(`scope: the ${phase} phase runs to its first browser call with no ReferenceError`, async () => {
+    const compiled = new vm.Script('(' + body + ')')
+    const run = compiled.runInThisContext()
+    const stubBrowser = { newContext: async () => { throw new Error('STUB_BROWSER') } }
+    const stubPage = { context: () => ({ browser: () => stubBrowser }) }
+    const saved = globalThis.DXL
+    globalThis.DXL = { phase, side: 'before', before: true, store: 'http://127.0.0.1:8000', out: '/tmp/none', pdpHandle: 'desk-tray' }
+    try {
+      const result = await run(stubPage)
+      assert.equal(result.phase, phase)
+      assert.ok(Array.isArray(result.findings) && result.findings.length > 0, 'the baseline records the stub failures as findings')
+      assert.ok(result.findings.every(item => !/ReferenceError|TypeError/.test(item)), 'no scope or type error inside a journey: ' + result.findings.join(' | ').slice(0, 300))
+    } catch (error) {
+      assert.ok(!/ReferenceError|SyntaxError|TypeError/.test(String(error)), 'the spec threw a scope or syntax error before the first browser call: ' + error)
+      throw error
+    } finally {
+      globalThis.DXL = saved
+    }
+  })
+}
