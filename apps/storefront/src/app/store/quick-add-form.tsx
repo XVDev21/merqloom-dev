@@ -7,8 +7,7 @@ import styles from "./catalog-actions.module.css"
 
 export default function QuickAddForm({ handle, variantId, title, icon }: { handle: string; variantId: string; title: string; icon: ReactNode }) {
   const add = useCartAdd(title)
-  return <>
-    <form action="/store/cart/action" method="post" onSubmit={add.onSubmit}>
+  return <form action="/store/cart/action" method="post" onSubmit={add.onSubmit}>
       <input type="hidden" name="action" value="add" />
       <input type="hidden" name="handle" value={handle} />
       <input type="hidden" name="variant_id" value={variantId} />
@@ -17,7 +16,5 @@ export default function QuickAddForm({ handle, variantId, title, icon }: { handl
       <button type="submit" className={styles.quickAdd} aria-disabled={add.busy || undefined} aria-label={add.busy ? `Adding ${title} to cart…` : `Add to cart, ${title}`}>
         {icon}{add.busy ? "Adding…" : "Add to cart"}
       </button>
-    </form>
-    {add.toast}
-  </>
+  </form>
 }
