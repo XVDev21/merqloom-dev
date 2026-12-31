@@ -135,3 +135,36 @@ test('a tax pass that finds a different basis reports it, and an untouched old l
   assert.equal(result.basis.same, false)
   assert.equal(result.basis.inclusive, false)
 })
+
+import { listingAnswer, listingFields, reasonsOf } from './cart-prices-db.mjs'
+import { readFileSync } from 'node:fs'
+
+test('the listing asks for the storefront price fields, including the inventory quantity the storefront asks for', () => {
+  const catalog = readFileSync(new URL('../apps/storefront/src/app/store/catalog.ts', import.meta.url), 'utf8')
+  const priceFields = /const priceFields = "([^"]+)"/.exec(catalog)[1]
+  assert.ok(listingFields.endsWith(priceFields), 'the storefront price fields are part of the listing')
+  assert.ok(listingFields.includes('variants.inventory_quantity'))
+  assert.ok(listingFields.includes('*variants.calculated_price'))
+  assert.ok(listingFields.includes('handle') && listingFields.includes('metadata'))
+})
+
+test('a non-200 listing is its own error, with the status, and is never read as zero products', () => {
+  assert.deepEqual(listingAnswer(500, { products: [] }), { ok: false, error: 'store listing answered 500', status: 500 })
+  assert.deepEqual(listingAnswer(200, null), { ok: false, error: 'store listing had no products array', status: 200, count: 0 })
+  assert.equal(listingAnswer(200, { products: [{ handle: 'tray' }] }).ok, true)
+})
+
+test('when no product is chosen, the result says why, for up to five products: source, managed inventory, quantity and currency', async () => {
+  const products = [1, 2, 3, 4, 5, 6].map(n => ({ handle: 'p' + n, metadata: { source: n === 1 ? 'direct' : 'supplier' },
+    variants: [{ id: 'v' + n, manage_inventory: n % 2 === 0, inventory_quantity: n === 1 ? undefined : 9, calculated_price: { currency_code: 'usd', calculated_amount: 10 } }] }))
+  const result = await db0({ currency: 'php', listProducts: async () => products, write: async () => {} })
+  assert.equal(result.ok, false)
+  assert.equal(result.count, 6)
+  assert.equal(result.reasons.length, 5)
+  assert.deepEqual(result.reasons[0], { handle: 'p1', source: 'direct', manage_inventory: false, inventory_quantity: null, currency: 'usd' })
+  assert.deepEqual(result.reasons[1], { handle: 'p2', source: 'supplier', manage_inventory: true, inventory_quantity: 9, currency: 'usd' })
+})
+
+test('the reasons never invent a value: a product with no variants shows nulls', () => {
+  assert.deepEqual(reasonsOf([{ handle: 'bare' }]), [{ handle: 'bare', source: null, manage_inventory: null, inventory_quantity: null, currency: null }])
+})

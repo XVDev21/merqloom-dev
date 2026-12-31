@@ -26,13 +26,33 @@ export function checkConfirm({ after, to, currency, keep }) {
   return findings
 }
 
+// The store listing fields: the storefront's own price fields (catalog.ts priceFields), plus handle, title and metadata. The
+// variants' inventory_quantity is returned only when it is asked for explicitly, so it is named here.
+export const listingFields = 'id,title,handle,metadata,variants.id,variants.title,variants.manage_inventory,variants.inventory_quantity,*variants.calculated_price'
+
+// A listing answer: a non-200 is its own error, and a body without a products array is never read as "no products".
+export function listingAnswer(status, body) {
+  if (status !== 200) return { ok: false, error: `store listing answered ${status}`, status }
+  if (!body || !Array.isArray(body.products)) return { ok: false, error: 'store listing had no products array', status, count: 0 }
+  return { ok: true, products: body.products, status }
+}
+
+// Per-product reasons, for the first five products: why each one was not chosen.
+export function reasonsOf(products) {
+  return products.slice(0, 5).map(product => {
+    const variant = (product.variants ?? [])[0] ?? {}
+    return { handle: product.handle, source: product.metadata?.source ?? null, manage_inventory: variant.manage_inventory ?? null,
+      inventory_quantity: variant.inventory_quantity ?? null, currency: variant.calculated_price?.currency_code ?? null }
+  })
+}
+
 // db-0: one direct, published product whose variant is managed-inventory and priced in the cart currency, chosen through the store
 // listing. Writes the handle and the variant id to the partial state; the browser needs the handle before the reprice.
 export async function db0({ listProducts, write, currency }) {
   const products = await listProducts()
   const chosen = products.find(product => product.metadata?.source === 'direct' && product.variants?.some(variant => variant.manage_inventory &&
     Number(variant.inventory_quantity) >= 2 && variant.calculated_price?.currency_code === currency))
-  if (!chosen) return { ok: false, error: `no direct, managed-inventory product priced in ${currency}` }
+  if (!chosen) return { ok: false, error: `no direct, managed-inventory product priced in ${currency}`, count: products.length, reasons: reasonsOf(products) }
   const variant = chosen.variants.find(item => item.manage_inventory && item.calculated_price?.currency_code === currency)
   await write('state-partial', { handle: chosen.handle, variantId: variant.id, currency })
   return { ok: true, handle: chosen.handle, variantId: variant.id, currency }

@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { backend, connect } from './c6-fixtures.mjs'
 import { createOperator } from './native-admin-test-helper.mjs'
-import { db0, db1, db1b, db2, phRegion, snapshotLine, taxStep } from './cart-prices-db.mjs'
+import { db0, db1, db1b, db2, listingAnswer, listingFields, phRegion, snapshotLine, taxStep } from './cart-prices-db.mjs'
 import { stateFileError } from './cart-prices-order.mjs'
 import { readPriceId, verifyCleanup } from './cart-prices-steps.mjs'
 
@@ -50,10 +50,13 @@ async function main(step) {
       'select id, unit_price, metadata, updated_at from cart_line_item where cart_id = $1 and variant_id = $2 and deleted_at is null', [cartId, variantId]))
 
     if (step === 'db-0') {
-      const listing = await fetch(`${backend}/store/products?region_id=${regionUsd.id}&limit=50&fields=handle,metadata,*variants,*variants.calculated_price`, {
-        headers: { 'x-publishable-api-key': publishable } }).then(response => response.json())
-      const result = await db0({ currency, listProducts: async () => listing.products ?? [], write: async (file, data) => writeSecret(statePath, { ...read(statePath), ...data }) })
-      return result
+      const response = await fetch(`${backend}/store/products?${new URLSearchParams({ region_id: regionUsd.id, limit: '50', fields: listingFields })}`, {
+        headers: { 'x-publishable-api-key': publishable } })
+      const body = await response.json().catch(() => null)
+      const answer = listingAnswer(response.status, body)
+      if (!answer.ok) return answer
+      const result = await db0({ currency, listProducts: async () => answer.products, write: async (file, data) => writeSecret(statePath, { ...read(statePath), ...data }) })
+      return { ...result, status: answer.status }
     }
     if (step === 'db-1') {
       const customer = await one('select id from customer where email = $1 and deleted_at is null', [buyerEmail])
