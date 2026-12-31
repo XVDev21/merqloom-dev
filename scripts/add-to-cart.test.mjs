@@ -286,3 +286,32 @@ test('every rule for a toast item outranks the store list reset', () => {
   assert.ok(item.length >= 4, String(item))
   for (const one of item) assert.ok(one.startsWith('.stack .toast'), one)
 })
+
+// A1R: the stack must not hide the control in use, and must be reachable from the button that raised it.
+const box = (top, bottom, left = 0, right = 100) => ({ top, bottom, left, right, height: bottom - top })
+
+test('the page scrolls just enough to bring a covered control out from under the stack', () => {
+  const { uncover } = load()
+  assert.equal(uncover(box(700, 744), box(600, 750), true), 744 - 600 + 8, 'a bottom stack: scroll down')
+  assert.equal(uncover(box(40, 84), box(12, 170), false), 40 - 170 - 8, 'a top stack: scroll up')
+  assert.equal(uncover(box(300, 344), box(600, 750), true), 0, 'clear of it')
+  assert.equal(uncover(box(700, 744, 0, 100), box(600, 750, 200, 600), true), 0, 'beside it')
+  assert.equal(uncover(box(0, 2000), box(600, 750), true), 0, 'a whole region is not a control')
+})
+
+test('Tab goes from the add button into the stack and back out to what follows the button', () => {
+  const { tabTarget } = load()
+  const [add, other, link, close, outside] = ['add', 'other', 'link', 'close', 'outside']
+  const at = (focused, shift) => tabTarget({ focused, shift, controls: [link, close], triggers: [add, other], back: add })
+  assert.deepEqual(at(add, false), { to: link, hold: true }, 'into the stack')
+  assert.deepEqual(at(other, false), { to: link, hold: true })
+  assert.deepEqual(at(link, true), { to: add, hold: true }, 'back to the button')
+  assert.deepEqual(at(close, false), { to: add, hold: false }, 'the browser then moves to what follows the button')
+  for (const [focused, shift] of [[add, true], [link, false], [close, true], [outside, false], [outside, true]]) assert.equal(at(focused, shift), null, focused)
+  assert.equal(tabTarget({ focused: add, shift: false, controls: [], triggers: [add], back: add }), null)
+  assert.equal(tabTarget({ focused: close, shift: false, controls: [link, close], triggers: [], back: null }), null, 'the button is gone: native order')
+})
+
+test('on phones the open list leaves part of the page showing', () => {
+  assert.match(file('cart-toast.module.css'), /@media \(max-width:767\.98px\) \{\s*\.stack\[data-expanded="true"\] \{ max-height:70vh; max-height:70dvh; \}/)
+})

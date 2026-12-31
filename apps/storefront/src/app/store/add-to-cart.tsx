@@ -148,10 +148,30 @@ export function ToastStack({ toasts: list, expanded, onToggle, onDismiss, region
   </div>
 }
 
+// How far to scroll so a control is no longer under the stack: down when the stack is at the bottom, up when it is at the top.
+export function uncover(control: DOMRect, stack: DOMRect, below: boolean) {
+  if (control.bottom <= stack.top || control.top >= stack.bottom || control.right <= stack.left || control.left >= stack.right) return 0
+  if (control.height > 200) return 0
+  return below ? control.bottom - stack.top + 8 : control.top - stack.bottom - 8
+}
+
+// The stack sits far from the add button in the document. Tab steps from the button into it and, from its last control, on to
+// whatever follows the button. Focus still moves only when the shopper presses Tab. `hold` stops the browser's own step.
+export function tabTarget<T>({ focused, shift, controls, triggers, back }: { focused: T; shift: boolean; controls: T[]; triggers: T[]; back: T | null }) {
+  if (!controls.length) return null
+  if (!shift && triggers.includes(focused)) return { to: controls[0], hold: true }
+  if (!back) return null
+  if (shift && focused === controls[0]) return { to: back, hold: true }
+  if (!shift && focused === controls[controls.length - 1]) return { to: back, hold: false }
+  return null
+}
+
 // Mounted once, by the store layout, so messages outlast the card or page that raised them.
 export function CartToasts() {
   const { toasts: list, expanded } = useSyncExternalStore(toasts.subscribe, toasts.snapshot, () => EMPTY)
   const ref = useRef<HTMLDivElement>(null)
+  // The add button Tab came in from, so that Tab can leave from there again.
+  const entry = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     announcer()
@@ -178,17 +198,36 @@ export function CartToasts() {
   }, [list, expanded])
 
   // Wide screens show it under the store header, so it never covers Cart or Account, wherever the page is scrolled.
+  // The folded stack never hides the control in use: the page scrolls that far, and focus stays where it is.
   useEffect(() => {
     if (!list.length) return
     const place = () => {
       const header = document.querySelector("header") // the store layout's own, the first on the page
       ref.current?.style.setProperty("--toast-top", `${Math.max(12, (header?.getBoundingClientRect().bottom ?? 0) + 8)}px`)
     }
+    const reveal = () => {
+      const region = ref.current
+      const focused = document.activeElement
+      const control = focused && focused !== document.body ? focused : list[0].trigger
+      if (expanded || !region || !control?.isConnected || region.contains(control)) return
+      // Scrolling up can bring the header back, which moves a top stack down, so it is checked once more.
+      for (let pass = 0; pass < 2; pass++) {
+        const by = uncover(control.getBoundingClientRect(), region.getBoundingClientRect(), !window.matchMedia("(min-width:768px)").matches)
+        if (!by) return
+        window.scrollBy({ top: by, behavior: "instant" })
+        place()
+      }
+    }
     place()
+    reveal()
     window.addEventListener("scroll", place, { passive: true })
     window.addEventListener("resize", place)
-    return () => { window.removeEventListener("scroll", place); window.removeEventListener("resize", place) }
-  }, [list])
+    document.addEventListener("focusin", reveal)
+    return () => {
+      window.removeEventListener("scroll", place); window.removeEventListener("resize", place)
+      document.removeEventListener("focusin", reveal)
+    }
+  }, [list, expanded])
 
   function dismiss(id: number) {
     const region = ref.current
@@ -207,7 +246,20 @@ export function CartToasts() {
   useEffect(() => {
     if (!list.length) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return
+      if (event.defaultPrevented) return
+      if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        const focused = document.activeElement as HTMLElement
+        const controls = [...ref.current?.querySelectorAll<HTMLElement>("button, a") ?? []].filter(item => !item.closest("[inert]") && item.checkVisibility({ visibilityProperty: true }))
+        const triggers = list.flatMap(item => item.trigger?.isConnected ? [item.trigger] : [])
+        if (triggers.includes(focused)) entry.current = focused
+        const back = entry.current?.isConnected ? entry.current : triggers[0] ?? null
+        const step = tabTarget({ focused, shift: event.shiftKey, controls, triggers, back })
+        if (!step) return
+        if (step.hold) event.preventDefault()
+        step.to.focus()
+        return
+      }
+      if (event.key !== "Escape") return
       const focused = document.activeElement, region = ref.current
       const inside = Boolean(region?.contains(focused))
       if (expanded) {
