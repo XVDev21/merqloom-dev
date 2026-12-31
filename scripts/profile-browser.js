@@ -253,6 +253,23 @@ async page => {
 
   // Enabled phases only: a disabled phase (profileOff) skips the matrix and the no-JS pass below.
   if (!globalThis.DXL.profileOff) {
+  // A1R access, enabled: a guest has no details form; a signed-in shopper has one. The shopper context carries its subject and email before the sign-in.
+  await run('access: a guest has no details form, a signed-in shopper has one (390 light)', async () => {
+    const guest = await open({ width: 390, theme: 'light' })
+    await guest.surface.goto(store + '/store/account', { waitUntil: 'load' })
+    check(await details(guest.surface).first.count() === 0, 'a guest sees the first-name field on /store/account')
+    check(await details(guest.surface).phone.count() === 0, 'a guest sees the mobile field on /store/account')
+    await guest.context.close()
+    const shopper = await open({ width: 390, theme: 'light' })
+    shopper.context.subject = 'auth0|profile-p'
+    shopper.context.email = 'profile-p@example.test'
+    await signIn(shopper.surface, 'profile-p@example.test')
+    await shopper.surface.goto(store + '/store/account', { waitUntil: 'load' })
+    check(await details(shopper.surface).first.count() === 1, 'a signed-in shopper has no first-name field on /store/account')
+    seen.access = 'guest: no details form; signed-in shopper: details form'
+    seen.notExercised = 'merchant redirects: covered in session-toast-browser; supplier redirects: supplier proof off (gap, not run)'
+    await shopper.context.close()
+  })
   // The full matrix: every width and theme runs the journeys in order, each with its own screenshot.
   for (const width of widths) for (const theme of themes) {
     const { context, surface } = await open({ width, theme })
@@ -294,20 +311,13 @@ async page => {
   // The disabled variant is a separate run: the runner sets profileOff, and the same account page shows the off notice.
   if (globalThis.DXL.profileOff) {
     const { context, surface } = await open({ width: 390, theme: 'light' })
-    // A1R access: a guest gets no details form on /store/account; a signed-in shopper does; the other actors' sign-in routes do not reach the hosted form.
-    await run('access: a guest has no details form, a signed-in shopper has one (390 light)', async () => {
+    // A1R access, disabled: a guest has no details form on /store/account; the off notice is the page's only state for the form.
+    await run('disabled access: a guest has no details form (390 light)', async () => {
       const guest = await open({ width: 390, theme: 'light' })
       await guest.surface.goto(store + '/store/account', { waitUntil: 'load' })
       check(await details(guest.surface).first.count() === 0, 'a guest sees the first-name field on /store/account')
       check(await details(guest.surface).phone.count() === 0, 'a guest sees the mobile field on /store/account')
       await guest.context.close()
-      const shopper = await open({ width: 390, theme: 'light' })
-      await signIn(shopper.surface, 'profile-p@example.test')
-      await shopper.surface.goto(store + '/store/account', { waitUntil: 'load' })
-      check(await details(shopper.surface).first.count() === 1, 'a signed-in shopper has no first-name field on /store/account')
-      seen.access = 'guest: no details form; signed-in shopper: details form'
-      seen.notExercised = 'merchant redirects: covered in session-toast-browser; supplier redirects: supplier proof off (gap, not run)'
-      await shopper.context.close()
     })
     await run('disabled 390 light', async () => {
       context.subject = 'auth0|profile-p'
