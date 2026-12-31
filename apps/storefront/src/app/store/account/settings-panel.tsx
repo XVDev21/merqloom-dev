@@ -118,7 +118,7 @@ function Section({ id, icon, title, children }: { id: string; icon: React.ReactN
 }
 
 // `failed`: the saved details could not be read this time. Without it, no profile means saving is switched off here.
-export default function SettingsPanel({ profile, details, failed: unread }: { profile: SettingsProfile; details?: ProfileDetails; failed?: boolean }) {
+export default function SettingsPanel({ profile, details, failed: unread, addressBook }: { profile: SettingsProfile; details?: ProfileDetails; failed?: boolean; addressBook?: boolean }) {
   const { name, email, emailVerified, orders } = profile
   const method = methods[profile.provider] ?? methods.other
   const saved = details?.profile
@@ -152,6 +152,7 @@ export default function SettingsPanel({ profile, details, failed: unread }: { pr
         <a className={styles.link} href="/store/account"><ActionIcon name="refresh"/>Try again</a>
       </> : <p className={styles.off}>Saving your details isn&apos;t available on this store yet.</p>}
     </Section>}
+    {addressBook && <p><Link className={styles.link} href="/store/account/addresses" prefetch={false}>Manage saved addresses</Link></p>}
     <div className={styles.cards}>
       <Section id="security" icon={<ActionIcon name="sign-in"/>} title="Security">
         <h3>Sign-in method</h3>
