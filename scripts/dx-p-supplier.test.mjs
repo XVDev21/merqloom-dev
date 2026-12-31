@@ -21,6 +21,8 @@ function load(file, modules) {
   new Function('exports', 'require', 'module', compiled.outputText)(exports, name => {
     if (name.endsWith('/action-icon')) return { __esModule:true, default:() => null } // DX-LIGHT: icons are dx-light-icons' subject
     if (Object.hasOwn(modules, name)) return modules[name]
+    // Guest entry: entry-guard reaches the real buyer-session (node:crypto). A guest has no active session.
+    if (/(^|\/)entry-guard$/.test(name)) return { __esModule:true, publicEntryElsewhere:async () => null, merchantEntryElsewhere:async () => null }
     if (name === 'react/jsx-runtime') return storefront('react/jsx-runtime')
     if (name === 'server-only') return {}
     if (name.endsWith('.css')) return { __esModule:true, default:new Proxy({}, { get:(_, key) => String(key) }) }
