@@ -1,0 +1,43 @@
+// B2-Q: the step order, the browser-2 journey order, the state file shape and the open-cart rule for the cart-prices phase.
+// Pure. The live run calls these checks on its own record of the steps and the state file it writes to the worker.
+const steps = ['browser-1', 'db-1', 'browser-2', 'db-2', 'tax-1', 'tax-2', 'cleanup']
+const keys = ['customerId', 'productId', 'variantId', 'priceId', 'from', 'to']
+
+// Null when the record is the agreed order; otherwise the first problem found.
+export function checkStepOrder(record) {
+  for (const step of steps) {
+    if (record.filter(item => item === step).length > 1) return `${step} runs more than once`
+    if (!record.includes(step)) return `missing ${step}`
+  }
+  for (let index = 1; index < steps.length; index++) {
+    if (record.indexOf(steps[index - 1]) > record.indexOf(steps[index])) return `${steps[index - 1]} must come before ${steps[index]}`
+  }
+  return null
+}
+
+// Browser 2 runs A, B, D, C, in that order: D (a tampered confirm) must come before C (the real confirm), since C changes the price.
+export function checkBrowserTwo(record) {
+  for (const journey of ['A', 'B', 'C', 'D']) if (!record.includes(journey)) return `missing ${journey}`
+  if (record.indexOf('D') > record.indexOf('C')) return 'D must come before C'
+  if (record.indexOf('A') > record.indexOf('B')) return 'A must come before B'
+  if (record.indexOf('B') > record.indexOf('D')) return 'B must come before D'
+  return null
+}
+
+// The state file the DB steps write in the worker: exactly these keys, and a real price change from one number to another.
+export function stateFileError(state) {
+  for (const key of keys) if (state[key] === undefined) return `missing ${key}`
+  for (const key of Object.keys(state)) if (!keys.includes(key)) return `unexpected key ${key}`
+  for (const key of ['customerId', 'productId', 'variantId', 'priceId']) if (typeof state[key] !== 'string' || !state[key]) return `${key} must be a non-empty string`
+  if (typeof state.from !== 'number' || typeof state.to !== 'number') return 'from must be a number, and to must be a number'
+  if (state.from === state.to) return 'from and to must differ'
+  return null
+}
+
+// The bound customer's open cart: exactly one row with no completed_at, or the step stops.
+export function findOpenCart(rows) {
+  const open = rows.filter(row => row.completed_at === null)
+  if (open.length === 0) throw new Error('no open cart for the bound customer')
+  if (open.length > 1) throw new Error('more than one open cart for the bound customer')
+  return { id: open[0].id }
+}
