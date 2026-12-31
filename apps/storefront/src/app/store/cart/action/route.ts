@@ -4,7 +4,7 @@ import { privateResponse, redirectForm, sameOrigin } from '../../form-security'
 import { getProduct, isSupplierProofProduct } from '../../catalog'
 import { buyerForCart, checkCartOwner, getSessionCart, readBuyer, signInPath } from '../../buyer-session'
 import { createCart, native, StoreFailure } from '../../cart-native'
-import { addedPrice, confirmedMetadata, confirmedPath, currentPrices, priceChanges, pricesToken } from '../price-change'
+import { addedPrice, confirmedMetadata, confirmedPath, priceChanges, priceGate, pricesToken, readCurrentPrices } from '../price-change'
 import { browserSessionActive, clearSession, createSession, readSession, saveSession, withSessionLock } from '../../session'
 
 const safeQuantity = (value: FormDataEntryValue | null) => {
@@ -119,15 +119,20 @@ export async function POST(request: NextRequest) {
         // B2: "Review changes and continue". Each changed line is updated natively with its own quantity, which reprices it to
         // the current calculated price, and records that price as agreed. It applies only to the prices the buyer was shown:
         // if anything changed again since, nothing is written and the cart shows the new prices.
-        const changes = priceChanges(cart, await currentPrices(cart, getProduct))
+        // A product that can't be read is never confirmed blind: nothing is written.
+        const current = await readCurrentPrices(cart, getProduct)
+        if (!current.complete) return '/store/cart?error=unavailable'
+        const changes = priceChanges(cart, current.prices)
         if (changes.length && pricesToken(changes) !== String(form.get('prices') ?? '')) return '/store/cart?error=prices'
+        // Lines are written one by one. If one write fails, the lines already written keep their confirmed price, and the
+        // generic catch answers error=unavailable or error=service; the cart then shows only the lines still changed.
         for (const change of changes) {
           const line = cart.items.find(item => item.id === change.id)!
           await native(`carts/${session.cartId}/line-items/${line.id}`, { quantity: line.quantity, metadata: confirmedMetadata(line, change.to, cart.currency_code) }, 'POST', access)
         }
         if (changes.length) {
           const after = await getSessionCart(session, access)
-          if (priceChanges(after, await currentPrices(after, getProduct)).length) return '/store/cart?error=prices'
+          if (await priceGate(after, getProduct)) return '/store/cart?error=prices'
           session.phase = 'open'
           if (session.account?.cartLookup) delete session.account.cartLookup
           await saveSession(token, session)

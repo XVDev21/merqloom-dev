@@ -56,16 +56,32 @@ export function priceChanges(cart: PricedCart, current: CurrentPrices = {}): Pri
 }
 
 // Reads the current price of every variant on the cart through the store's product lookup (one call per product).
-// A product or variant that can't be read, or is priced in another currency, is left out and its line compares with itself.
-export async function currentPrices(cart: PricedCart, lookup: (handle: string) => Promise<{ variants?: Priced[] | null } | null | undefined>) {
-  const handles = [...new Set((cart.items ?? []).map(line => line.product_handle).filter((handle): handle is string => Boolean(handle)))]
+// complete is false when a product can't be read or a line's variant is missing from it: checkout and confirmation then fail
+// closed (never assume "unchanged"). A variant priced in another currency is left out and its line compares with itself.
+export async function readCurrentPrices(cart: PricedCart, lookup: (handle: string) => Promise<{ variants?: Priced[] | null } | null | undefined>) {
+  const lines = cart.items ?? []
+  const handles = [...new Set(lines.map(line => line.product_handle).filter((handle): handle is string => Boolean(handle)))]
   const products = await Promise.all(handles.map(handle => lookup(handle).catch(() => undefined)))
+  const variants = products.flatMap(product => product?.variants ?? [])
   const prices: CurrentPrices = {}
-  for (const variant of products.flatMap(product => product?.variants ?? [])) {
+  for (const variant of variants) {
     const price = variant.calculated_price
     if (variant.id && price?.currency_code === cart.currency_code && amount(price.calculated_amount) !== null) prices[variant.id] = price.calculated_amount
   }
-  return prices
+  const complete = products.every(Boolean) && lines.every(line => Boolean(line.product_handle) && variants.some(variant => variant.id === line.variant_id))
+  return { prices, complete }
+}
+
+// For showing the cart: the prices that could be read.
+export async function currentPrices(cart: PricedCart, lookup: Parameters<typeof readCurrentPrices>[1]) {
+  return (await readCurrentPrices(cart, lookup)).prices
+}
+
+// For checkout and confirmation: where to send the buyer, or null when every line is at its agreed, current price.
+export async function priceGate(cart: PricedCart, lookup: Parameters<typeof readCurrentPrices>[1]) {
+  const { prices, complete } = await readCurrentPrices(cart, lookup)
+  if (!complete) return '/store/cart?error=unavailable'
+  return priceChanges(cart, prices).length ? '/store/cart?error=prices' : null
 }
 
 // The prices the buyer was shown, sent back with "Review changes and continue": the confirmation applies only if nothing

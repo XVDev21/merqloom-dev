@@ -16,7 +16,7 @@ const load = () => {
   new Function('module', 'exports', 'require', out)(module, module.exports, () => ({}))
   return module.exports
 }
-const { addedPrice, priceChange, priceChanges, addedKey, currentPrices, pricesToken, confirmedMetadata, confirmedPath } = load()
+const { addedPrice, priceChange, priceChanges, addedKey, currentPrices, readCurrentPrices, priceGate, pricesToken, confirmedMetadata, confirmedPath } = load()
 const meta = (price, currency = 'usd') => ({ [addedKey]: price, merqloom_added_currency: currency })
 const line = (unit, metadata, extra = {}) => ({ id: 'li_1', variant_id: 'variant_1', product_handle: 'cable-keeper', quantity: 2, unit_price: unit, metadata, ...extra })
 
@@ -95,6 +95,22 @@ test('the routes wire the guard: accept-prices in the cart action, and checkout 
   assert.match(route, /pricesToken\(changes\) !== String\(form\.get\('prices'\) \?\? ''\)\) return '\/store\/cart\?error=prices'/)
   assert.match(route, /\{ quantity: line\.quantity, metadata: confirmedMetadata\(line, change\.to, cart\.currency_code\) \}/)
   const checkout = readFileSync(path.join(store, 'checkout', 'action', 'route.ts'), 'utf8')
-  assert.equal(checkout.match(/if \(await repriced\(cart\)\)/g)?.length, 2)
+  assert.equal(checkout.match(/const gate = await repriced\(cart\)/g)?.length, 2)
   assert.match(readFileSync(path.join(store, 'checkout', 'page.tsx'), 'utf8'), /redirect\('\/store\/cart\?error=prices'\)/)
+})
+
+test('checkout fails closed: an unreadable product or a missing variant is unavailable, a changed price goes to confirmation', async () => {
+  const product = { variants: [{ id: 'variant_1', calculated_price: { currency_code: 'usd', calculated_amount: 12.5 } }] }
+  const cart = items => ({ currency_code: 'usd', items })
+  const ok = async () => product
+  assert.equal(await priceGate(cart([line(12.5, meta('12.5'))]), ok), null)
+  assert.equal(await priceGate(cart([line(12.5, meta('10'))]), ok), '/store/cart?error=prices')
+  assert.equal(await priceGate(cart([line(12.5, meta('12.5'))]), async () => { throw new Error('store down') }), '/store/cart?error=unavailable')
+  assert.equal(await priceGate(cart([line(12.5, meta('12.5'))]), async () => null), '/store/cart?error=unavailable')
+  assert.equal(await priceGate(cart([line(12.5, meta('12.5'), { variant_id: 'variant_gone' })]), ok), '/store/cart?error=unavailable')
+  assert.equal(await priceGate(cart([line(12.5, meta('12.5'), { product_handle: null })]), ok), '/store/cart?error=unavailable')
+  // A variant priced in another currency is readable but not comparable: the line compares with itself.
+  const php = async () => ({ variants: [{ id: 'variant_1', calculated_price: { currency_code: 'php', calculated_amount: 700 } }] })
+  assert.deepEqual(await readCurrentPrices(cart([line(12.5, meta('12.5'))]), php), { prices: {}, complete: true })
+  assert.equal(await priceGate(cart([line(12.5, meta('12.5'))]), php), null)
 })
