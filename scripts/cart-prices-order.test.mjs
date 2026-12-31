@@ -2,9 +2,9 @@
 // (scripts/cart-prices-order.mjs). Offline. Written before the module.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkBrowserTwo, checkStepOrder, findOpenCart, stateFileError } from './cart-prices-order.mjs'
+import { checkBrowserTwo, checkStepOrder, findOpenCart, marksError, stateFileError } from './cart-prices-order.mjs'
 
-const state = { currency: 'php', handle: 'tray', productId: 'prod_1', variantId: 'variant_1', since: '2026-12-31 10:00:00+00', priceId: 'price_1', from: 10, to: 12 }
+const state = { currency: 'php', handle: 'tray', title: 'Birch desk tray', productId: 'prod_1', variantId: 'variant_1', since: '2026-12-31 10:00:00+00', priceId: 'price_1', from: 10, to: 12 }
 
 test('the state file has exactly the agreed keys, with numeric from and to that differ', () => {
   assert.equal(stateFileError(state), null)
@@ -40,4 +40,11 @@ test('the open cart is found by the bound customer: exactly one open row, or the
   assert.deepEqual(findOpenCart([{ id: 'cart_1', completed_at: null }]), { id: 'cart_1' })
   assert.throws(() => findOpenCart([]), /no open cart/)
   assert.throws(() => findOpenCart([{ id: 'cart_1', completed_at: null }, { id: 'cart_2', completed_at: null }]), /more than one open cart/)
+})
+
+test('db-2 refuses a missing mark with a clear answer, and accepts both marks', () => {
+  assert.equal(marksError({ before: {}, afterD: {} }), null)
+  assert.match(marksError({ before: {} }), /missing mark afterD/)
+  assert.match(marksError({}), /missing mark before/)
+  assert.match(marksError(undefined), /missing mark before/)
 })

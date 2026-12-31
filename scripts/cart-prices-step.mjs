@@ -8,7 +8,7 @@ import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { backend, connect } from './c6-fixtures.mjs'
 import { createOperator } from './native-admin-test-helper.mjs'
 import { calculatedFromStore, db0, db1, db1b, db2, lineCartOf, listingAnswer, listingFields, phRegion, snapshotLine, taxStep } from './cart-prices-db.mjs'
-import { stateFileError } from './cart-prices-order.mjs'
+import { marksError, stateFileError } from './cart-prices-order.mjs'
 import { readPriceId, verifyCleanup } from './cart-prices-steps.mjs'
 import { excerptOf, fixturePath, operatorEmailFor, operatorSteps, publishableKeyFrom } from './cart-prices-key.mjs'
 
@@ -90,10 +90,15 @@ async function main(step) {
     }
     if (step === 'db-1b') {
       const state = read(statePath)
-      return { ok: true, afterD: snapshotLine(await readLineRow(await cartOf(db, state), state.variantId)) }
+      const afterD = snapshotLine(await readLineRow(await cartOf(db, state), state.variantId))
+      // Merged into the marks: db-1's before mark is kept, and afterD is added for db-2.
+      writeSecret(marksPath, { ...read(marksPath), afterD })
+      return { ok: true, afterD }
     }
     if (step === 'db-2') {
       const state = read(statePath), marks = read(marksPath)
+      const missing = marksError(marks)
+      if (missing) return { ok: false, error: missing }
       const cartId = await cartOf(db, state)
       const line = await readLineRow(cartId, state.variantId)
       // The links are the module link tables (link-modules definitions): cart_payment_collection and order_cart, both with cart_id and deleted_at.

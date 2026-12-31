@@ -55,8 +55,8 @@ export async function db0({ listProducts, write, currency, since }) {
     Number(variant.inventory_quantity) >= 2 && variant.calculated_price?.currency_code === currency))
   if (!chosen) return { ok: false, error: `no direct, managed-inventory product priced in ${currency}`, count: products.length, reasons: reasonsOf(products) }
   const variant = chosen.variants.find(item => item.manage_inventory && item.calculated_price?.currency_code === currency)
-  await write('state-partial', { handle: chosen.handle, productId: chosen.id, variantId: variant.id, currency, since })
-  return { ok: true, handle: chosen.handle, productId: chosen.id, variantId: variant.id, currency, since }
+  await write('state-partial', { handle: chosen.handle, title: chosen.title, productId: chosen.id, variantId: variant.id, currency, since })
+  return { ok: true, handle: chosen.handle, title: chosen.title, productId: chosen.id, variantId: variant.id, currency, since }
 }
 
 // The PH region of the stack: the region that contains the country ph, with its own currency. A stack with no PH region stops with a

@@ -64,18 +64,20 @@ export async function caseD({ post, db, cart, lineId, next, token, before }) {
 }
 
 // A: the cart shows "Price changed from X to Y" exactly once, inside the changed line's own block, and no other line shows it.
-// Runs on the rendered cart HTML (the browser's page source). Synchronous: it reads the text only.
-export function caseA({ page, lineName, from, to }) {
-  const notice = `Price changed from ${from} to ${to}`
-  const count = page.split(notice).length - 1
+// It reads rendered text, one string per cart line (innerText), not the HTML: React separates adjacent text and values with comments,
+// and Intl puts a no-break space (U+00A0) between the currency code and the amount. Both sides are normalised the same way.
+export const normaliseText = text => String(text).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()
+export function caseA({ blocks, lineName, from, to }) {
+  const notice = normaliseText(`Price changed from ${from} to ${to}`)
+  const texts = blocks.map(normaliseText)
+  const counts = texts.map(text => text.split(notice).length - 1)
+  const total = counts.reduce((sum, count) => sum + count, 0)
   const findings = []
-  if (count === 0) findings.push('A: no price-change notice for the changed line')
-  if (count > 1) findings.push(`A: the notice appears ${count} times, expected once`)
-  if (count === 1) {
-    const start = page.indexOf(`>${lineName}<`)
-    const end = page.indexOf('<li', start + 1)
-    const at = page.indexOf(notice)
-    if (start < 0 || at < start || (end >= 0 && at > end)) findings.push(`A: the notice is not inside the ${lineName} line`)
+  if (total === 0) findings.push('A: no price-change notice for the changed line')
+  if (total > 1) findings.push(`A: the notice appears ${total} times, expected once`)
+  if (total === 1) {
+    const block = texts[counts.findIndex(count => count === 1)]
+    if (!block.includes(normaliseText(lineName))) findings.push(`A: the notice is not inside the ${lineName} line`)
   }
   return { id: 'A', ok: findings.length === 0, findings }
 }

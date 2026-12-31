@@ -4,7 +4,7 @@
 // UNVERIFIED UNTIL THE LIVE RUN: the selectors come from the storefront source on 5b79c3f (scripts/cart-prices-selectors.mjs),
 // not from a run. Nothing here has been executed. Each journey reports on its own: a failed journey does not hide another.
 async page => {
-  const { phase, side, store, handle, variantId, buyer, currency, before } = globalThis.DXL
+  const { phase, side, store, handle, title, variantId, buyer, currency, before } = globalThis.DXL
   // The same synthetic buyer the --profile run uses (profile-browser.js). The money text is the storefront's money() (cart-native.ts).
   // The stack's currency (php in the non-commercial stack, usd in the commercial one), from the state file.
   const money = amount => new Intl.NumberFormat('en-PH', { style: 'currency', currency, currencyDisplay: 'code' }).format(amount)
@@ -90,11 +90,19 @@ async page => {
     const fromText = money(buyer.from), toText = money(buyer.to)
     await attempt('A', async () => {
       // Journey A: the notice appears exactly once, inside the changed line's block (the same rule as caseA in cart-prices-cases.mjs).
-      const html = await surface.content()
-      const notice = `Price changed from ${fromText} to ${toText}`
-      const count = html.split(notice).length - 1
-      const ok = count === 1
-      note('A', ok, ok ? [] : [`A: the notice appears ${count} times, expected once`])
+      // Rendered text, one string per cart line: React puts comments between the text and the amounts, and Intl puts a no-break space
+      // between the code and the number, so both sides are normalised the same way (cart-prices-cases.mjs caseA).
+      const norm = text => String(text).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()
+      const notice = norm(`Price changed from ${fromText} to ${toText}`)
+      const blocks = (await surface.locator('li').evaluateAll(items => items.map(item => item.innerText))).map(norm)
+      const counts = blocks.map(block => block.split(notice).length - 1)
+      const total = counts.reduce((sum, count) => sum + count, 0)
+      const changed = blocks[counts.indexOf(1)] ?? ''
+      const findings = []
+      if (total === 0) findings.push('A: no price-change notice for the changed line')
+      if (total > 1) findings.push(`A: the notice appears ${total} times, expected once`)
+      if (total === 1 && !changed.includes(norm(title))) findings.push(`A: the notice is not inside the ${title} line`)
+      note('A', findings.length === 0, findings)
     })
     await attempt('B', async () => {
       // Journey B: checkout prepare must answer error=prices. The read-back of nothing prepared is in db-2.

@@ -54,7 +54,7 @@ test('the step entry always exits 0, so its JSON line reaches the runner', () =>
 
 test('the browser phases receive the stack currency from the state file, not a constant', () => {
   const dxa = readFileSync(new URL('./dx-a-runner.mjs', import.meta.url), 'utf8')
-  assert.ok(dxa.includes("pricesPhase('browser-2a', { handle:state.handle, currency:state.currency"))
+  assert.ok(dxa.includes("pricesPhase('browser-2a', { handle:state.handle, title:state.title, currency:state.currency"))
   assert.ok(dxa.includes("pricesPhase('browser-2b', { handle:state.handle, currency:state.currency"))
   const cli = readFileSync(new URL('./cart-prices-step.mjs', import.meta.url), 'utf8')
   assert.equal(/'usd'/.test(cli), false, 'the CLI entry has no hard-coded usd')
@@ -79,4 +79,21 @@ test('the buyer cart is found by its line created after the recorded database ti
   assert.ok(step.includes('lineCartOf(await cartRowsOf(db, partial), buyerEmail)'), 'db-1 uses the line rule')
   assert.ok(step.includes('const found = lineCartOf(await cartRowsOf(db, state), buyerEmail)'), 'cartOf uses the line rule')
   assert.equal(/customer_id = \$1/.test(step), false, 'no lookup of the cart by its customer')
+})
+
+test('db-1b persists afterD into the marks (db-1 before kept), and db-2 refuses a missing mark before reading it', () => {
+  const step = readFileSync(new URL('./cart-prices-step.mjs', import.meta.url), 'utf8')
+  assert.ok(step.includes("writeSecret(marksPath, { ...read(marksPath), afterD })"), 'db-1b merges afterD into the marks')
+  assert.ok(step.includes('const missing = marksError(marks)\n      if (missing) return { ok: false, error: missing }'), 'db-2 checks both marks first')
+  assert.ok(step.indexOf('marksError(marks)') < step.indexOf("const cartId = await cartOf(db, state)"), 'the check is before any mark is read')
+})
+
+test('journey A reads the rendered text of each cart line, with the product title and normalised spaces', () => {
+  const spec = readFileSync(new URL('./cart-prices-browser.js', import.meta.url), 'utf8')
+  assert.ok(spec.includes("surface.locator('li').evaluateAll(items => items.map(item => item.innerText))"))
+  assert.ok(spec.includes("const norm = text => String(text).replace(/\\u00a0/g, ' ').replace(/\\s+/g, ' ').trim()"))
+  assert.ok(spec.includes('!changed.includes(norm(title))') || spec.includes('!changed.includes(norm(title))'.replace('!', '')) || spec.includes("changed.includes(norm(title))"))
+  assert.equal(spec.includes('surface.content()'), false, 'journey A no longer matches the serialised HTML')
+  const dxa = readFileSync(new URL('./dx-a-runner.mjs', import.meta.url), 'utf8')
+  assert.ok(dxa.includes("pricesPhase('browser-2a', { handle:state.handle, title:state.title,"))
 })

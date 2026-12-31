@@ -30,12 +30,12 @@ test('db-0 chooses one direct, published, managed-inventory product in the stack
   const result = await db0({ currency: 'usd', since: '2026-12-31 10:00:00+00',
     listProducts: async () => [
       { handle: 'mug', metadata: { source: 'direct' }, variants: [{ id: 'variant_mug', manage_inventory: false, inventory_quantity: 9 }] },
-      { id: 'prod_tray', handle: 'tray', metadata: { source: 'direct' }, variants: [{ id: 'variant_tray', manage_inventory: true, inventory_quantity: 9, calculated_price: { currency_code: 'usd', calculated_amount: 10 } }] },
+      { id: 'prod_tray', handle: 'tray', title: 'Birch desk tray', metadata: { source: 'direct' }, variants: [{ id: 'variant_tray', manage_inventory: true, inventory_quantity: 9, calculated_price: { currency_code: 'usd', calculated_amount: 10 } }] },
     ],
     write: async (file, data) => { writes.push({ file, data }) },
   })
   assert.equal(result.ok, true)
-  assert.deepEqual(writes, [{ file: 'state-partial', data: { handle: 'tray', productId: 'prod_tray', variantId: 'variant_tray', currency: 'usd', since: '2026-12-31 10:00:00+00' } }])
+  assert.deepEqual(writes, [{ file: 'state-partial', data: { handle: 'tray', title: 'Birch desk tray', productId: 'prod_tray', variantId: 'variant_tray', currency: 'usd', since: '2026-12-31 10:00:00+00' } }])
   assert.equal(writes[0].data.productId, 'prod_tray', 'the partial state carries the product id the admin URLs need')
 })
 
