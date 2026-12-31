@@ -11,6 +11,15 @@ The new page and menu entry wait for Xyrel's approval of screenshots.
 - The order page `/store/account/orders/[id]` takes the signed-in shopper. Without one, the supplier-proof buyer reads it
   as before. The two are never combined: a refusal for the shopper does not fall back to the other buyer.
 - A signed-out visitor to either page signs in and comes back.
+- **Order detail (B3, 31 Dec 2026).** The shopper's order page also gets the order's items (title, option, quantity,
+  unit price, line total), item subtotal and shipping, the delivery address, the shipped and delivered dates, and the
+  tracking numbers. Every value is a native Medusa field read by the same scoped `getOrderDetailWorkflow` call
+  (`internal/buyer/orders/detail.ts`); the list still reads only its light fields.
+  - Cancelled fulfillments are ignored. An order counts as delivered only when every fulfillment is delivered.
+  - Tracking comes only from a fulfillment label. Without one the list is empty and the page says "No tracking yet".
+  - A tracking link is passed on only when it is http(s).
+  - No email or customer id is part of the answer. The storefront checks the shape again (`orders/detail-types.ts`) and
+    turns a wrong value into nothing, never into a guess.
 
 It exists only inside the C1 binding proof. Outside it the list answers not-found and there is no new public `/store` route.
 
