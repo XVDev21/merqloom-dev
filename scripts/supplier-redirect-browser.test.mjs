@@ -68,3 +68,20 @@ test('the gaps are recorded, not claimed', () => {
   assert.ok(body.includes('supplier sign-out: not in this phase (gap, not run)'), 'sign-out is a recorded gap')
   assert.ok(body.includes('both signed in: not reachable'), 'both-signed-in is a recorded gap')
 })
+
+test('the hosted issuer is routed and aborted, each request counted, so a sign-in there is reported and never a certificate crash', () => {
+  assert.match(body, /await context\.route\('https:\/\/buyer\.example\.test\/\*\*', route => \{ context\.issuerHits \+= 1; return route\.abort\(\) \}\)/)
+  assert.ok(!body.includes("context.on('request'"), 'the counting listener is gone, so no request is counted twice')
+})
+
+test('the shopper-login journey waits for the supplier cart like S3, checks the precondition, then reports the login result', () => {
+  const s4 = body.slice(body.indexOf('shopper login from a supplier session goes to /store/cart'), body.indexOf('seen.notExercised'))
+  const addAt = s4.indexOf("getByRole('button', { name: /^Add .*to cart/i })")
+  const waitAt = s4.indexOf("[data-cart-announcer][role=status]")
+  const preAt = s4.indexOf('precondition: the supplier entry after a supplier add')
+  const loginAt = s4.indexOf("goto(store + '/store/account/auth/login'")
+  assert.ok(addAt > -1 && waitAt > addAt, 'the announcer wait comes after the add click')
+  assert.ok(preAt > waitAt && loginAt > preAt, 'the precondition is checked before the shopper login is tried')
+  assert.match(s4, /\.goto\(store \+ '\/store\/account\/auth\/login', \{ waitUntil: 'load' \}\)\.catch\(\(\) => \{\}\)/)
+  assert.ok(s4.indexOf('issuerHits === hitsBefore') < s4.indexOf('a shopper login from a supplier session went to'), 'the hosted-sign-in check reads first')
+})

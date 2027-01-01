@@ -26,7 +26,8 @@ async page => {
   const open = async ({ width = 1280 } = {}) => {
     const context = await browser.newContext({ viewport: { width, height: 900 } })
     context.issuerHits = 0
-    context.on('request', request => { if (new URL(request.url()).hostname === 'buyer.example.test') context.issuerHits += 1 })
+    // The hosted issuer is never reached: each request to it is counted and aborted, so a sign-in that goes there is reported, not a cert error.
+    await context.route('https://buyer.example.test/**', route => { context.issuerHits += 1; return route.abort() })
     const surface = await context.newPage()
     current = surface
     surface.setDefaultTimeout(30000)
@@ -97,11 +98,16 @@ async page => {
     await Promise.all([surface.waitForLoadState('load'), surface.getByRole('button', { name: 'Sign in', exact: true }).click()])
     await settle(surface, store + supplierPdp)
     await surface.getByRole('button', { name: /^Add .*to cart/i }).first().click()
+    // The same wait as S3: the supplier cart exists only once the add has answered, before the login is tried.
+    await surface.locator('[data-cart-announcer][role=status]').getByText(/added|cart/i).first().waitFor({ state: 'attached', timeout: 15000 })
     await settle(surface, store + '/store/account/sign-in')
+    check(at(surface) === '/store/cart', `precondition: the supplier entry after a supplier add went to ${at(surface)}, expected /store/cart`)
     const hitsBefore = context.issuerHits
-    await settle(surface, store + '/store/account/auth/login')
-    check(at(surface) === '/store/cart', `a shopper login from a supplier session went to ${at(surface)}, expected /store/cart`)
+    // An aborted hosted request is a reported result, not a crash: the hit count and the page location decide.
+    await surface.goto(store + '/store/account/auth/login', { waitUntil: 'load' }).catch(() => {})
+    await surface.waitForLoadState('networkidle').catch(() => {})
     check(context.issuerHits === hitsBefore, 'a shopper login from a supplier session reached the hosted sign-in')
+    check(at(surface) === '/store/cart', `a shopper login from a supplier session went to ${at(surface)}, expected /store/cart`)
     await context.close()
   })
 
