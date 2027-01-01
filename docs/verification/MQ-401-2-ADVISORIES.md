@@ -31,13 +31,15 @@ The tracking table for every override (ADR-009 item 4). Reviewed weekly: open al
 | `glob@>=14.0.0 <14.0.6` | 14.0.6 | 14.0.2 | GHSA-c6wh-w8c3-cv3g (CVE-2026-144291); GHSA-qxr8-q827-836c (CVE-2026-137196) | exact pin in `@medusajs/cli`, `@medusajs/framework`, `@medusajs/admin-bundler` 2.23.0 | 2026-12-25 | those Medusa packages publish a release that takes glob 14.0.6 or later |
 | `dompurify@>=3.0.0 <3.5.0` | 3.5.0 | 3.4.17 | GHSA-qm7q-q8h9-jg8q (CVE-2026-140391); GHSA-hrxw-jjj6-2g2j (CVE-2026-144292) | exact pin in `@medusajs/cloud` 2.23.0 | 2026-12-25 | `@medusajs/cloud` stops pinning dompurify 3.4.17 |
 | `semver@>=7.0.0 <7.8.6` | 7.8.6 | 7.5.4 | GHSA-rfgr-cjwv-66j6 (CVE-2026-137201) | `@rushstack/node-core-library` asks for `~7.5.4` | 2026-12-25 | `@rushstack/node-core-library` accepts semver 7.8.6 or later |
-| `tar@<8.1.4` (ADR-009 item 3) | 8.1.4 | 7.5.24 | 23 GHSA alerts, from `GHSA-25mm-r35j-6hgm` to `GHSA-5vw7-xqq4-x9hg` (alerts #53 to #75); fix-by 8.1.4 clears all of them | `@mapbox/node-pre-gyp` 2.0.3 unpacks prebuilt native binaries at install time; it is reached only through `@vercel/nft` 1.11.23 and `@medusajs/bundler` 2.25.1 | 2027-01-01 | `@mapbox/node-pre-gyp` declares tar 8.1.4 or later in its own range, or stops depending on tar; recheck monthly |
+| `tar@<8.2.1` (ADR-009 item 3) | 8.2.1 | 8.1.4 | 23 GHSA alerts closed on merge of PR 218 (`GHSA-25mm-r35j-6hgm` to `GHSA-5vw7-xqq4-x9hg`, alerts #53 to #75); in this step, `GHSA-2h56-6pjq-xv8m` (#79), `GHSA-qxp6-2fh7-hvwj` (#80), `GHSA-4fq2-59rh-c7cw` (#81), `GHSA-q375-c72j-q2hj` (#82); fix-by 8.2.1 clears all of them | `@mapbox/node-pre-gyp` 2.0.3 unpacks prebuilt native binaries at install time; it is reached only through `@vercel/nft` 1.11.23 and `@medusajs/bundler` 2.25.1 | 2027-01-01 | `@mapbox/node-pre-gyp` declares tar 8.2.1 or later in its own range, or stops depending on tar; recheck monthly |
+| `js-yaml@>=4.0.0 <4.3.3` | 4.3.3 | 4.3.2 | GHSA-2xrw-5p2q-h55j (alert #83, high) | `@eslint/eslintrc` 3.3.6 declares `^4.3.0`, so 4.3.3 is inside its range (in-range) | 2027-01-01 | `@eslint/eslintrc` locks a js-yaml that is 4.3.3 or later without this override |
+| `minimatch@>=11.0.0 <11.0.25` | 11.0.25 | 11.0.23 | GHSA-p9q2-3w37-w9wr (alert #76, medium) | `glob@14.0.6` and `glob@14.0.9` declare `^11.0.5` and `^11.0.8`, so 11.0.25 is inside their ranges (in-range). The selector is bounded to 11.x, so the `minimatch@3.1.5` that eslint uses is not changed | 2027-01-01 | `glob` 14 locks minimatch 11.0.25 or later without this override |
 
-All four older overrides stay within the parent's major. The tar override is a major bump (7 to 8) and sits outside `@mapbox/node-pre-gyp`'s declared range (`^7.4.0`). See the tar trial below.
+All four older overrides stay within the parent's major. The tar override is a major bump (7 to 8) and sits outside `@mapbox/node-pre-gyp`'s declared range (`^7.4.0`). See the tar trial below. The js-yaml and minimatch overrides are in-range, as listed. `glob` has no in-range fix and is not overridden (see the advisories section below).
 
 ## Tar override trial (ADR-009 item 3)
 
-`tar@8.1.4` replaces `tar@7.5.24`, which only `@mapbox/node-pre-gyp@2.0.3` used. The lockfile diff touches only tar and its dependencies: `@isaacs/fs-minipass`, `chownr`, `minizlib` and `yallist`, which tar 8 does not need, leave the lockfile; the one reference from node-pre-gyp moves to 8.1.4.
+`tar@8.1.4` (first step, now moved to 8.2.1 below) replaces `tar@7.5.24`, which only `@mapbox/node-pre-gyp@2.0.3` used. The lockfile diff touches only tar and its dependencies: `@isaacs/fs-minipass`, `chownr`, `minizlib` and `yallist`, which tar 8 does not need, leave the lockfile; the one reference from node-pre-gyp moves to 8.1.4.
 
 - Range. node-pre-gyp declares `tar` `^7.4.0`. The override takes it outside that range, so the override is what makes it work, not the declared range. Runtime check, in the built image with no network: node-pre-gyp loads and reports its version; `tar` resolved under node-pre-gyp is 8.1.4; a gzip archive is written and read back with that tar, and the text round-trips.
 - Engines. tar 8.1.4 declares `node >=22`. The project pins Node 22.23.4, so this holds. A host on Node below 22 would see an engine mismatch.
@@ -45,6 +47,19 @@ All four older overrides stay within the parent's major. The tar override is a m
 - Proof: regeneration with pnpm 10.11.1 on unchanged manifests gave no drift; the frozen dependencies target installs with lifecycle scripts; the full `build` target (backend and storefront builds) succeeds; the offline set in that image is 1347 passed, 0 failed, 42 skipped; backend and storefront `tsc` exit 0.
 - Alerts. The 23 tar alerts close on the next Dependabot scan after merge. Until then they stay open. After merge, 4 alerts remain: glob #77 and #78, minimatch #76 (`GHSA-p9q2-3w37-w9wr`, fix-by 11.0.25), cron-parser #49 (fix-by 5.10.1, a major). The minimatch and cron-parser overrides are not in this change.
 - The check `scripts/mq401-2-advisories.mjs` pins the 28 alerts of the MQ-401-2 note. It does not cover the tar alerts.
+
+## Advisories 2: tar 8.2.1, js-yaml, minimatch; glob not overridden (branch chore/advisories-2-q)
+
+Alerts after the tar trial merged (read-only `gh api`, 11 open): tar #79 to #82 (against tar 8.1.4 itself), js-yaml #83, glob #77, #78, #84, #85, minimatch #76, cron-parser #49.
+
+- tar. `tar@<8.2.1` is set to 8.2.1. npm (read-only): `tar@8.2.1` exists and declares `node >=22`, as 8.1.4 did. 8.2.1 is the lowest version that clears #79 to #82 (their fix-by versions are 8.1.6, 8.1.5, 8.1.9 and 8.2.1). Range: as in the tar trial above, `@mapbox/node-pre-gyp` declares `^7.4.0`, so the override is still outside its range.
+- js-yaml. `@eslint/eslintrc` 3.3.6 declares `^4.3.0`. Override `js-yaml@>=4.0.0 <4.3.3` to 4.3.3: in-range, with no change to any other package.
+- minimatch. `glob` 14.0.6 and 14.0.9 declare `^11.0.5` and `^11.0.8`. Override `minimatch@>=11.0.0 <11.0.25` to 11.0.25: in-range. The selector is bounded to 11.x; an earlier draft with an unbounded `<11.0.25` also changed `minimatch@3.1.5`, which eslint uses, and was corrected before the commit.
+- glob. Not overridden; out of range in both directions. Alert #85 (GHSA-w4g8-mp59-hhc3) is vulnerable below 15.0.14, and every 14.x is below it, so no 14.x release fixes it. Alert #84 (GHSA-ph72-6qx5-m2gq) is fixed only in 15.0.5 or later. Alerts #77 and #78 need 14.0.8 and 14.0.9. The consumers are exact pins at 14.0.6 in `@medusajs/cli`, `@medusajs/framework` and `@medusajs/admin-bundler` 2.25.1, and `^14.0.7` in `@vercel/nft` 1.11.23. Fixing them means overriding exact Medusa pins, and #84 and #85 need a 15.x major that no consumer declares. Lead decision (Opus, 1 Jan 2027): glob #77, #78, #84 and #85 are accepted residuals. Overriding Medusa's exact 14.0.6 pins goes against the Medusa-native rule, and #84 and #85 need a 15.x major that nothing declares. Removal condition: when Medusa ships a patched glob, re-run the trial.
+- cron-parser #49. Unchanged: the `4.9.0` copy is a residual from `node-schedule` (see the check output below).
+- Proof (in this worktree, this change): the lockfile diff is only tar 8.1.4 → 8.2.1, js-yaml 4.3.2 → 4.3.3 and minimatch 11.0.23 → 11.0.25. Drift control: regenerating from the base manifests (39cb9c7) with pnpm 10.11.1 in `node:22.23.4-bookworm-slim` gave the base lockfile byte for byte. Frozen dependencies target and full `build` target: both exit 0, with the same five known lint warnings and no errors. Offline set in the built image: 1360 passed, 0 failed, 42 skipped. Backend and storefront `tsc`: exit 0. node-pre-gyp 2.0.3 loads; the tar it resolves is 8.2.1; a gzip archive round-trips through it.
+- Expected open count after merge: 5 (glob #77, #78, #84, #85 and cron-parser #49), from 11 today. Dependabot closes alerts only after its rescan on the default branch, so this is not confirmed until the rescan.
+- The check `scripts/mq401-2-advisories.mjs` still reports 0 open findings and the same cron-parser residual. It pins the 28 alerts of the MQ-401-2 note and does not cover these.
 
 ## Lockfile refresh (no override left behind)
 
@@ -55,11 +70,14 @@ All four older overrides stay within the parent's major. The tar override is a m
 | `cross-spawn` | 7.0.6 → 7.1.1 | #35, #42, #43 |
 | `follow-redirects` | 1.16.0 → 1.16.3 | #19, #20, #26 |
 | `js-yaml` | 4.3.1 → 4.3.2 | #13 |
+| `js-yaml` | 4.3.2 → 4.3.3 | #83 |
+| `tar` | 8.1.4 → 8.2.1 | #79, #80, #81, #82 |
 | `postcss-selector-parser` | 6.1.4 → 6.1.6 | #24, #51 |
 | `protobufjs` | 7.6.5 → 7.6.6 | #44, #45 |
 | `source-map-js` (under `postcss@8.5.26`) | 1.2.1 → 1.3.0, already locked | #18 |
 | `minimatch` 10 | gone: `@typescript-eslint/*` 8.72.0 → 8.77.0, already locked | #27, #38 |
 | `minimatch` 11 | 11.0.4 → 11.0.23, already locked, through `glob@14.0.6` | #36, #37, #38 |
+| `minimatch` 11 | 11.0.23 → 11.0.25, through `glob@14.0.6` and `glob@14.0.9` | #76 |
 
 The other fixes: #10 (`ajv`), #34 and #48 (`glob`), #40 and #41 (`dompurify`), #47 (`semver`).
 
