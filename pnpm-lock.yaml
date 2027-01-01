@@ -12,7 +12,7 @@ overrides:
   glob@>=14.0.0 <14.0.6: 14.0.6
   dompurify@>=3.0.0 <3.5.0: 3.5.0
   semver@>=7.0.0 <7.8.6: 7.8.6
-  tar@<8.2.1: 8.2.1
+  tar@<8.2.2: 8.2.2
   js-yaml@>=4.0.0 <4.3.3: 4.3.3
   minimatch@>=11.0.0 <11.0.25: 11.0.25
 
@@ -6805,8 +6805,8 @@ packages:
     resolution: {integrity: sha512-NHFiWnAbMJxNNpBwiO7jJVGDuqMxT9/oV8v57RR+fgBQShkJil5inGD8/xWy0hjLyHQyX1tu27QANhlz3KBqCg==}
     engines: {node: '>=6'}
 
-  tar@8.2.1:
-    resolution: {integrity: sha512-UEFA/1FvBZJDftJjqng+aNGmjCOno9kKg2dpKeXDFwn08CwPCfkPOsVj1ChABiMDs/BMPvRMo11KAsKAxh+C5A==}
+  tar@8.2.2:
+    resolution: {integrity: sha512-SD0n5qq4mQyn/g6I2TpxzUPzMiCquZOH2E6dRmJ/E9PfV6XFz9Al2lKnGjFIBEVG69k8xnkBCmw+RmD1y7M90w==}
     engines: {node: '>=22'}
 
   tarn@3.1.2:
@@ -8332,7 +8332,7 @@ snapshots:
       node-fetch: 2.7.0
       nopt: 8.1.0
       semver: 7.8.6
-      tar: 8.2.1
+      tar: 8.2.2
     transitivePeerDependencies:
       - encoding
       - supports-color
@@ -14695,7 +14695,7 @@ snapshots:
 
   tapable@2.3.4: {}
 
-  tar@8.2.1: {}
+  tar@8.2.2: {}
 
   tarn@3.1.2: {}
 
