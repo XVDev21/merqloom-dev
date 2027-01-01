@@ -23,14 +23,28 @@ Separately, every one of the 1397 locked versions was queried against the GitHub
 
 ## Overrides (root `package.json`)
 
-| Selector | Value | Replaces | Who held the old version |
-| --- | --- | --- | --- |
-| `ajv@>=8.0.0 <8.18.0` | 8.18.0 | 8.13.0 | `@rushstack/node-core-library` (`~8.13.0`) |
-| `glob@>=14.0.0 <14.0.6` | 14.0.6 | 14.0.2 | exact pin in `@medusajs/cli`, `@medusajs/framework`, `@medusajs/admin-bundler` 2.23.0 |
-| `dompurify@>=3.0.0 <3.5.0` | 3.5.0 | 3.4.17 | exact pin in `@medusajs/cloud@2.23.0` |
-| `semver@>=7.0.0 <7.8.6` | 7.8.6 | 7.5.4 | `@rushstack/node-core-library` (`~7.5.4`) |
+The tracking table for every override (ADR-009 item 4). Reviewed weekly: open alerts, overrides due for removal, and this table.
 
-All stay within the parent's major. An override applies to every range that overlaps its selector and sets an exact version, so these four packages do not move past the pinned version on a later refresh. A later advisory on one of them, or a Medusa upgrade that asks for more, means editing or removing the entry.
+| Selector (package and range) | Value | Replaces | Advisory IDs | Reason | Date added | Removal condition |
+| --- | --- | --- | --- | --- | --- | --- |
+| `ajv@>=8.0.0 <8.18.0` | 8.18.0 | 8.13.0 | GHSA-2g4f-4pwh-qvx6 (CVE-2025-69873) | `@rushstack/node-core-library` asks for `~8.13.0` | 2026-12-25 | `@rushstack/node-core-library` accepts ajv 8.18.0 or later |
+| `glob@>=14.0.0 <14.0.6` | 14.0.6 | 14.0.2 | GHSA-c6wh-w8c3-cv3g (CVE-2026-144291); GHSA-qxr8-q827-836c (CVE-2026-137196) | exact pin in `@medusajs/cli`, `@medusajs/framework`, `@medusajs/admin-bundler` 2.23.0 | 2026-12-25 | those Medusa packages publish a release that takes glob 14.0.6 or later |
+| `dompurify@>=3.0.0 <3.5.0` | 3.5.0 | 3.4.17 | GHSA-qm7q-q8h9-jg8q (CVE-2026-140391); GHSA-hrxw-jjj6-2g2j (CVE-2026-144292) | exact pin in `@medusajs/cloud` 2.23.0 | 2026-12-25 | `@medusajs/cloud` stops pinning dompurify 3.4.17 |
+| `semver@>=7.0.0 <7.8.6` | 7.8.6 | 7.5.4 | GHSA-rfgr-cjwv-66j6 (CVE-2026-137201) | `@rushstack/node-core-library` asks for `~7.5.4` | 2026-12-25 | `@rushstack/node-core-library` accepts semver 7.8.6 or later |
+| `tar@<8.1.4` (ADR-009 item 3) | 8.1.4 | 7.5.24 | 23 GHSA alerts, from `GHSA-25mm-r35j-6hgm` to `GHSA-5vw7-xqq4-x9hg` (alerts #53 to #75); fix-by 8.1.4 clears all of them | `@mapbox/node-pre-gyp` 2.0.3 unpacks prebuilt native binaries at install time; it is reached only through `@vercel/nft` 1.11.23 and `@medusajs/bundler` 2.25.1 | 2027-01-01 | `@mapbox/node-pre-gyp` declares tar 8.1.4 or later in its own range, or stops depending on tar; recheck monthly |
+
+All four older overrides stay within the parent's major. The tar override is a major bump (7 to 8) and sits outside `@mapbox/node-pre-gyp`'s declared range (`^7.4.0`). See the tar trial below.
+
+## Tar override trial (ADR-009 item 3)
+
+`tar@8.1.4` replaces `tar@7.5.24`, which only `@mapbox/node-pre-gyp@2.0.3` used. The lockfile diff touches only tar and its dependencies: `@isaacs/fs-minipass`, `chownr`, `minizlib` and `yallist`, which tar 8 does not need, leave the lockfile; the one reference from node-pre-gyp moves to 8.1.4.
+
+- Range. node-pre-gyp declares `tar` `^7.4.0`. The override takes it outside that range, so the override is what makes it work, not the declared range. Runtime check, in the built image with no network: node-pre-gyp loads and reports its version; `tar` resolved under node-pre-gyp is 8.1.4; a gzip archive is written and read back with that tar, and the text round-trips.
+- Engines. tar 8.1.4 declares `node >=22`. The project pins Node 22.23.4, so this holds. A host on Node below 22 would see an engine mismatch.
+- Who reaches node-pre-gyp: only `@vercel/nft` 1.11.23, which `@medusajs/bundler` 2.25.1 depends on. No other locked package depends on node-pre-gyp.
+- Proof: regeneration with pnpm 10.11.1 on unchanged manifests gave no drift; the frozen dependencies target installs with lifecycle scripts; the full `build` target (backend and storefront builds) succeeds; the offline set in that image is 1347 passed, 0 failed, 42 skipped; backend and storefront `tsc` exit 0.
+- Alerts. The 23 tar alerts close on the next Dependabot scan after merge. Until then they stay open. After merge, 4 alerts remain: glob #77 and #78, minimatch #76 (`GHSA-p9q2-3w37-w9wr`, fix-by 11.0.25), cron-parser #49 (fix-by 5.10.1, a major). The minimatch and cron-parser overrides are not in this change.
+- The check `scripts/mq401-2-advisories.mjs` pins the 28 alerts of the MQ-401-2 note. It does not cover the tar alerts.
 
 ## Lockfile refresh (no override left behind)
 
