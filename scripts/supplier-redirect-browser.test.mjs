@@ -31,7 +31,7 @@ test('the guards fail closed: a local store, a supplier buyer and a product page
 
 test('the result contract: one function returning { phase, side, findings, seen }', () => {
   assert.ok(body.includes('return { phase, side, findings, seen }'), 'the result shape')
-  assert.ok(/before\) findings\.push/.test(body) && /else throw error/.test(body), 'before records, after throws')
+  assert.ok(/before\) findings\.push/.test(body) && /else \{[\s\S]*throw error/.test(body), 'before records, after throws, with a screenshot first')
 })
 
 test('the buyer cookie name, path and httpOnly match the storefront code', () => {

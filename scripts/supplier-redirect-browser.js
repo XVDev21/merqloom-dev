@@ -7,14 +7,19 @@
 // Disposable only: the storefront must be served with MERQLOOM_SUPPLIER_BUYER_PROOF=true, a non-default pk key and the
 // 127.0.0.1:19001 backend. Without those, supplierProofKey() is undefined and the supplier entry is a 404 (session phase covers that).
 async page => {
-  const { phase, side, before, store, supplierBuyer, supplierPdp } = globalThis.DXL
+  const { phase, side, before, store, out, supplierBuyer, supplierPdp } = globalThis.DXL
+  let current // the page the last journey opened, for the screenshot at the point of failure
   const browser = page.context().browser()
   const findings = [], seen = {}
   const check = (value, message) => { if (!value) { if (before) findings.push(message); else throw new Error(message) } }
   const run = async (name, journey) => {
     try { await journey() } catch (error) {
       if (before) findings.push(`${name}: ${error.message}`)
-      else throw error
+      else {
+        // The screenshot shows the page at the point of failure; a failed screenshot never hides the journey's own error.
+        if (current && out) await current.screenshot({ path: `${out}/supplier-failure-${name.replace(/[^a-z0-9]+/gi, '-').slice(0, 40)}.png`, fullPage: true }).catch(() => {})
+        throw error
+      }
     }
   }
   const at = surface => { try { return new URL(surface.url()).pathname } catch { return null } }
@@ -23,6 +28,7 @@ async page => {
     context.issuerHits = 0
     context.on('request', request => { if (new URL(request.url()).hostname === 'buyer.example.test') context.issuerHits += 1 })
     const surface = await context.newPage()
+    current = surface
     surface.setDefaultTimeout(30000)
     return { context, surface }
   }

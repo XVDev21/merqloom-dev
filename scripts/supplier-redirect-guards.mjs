@@ -30,3 +30,35 @@ export function supplierVerdict(result) {
   if (!Array.isArray(result.findings) || result.findings.length !== 0) return { ok:false, reason:`findings: ${(result.findings ?? ['none reported']).join('; ')}` }
   return { ok:true }
 }
+
+// Every form the synthetic password can take in browser output: the literal, and its URL-encoded form. Each becomes [redacted].
+export function redactSecrets(text, secrets) {
+  let out = String(text ?? '')
+  for (const secret of secrets) {
+    if (typeof secret !== 'string' || secret.length === 0) continue
+    for (const form of new Set([secret, encodeURIComponent(secret)])) out = out.split(form).join('[redacted]')
+  }
+  return out
+}
+
+export const excerptLimit = 3000
+
+// The part of a run-code output worth printing: the ### Error block when there is one, otherwise the tail. Redaction runs on the
+// whole output first, so a secret is never cut in two; then a trailing partial prefix of a secret is dropped before the cap.
+export function failureExcerpt(output, secrets) {
+  const redacted = redactSecrets(output, secrets)
+  const at = redacted.indexOf('### Error')
+  let part = at === -1 ? redacted.slice(-excerptLimit) : redacted.slice(at, at + excerptLimit)
+  const forms = secrets.filter(secret => typeof secret === 'string' && secret.length > 0)
+    .flatMap(secret => [secret, encodeURIComponent(secret)])
+  for (let cut = true; cut;) {
+    cut = false
+    for (const form of forms) {
+      for (let k = Math.min(form.length - 1, part.length); k > 0; k -= 1) {
+        if (part.endsWith(form.slice(0, k))) { part = part.slice(0, part.length - k); cut = true; break }
+      }
+      if (cut) break
+    }
+  }
+  return part
+}

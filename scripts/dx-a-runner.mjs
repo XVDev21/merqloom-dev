@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildCommand, checkPhaseResult, resultOf } from './account-profile-db-runner.mjs'
 import { sample, report } from './host-memory.mjs'
-import { guestMemoryOk, hostMemoryOk, supplierInputsOk, supplierVerdict } from './supplier-redirect-guards.mjs'
+import { failureExcerpt, guestMemoryOk, hostMemoryOk, redactSecrets, excerptLimit, supplierInputsOk, supplierVerdict } from './supplier-redirect-guards.mjs'
 import { redirectSeedSource, redirectStepSource } from './supplier-redirect-fixture.mjs'
 
 const cwd = fileURLToPath(new URL('../', import.meta.url))
@@ -426,14 +426,22 @@ async function main() {
       // The state file holds the synthetic password, so it is read and checked here and never echoed or logged.
       const state = JSON.parse(spawnSync('docker', ['exec', worker, 'cat', '/tmp/supplier-redirect-fixture.json'], { encoding:'utf8' }).stdout)
       if (!supplierInputsOk(state)) throw new Error('supplier-redirect state file is missing its buyer or product page')
+      const secrets = [state.supplierBuyer.password]
       writeFileSync(join(scratch, 'phase.js'),
-        `async page => {\n  globalThis.DXL = ${JSON.stringify({ phase:'supplier', side:'after', before:false, store:'http://127.0.0.1:8000', supplierBuyer:state.supplierBuyer, supplierPdp:state.productPage })}\n  return await (${spec})(page)\n}\n`)
+        `async page => {\n  globalThis.DXL = ${JSON.stringify({ phase:'supplier', side:'after', before:false, store:'http://127.0.0.1:8000', out:'/work/out', supplierBuyer:state.supplierBuyer, supplierPdp:state.productPage })}\n  return await (${spec})(page)\n}\n`)
       docker(['cp', join(scratch, 'phase.js'), worker + ':/work/phase.js'])
       console.log('\n== browser: supplier redirects')
       // Captured, not streamed: the phase file carries the synthetic password, and the run-code output must not echo it.
-      const output = spawnSync('docker', ['exec', '-w', '/work', worker, 'playwright-cli', 'run-code', '--filename=phase.js'],
-        { encoding:'utf8', timeout:900_000, maxBuffer:64 * 1024 ** 2 }).stdout ?? ''
-      const value = resultOf(output)
+      const ran = spawnSync('docker', ['exec', '-w', '/work', worker, 'playwright-cli', 'run-code', '--filename=phase.js'],
+        { encoding:'utf8', timeout:900_000, maxBuffer:64 * 1024 ** 2 })
+      const output = ran.stdout ?? ''
+      let value
+      try { value = resultOf(output) } catch (error) {
+        // The browser's own failure text, with the synthetic password and its URL-encoded form redacted, capped at excerptLimit.
+        console.log(`browser output, redacted and capped at ${excerptLimit} characters:\n${failureExcerpt(output, secrets)}`)
+        if (ran.stderr) console.log(`browser stderr, redacted and capped:\n${redactSecrets(ran.stderr, secrets).slice(0, excerptLimit)}`)
+        throw error
+      }
       const verdict = supplierVerdict(value)
       console.log(`journeys seen: ${JSON.stringify(value.seen ?? {})}`)
       if (!verdict.ok) throw new Error(`supplier redirects did not pass: ${verdict.reason}`)

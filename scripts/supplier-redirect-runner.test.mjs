@@ -20,7 +20,7 @@ test('the flag is its own opt-in: --supplier stays DX-P and the usage names --su
 
 test('the branch reads the supplier spec from the committed HEAD and runs it as phase supplier', () => {
   assert.match(runner, /redirect \? 'supplier-redirect' : supplier \? 'dx-p' : 'dx-a'/)
-  assert.match(branch, /const value = resultOf\(output\)/)
+  assert.match(branch, /value = resultOf\(output\)/)
   assert.match(branch, /const verdict = supplierVerdict\(value\)/)
   assert.match(branch, /phase:'supplier', side:'after', before:false/)
   assert.ok(!/console\.log\([^)]*(password|supplierBuyer)/.test(branch), 'the password is never logged')
@@ -141,4 +141,39 @@ test('the step wrapper reports one result line with the error name, code and a r
   const redact = eval(redactLiteral)
   assert.equal('postgres://postgres:s3cr3t@postgres:5432/x'.replace(redact, '$1***@'), 'postgres://***@postgres:5432/x')
   assert.equal('no url here'.replace(redact, '$1***@'), 'no url here')
+})
+
+test('a failed browser phase prints its own error, redacted and capped, and stderr too', () => {
+  const branch = runner.slice(runner.indexOf('} else if (redirect)'), runner.indexOf('} else if (auth01)'))
+  assert.match(branch, /const secrets = \[state\.supplierBuyer\.password\]/)
+  assert.match(branch, /out:'\/work\/out'/) // the spec writes its screenshot where the run copies shots from
+  assert.match(branch, /try \{ value = resultOf\(output\) \} catch \(error\) \{/)
+  assert.match(branch, /failureExcerpt\(output, secrets\)/)
+  assert.match(branch, /if \(ran\.stderr\) console\.log\(`browser stderr, redacted and capped:\\n\$\{redactSecrets\(ran\.stderr, secrets\)/)
+  assert.match(branch, /throw error\n/)
+})
+
+test('the spec takes a screenshot of the page at the failure point, and a failed screenshot never hides the error', () => {
+  const spec = readFileSync(fileURLToPath(new URL('./supplier-redirect-browser.js', import.meta.url)), 'utf8')
+  assert.match(spec, /current\.screenshot\(\{ path: `\$\{out\}\/supplier-failure-/)
+  assert.match(spec, /\.catch\(\(\) => \{\}\)/)
+  assert.match(spec, /current = surface/)
+})
+
+test('redaction removes the synthetic password from a sample error, literal and URL-encoded, and never leaks a partial prefix', async () => {
+  const { failureExcerpt, redactSecrets, excerptLimit } = await import('./supplier-redirect-guards.mjs')
+  const password = 'S3cr/et pw+1'
+  const encoded = encodeURIComponent(password)
+  const error = `### Error\nTypeError: rejected ${password} at /store/account/sign-in?x=${encoded}\n    at run (spec.js)\n`
+  const out = redactSecrets(error, [password])
+  assert.ok(!out.includes(password) && !out.includes(encoded), 'neither form survives')
+  assert.equal(out.split('[redacted]').length - 1, 2)
+  assert.ok(!failureExcerpt(error, [password]).includes('S3cr'), 'a partial prefix is dropped too')
+  // A long output with the password on the cap boundary: the excerpt is capped and holds no part of the password.
+  const long = '### Error\n' + 'x'.repeat(excerptLimit - 20) + password + 'y'.repeat(500)
+  const capped = failureExcerpt(long, [password])
+  assert.ok(capped.length <= excerptLimit)
+  assert.ok(!capped.includes('S3cr') && !capped.includes('pw+1') && !capped.includes(encoded.slice(0, 6)))
+  // Without an Error block the tail is used; without a secret, nothing is removed.
+  assert.equal(failureExcerpt('plain tail', []), 'plain tail')
 })
