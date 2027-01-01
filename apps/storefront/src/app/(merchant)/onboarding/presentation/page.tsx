@@ -1,9 +1,10 @@
 import ActionIcon from '../../../components/action-icon'
 import { redirect } from 'next/navigation'
 import { readPresentation } from '../../session'
-import { signOutApplicant, submitPresentation } from '../../actions'
+import { submitPresentation } from '../../actions'
 import { signInFor } from '../../../(access)/sign-in/return-path'
 import PresentationForm from './presentation-form'
+import MerchantNav from '../../merchant-nav'
 import styles from '../../merchant.module.css'
 
 export const metadata = {title:'Edit presentation | Merqloom',robots:{index:false,follow:false}}
@@ -17,10 +18,7 @@ export default async function Editor({searchParams}:{searchParams:Promise<{saved
     return <section className={styles.panel}><h1>Your session expired.</h1>
       <p>Your changes were not saved. Sign in again to continue.</p><a href={signIn}>Sign in</a></section>
   return <div className={styles.activation}>
-    <aside className={styles.rail} aria-label="Merchant workspace">
-      <a className={styles.railItem} href="/onboarding"><ActionIcon name="back"/>Back to setup</a>
-      <form className={styles.signOut} action={signOutApplicant}><button><ActionIcon name="sign-out"/>Sign out</button></form>
-    </aside>
+    <MerchantNav current="/onboarding/presentation" shop={draft?.status === 'assigned'} />
     <section className={styles.panel}>
       {!draft ? <><h1>Presentation is temporarily unavailable.</h1><a href="/onboarding/presentation">Try again</a></>
         : draft.status !== 'assigned' ? <h1>{draft.status === 'name-required' ? 'Save your shop name first.' : 'Shop access is unavailable.'}</h1>

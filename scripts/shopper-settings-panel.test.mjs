@@ -163,18 +163,17 @@ test('no cart, products or amounts, and no client code of its own', () => {
   assert.doesNotMatch(code, /'use client'|fetch\(|localStorage|useState|useEffect/)
 })
 
-// ACCOUNT-1: sections reached by in-page links, one save for personal details and address, and an honest failed read.
-const nav = markup => /<nav [^>]*aria-label="Account sections"[^>]*>([\s\S]*?)<\/nav>/.exec(markup)[1]
+// ACCOUNT-1: titled sections, one save for personal details and address, and an honest failed read. The links to them are in
+// the shared account navigation (scripts/section-nav.test.mjs).
 const section = (markup, id) => new RegExp('<section [^>]*id="' + id + '"[\\s\\S]*?</section>').exec(markup)?.[0] ?? ''
 
-test('in-page links lead to each section there is, and Orders only with orders', () => {
+test('each section there is has a title, Orders only with orders, and the panel has no navigation of its own', () => {
   for (const [orders, ids] of [[false, ['personal-details', 'delivery-address', 'security']], [true, ['personal-details', 'delivery-address', 'security', 'orders']]]) {
     const markup = render({ ...base, orders }, { profile:saved })
-    assert.deepEqual(links(nav(markup)).map(link => link[0]), ids.map(id => '#' + id))
     for (const id of ids) assert.match(section(markup, id), /aria-labelledby="[^"]+"[\s\S]*<h2 id="[^"]+"/, id)
     assert.equal(/id="orders"/.test(markup), orders)
+    assert.doesNotMatch(markup, /<nav/)
   }
-  assert.deepEqual(links(nav(render(base, { profile:saved }))).map(link => link[1]), ['Personal details', 'Delivery address', 'Security'])
 })
 
 test('one form and one save cover personal details and address, with nothing submitted out of sight', () => {
@@ -197,7 +196,6 @@ test('a failed read says so and offers a plain GET retry; it is not the switched
     assert.ok(!words(markup).includes(NOT_HERE))
     assert.match(words(markup), /Name Sample Shopper Email shopper@example\.test/)
     assert.doesNotMatch(markup, /<form|<input|<button|are saved|couldn&#x27;t save|id="delivery-address"/)
-    assert.deepEqual(links(nav(markup)).map(link => link[0]), ['#personal-details', '#security'])
   }
   const off = render(base, { profile:null })
   assert.ok(words(off).includes(NOT_HERE))

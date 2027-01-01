@@ -360,6 +360,7 @@ function entryPage(initial) {
   const Page = loader({ '../session':store, './cart-edit':actions, '../buyer-session':{ getSessionCart:async () => null },
     'next/navigation':{ redirect:() => assert.fail('unexpected account redirect') }, '../../active-session':{ otherActorHome:async () => null },
     './cart-edit-panel':{ __esModule:true, default:() => null },
+    './account-frame':{ __esModule:true, default:({ children }) => children },
     './auth0':{ buyerAuth:() => ({ getSession:async () => ({ user:{ sub:'sub', email:'shopper@example.test' }, internal:{ sid:'sid', createdAt:1 } }) }),
       buyerRoutes:{ login:'/login', logout:'/logout' }, socialConnections:() => ({}) },
     './ownership':{ ownershipEnabled:() => true, buyerSubject:() => 'subject', shopperProfile:async () => 'unavailable', cartLookupPath:'/store/account/cart-lookup',

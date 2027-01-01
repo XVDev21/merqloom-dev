@@ -1,0 +1,13 @@
+/* Milestone A · section navigation in palette B: pill items as on the account tab chips; the current one sits on a tone step. */
+.nav { min-width:0; }
+.nav ul { display:flex; gap:.35rem; margin:0; padding:.35rem; list-style:none; overflow-x:auto; overscroll-behavior-x:contain; scroll-padding-inline:.35rem; scrollbar-width:thin; }
+.nav li { flex:none; max-width:100%; margin:0; padding:0; border:0; }
+.nav .item, .nav li a { display:inline-flex; align-items:center; gap:.45em; min-height:44px; padding:.5rem .9rem; border-radius:var(--radius-pill); color:var(--ink); font-weight:700; text-decoration:none; }
+.nav .item:hover { background:var(--wash-1); }
+.nav .item[aria-current] { background:var(--wash-1); scroll-initial-target:nearest; }
+.nav .item:focus-visible { outline:var(--focus-width) solid var(--focus-color); outline-offset:-2px; }
+.nav .item > svg, .nav li a > svg { flex:none; margin:0; }
+@media (min-width:64rem) {
+  .nav ul { display:grid; overflow:visible; padding:0; }
+  .nav .item, .nav li a { display:flex; }
+}

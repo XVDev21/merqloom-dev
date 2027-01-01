@@ -1,10 +1,9 @@
-import ActionIcon from '../../../components/action-icon'
 import { notFound, redirect } from 'next/navigation'
-import { signOutApplicant, submitQuote, withdrawQuote } from '../../actions'
-import { quotePage } from '../../session'
-import PendingButton from '../../../store/pending-button'
+import { submitQuote, withdrawQuote } from '../../actions'
+import { quotePage, readActivation } from '../../session'
 import QuoteStatus, { QuoteProblem } from './quote-status'
-import { copy, quoteTitle } from './view'
+import { quoteTitle } from './view'
+import MerchantNav from '../../merchant-nav'
 import styles from '../../merchant.module.css'
 import { signInFor } from '../../../(access)/sign-in/return-path'
 
@@ -18,14 +17,13 @@ export default async function Quote({searchParams}:{searchParams:Promise<{attemp
   const page = await quotePage(handle).catch(()=>({status:'service' as const}))
   if (page.status === 'disabled') notFound()
   if (page.status === 'signed-out') redirect(signInFor('/onboarding/quote'))
+  // For the navigation only: a failed read just leaves the shop entries out.
+  const activation = await readActivation('edit').catch(()=>undefined)
   const banner = notice === 'conflict' || notice === 'withdraw-conflict' ? notice : undefined
   const ready = page.status === 'ready' ? page : null
   const retry = ready?.retry
   return <div className={styles.activation}>
-    <aside className={styles.rail} aria-label="Merchant workspace">
-      <a href="/onboarding" className={styles.railItem}><ActionIcon name="back"/>{copy.back}</a>
-      <form className={styles.signOut} action={signOutApplicant}><PendingButton pending="Signing out…" icon={<ActionIcon name="sign-out"/>}>Sign out</PendingButton></form>
-    </aside>
+    <MerchantNav current="/onboarding/quote" shop={activation?.status === 'assigned' && !!activation.name} />
     <section className={styles.panel}>
       {ready ? <QuoteStatus view={ready.view} retry={retry} notice={retry ? 'uncertain' : banner}
         submit={submitQuote.bind(null,retry ? handle : undefined)} withdraw={withdrawQuote} />

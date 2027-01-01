@@ -4,7 +4,7 @@ import styles from './publish-review.module.css'
 
 // Summaries only: number, time and source. The text of a version is read on its own page.
 export default function VersionList({ view, notice }: { view: Overview; notice?: Notice }) {
-  if (notice === 'expired') return <Expired />
+  if (notice === 'expired') return <Expired back="/onboarding/publish/versions" />
   const { history, live } = view
   return <section className={styles.review} aria-labelledby="versions-heading">
     <NoticeBanner notice={notice} live={live} scope="restore" />

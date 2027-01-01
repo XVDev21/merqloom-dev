@@ -290,7 +290,7 @@ test('problem panels reuse the existing wording and write nothing else', () => {
   const { QuoteProblem } = status()
   const one = kind => renderToStaticMarkup(h(QuoteProblem, { kind }))
   assert.match(text(one('expired')), /Your session expired\. Your request was not sent\. Sign in again to continue\./)
-  assert.match(one('expired'), /href="\/sign-in"/)
+  assert.match(one('expired'), /href="\/sign-in\?return=%2Fonboarding%2Fquote"/)
   assert.match(text(one('unavailable')), /Shop access is unavailable\./)
   assert.match(text(one('service')), /Quote requests are temporarily unavailable\./)
   assert.match(one('service'), /href="\/onboarding\/quote"/)

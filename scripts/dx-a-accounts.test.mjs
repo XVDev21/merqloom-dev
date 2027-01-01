@@ -423,6 +423,7 @@ test('the account shows settings without reading products and suppresses a revok
         shopperProfile:async () => 'unavailable' },
       '../session':{ readSession:async () => { assert.ok(proof); return {} } },
       './addresses':{ addressBook:async () => 'refused' },
+      './account-frame':{ __esModule:true, default:({ children }) => children },
       './settings-profile':load('app/store/account/settings-profile.ts'),
       './settings-panel':{__esModule:true,profileQuery:() => ({fields:[]}),default:({profile}) => React.createElement('section',null,profile.email)},
     }, {loose:true}).default
@@ -449,6 +450,7 @@ test('the account page loads saved details after its guards, and passes only kno
         shopperProfile:async (...args) => { calls.push(args); if (answer instanceof Error) throw answer; return answer } },
       '../session':{ readSession:async () => ({}) },
       './addresses':{ addressBook:async () => 'refused' },
+      './account-frame':{ __esModule:true, default:({ children }) => children },
       './settings-profile':load('app/store/account/settings-profile.ts'),
       './settings-panel':{__esModule:true,profileQuery:(profile, fields) => ({ status:profile, fields }),
         default:({details}) => { shown.push(details); return React.createElement('section') }},

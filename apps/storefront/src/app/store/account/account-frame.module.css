@@ -1,0 +1,7 @@
+/* Milestone A · navigation above the page on narrow screens, beside it on wide ones. */
+.frame { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; column-gap:clamp(1.5rem,3vw,3rem); padding-top:1rem; }
+.body { min-width:0; }
+@media (min-width:64rem) {
+  .frame { grid-template-columns:13rem minmax(0,1fr); align-items:start; }
+  .frame > nav { margin-top:clamp(1.5rem,4vw,3.5rem); }
+}

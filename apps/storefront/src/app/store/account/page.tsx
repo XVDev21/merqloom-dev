@@ -8,6 +8,7 @@ import { disconnectSession, readSession } from '../session'
 import { consumeEntry } from './entry-notice'
 import { settingsProfile } from './settings-profile'
 import { addressBook } from './addresses'
+import AccountFrame from './account-frame'
 import SettingsPanel, { profileQuery } from './settings-panel'
 import view from '../transaction.module.css'
 import styles from './account.module.css'
@@ -49,13 +50,13 @@ export default async function AccountPage({searchParams}:{searchParams:Promise<{
     const saved = ownership ? await shopperProfile({sub:session.user.sub, sid:session.internal.sid}, {purpose:'profile'}).catch(() => 'unavailable' as const) : 'unavailable'
     // B1-U2: the address book is offered only when its own list answers; any other answer leaves the page as it was.
     const book = ownership && typeof (await addressBook({sub:session.user.sub, sid:session.internal.sid}, {purpose:'addresses'}).catch(() => 'unavailable' as const)) !== 'string'
-    return <>
+    return <AccountFrame current="/store/account" addresses={book}>
       {notice && <p role="status">{notice}</p>}
       <SettingsPanel profile={settingsProfile(session.user, ownership)}
         details={{profile:typeof saved === 'string' ? null : saved.profile, ...profileQuery(profile, fields)}}
         failed={ownership && typeof saved === 'string'}
         addressBook={book}/>
-    </>
+    </AccountFrame>
   }
   // SESSION + TOAST v1: a merchant or supplier session with no shopper session is sent to its own home, never offered the shopper
   // sign-in. Neither home redirects here, so this cannot loop; an unreadable session counts as none and shows the sign-in.

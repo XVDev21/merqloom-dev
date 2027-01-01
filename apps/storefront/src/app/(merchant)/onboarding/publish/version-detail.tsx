@@ -6,7 +6,7 @@ import styles from './publish-review.module.css'
 export default function VersionDetail({ view, snapshot, requestId, action, notice, retry, icons }: {
   view: Overview; snapshot: Snapshot; requestId: string; action: PublishAction; notice?: Notice; retry?: PublishRequest | RestoreRequest; icons?: ActionIcons
 }) {
-  if (notice === 'expired') return <Expired />
+  if (notice === 'expired') return <Expired back={'/onboarding/publish/versions/' + snapshot.number} />
   const isLive = view.live?.number === snapshot.number
   const matches = sameAsLive(view.live, snapshot)
   const policy = view.blockers.includes('POLICY_UNVERIFIED')
