@@ -79,6 +79,9 @@
 .journey .lineBody form:first-child button { min-width:7rem; background:var(--wash-1); color:var(--ink); }
 .journey .lineBody form:first-child button:hover { background:var(--action); color:var(--on-action); filter:none; }
 .journey .lineBody form:last-child button { min-width:5.5rem; }
+/* "Save for later" is a quiet text action, like Remove, wherever it sits in the row. */
+.journey .lineBody form[data-later] button { display:inline-flex; align-items:center; font-weight:700; min-width:44px; min-height:44px; border:0; background:transparent; box-shadow:var(--elevation-flat); color:var(--ink); padding-inline:0; font-size:.88rem; text-decoration:underline; cursor:pointer; }
+.journey .lineBody form[data-later] button:hover { background:transparent; color:var(--accent); }
 .srOnly { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 @media(max-width:760px) {
   .journey .cartLines > li { padding-block:14px; }

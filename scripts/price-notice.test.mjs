@@ -44,11 +44,13 @@ async function render(file, { items = changed, email = 'buyer@example.test', sim
   for (const path of ['../../components/action-icon', '../../../components/action-icon']) stubs[path] = { __esModule:true, default:component }
   stubs['../../pending-button'] = stubs['../pending-button']
   stubs['./price-change'] = stubs['../price-change'] = compile('cart/price-change.ts', {})
+  stubs['./line-stock'] = { lineStock:async () => undefined } // no unavailable lines here (b-line-unavailable.test.mjs)
+  stubs['./save-for-later'] = { __esModule:true, default:() => null }
   return renderToStaticMarkup(await compile(file, stubs).default({ searchParams:Promise.resolve(search) }))
 }
 const cartPage = options => render('cart/page.tsx', options)
 const reviewPage = options => render('cart/review/page.tsx', options)
-const lines = html => [...html.matchAll(/<li>[\s\S]*?<\/li>/g)].map(found => found[0])
+const lines = html => [...html.matchAll(/<li[ >][\s\S]*?<\/li>/g)].map(found => found[0])
 
 test('each changed line, up or down, says from what to what on that line only', async () => {
   for (const page of [cartPage, reviewPage]) {

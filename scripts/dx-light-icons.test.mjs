@@ -115,6 +115,7 @@ const USES = {
   'store/add-to-cart.tsx':['close', 'chevron'],
   'store/[handle]/page.tsx':['add-to-cart'],
   'store/cart/page.tsx':['add-to-cart', 'forward', 'shop', 'update', 'remove', 'forward', 'forward', 'forward'],
+  'store/cart/save-for-later.tsx':['heart'],
   'store/cart/review/page.tsx':['shop', 'forward', 'edit'],
   'store/checkout/page.tsx':['refresh', 'refresh', 'update'],
   'store/checkout/checkout-form.tsx':['orders'],

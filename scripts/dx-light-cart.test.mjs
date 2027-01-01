@@ -30,6 +30,7 @@ async function cartPage({ email = null, simulation = false, items = [line('walnu
     '../product-image':{ CartThumbnail:component('thumb') },
     '../pending-button':{ __esModule:true, default:({ children }) => h('button', null, children) },
     '../cart-native':{ isStoreCurrency:() => true, money, StoreFailure },
+    './line-stock':{ lineStock:async () => undefined }, './save-for-later':{ __esModule:true, default:() => null }, // no unavailable lines here (b-line-unavailable.test.mjs)
     '../price-change':{ currentPrices:async () => ({}), priceChanges:() => [] }, './price-change':{ currentPrices:async () => ({}), priceChanges:() => [] },
     '../catalog':{}, '../../catalog':{},
     '../buyer-session':{ buyerForCart:async () => undefined, getSessionCart:async () => cart, signInPath:() => '/sign-in' },

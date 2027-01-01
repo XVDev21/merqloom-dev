@@ -90,6 +90,23 @@ async function post(body: object): Promise<SavedAnswer> {
   } catch { return { kind: "failed" } }
 }
 
+// The cart's "Save for later": the product joins the account list, or this device's list for a guest. True only once it is kept.
+export async function saveForLater(product: string, send: (body: object) => Promise<SavedAnswer> = post,
+  store?: Pick<Storage, "getItem" | "setItem">): Promise<boolean> {
+  const answer = await send({ action: "merge", handles: [product] })
+  if (answer.kind === "list") return answer.list.includes(product)
+  if (answer.kind !== "device") return false
+  try {
+    const device = store ?? window.localStorage
+    const list = parseSaved(device.getItem(storageKey))
+    if (list.includes(product)) return true
+    const next = toggleSaved(list, product)
+    if (!next.includes(product)) return false
+    device.setItem(storageKey, serializeSaved(next))
+    return true
+  } catch { return false }
+}
+
 type SavedState = { saved: string[]; ready: boolean; mode: SavedMode; active: boolean; setActive: (on: boolean) => void; toggle: (product: string) => void }
 const SavedContext = createContext<SavedState>({ saved: [], ready: false, mode: "device", active: false, setActive: () => {}, toggle: () => {} })
 
